@@ -1,9 +1,33 @@
 stages:
+  - security
   - analysis
   - mirror
 
 variables:
   GIT_SUBMODULE_STRATEGY: recursive
+
+# Secret scan (gitleaks). Runs FIRST, on every branch. If it finds a secret the
+# pipeline stops before the `mirror` stage, so a leaked credential never reaches the
+# public GitHub mirror. Complements the local Claude Code hook (claude-secret-guard.js),
+# which only guards commits made through Claude Code on <redacted> — this
+# covers every push and every contributor. Scans this repo's git history; submodule
+# file contents live in their own repos and are out of scope (GIT_SUBMODULE_STRATEGY:
+# none here overrides the recursive default).
+gitleaks:
+  stage: security
+  image: alpine:latest
+  rules:
+    - if: $CI_COMMIT_BRANCH
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    # Bump when a newer gitleaks release is out. If the download 404s, this is the line to fix.
+    GITLEAKS_VERSION: "8.21.2"
+  before_script:
+    - apk add --no-cache curl tar
+    - curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+    - tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
+  script:
+    - gitleaks detect --source . --config .gitleaks.toml --redact --verbose --exit-code 1
 
 sonarqube:
   stage: analysis
