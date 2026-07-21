@@ -108,11 +108,7 @@ Examples:
 - `Male_Hyur-Elezen-Miqote_NPC1.wav` — for random NPCs of those races (if multiple NPC voices exist, one is picked randomly on first encounter)
 - `Narrator.wav` — fallback voice for dialogues without a speaker and NPCs with no other match
 
-### 4. Voice training (optional)
-
-For higher quality, you can fine-tune the XTTS model with your own FFXIV voice data using [Echokraut Tools](https://github.com/RenNagasaki/Echokraut-Tools).
-
-### 5. Multi-name NPCs
+### 4. Multi-name NPCs
 
 For NPCs with multiple names (e.g. Nanamo Ul Namo / Lilira) or shared voice actors, see the voice name mapping files: [VoiceNamesDE.json](https://github.com/RenNagasaki/Echokraut/blob/master/Echokraut/Resources/VoiceNamesDE.json) (and equivalents for other languages). Pull requests to expand these mappings are welcome.
 
