@@ -30,6 +30,7 @@ Echokraut/
     LuabParser.cs        — Lua 5.1 bytecode parser for quest scripts
     LgbParser.cs         — LGB (Level Group Binary) territory file parser
     DialogHarvestService — Batch dialog harvester
+    VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (see below)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
     Native/              — FFXIV-native ATK windows
     Native/NativeVoiceClipManagerWindow — Voice clip tree view
@@ -68,6 +69,18 @@ OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (un
 ## Git Remotes
 - `origin` → `https://gitlab.example.org/echotools/echokraut.git` (primary)
 - `github` → `https://github.com/RenNagasaki/Echokraut.git` (mirror, auto-pushed via GitLab CI on master)
+
+## Hard constraint: never extract audio from the game
+
+Echokraut must **not** read, decode, convert or redistribute any audio asset from the user's FFXIV
+installation. The former "voice starter set" extractor (SCD container parser, MS-ADPCM decoder,
+resampler, voice-actor splits) was deleted in v0.19.3.0 for legal reasons and must not come back in
+any form. Voices come exclusively from `IVoicePackService` — a curated pack of freely-licensed
+reference voices downloaded from `RemoteUrlsData.VoicePackUrl`. See `Services/CLAUDE.md` for the
+licensing requirements the pack must satisfy.
+
+`VoiceScdPaths` and `VoiceExtractKey` still exist, but only to answer *"does FFXIV already voice
+this line?"* for the dialog harvest filter and to parse text keys — they never read sample data.
 
 ## Rules
 - New features → `Services/`, follow interface → implementation pattern

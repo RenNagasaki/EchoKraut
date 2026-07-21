@@ -8,7 +8,7 @@ namespace Echokraut.Helper.Functional;
 /// Resolves the on-disk SCD path family for a FFXIV cutscene-voice audio base. Used by:
 /// <list type="bullet">
 /// <item><see cref="Echokraut.Services.VoiceSampleExtractorService"/> — picks the first
-///   path that resolves and decodes the audio for the AllTalk starter set.</item>
+///   path that would resolve the audio file itself (Echokraut never reads game audio).</item>
 /// <item><see cref="Echokraut.Services.DialogHarvestService"/> — checks whether any path
 ///   exists at all, treating "exists in user's locale" as "voiced; skip TTS-harvesting".</item>
 /// </list>

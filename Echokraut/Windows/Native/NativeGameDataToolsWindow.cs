@@ -7,6 +7,7 @@ using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using Echokraut.Localization;
 using Echokraut.Services;
@@ -22,14 +23,14 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Bulk data-pipeline window: quest dialog harvest, voice starter-set extraction, and (later)
+/// Bulk data-pipeline window: quest dialog harvest, voice pack download, and (later)
 /// import/export. Lives separately from <see cref="NativeConfigWindow"/> so Settings stays
 /// focused on per-feature toggles. See <c>plans/game-data-tools-window.md</c>.
 /// </summary>
 public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 {
     private readonly IDialogHarvestService _dialogHarvest;
-    private readonly IVoiceSampleExtractorService _voiceExtract;
+    private readonly IVoicePackService _voicePack;
     private readonly INpcAttributionRepairService _repair;
     private readonly IClientState _clientState;
     private readonly ILogService _log;
@@ -49,16 +50,14 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private int _selectedQuestTypeIndex;
     private int _pendingQuestTypeSelection = -1;
 
-    // ── Voice Starter Set section ────────────────────────────────────────────
-    private SliderNode? _samplesSlider;
-    private TextNode? _samplesValueLabel;
-    private TextButtonNode? _starterSetButton;
-    private CancellationTokenSource? _starterCts;
+    // ── Voice Pack section ───────────────────────────────────────────────────
+    private TextButtonNode? _voicePackButton;
+    private CancellationTokenSource? _voicePackCts;
 
-    // ── Shared progress bar (harvest + starter set) ──────────────────────────
+    // ── Shared progress bar (harvest + voice pack) ───────────────────────────
     // Mirrors the StatusProgressBar pattern from NativeVoiceClipManagerWindow but lives
     // separately: VCM's bar is now reserved for generation progress only, this one drives
-    // harvest + voice-extractor progress and idle status.
+    // harvest + voice-pack progress and idle status.
     private StatusProgressBar? _progressBar;
 
     // ── NPC Attribution Repair section ───────────────────────────────────────
@@ -85,9 +84,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private string _harvestLabel = string.Empty;
     private volatile int _harvestCurrent;
     private volatile int _harvestTotal = 1;
-    private string _extractLabel = string.Empty;
-    private volatile int _extractCurrent;
-    private volatile int _extractTotal = 1;
+    private string _voicePackLabel = string.Empty;
+    private volatile int _voicePackCurrent;
+    private volatile int _voicePackTotal = 1;
     /// <summary>One-shot terminal status (Done/Cancelled/Failed) shown once the active run ends.</summary>
     private string _terminalStatus = string.Empty;
     private bool _terminalStatusDirty;
@@ -95,7 +94,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
     public NativeGameDataToolsWindow(
         IDialogHarvestService dialogHarvest,
-        IVoiceSampleExtractorService voiceExtract,
+        IVoicePackService voicePack,
         INpcAttributionRepairService repair,
         IClientState clientState,
         ILogService log,
@@ -104,7 +103,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         Action toggleVoiceClipManager)
     {
         _dialogHarvest = dialogHarvest;
-        _voiceExtract = voiceExtract;
+        _voicePack = voicePack;
         _repair = repair;
         _clientState = clientState;
         _log = log;
@@ -112,20 +111,20 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         _toggleConfig = toggleConfig;
         _toggleVoiceClipManager = toggleVoiceClipManager;
 
-        _voiceExtract.ProgressChanged += OnExtractProgress;
+        _voicePack.ProgressChanged += OnVoicePackProgress;
         _dialogHarvest.ProgressChanged += OnHarvestLabel;
         _dialogHarvest.ProgressCountChanged += OnHarvestCount;
     }
 
     public override void Dispose()
     {
-        try { _voiceExtract.ProgressChanged -= OnExtractProgress; } catch { }
+        try { _voicePack.ProgressChanged -= OnVoicePackProgress; } catch { }
         try { _dialogHarvest.ProgressChanged -= OnHarvestLabel; } catch { }
         try { _dialogHarvest.ProgressCountChanged -= OnHarvestCount; } catch { }
         _harvestCts?.Cancel();
         _harvestCts?.Dispose();
-        _starterCts?.Cancel();
-        _starterCts?.Dispose();
+        _voicePackCts?.Cancel();
+        _voicePackCts?.Dispose();
         _repairCts?.Cancel();
         _repairCts?.Dispose();
         base.Dispose();
@@ -191,37 +190,18 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         list.AddNode(Separator(w));
 
-        // ── Voice Starter Set ────────────────────────────────────────────────
-        var starterDesc = WrappedLabel(
-            Loc.S("Extract voice samples from the game's built-in voice acting and write them " +
-                  "to FF14-Voices/ inside your local save location. AllTalk-compatible (22050 Hz). " +
-                  "Always overwrites previous output."),
+        // ── Voice Pack ───────────────────────────────────────────────────────
+        var voicePackDesc = WrappedLabel(
+            Loc.S("Download a curated set of freely-licensed reference voices (male, female and " +
+                  "child) from the internet and install them into your TTS engine's voice folder. " +
+                  "Every voice comes from a source whose license permits redistribution; the pack " +
+                  "ships the license and attribution files alongside the samples."),
             w);
 
-        const int defaultSamples = 1;
-        _samplesSlider = new SliderNode
-        {
-            Size = new Vector2(w - 260, 22),
-            Range = 1..5,
-            Value = defaultSamples,
-        };
-        // Combined label that shows what the slider does + what's currently selected.
-        // Updated in OnValueChanged so the count stays in sync with the slider thumb.
-        _samplesValueLabel = Label(string.Format(Loc.S("Samples per NPC: {0} (1-5)"), defaultSamples), 240);
-        _samplesSlider.OnValueChanged = v =>
-        {
-            if (_samplesValueLabel != null)
-                _samplesValueLabel.String = string.Format(Loc.S("Samples per NPC: {0} (1-5)"), (int)v);
-        };
+        _voicePackButton = Button(Loc.S("Download Voice Pack"), 220, OnVoicePackClick);
 
-        var sliderRow = new HorizontalListNode { Size = new Vector2(w, 24), ItemSpacing = 6 };
-        sliderRow.AddNode(_samplesValueLabel);
-        sliderRow.AddNode(_samplesSlider);
-
-        _starterSetButton = Button(Loc.S("Build Starter Set"), 200, OnStarterSetClick);
-
-        CreateCollapsibleSection(list, Loc.S("Voice Starter Set"), w, false,
-            [starterDesc, sliderRow, _starterSetButton]);
+        CreateCollapsibleSection(list, Loc.S("Voice Pack"), w, false,
+            [voicePackDesc, _voicePackButton]);
 
         list.AddNode(Separator(w));
 
@@ -285,7 +265,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         AddNode(list);
 
-        // ── Progress bar (harvest + starter set) — pinned at the very top ────
+        // ── Progress bar (harvest + voice pack) — pinned at the very top ─────
         _progressBar = new StatusProgressBar
         {
             Position = new Vector2(pos.X, progressBarY),
@@ -397,15 +377,15 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             return;
         }
 
-        if (_voiceExtract.IsRunning)
+        if (_voicePack.IsRunning)
         {
             string label;
-            lock (_statusLock) label = _extractLabel;
+            lock (_statusLock) label = _voicePackLabel;
             _progressBar.ActionText = label;
-            var ec = _extractCurrent;
-            var et = _extractTotal;
-            var ef = et > 0 ? (float)ec / et : 0f;
-            _progressBar.SetProgress(ef, et > 0 ? $"{ec}/{et}" : string.Empty);
+            var vc = _voicePackCurrent;
+            var vt = _voicePackTotal;
+            var vf = vt > 0 ? (float)vc / vt : 0f;
+            _progressBar.SetProgress(vf, vt > 0 ? $"{vc}/{vt}" : string.Empty);
             return;
         }
 
@@ -480,60 +460,66 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             _dialogHarvest.ExportQuestLuaDebug(qid);
     }
 
-    // ── Voice Starter Set handlers ───────────────────────────────────────────
+    // ── Voice Pack handlers ──────────────────────────────────────────────────
 
-    private void OnStarterSetClick()
+    private void OnVoicePackClick()
     {
-        if (_voiceExtract.IsRunning)
+        if (_voicePack.IsRunning)
         {
-            _starterCts?.Cancel();
-            if (_starterSetButton != null)
-                _starterSetButton.String = Loc.S("Build Starter Set");
+            _voicePackCts?.Cancel();
+            if (_voicePackButton != null)
+                _voicePackButton.String = Loc.S("Download Voice Pack");
             return;
         }
 
-        var samples = _samplesSlider != null ? Math.Clamp((int)_samplesSlider.Value, 1, 5) : 1;
-        _starterCts?.Dispose();
-        _starterCts = new CancellationTokenSource();
+        _voicePackCts?.Dispose();
+        _voicePackCts = new CancellationTokenSource();
 
-        if (_starterSetButton != null)
-            _starterSetButton.String = Loc.S("Stop");
+        if (_voicePackButton != null)
+            _voicePackButton.String = Loc.S("Stop");
         // Reset the bar at run start; live progress events take over from here.
-        SetExtractProgress(Loc.S("Starting..."), 0, 0);
+        SetVoicePackProgress(Loc.S("Starting..."), 0, 0);
 
-        // When AllTalk is configured as a Local Instance, route the output directly into
-        // its voices folder (and let the extractor wipe it first — see VoiceSampleExtractor
-        // for the wipe-on-override semantic). Same target as the First-Time install flow:
-        // <LocalInstallPath>/alltalk_tts/voices/. Remote / no-instance setups fall back to
-        // <LocalSaveLocation>/FF14-Voices/ which the user can copy manually.
-        string? overrideRoot = null;
-        string subfolder = "FF14-Voices";
-        if (_config.Alltalk.InstanceType == AlltalkInstanceType.Local
-            && !string.IsNullOrWhiteSpace(_config.TtsInstallRoot))
-        {
-            overrideRoot = Echokraut.Helper.Functional.TtsPaths.AllTalkRoot(_config.TtsInstallRoot);
-            subfolder = "voices";
-        }
+        // When the active engine runs as a Local Instance, unpack straight into its voice
+        // folder (the pack service wipes it first — see IVoicePackService for the
+        // wipe-on-override semantic). Remote / no-instance setups fall back to
+        // <LocalSaveLocation>/Voices/ which the user can copy over manually.
+        var (overrideRoot, subfolder) = ResolveVoicePackTarget();
 
-        _ = _voiceExtract.RunAsync(_clientState.ClientLanguage, samples, _starterCts.Token, overrideRoot, subfolder)
+        _ = _voicePack.DownloadAsync(_voicePackCts.Token, overrideRoot, subfolder)
             .ContinueWith(t =>
         {
-            if (_starterSetButton != null)
-                _starterSetButton.String = Loc.S("Build Starter Set");
+            if (_voicePackButton != null)
+                _voicePackButton.String = Loc.S("Download Voice Pack");
             SetTerminalStatus(t.IsFaulted ? Loc.S("Failed — see logs")
                 : t.IsCanceled ? Loc.S("Cancelled")
                 : Loc.S("Done"));
         });
     }
 
-    private void OnExtractProgress(string label, int current, int total)
-        => SetExtractProgress(label, current, total);
-
-    private void SetExtractProgress(string label, int current, int total)
+    /// <summary>
+    /// Picks where the downloaded pack lands: the ACTIVE engine's local voice folder when that
+    /// engine runs locally, otherwise <c>&lt;LocalSaveLocation&gt;/Voices/</c>.
+    /// </summary>
+    private (string? Root, string Subfolder) ResolveVoicePackTarget()
     {
-        lock (_statusLock) _extractLabel = label;
-        _extractCurrent = current;
-        _extractTotal = total > 0 ? total : 1;
+        if (string.IsNullOrWhiteSpace(_config.TtsInstallRoot)
+            || _config.ActiveInstanceType != AlltalkInstanceType.Local)
+            return (null, "Voices");
+
+        return _config.BackendSelection == TTSBackends.EchokrauTTS
+            ? (TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot), TtsPaths.EchokrauTtsSamplesFolder)
+            : (TtsPaths.AllTalkRoot(_config.TtsInstallRoot), "voices");
+    }
+
+    private void OnVoicePackProgress(string label, int current, int total)
+        => SetVoicePackProgress(label, current, total);
+
+    private void SetVoicePackProgress(string label, int current, int total)
+    {
+        lock (_statusLock) _voicePackLabel = label;
+        _voicePackCurrent = current;
+        _voicePackTotal = total > 0 ? total : 1;
     }
 
     private void OnHarvestLabel(string label)

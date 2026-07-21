@@ -4,7 +4,9 @@ using System.Collections.Generic;
 namespace Echokraut.Helper.Functional;
 
 /// <summary>
-/// Stateless parsing + name-mapping helpers for voice-sample extraction.
+/// Stateless parsing + name-mapping helpers for FFXIV voice TEXT keys (e.g.
+/// <c>TEXT_VOICEMAN_…_SPEAKER</c>). Used by the dialog harvest to map a key's speaker token
+/// onto an NPC. Text only — nothing here touches audio data.
 /// </summary>
 public static class VoiceExtractKey
 {

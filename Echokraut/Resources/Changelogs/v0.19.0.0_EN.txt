@@ -56,8 +56,6 @@ MAJOR NEW FEATURES
     or harvests everything.
   - Multi-language: harvests per client language (English, German, French,
     Japanese).
-  - Voice Sample Extractor: builds a per-NPC voice starter set from FFXIV's
-    own SCD voice files, ready to feed AllTalk for cloning.
 
 [NEW] Auto-Generated Shareable Alias Variants
   For dialog lines that contain player-name placeholders (e.g. "Hello,

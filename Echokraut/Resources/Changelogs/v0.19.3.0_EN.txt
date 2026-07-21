@@ -1,0 +1,37 @@
+================================================================================
+ECHOKRAUT CHANGELOG
+v0.19.3.0
+================================================================================
+
+
+==============================================================================
+MAJOR NEW FEATURES
+==============================================================================
+
+[NEW] Voice Pack download replaces the in-game voice extraction
+  Echokraut no longer reads, decodes or copies any audio out of your FFXIV
+  installation. Instead, Game Data Tools now has a "Voice Pack" section that
+  downloads a curated set of freely-licensed reference voices (male, female and
+  child) and installs them straight into your TTS engine's voice folder. Every
+  voice comes from a source whose license permits redistribution, and the pack
+  ships its license and attribution files alongside the samples.
+
+  - Fresh local AllTalk and EchokrauTTS installs seed their voices from the pack
+    automatically, with live download progress in the setup wizard.
+  - Manual download from Game Data Tools targets the active engine's voice
+    folder when it runs locally, otherwise your local save location.
+  - Samples come as 16-bit mono WAV plus a matching .txt transcript, so both
+    XTTS and F5 can use them for cloning without any conversion, and they are
+    named so that gender, race and adult/child filtering works out of the box.
+  - Custom voices set via a custom voices URL are still never overwritten.
+
+
+==============================================================================
+IMPROVEMENTS
+==============================================================================
+
+[Legal] All game-audio extraction removed
+  The voice starter-set extractor, the SCD/ADPCM audio decoders and the voice
+  actor split configuration are gone for good, together with their settings,
+  files and menu entries. Voice samples previously written to FF14-Voices/ stay
+  on your disk untouched — delete them yourself if you no longer want them.

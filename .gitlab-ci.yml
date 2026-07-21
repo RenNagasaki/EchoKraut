@@ -51,23 +51,39 @@ sonarqube:
 mirror-to-github:
   stage: mirror
   image: alpine/git:latest
+  # Snapshot mirror: GitHub only ever sees the CURRENT state of main as a single
+  # parentless commit — no development history. Every push replaces that commit.
+  #
+  # Scope, so nobody expects more than this delivers:
+  #   * Only `main` and tag pipelines mirror. Feature branches stay on GitLab.
+  #     Branches already present on GitHub from the old full mirror are left alone
+  #     (deleting them is a manual, deliberate act).
+  #   * The 145 pre-existing tags still point at the OLD full history, so that
+  #     history remains reachable on GitHub through them. This job makes future
+  #     pushes history-free; it does not retroactively unpublish anything.
   rules:
-    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG
+  variables:
+    # Submodule *contents* are irrelevant here — the snapshot commit reuses the
+    # checked-out tree, and submodules live in the index as gitlinks either way.
+    GIT_SUBMODULE_STRATEGY: none
   script:
-    - git clone --mirror "$CI_REPOSITORY_URL" repo.git
-    - cd repo.git
+    - git config --global user.email "ci@example.org"
+    - git config --global user.name "Echokraut CI"
+    # --orphan keeps the index, so committing right away reproduces the exact tree
+    # of this pipeline's commit with no parent. No `git add` (that would fight the
+    # empty, un-cloned submodule directories).
+    - git checkout --orphan snapshot
+    - git commit -q -m "Echokraut ${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}"
     # Target path is hardcoded — the GitHub repo lives under RenNagasaki, but ${GITHUB_USER}
     # is the CI auth identity and may differ. Using ${GITHUB_USER} on both sides routed the
     # push to the wrong repo and triggered 403s.
     - git remote add github "https://${GITHUB_USER}:${GITHUB_PAT}@github.com/RenNagasaki/Echokraut.git"
-    # Additive mirror — push branches and tags without deleting GitHub-only refs.
-    # `git push --mirror` would delete tags/branches present on GitHub but missing
-    # on GitLab; that wipes the tag a GitHub Release is anchored to, and the
-    # Release breaks. Tags created via the GitHub Release UI live ONLY on GitHub
-    # until something pushes them back to GitLab, so the destructive variant ate
-    # at least one release before this change. `--all --force` covers branches
-    # (force-update on rewrites is fine), `--tags` is intentionally non-force so
-    # an existing GitHub tag is never overwritten — if a tag's content drifts it
-    # has to be resolved manually rather than silently rewritten.
-    - git push github --all --force
-    - git push github --tags
+    # Force is inherent to the design: each snapshot is unrelated to the last.
+    - if [ -n "$CI_COMMIT_BRANCH" ]; then git push github snapshot:main --force; fi
+    # Tag pipelines: repoint the tag at the snapshot so a release never drags the
+    # full history back onto GitHub. Push stays NON-force, preserving the old rule
+    # that an existing GitHub tag (e.g. one cut via the Release UI) is never
+    # silently overwritten — a collision has to be resolved by hand.
+    - if [ -n "$CI_COMMIT_TAG" ]; then git tag -f "$CI_COMMIT_TAG" && git push github "refs/tags/$CI_COMMIT_TAG"; fi

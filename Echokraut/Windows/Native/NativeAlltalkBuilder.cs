@@ -64,7 +64,7 @@ public static class NativeAlltalkBuilder
 
         /// <summary>Updates button labels, dimming, and validation each frame.
         /// <paramref name="batchActive"/> locks every backend-affecting button while a
-        /// long-running operation (harvest / voice-sample extract / future import-export)
+        /// long-running operation (harvest / voice pack download / future import-export)
         /// is in flight — switching install mode mid-batch would race on the file paths
         /// the running op is using.</summary>
         public void Update(Configuration config, IAlltalkInstanceService alltalkInstance, bool batchActive = false)
@@ -99,7 +99,7 @@ public static class NativeAlltalkBuilder
             // running op" affordance. (The stop button on this row stops the AllTalk
             // instance, not the batch op, but it's still operationally fine to allow:
             // batches don't depend on AllTalk being up — harvest works on game data only,
-            // voice-sample extract reads SCDs from Lumina.)
+            // the voice pack download writes into the same voice folder.)
             Dim(StopButton, (alltalkInstance.InstanceRunning || alltalkInstance.InstanceStarting) && !alltalkInstance.InstanceStopping);
         }
     }

@@ -27,8 +27,8 @@ public interface IAlltalkInstanceService
     /// <summary>
     /// Coarse 0..1 estimate of install progress. Phase 1 (installer subprocess: SDK, AllTalk
     /// download, xtts model, atsetup) is opaque from the outside, so it sticks at ~0.5 the
-    /// whole time; phase 2 (voice-sample extract) reports real progress through
-    /// <see cref="IVoiceSampleExtractorService.ProgressChanged"/> and gets mapped to 0.5..0.95;
+    /// whole time; phase 2 (voice pack download) reports real progress through
+    /// <see cref="IVoicePackService.ProgressChanged"/> and gets mapped to 0.5..0.95;
     /// finalization bumps to 1.0.
     /// </summary>
     float CurrentInstallProgress { get; }

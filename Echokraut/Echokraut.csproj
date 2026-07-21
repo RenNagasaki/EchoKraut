@@ -2,7 +2,7 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
 
   <PropertyGroup>
-    <Version>0.19.2.1</Version>
+    <Version>0.19.3.0</Version>
     <Description>A TTS Dalamud Plugin that breaks the silence! For self hosted TTS Services.</Description>
     <PackageProjectUrl>https://github.com/RenNagasaki/Echokraut</PackageProjectUrl>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
@@ -77,8 +77,6 @@
     <EmbeddedResource Include="Resources\RemoteUrls.json" />
     <EmbeddedResource Include="Resources\NpcRaces.json" />
     <EmbeddedResource Include="Resources\QuestNpcAliases.json" />
-    <EmbeddedResource Include="Resources\VoiceExtractAliases.json" />
-    <EmbeddedResource Include="Resources\VoiceActorSplits.json" />
     <!--
       Offline fallbacks for the JSON data JsonDataService normally fetches from the
       master branch on GitHub. Embedding them keeps startup resilient when GitHub
@@ -108,6 +106,8 @@
     <EmbeddedResource Include="Resources\Changelogs\v0.19.1.1_DE.txt" />
     <EmbeddedResource Include="Resources\Changelogs\v0.19.2.0_EN.txt" />
     <EmbeddedResource Include="Resources\Changelogs\v0.19.2.0_DE.txt" />
+    <EmbeddedResource Include="Resources\Changelogs\v0.19.3.0_EN.txt" />
+    <EmbeddedResource Include="Resources\Changelogs\v0.19.3.0_DE.txt" />
   </ItemGroup>
 
   <ItemGroup>

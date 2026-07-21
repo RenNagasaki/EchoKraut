@@ -15,7 +15,7 @@ VERBESSERUNGEN
   Voice-Samples ein und klicke den Button unter Einstellungen -> Backend. Das
   Modell wird in den models-Ordner von EchokrauTTS installiert und automatisch
   fuer die aktive Engine (F5 oder XTTS) verwendet; die Samples werden zu deinen
-  Voice-Samples hinzugefuegt (dein extrahiertes Starter-Set bleibt erhalten). Die
+  Voice-Samples hinzugefuegt (deine vorhandenen Stimmen bleiben erhalten). Die
   lokale Instanz startet selbst neu, damit das neue Modell sofort greift.
   HINWEIS: Dafuer wird die aktualisierte EchokrauTTS-Engine benoetigt -- wenn du
   bereits eine lokale EchokrauTTS-Installation hast, installiere sie einmal neu
@@ -32,10 +32,10 @@ FEHLERBEHEBUNGEN
   war. Es beachtet die Einstellung jetzt wie AllTalk: Ist Streaming aus, wird auf
   den vollstaendigen Clip gewartet, bevor abgespielt wird.
 
-[Backend] Eigene Stimmen werden nicht mehr vom Voice-Starter-Set ueberschrieben
-  Wenn du mit gesetzter Custom-Voices-URL installierst, extrahiert die Installation
-  nicht mehr das FFXIV-Voice-Starter-Set ueber deine Stimmen (was sie vorher
-  ersetzt hat). Gilt fuer AllTalk und EchokrauTTS.
+[Backend] Eigene Stimmen werden nicht mehr vom Standard-Stimmenset ueberschrieben
+  Wenn du mit gesetzter Custom-Voices-URL installierst, schreibt die Installation
+  nicht mehr das Standard-Stimmenset ueber deine Stimmen (was sie vorher ersetzt
+  hat). Gilt fuer AllTalk und EchokrauTTS.
 
 [Wiedergabe] Knistern bei Streaming-Wiedergabe auf langsameren GPUs behoben
   Bei aktivem Streaming generiert EchokrauTTS (XTTS) das Audio waehrend der

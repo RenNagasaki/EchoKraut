@@ -618,7 +618,7 @@ public static class Loc
         // ── Game Data Tools window ────────────────────────────────────────
         ["Game Data Tools"] = new() { { DE, "Spieldaten-Werkzeuge" }, { FR, "Outils de données du jeu" }, { JP, "ゲームデータツール" } },
         ["Quest Dialog Harvest"] = new() { { DE, "Quest-Dialog-Sammlung" }, { FR, "Récolte de dialogues de quête" }, { JP, "クエスト会話の取得" } },
-        ["Voice Starter Set"] = new() { { DE, "Stimmen-Starterset" }, { FR, "Pack de démarrage vocal" }, { JP, "ボイス・スターターセット" } },
+        ["Voice Pack"] = new() { { DE, "Stimmenpaket" }, { FR, "Pack de voix" }, { JP, "ボイスパック" } },
         ["Import / Export"] = new() { { DE, "Import / Export" }, { FR, "Import / Export" }, { JP, "インポート / エクスポート" } },
         ["Quest Lua Debug"] = new() { { DE, "Quest-Lua-Debug" }, { FR, "Debug Lua quête" }, { JP, "クエスト Lua デバッグ" } },
         ["Export the disassembled Lua script and bytecode trace for a single quest. Used to investigate why a quest's NPC dialog isn't getting matched."]
@@ -631,29 +631,23 @@ public static class Loc
                 { DE, "Spieldaten nach NPC-Dialogtexten durchsuchen und verknüpfte Einträge in der Datenbank ablegen. Damit füllst oder aktualisierst du deinen Sprachclip-Katalog nach einem Spielpatch." },
                 { FR, "Analyse les données du jeu pour les dialogues NPC et enregistre les entrées liées en base. Utile pour peupler ou rafraîchir le catalogue de clips vocaux après un patch." },
                 { JP, "ゲームデータから NPC のセリフテキストを取得し、関連付けてデータベースに保存します。ゲームパッチ後にボイスクリップのカタログを更新するのに使います。" } },
-        ["Extract voice samples from the game's built-in voice acting and write them to FF14-Voices/ inside your local save location. AllTalk-compatible (22050 Hz). Always overwrites previous output."]
+        ["Download a curated set of freely-licensed reference voices (male, female and child) from the internet and install them into your TTS engine's voice folder. Every voice comes from a source whose license permits redistribution; the pack ships the license and attribution files alongside the samples."]
             = new() {
-                { DE, "Sprachaufnahmen aus den eingebauten Spieldaten extrahieren und nach FF14-Voices/ unter deinem lokalen Speicherort schreiben. AllTalk-kompatibel (22050 Hz). Überschreibt vorherige Ergebnisse." },
-                { FR, "Extrait les échantillons vocaux du doublage intégré du jeu et les écrit dans FF14-Voices/ de votre dossier local. Compatible AllTalk (22050 Hz). Écrase toujours les sorties précédentes." },
-                { JP, "ゲーム内蔵のボイス収録から音声サンプルを抽出し、ローカル保存先の FF14-Voices/ に書き出します。AllTalk 互換（22050 Hz）。実行ごとに既存の出力を上書きします。" } },
+                { DE, "Lädt ein kuratiertes Set frei lizenzierter Referenzstimmen (männlich, weiblich und Kinder) aus dem Internet und installiert sie in den Stimmenordner deiner TTS-Engine. Jede Stimme stammt aus einer Quelle, deren Lizenz die Weitergabe erlaubt; Lizenz- und Attributionsdateien liegen dem Paket bei." },
+                { FR, "Télécharge un ensemble sélectionné de voix de référence libres de droits (hommes, femmes et enfants) et les installe dans le dossier de voix de votre moteur TTS. Chaque voix provient d'une source dont la licence autorise la redistribution ; les fichiers de licence et d'attribution sont fournis avec le pack." },
+                { JP, "自由に利用できるライセンスの参照ボイス（男性・女性・子ども）をインターネットから取得し、TTS エンジンのボイスフォルダーへインストールします。すべてのボイスは再配布を許可するライセンスのソースから取得され、ライセンスと帰属表示のファイルが同梱されます。" } },
         ["Coming soon: backup / restore of database + configuration, and import/export of community voice sets."]
             = new() {
                 { DE, "Bald verfügbar: Sicherung / Wiederherstellung von Datenbank + Konfiguration sowie Im-/Export von Community-Stimmensets." },
                 { FR, "Bientôt : sauvegarde / restauration de la base et de la configuration, et import/export de packs vocaux communautaires." },
                 { JP, "近日公開：データベース＋設定のバックアップ／復元、およびコミュニティ・ボイスセットのインポート／エクスポート。" } },
-        ["Samples per NPC (1-5):"] = new() { { DE, "Samples pro NPC (1-5):" }, { FR, "Échantillons par NPC (1-5) :" }, { JP, "NPC ごとのサンプル数 (1-5):" } },
-        ["Samples per NPC: {0} (1-5)"] = new() { { DE, "Samples pro NPC: {0} (1-5)" }, { FR, "Échantillons par NPC : {0} (1-5)" }, { JP, "NPC ごとのサンプル数: {0} (1-5)" } },
-        ["Build Starter Set"] = new() { { DE, "Starterset erstellen" }, { FR, "Créer le pack de démarrage" }, { JP, "スターターセットを作成" } },
+        ["Download Voice Pack"] = new() { { DE, "Stimmenpaket herunterladen" }, { FR, "Télécharger le pack de voix" }, { JP, "ボイスパックをダウンロード" } },
         ["Stop"] = new() { { DE, "Stopp" }, { FR, "Arrêter" }, { JP, "停止" } },
         ["Starting..."] = new() { { DE, "Wird gestartet…" }, { FR, "Démarrage…" }, { JP, "開始中…" } },
         ["Failed — see logs"] = new() { { DE, "Fehlgeschlagen — siehe Logs" }, { FR, "Échec — voir les journaux" }, { JP, "失敗 — ログを参照" } },
         ["Cancelled"] = new() { { DE, "Abgebrochen" }, { FR, "Annulé" }, { JP, "キャンセル済み" } },
         ["Done"] = new() { { DE, "Fertig" }, { FR, "Terminé" }, { JP, "完了" } },
         ["Idle"] = new() { { DE, "Bereit" }, { FR, "Inactif" }, { JP, "待機中" } },
-        ["Building NPC name index"] = new() { { DE, "NPC-Namensindex wird erstellt" }, { FR, "Construction de l'index des noms PNJ" }, { JP, "NPC名インデックスを構築中" } },
-        ["Scanning voice text sheets"] = new() { { DE, "Voice-Text-Tabellen werden durchsucht" }, { FR, "Analyse des feuilles de texte vocal" }, { JP, "ボイステキストシートを走査中" } },
-        ["Scanning voice text {0} keys"] = new() { { DE, "Voice-Text wird durchsucht ({0} Einträge)" }, { FR, "Analyse du texte vocal ({0} clés)" }, { JP, "ボイステキストを走査中 ({0} 件)" } },
-        ["Extracting samples for NPC {0}"] = new() { { DE, "Samples für NPC {0} werden extrahiert" }, { FR, "Extraction des échantillons pour le PNJ {0}" }, { JP, "NPC {0} のサンプルを抽出中" } },
         ["Done — {0} files written"] = new() { { DE, "Fertig — {0} Dateien geschrieben" }, { FR, "Terminé — {0} fichiers écrits" }, { JP, "完了 — {0} ファイル書き込み済み" } },
         ["Open Voice Clip Manager"] = new() { { DE, "Voice-Clip-Manager öffnen" }, { FR, "Ouvrir le Gestionnaire de clips vocaux" }, { JP, "ボイスクリップマネージャーを開く" } },
 
