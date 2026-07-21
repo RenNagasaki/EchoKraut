@@ -312,7 +312,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
             _settingsButton.ShowTooltip, _settingsButton.HideTooltip);
         AddNode(_settingsButton);
 
-        // Game Data Tools button — opens the bulk-data window (harvest + voice starter set).
+        // Game Data Tools button — opens the bulk-data window (harvest + voice pack).
         // Same DynamicIconButtonNode pattern as the settings button; sits one slot to its right.
         // Icon UV (168, 84) on Character.tex matches CircleButtonIcon.GearCogWithChatBubble — a gear
         // wedded to a speech bubble, fitting for "data + dialog tooling".

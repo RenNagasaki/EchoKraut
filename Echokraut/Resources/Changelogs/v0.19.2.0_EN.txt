@@ -14,7 +14,7 @@ IMPROVEMENTS
   trained model and/or a zip of voice samples, then click the button in
   Settings -> Backend. The model is installed into EchokrauTTS's models folder
   and used automatically for the active engine (F5 or XTTS); the samples are
-  merged into your voice samples (your extracted starter set is kept). The local
+  merged into your voice samples (your existing voices are kept). The local
   instance restarts on its own so the new model takes effect right away.
   NOTE: this requires the updated EchokrauTTS engine — if you already have a local
   EchokrauTTS install, reinstall it once (Settings -> Backend -> Reinstall) before
@@ -31,10 +31,10 @@ BUG FIXES
   the setting like AllTalk: with streaming off, it waits for the whole clip
   before playing.
 
-[Backend] Custom voices are no longer overwritten by the voice starter set
-  When you install with a custom voices URL set, the install no longer extracts
-  the FFXIV voice starter set on top of your voices (which previously replaced
-  them). This applies to both AllTalk and EchokrauTTS.
+[Backend] Custom voices are no longer overwritten by the default voice set
+  When you install with a custom voices URL set, the install no longer writes the
+  default voice set on top of your voices (which previously replaced them). This
+  applies to both AllTalk and EchokrauTTS.
 
 [Playback] Fixed crackling during streaming playback on slower GPUs
   With streaming on, EchokrauTTS (XTTS) generates audio as it plays, and on a

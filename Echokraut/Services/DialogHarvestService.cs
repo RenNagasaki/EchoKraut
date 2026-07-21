@@ -2683,7 +2683,7 @@ public class DialogHarvestService : IDialogHarvestService
     /// <b>Filter — only unvoiced lines are kept.</b> If <see cref="VoiceScdPaths.Exists"/>
     /// reports an SCD audio file for the harvest language, the line is skipped — FFXIV
     /// already plays its own voice acting and Echokraut should not compete with TTS for
-    /// content that's already voiced. The starter-set extractor consumes those voiced lines
+    /// content that's already voiced. The harvest only wants the SILENT residue, so those lines
     /// for AllTalk training; the harvest captures only the silent residue.
     /// </para>
     /// <para>

@@ -2,7 +2,6 @@ using Echotools.Logging.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Helper.Functional;
-using Echokraut.Helper.Functional.Scd;
 using Echotools.Logging.Enums;
 using System;
 using System.Diagnostics;
@@ -32,7 +31,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private readonly Configuration _config;
     private readonly IRemoteUrlService _remoteUrls;
     private readonly IClientState _clientState;
-    private readonly IVoiceSampleExtractorService _voiceExtract;
+    private readonly IVoicePackService _voicePack;
 
     public event Action? OnInstanceReady;
 
@@ -50,13 +49,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private volatile bool _instanceProcessIsRunning;
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
-        IClientState clientState, IVoiceSampleExtractorService voiceExtract)
+        IClientState clientState, IVoicePackService voicePack)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
         _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
-        _voiceExtract = voiceExtract ?? throw new ArgumentNullException(nameof(voiceExtract));
+        _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
         IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
     }
 
@@ -209,47 +208,46 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     };
 
     /// <summary>
-    /// Seed the EchokrauTTS voice starter set on a fresh local install — the same on-the-fly extract
-    /// from the user's own FFXIV audio that <see cref="AlltalkInstanceService"/> does, but targeting
-    /// EchokrauTTS's samples folder (<c>echokrautts/samples/</c>) instead of AllTalk's voices folder.
-    /// Non-fatal: the install still completes if it fails; the user can rebuild from the Game Data
-    /// Tools window. Extractor progress (0..1) maps onto the install bar's 0.50..0.95 band.
+    /// Seed the EchokrauTTS voices on a fresh local install — the same curated, freely-licensed
+    /// voice pack <see cref="AlltalkInstanceService"/> downloads, but targeting EchokrauTTS's
+    /// samples folder (<c>echokrautts/samples/</c>) instead of AllTalk's voices folder.
+    /// Non-fatal: the install still completes if it fails; the user can re-run the download from
+    /// the Game Data Tools window. Pack progress (0..1) maps onto the install bar's 0.50..0.95 band.
     /// </summary>
-    private void ExtractStarterSet(EKEventId eventId)
+    private void DownloadVoicePack(EKEventId eventId)
     {
         var ekRoot = TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot);
         var samplesDir = TtsPaths.EchokrauTtsSamples(_config.TtsInstallRoot);
-        _log.Info(nameof(ExtractStarterSet), $"Building voice starter set into {samplesDir}...", eventId);
-        CurrentInstallStatus = "Building voice samples...";
+        _log.Info(nameof(DownloadVoicePack), $"Downloading voice pack into {samplesDir}...", eventId);
+        CurrentInstallStatus = "Downloading voices...";
         CurrentInstallProgress = 0.50f;
 
-        Action<string, int, int> onExtractProgress = (label, current, total) =>
+        Action<string, int, int> onPackProgress = (label, current, total) =>
         {
             var ratio = total > 0 ? Math.Clamp((float)current / total, 0f, 1f) : 0f;
             CurrentInstallProgress = 0.50f + ratio * 0.45f;
             if (!string.IsNullOrEmpty(label))
-                CurrentInstallStatus = $"Voice samples — {label} ({current}/{total})";
+                CurrentInstallStatus = $"Voices — {label} ({current}/{total})";
         };
         try
         {
-            _voiceExtract.ProgressChanged += onExtractProgress;
-            using var extractCts = new CancellationTokenSource();
-            _voiceExtract.RunAsync(_clientState.ClientLanguage,
-                samplesPerNpc: VoiceSampleExtractorService.StarterSetSamplesPerNpc, extractCts.Token,
+            _voicePack.ProgressChanged += onPackProgress;
+            using var packCts = new CancellationTokenSource();
+            _voicePack.DownloadAsync(packCts.Token,
                 outputRootOverride: ekRoot, outputSubfolder: TtsPaths.EchokrauTtsSamplesFolder)
                 .GetAwaiter().GetResult();
-            _log.Info(nameof(ExtractStarterSet), "Voice starter set ready.", eventId);
+            _log.Info(nameof(DownloadVoicePack), "Voice pack ready.", eventId);
         }
         catch (Exception ex)
         {
-            // Non-fatal: install still completes. User can re-run extract from Game Data Tools.
-            _log.Warning(nameof(ExtractStarterSet),
-                $"Voice starter-set extraction failed during install: {ex.Message}. " +
+            // Non-fatal: install still completes. User can re-run the download from Game Data Tools.
+            _log.Warning(nameof(DownloadVoicePack),
+                $"Voice pack download failed during install: {ex.Message}. " +
                 $"Run it manually from Game Data Tools later.", eventId);
         }
         finally
         {
-            _voiceExtract.ProgressChanged -= onExtractProgress;
+            _voicePack.ProgressChanged -= onPackProgress;
         }
     }
 
@@ -398,15 +396,15 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             if (download)
             {
-                // Fresh install: seed the voice starter set into echokrautts/samples (mirror of
-                // AllTalk's install-time extract) before marking complete — UNLESS the user supplied
-                // their own custom voices, in which case they don't want the FFXIV starter set (they
+                // Fresh install: seed the curated voice pack into echokrautts/samples (mirror of
+                // AllTalk's install-time download) before marking complete — UNLESS the user supplied
+                // their own custom voices, in which case they don't want the default pack (they
                 // install their voices via "Install only custom data").
                 if (string.IsNullOrWhiteSpace(_config.EchokrauTts.CustomVoicesUrl))
-                    ExtractStarterSet(eventId);
+                    DownloadVoicePack(eventId);
                 else
                     _log.Info(nameof(RunInstance),
-                        "Custom voices provided — skipping FFXIV voice starter-set extraction.", eventId);
+                        "Custom voices provided — skipping voice pack download.", eventId);
                 MarkInstalled();
             }
 

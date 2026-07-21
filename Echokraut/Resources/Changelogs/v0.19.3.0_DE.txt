@@ -1,0 +1,42 @@
+================================================================================
+ECHOKRAUT CHANGELOG
+v0.19.3.0
+================================================================================
+
+
+==============================================================================
+GROSSE NEUERUNGEN
+==============================================================================
+
+[NEU] Stimmenpaket-Download ersetzt die Extraktion aus dem Spiel
+  Echokraut liest, dekodiert und kopiert keinerlei Audio mehr aus deiner
+  FFXIV-Installation. Stattdessen gibt es in den Spieldaten-Tools jetzt den
+  Bereich "Stimmenpaket": Er laedt ein kuratiertes Set frei lizenzierter
+  Referenzstimmen (maennlich, weiblich und Kinder) und installiert sie direkt in
+  den Stimmenordner deiner TTS-Engine. Jede Stimme stammt aus einer Quelle,
+  deren Lizenz die Weitergabe erlaubt; Lizenz- und Attributionsdateien liegen
+  dem Paket bei.
+
+  - Frische lokale AllTalk- und EchokrauTTS-Installationen beziehen ihre Stimmen
+    automatisch aus dem Paket, mit Fortschrittsanzeige im Einrichtungsassistenten.
+  - Ein manueller Download aus den Spieldaten-Tools landet im Stimmenordner der
+    aktiven Engine, sofern sie lokal laeuft -- sonst in deinem lokalen
+    Speicherort.
+  - Die Samples kommen als 16-Bit-Mono-WAV samt passender .txt-Transkription,
+    sodass XTTS und F5 sie ohne Umwandlung zum Klonen nutzen koennen -- und sie
+    sind so benannt, dass Geschlechts-, Rassen- und Erwachsen/Kind-Filter direkt
+    greifen.
+  - Eigene Stimmen ueber eine Custom-Voices-URL werden weiterhin nie
+    ueberschrieben.
+
+
+==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[Rechtliches] Saemtliche Extraktion von Spiel-Audio entfernt
+  Der Voice-Starter-Set-Extractor, die SCD-/ADPCM-Audiodekoder und die
+  Synchronsprecher-Split-Konfiguration sind endgueltig entfallen -- samt ihrer
+  Einstellungen, Dateien und Menueeintraege. Bereits nach FF14-Voices/
+  geschriebene Sprachproben bleiben unangetastet auf deiner Festplatte; loesche
+  sie selbst, wenn du sie nicht mehr moechtest.

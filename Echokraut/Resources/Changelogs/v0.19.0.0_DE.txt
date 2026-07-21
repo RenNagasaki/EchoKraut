@@ -62,9 +62,6 @@ NEUE HAUPTFEATURES
     etc.) oder erntet alles.
   - Mehrsprachig: erntet pro Client-Sprache (Englisch, Deutsch,
     Französisch, Japanisch).
-  - Voice-Sample-Extractor: baut ein NPC-spezifisches Stimm-Starterset
-    aus FFXIVs eigenen SCD-Stimm-Dateien, fertig zur Einspeisung in
-    AllTalk fürs Voice-Cloning.
 
 [NEU] Auto-generierte teilbare Alias-Varianten
   Für Dialogzeilen mit Spielername-Platzhaltern (z.B. "Hallo,

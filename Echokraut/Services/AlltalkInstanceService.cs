@@ -27,7 +27,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
     private readonly IGoogleDriveSyncService _googleDrive;
     private readonly IRemoteUrlService _remoteUrls;
     private readonly IClientState _clientState;
-    private readonly IVoiceSampleExtractorService _voiceExtract;
+    private readonly IVoicePackService _voicePack;
 
     public event Action? OnInstanceReady;
 
@@ -48,14 +48,14 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
     private volatile bool _instanceProcessIsRunning;
 
     public AlltalkInstanceService(ILogService log, Configuration config, IGoogleDriveSyncService googleDrive,
-        IRemoteUrlService remoteUrls, IClientState clientState, IVoiceSampleExtractorService voiceExtract)
+        IRemoteUrlService remoteUrls, IClientState clientState, IVoicePackService voicePack)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _googleDrive = googleDrive ?? throw new ArgumentNullException(nameof(googleDrive));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
         _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
-        _voiceExtract = voiceExtract ?? throw new ArgumentNullException(nameof(voiceExtract));
+        _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
 
         IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
         IsCudaInstalled = IsCudaInstalledCheck(new EKEventId(0, TextSource.Backend));
@@ -117,65 +117,56 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
                 CurrentInstallProgress = 0.10f;
                 _installProcess.WaitForExit();
 
-                // Replace the legacy voices.zip / voices2.zip download with an on-the-fly
-                // extract from the user's own FFXIV install. Output target is AllTalk's
-                // canonical voices folder (alltalk_tts/voices/), which the extractor wipes
-                // before writing so leftover files from a previous extract don't haunt the
-                // voice list. StarterSetSamplesPerNpc samples per voice (decode + resample of
-                // ~hundreds of NPCs once); user can rebuild with a different count later via the
-                // Game Data Tools window.
+                // Seed the install with the curated, freely-licensed voice pack. Output target is
+                // AllTalk's canonical voices folder (alltalk_tts/voices/), which the pack service
+                // wipes before unpacking so leftovers from a previous run don't haunt the voice list.
                 // When the user supplied their own custom voices, the installer already extracted
-                // them into alltalk_tts/voices/ during the install step. Building the FFXIV starter
-                // set here would WIPE that folder (the extractor clears voices/ before writing) and
-                // replace the custom voices — so skip it. With no custom voices, build as usual.
+                // them into alltalk_tts/voices/ during the install step. Unpacking the pack here
+                // would WIPE that folder and replace the custom voices — so skip it.
                 if (string.IsNullOrWhiteSpace(_config.Alltalk.CustomVoicesUrl))
                 {
                     var alltalkFolder = TtsPaths.AllTalkRoot(_config.TtsInstallRoot);
                     var voicesDir = Path.Join(alltalkFolder, "voices");
-                    _log.Info(nameof(Install),
-                        $"Building voice starter set into {voicesDir} (this replaces the old voices.zip download)...",
-                        eventId);
-                    CurrentInstallStatus = "Building voice samples...";
+                    _log.Info(nameof(Install), $"Downloading voice pack into {voicesDir}...", eventId);
+                    CurrentInstallStatus = "Downloading voices...";
                     CurrentInstallProgress = 0.50f;
-                    // Subscribe to extractor progress for the duration of this run so the
-                    // First-Time window's progress bar shows real "X/Y NPCs" granularity instead
-                    // of the indeterminate sticky-50% during the opaque installer phase. Mapping:
-                    // 0..1 from the extractor → 0.50..0.95 in our overall install bar.
-                    Action<string, int, int> onExtractProgress = (label, current, total) =>
+                    // Subscribe to pack progress for the duration of this run so the First-Time
+                    // window's progress bar shows real granularity instead of the indeterminate
+                    // sticky-50% during the opaque installer phase. Mapping: 0..1 → 0.50..0.95.
+                    Action<string, int, int> onPackProgress = (label, current, total) =>
                     {
                         var ratio = total > 0 ? Math.Clamp((float)current / total, 0f, 1f) : 0f;
                         CurrentInstallProgress = 0.50f + ratio * 0.45f;
                         if (!string.IsNullOrEmpty(label))
-                            CurrentInstallStatus = $"Voice samples — {label} ({current}/{total})";
+                            CurrentInstallStatus = $"Voices — {label} ({current}/{total})";
                     };
                     try
                     {
-                        _voiceExtract.ProgressChanged += onExtractProgress;
-                        using var extractCts = new CancellationTokenSource();
-                        _voiceExtract.RunAsync(_clientState.ClientLanguage,
-                            samplesPerNpc: VoiceSampleExtractorService.StarterSetSamplesPerNpc, extractCts.Token,
+                        _voicePack.ProgressChanged += onPackProgress;
+                        using var packCts = new CancellationTokenSource();
+                        _voicePack.DownloadAsync(packCts.Token,
                             outputRootOverride: alltalkFolder, outputSubfolder: "voices")
                             .GetAwaiter().GetResult();
-                        _log.Info(nameof(Install), "Voice starter set ready.", eventId);
+                        _log.Info(nameof(Install), "Voice pack ready.", eventId);
                     }
                     catch (Exception ex)
                     {
-                        // Non-fatal: install still completes. User can re-run extract from the
-                        // Game Data Tools window if voice samples are missing.
+                        // Non-fatal: install still completes. User can re-run the download from
+                        // the Game Data Tools window if voices are missing.
                         _log.Warning(nameof(Install),
-                            $"Voice starter-set extraction failed during install: {ex.Message}. " +
+                            $"Voice pack download failed during install: {ex.Message}. " +
                             $"Run it manually from Game Data Tools later.",
                             eventId);
                     }
                     finally
                     {
-                        _voiceExtract.ProgressChanged -= onExtractProgress;
+                        _voicePack.ProgressChanged -= onPackProgress;
                     }
                 }
                 else
                 {
                     _log.Info(nameof(Install),
-                        "Custom voices provided — skipping FFXIV voice starter-set extraction.", eventId);
+                        "Custom voices provided — skipping voice pack download.", eventId);
                 }
 
                 CurrentInstallStatus = "Finalizing...";

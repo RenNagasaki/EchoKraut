@@ -88,17 +88,14 @@ public static class ServiceBuilder
             c.GetService<INpcDataService>(),
             c.GetService<IRemoteUrlService>()));
 
-        container.RegisterFactory<IVoiceSampleExtractorService>(c => new VoiceSampleExtractorService(
-            dataManager,
-            clientState,
+        container.RegisterFactory<IVoicePackService>(c => new VoicePackService(
             c.GetService<ILogService>(),
-            c.GetService<IJsonDataService>(),
             configuration,
             c.GetService<IRemoteUrlService>()));
 
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),
-            c.GetService<IVoiceSampleExtractorService>()));
+            c.GetService<IVoicePackService>()));
 
         container.RegisterFactory<INpcAttributionRepairService>(c => new NpcAttributionRepairService(
             c.GetService<IDatabaseService>(),
@@ -135,14 +132,14 @@ public static class ServiceBuilder
             c.GetService<IGoogleDriveSyncService>(),
             c.GetService<IRemoteUrlService>(),
             clientState,
-            c.GetService<IVoiceSampleExtractorService>()));
+            c.GetService<IVoicePackService>()));
 
         container.RegisterFactory<IEchokrauTtsInstanceService>(c => new EchokrauTtsInstanceService(
             c.GetService<ILogService>(),
             configuration,
             c.GetService<IRemoteUrlService>(),
             clientState,
-            c.GetService<IVoiceSampleExtractorService>()));
+            c.GetService<IVoicePackService>()));
 
         container.RegisterFactory<IBackendService>(c => new BackendService(
             c.GetService<IVoiceMessageQueue>(),

@@ -308,10 +308,9 @@ public class Program
                 }
 
                 // Voice samples used to be downloaded via voices.zip + voices2.zip and
-                // extracted into alltalkFolder here. As of the Voice Sample Extractor
-                // integration in the First-Time install flow, the plugin builds those
-                // samples from the user's own FFXIV game files via Lumina (no separate
-                // download). voicesUrl / voices2Url remain in the install args for
+                // unpacked into alltalkFolder here. The plugin now installs voices itself
+                // via IVoicePackService (curated, freely-licensed pack) right after this
+                // installer finishes. voicesUrl / voices2Url remain in the install args for
                 // back-compat but are no longer consumed by the installer.
 
                 var silentArgs = cpuMode ? "-silent cpu" : "-silent";

@@ -43,7 +43,7 @@ namespace Echokraut.DataClasses
 
         /// <summary>
         /// URL (direct or Google Drive) to a zip of custom voice samples, merged additively into
-        /// <c>echokrautts/samples</c> (the extracted starter set is preserved). Mirrors
+        /// <c>echokrautts/samples</c> (existing voices are preserved). Mirrors
         /// <see cref="AlltalkData.CustomVoicesUrl"/>.
         /// </summary>
         public string CustomVoicesUrl { get; set; } = "";

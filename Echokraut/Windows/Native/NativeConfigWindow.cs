@@ -666,7 +666,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var isRemote  = instanceType == AlltalkInstanceType.Remote;
         var isNone    = instanceType == AlltalkInstanceType.None;
         var installing = isEk ? _echokrauTtsInstance.Installing : _alltalkInstance.Installing;
-        // Batch lock — harvest / voice-sample extract / (future) import / export. While any
+        // Batch lock — harvest / voice pack download / (future) import / export. While any
         // such operation is in flight, every backend-affecting widget (mode switcher, install
         // controls, backend dropdown, reload buttons, etc.) is dimmed so the run isn't
         // disturbed mid-flight. Use-XYZ playback toggles stay interactive (per user spec).
@@ -737,8 +737,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         Dim(_atStreamingCheck,    liveGen && !batchActive);
         Dim(_atReloadVoicesButton, liveGen && !batchActive);
         // None-mode panel: lock the path / GD widgets too — the user could change the
-        // audio source mid-batch, but VoiceSampleExtractor writes to the same FF14-Voices
-        // root and we don't want it pointed at a moving target.
+        // audio source mid-batch, but the voice pack download writes under the same local
+        // save root and we don't want it pointed at a moving target.
         Dim(_noneAudioPathInput, !batchActive);
         Dim(_noneGdDownloadCheck,!batchActive);
         // _noneGdLinkInput already dims via GoogleDriveDownload below; combine.

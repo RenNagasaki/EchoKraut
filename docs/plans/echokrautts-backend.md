@@ -249,8 +249,8 @@ Used to: (a) show install state per engine in UI, (b) gate the voice-copy source
 - Triggered from both UIs when `BackendSelection` actually changes (old != new), BEFORE
   `RefreshBackend`. Runs off the framework thread (file I/O) with a terminal-status note.
 - **Caveat to document**: AllTalk→EchokrauTTS copies `.wav` without reference transcripts; F5-TTS
-  then relies on ASR/`ref_text` fallback (lower quality). Emitting `.txt` sidecars from the Voice
-  Sample Extractor is a follow-up.
+  then relies on ASR/`ref_text` fallback (lower quality). The downloaded voice pack ships a `.txt`
+  transcript next to every sample, so packs installed from it are unaffected.
 
 ### BackendService routing
 `RefreshBackend()` switches on `BackendSelection`:

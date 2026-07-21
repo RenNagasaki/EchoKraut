@@ -54,8 +54,8 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] Backend-Status-Anzeige (z. B. im Voice-Clip-Manager) spiegelt echte Erreichbarkeit (online/offline/„Audio Files Only")
 
 ## 4. Install-Flows (Local — nur wenn Install-Pfad im Release berührt)
-- [ ] AllTalk-Local-Install läuft durch → `alltalk_tts/voices/` mit Starter-Set gefüllt
-- [ ] EchokrauTTS-Local-Install: Wrapper-Download+Extract → Bootstrap install+serve → Ready; **Konsole lesbar** (kein Mojibake, Fortschritt nicht rot); `echokrautts/samples/` gefüllt (**5 Samples/Stimme + `.txt`-Transkripte**)
+- [ ] AllTalk-Local-Install läuft durch → `alltalk_tts/voices/` mit dem Stimmenpaket gefüllt
+- [ ] EchokrauTTS-Local-Install: Wrapper-Download+Entpacken → Bootstrap install+serve → Ready; **Konsole lesbar** (kein Mojibake, Fortschritt nicht rot); `echokrautts/samples/` gefüllt (Stimmenpaket inkl. `.txt`-Transkripte)
 - [ ] Engine-Wechsel (AllTalk↔EK / XTTS↔F5) kopiert Voices bzw. startet korrekt neu
 
 ## 5. Kern-Sprachausgabe
@@ -80,7 +80,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## 8. Game Data Tools
 - [ ] Dialog-Harvest läuft
-- [ ] Voice-Starter-Set-Extraktion (Progress-Bar, 5 Samples/Stimme, `.txt` neben jeder `.wav`)
+- [ ] Stimmenpaket-Download (Progress-Bar, `.txt` neben jeder `.wav`, `LICENSE.txt`/`ATTRIBUTION.csv` vorhanden)
 
 ## 9. UI-Politur / Regression
 - [ ] Alle Dropdowns öffnen/auswählen ohne Crash (Post-KTK)
