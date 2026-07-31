@@ -52,11 +52,14 @@ FEHLERBEHEBUNGEN
   bis die Zeile am Stueck durchlaeuft, statt den Satz zu zerhacken. Schnelle
   Systeme merken davon nichts -- kurze Zeilen starten weiterhin sofort.
 
-[FIX] Dialogzeilen spielen nicht mehr nach dem Schliessen des Dialogfensters
+[FIX] Uebersprungene Dialogzeilen melden sich nicht mehr nachtraeglich
   Wer schnell durch ein Gespraech klickte, liess Zeilen zurueck, die noch
-  generiert wurden; die liefen dann los, als das Fenster laengst zu war.
-  Abgebrochene Zeilen werden jetzt endgueltig verworfen, und das Schliessen des
-  Dialogfensters wird auch dann erkannt, wenn das Spiel es komplett abbaut.
+  generiert wurden; die liefen dann los, sobald sie zufaellig fertig waren --
+  mitten in der naechsten Zeile oder lange nach dem Schliessen des Fensters.
+  Das Ueberspringen bricht die Zeile jetzt endgueltig ab und weist die
+  TTS-Engine an, die Arbeit daran einzustellen, damit die Zeile, bei der du
+  gerade bist, die GPU bekommt. Auch ein komplett abgebautes Dialogfenster
+  wird jetzt als geschlossen erkannt.
 
 [FIX] Stimmenauswahl in der Dialog-Leiste funktioniert auch ohne Stimme
   Ein NPC ohne nutzbare Stimme (oder ein stummgeschalteter) wurde nie als

@@ -72,7 +72,29 @@ public interface IVoiceMessageQueue : IDisposable
     /// Cancel all messages
     /// </summary>
     void CancelAll();
-    
+
+    /// <summary>
+    /// Raised whenever messages of a source were cancelled (advance, dialog close, /ek cancel).
+    /// Lets the backend abort the generation request that is actually in flight — cancelling the
+    /// queue entry alone still leaves the engine busy producing audio nobody will hear.
+    /// </summary>
+    event Action<TextSource>? SourceCancelled;
+
+    /// <summary>
+    /// Current cancellation epoch for a source. Every cancellation bumps it. A message stamped
+    /// with an older epoch belongs to a line the player has already moved past.
+    /// </summary>
+    long GetEpoch(TextSource source);
+
+    /// <summary>
+    /// True if this message was created before the last cancellation of its source, i.e. it is a
+    /// leftover from a line the player skipped. Closes the race where the producer is still
+    /// running (ProcessSpeechAsync is async) while the cancellation happens, so the message is
+    /// enqueued *after* the flush and would otherwise survive it.
+    /// </summary>
+    bool IsObsolete(VoiceMessage message);
+
+
     /// <summary>
     /// Get an entry by its ID
     /// </summary>

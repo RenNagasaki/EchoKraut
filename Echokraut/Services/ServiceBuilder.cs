@@ -219,7 +219,8 @@ public static class ServiceBuilder
             c.GetService<IGameObjectService>(),
             c.GetService<IDatabaseService>(),
             c.GetService<ILodestoneService>(),
-            c.GetService<IAudioFileService>()));
+            c.GetService<IAudioFileService>(),
+            c.GetService<Queue.IVoiceMessageQueue>()));
 
         container.RegisterFactory<IAddonCancelService>(c => new AddonCancelService(
             c.GetService<IAudioPlaybackService>(),

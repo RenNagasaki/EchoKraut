@@ -247,6 +247,16 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
             return;
         }
 
+        // Last line of defence: the source was cancelled after this message was built (the player
+        // skipped past it), so it must not be heard even though it reached the play queue.
+        if (_queue.IsObsolete(message))
+        {
+            _log.Info(nameof(PlayAudioAsync), "Skipping queued audio — line was skipped", eventId);
+            _queue.MarkAsCancelled(entry.Id);
+            message.Stream?.Dispose();
+            return;
+        }
+
         try
         {
             _log.Info(nameof(PlayAudioAsync), "Playing next queue item", eventId);

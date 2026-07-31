@@ -22,13 +22,18 @@ public class AddonCancelService : IAddonCancelService
 
     public void Cancel(VoiceMessage? message, bool dialogClosed = false)
     {
-        _log.Info(nameof(Cancel), dialogClosed ? "Cancelling (dialog closed)" : "Cancelling (manual)", message?.EventId ?? new EKEventId(0, TextSource.None));
+        var eventId = message?.EventId ?? new EKEventId(0, TextSource.None);
+        _log.Info(nameof(Cancel), dialogClosed ? "Cancelling (dialog closed)" : "Cancelling (text advanced)", eventId);
 
-        if (dialogClosed)
-        {
-            _audioPlayback.ClearQueue(TextSource.AddonTalk);
-            _log.Debug(nameof(Cancel), "Cleared AddonTalk queue", message?.EventId ?? new EKEventId(0, TextSource.None));
-        }
+        // Flush the queue on EVERY cancellation, not just when the dialog closes. Advancing past
+        // a line makes its audio obsolete too — previously only the audible stream was stopped,
+        // so a line still being generated finished later and played out of nowhere (skip 2 and 3
+        // quickly, and 2 speaks up whenever the backend happens to be done with it).
+        // ClearQueue also bumps the source's cancellation epoch, which covers the message that is
+        // still being built right now and would otherwise enqueue after this flush.
+        var source = dialogClosed ? TextSource.AddonTalk : message?.Source ?? TextSource.AddonTalk;
+        _audioPlayback.ClearQueue(source);
+        _log.Debug(nameof(Cancel), $"Cleared {source} queue", eventId);
 
         if (message != null)
         {

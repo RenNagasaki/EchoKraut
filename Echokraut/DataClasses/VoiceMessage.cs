@@ -35,6 +35,14 @@ namespace Echokraut.DataClasses
 
         public EKEventId EventId { get; set; } = null!;
 
+        /// <summary>
+        /// Cancellation epoch of <see cref="Source"/> at the moment this message started being
+        /// built (see <c>IVoiceMessageQueue.GetEpoch</c>). If the source is cancelled afterwards
+        /// — the player skipped past this line — the epoch moves on and the message is dropped by
+        /// the generation and playback loops even if it only reached the queue after the flush.
+        /// </summary>
+        public long CancelEpoch { get; set; }
+
         public Stream Stream { get; set; } = null!;
         public Guid StreamId { get; set; }
 

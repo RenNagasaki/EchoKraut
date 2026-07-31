@@ -36,6 +36,10 @@ public class BackendService : IBackendService, IDisposable
     private ITTSBackend? _backend;
     private readonly Random _random;
 
+    // The entry whose backend request is in flight right now. Generation is serialised, so this
+    // is at most one — it lets OnSourceCancelled abort the request that is actually running.
+    private volatile VoiceMessageEntry? _generatingEntry;
+
     public event Action? VoicesMapped;
     public event Action? CharacterMapped;
 
@@ -66,6 +70,7 @@ public class BackendService : IBackendService, IDisposable
         _alltalkInstance.OnInstanceReady += RefreshBackend;
         _echokrauTtsInstance.OnInstanceReady += RefreshBackend;
         _db.DatabaseWiped += RefreshBackend;
+        _queue.SourceCancelled += OnSourceCancelled;
         Task.Run(RefreshBackend);
     }
 
@@ -537,6 +542,27 @@ public class BackendService : IBackendService, IDisposable
         return defaultVoice;
     }
 
+    /// <summary>
+    /// A source was cancelled (text advanced, dialog closed, /ek cancel). If its line is the one
+    /// currently being synthesised, tell the engine to stop: discarding the finished audio later
+    /// keeps it inaudible, but the engine would still occupy the GPU with it and delay the line
+    /// the player actually wants to hear. Fire-and-forget — this runs on the game thread.
+    /// </summary>
+    private void OnSourceCancelled(TextSource source)
+    {
+        var current = _generatingEntry;
+        var backend = _backend;
+        if (current == null || backend == null || current.Message.Source != source) return;
+
+        var eventId = current.Message.EventId;
+        _log.Info(nameof(OnSourceCancelled), "Aborting in-flight generation — line was skipped", eventId);
+        _ = Task.Run(async () =>
+        {
+            try { await backend.StopGenerating(eventId); }
+            catch (Exception ex) { _log.Warning(nameof(OnSourceCancelled), ex.Message, eventId); }
+        });
+    }
+
     private async Task GenerationLoopAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
@@ -546,8 +572,15 @@ public class BackendService : IBackendService, IDisposable
                 // Try to get next message pending generation
                 if (_queue.TryDequeuePendingGeneration(out var entry) && entry != null)
                 {
-                    if (entry.State == Queue.VoiceMessageState.Cancelled)
+                    // Obsolete = the player skipped past this line while it was still queued or
+                    // being built. Don't spend a backend round-trip on audio nobody will hear.
+                    if (entry.State == Queue.VoiceMessageState.Cancelled || _queue.IsObsolete(entry.Message))
+                    {
+                        _queue.MarkAsCancelled(entry.Id);
+                        entry.Message.Stream?.Dispose();
+                        entry.Message.Stream = null!;
                         continue;
+                    }
                     await ProcessGenerationAsync(entry, cancellationToken);
                 }
                 
@@ -584,16 +617,28 @@ public class BackendService : IBackendService, IDisposable
 
             _queue.MarkAsGenerating(entry.Id);
             _log.Info(nameof(ProcessGenerationAsync), "Generating next queued audio", eventId);
-            
-            // Generate audio
-            var success = await GenerateVoice(message);
 
-            // Generation can take seconds (slow GPU, long line). If the dialog was closed or the
-            // queue flushed meanwhile, the entry is already Cancelled — drop the result instead
-            // of handing it to the playback queue, otherwise it plays after the dialog is gone.
-            if (entry.State == Queue.VoiceMessageState.Cancelled)
+            // Generate audio. _generatingEntry is what lets a cancellation abort THIS request
+            // (see OnSourceCancelled) instead of only discarding its result afterwards.
+            _generatingEntry = entry;
+            bool success;
+            try
             {
-                _log.Info(nameof(ProcessGenerationAsync), "Discarding generated audio — entry was cancelled", eventId);
+                success = await GenerateVoice(message);
+            }
+            finally
+            {
+                _generatingEntry = null;
+            }
+
+            // Generation can take seconds (slow GPU, long line). If the dialog was closed, the
+            // player skipped ahead, or the queue was flushed meanwhile, drop the result instead
+            // of handing it to the playback queue — otherwise it plays "out of nowhere" once it
+            // happens to be ready.
+            if (entry.State == Queue.VoiceMessageState.Cancelled || _queue.IsObsolete(message))
+            {
+                _queue.MarkAsCancelled(entry.Id);
+                _log.Info(nameof(ProcessGenerationAsync), "Discarding generated audio — line was skipped", eventId);
                 message.Stream?.Dispose();
                 message.Stream = null;
                 _audioPlayback.RecreationStarted = false;
@@ -666,6 +711,7 @@ public class BackendService : IBackendService, IDisposable
         _alltalkInstance.OnInstanceReady -= RefreshBackend;
         _echokrauTtsInstance.OnInstanceReady -= RefreshBackend;
         _db.DatabaseWiped -= RefreshBackend;
+        _queue.SourceCancelled -= OnSourceCancelled;
         try
         {
             _cancellationTokenSource.Cancel();

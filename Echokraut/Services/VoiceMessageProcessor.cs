@@ -35,6 +35,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly IDatabaseService _db;
     private readonly ILodestoneService _lodestone;
     private readonly IAudioFileService _audioFiles;
+    private readonly Queue.IVoiceMessageQueue _queue;
 
     public VoiceMessageProcessor(
         ILogService log,
@@ -51,7 +52,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         IGameObjectService gameObjects,
         IDatabaseService db,
         ILodestoneService lodestone,
-        IAudioFileService audioFiles)
+        IAudioFileService audioFiles,
+        Queue.IVoiceMessageQueue queue)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
@@ -68,6 +70,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _lodestone = lodestone ?? throw new ArgumentNullException(nameof(lodestone));
         _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
     }
 
     /// <summary>
@@ -104,6 +107,11 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     public async Task ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "")
     {
+        // Stamped as early as possible — everything below can await, and the player may skip past
+        // this line while we're still working on it. Whoever cancels the source bumps the epoch,
+        // so this message is then recognised as belonging to a line already left behind.
+        var cancelEpoch = _queue.GetEpoch(eventId.TextSource);
+
         try
         {
             // Step 1: Check backend availability
@@ -169,7 +177,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 EventId = eventId,
                 OnlyRequest = onlyRequest,
                 IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
-                Is3D = is3d
+                Is3D = is3d,
+                CancelEpoch = cancelEpoch
             };
 
             if (isDialogue)

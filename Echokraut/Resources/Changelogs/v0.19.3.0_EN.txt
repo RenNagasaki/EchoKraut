@@ -47,11 +47,13 @@ BUG FIXES
   plays through in one piece, instead of chopping the sentence apart. Fast
   setups are unaffected — short lines still start as soon as they are ready.
 
-[FIX] Dialogue no longer plays after the dialog box is closed
-  Clicking quickly through a conversation could leave a line that was still
-  being generated in the pipeline; it then played back with the dialog long
-  gone. Cancelled lines are now dropped for good, and closing the dialog box
-  is detected even when the game tears the window down outright.
+[FIX] Skipped dialogue lines no longer speak up later
+  Clicking quickly through a conversation left lines that were still being
+  generated in the pipeline; they then played whenever they happened to be
+  ready — with the next line already on screen, or the dialog box long closed.
+  Skipping a line now cancels its audio for good and tells the TTS engine to
+  stop working on it, so the line you are actually on gets the GPU. Closing
+  the dialog box is also detected when the game tears the window down outright.
 
 [FIX] Voice dropdown in the dialogue toolbar works for NPCs without a voice
   An NPC that had no usable voice assigned (or was muted) never registered as

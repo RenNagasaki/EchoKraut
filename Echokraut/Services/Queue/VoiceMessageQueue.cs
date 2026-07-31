@@ -24,6 +24,11 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     private VoiceMessageEntry? _currentlyPlaying;
     private readonly object _playingLock = new();
     
+    // Cancellation epoch per source — bumped on every CancelBySource/CancelAll. See IsObsolete.
+    private readonly ConcurrentDictionary<TextSource, long> _epochs = new();
+
+    public event Action<TextSource>? SourceCancelled;
+
     // Statistics
     private int _totalCompleted;
     private int _totalCancelled;
@@ -158,21 +163,43 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         }
     }
 
+    public long GetEpoch(TextSource source)
+        => _epochs.TryGetValue(source, out var epoch) ? epoch : 0;
+
+    public bool IsObsolete(VoiceMessage message)
+        => message != null && message.CancelEpoch < GetEpoch(message.Source);
+
+    private void BumpEpoch(TextSource source)
+        => _epochs.AddOrUpdate(source, 1, (_, current) => current + 1);
+
     public void CancelBySource(TextSource source)
     {
+        // Bump FIRST: a producer that is still building a message for the line being skipped
+        // stamped the old epoch, so it is recognised as obsolete even though it enqueues after
+        // this flush. Without that ordering the fast-skip race slips through.
+        BumpEpoch(source);
+
         foreach (var entry in _allEntries.Values.Where(e => e.Message.Source == source))
         {
-            if (entry.State != VoiceMessageState.Completed && 
-                entry.State != VoiceMessageState.Cancelled &&
-                entry.State != VoiceMessageState.Failed)
-            {
+            if (!entry.IsTerminal)
                 MarkAsCancelled(entry.Id);
-            }
         }
+
+        SourceCancelled?.Invoke(source);
     }
 
     public void CancelAll()
     {
+        // Invalidate every source we've ever seen (plus the ones already carrying an epoch), so
+        // in-flight producers of any source are recognised as obsolete — same ordering rationale
+        // as CancelBySource.
+        var sources = _allEntries.Values.Select(e => e.Message.Source)
+                                        .Concat(_epochs.Keys)
+                                        .Distinct()
+                                        .ToList();
+        foreach (var source in sources)
+            BumpEpoch(source);
+
         // Drain the queues so nothing stale is handed out afterwards…
         while (_priorityPendingQueue.TryDequeue(out _)) { }
         while (_normalPendingQueue.TryDequeue(out _)) { }
@@ -187,6 +214,9 @@ public class VoiceMessageQueue : IVoiceMessageQueue
             if (!entry.IsTerminal)
                 MarkAsCancelled(entry.Id);
         }
+
+        foreach (var source in sources)
+            SourceCancelled?.Invoke(source);
     }
 
     public VoiceMessageEntry? GetEntry(Guid entryId)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
@@ -353,6 +354,108 @@ public class VoiceMessageQueueTests
 
         Assert.Null(queue.GetCurrentlyPlaying());
         Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+    }
+
+    // ── Cancellation epochs (fast-skip race) ──────────────────────────────────
+    // Producing a message is async: when the player skips a line, the message for that line can
+    // still be under construction and reaches the queue AFTER the flush. The epoch stamp is what
+    // identifies it as belonging to a line already left behind.
+
+    private static VoiceMessage MakeMessage(VoiceMessageQueue queue, TextSource source = TextSource.AddonTalk,
+                                            string text = "Hello.")
+    {
+        var message = MakeMessage(source, text);
+        message.CancelEpoch = queue.GetEpoch(source);
+        return message;
+    }
+
+    [Fact]
+    public void FreshMessage_IsNotObsolete()
+    {
+        var queue = new VoiceMessageQueue();
+
+        Assert.False(queue.IsObsolete(MakeMessage(queue)));
+    }
+
+    [Fact]
+    public void MessageStampedBeforeCancel_IsObsolete_EvenIfEnqueuedAfterwards()
+    {
+        var queue = new VoiceMessageQueue();
+        // Line 2 starts being built…
+        var line2 = MakeMessage(queue, text: "Line 2");
+
+        // …the player skips to line 3, which flushes the source…
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        // …and only now does line 2 finish and reach the queue.
+        queue.Enqueue(line2, isPriority: true);
+
+        Assert.True(queue.IsObsolete(line2));
+    }
+
+    [Fact]
+    public void MessageStampedAfterCancel_IsNotObsolete()
+    {
+        var queue = new VoiceMessageQueue();
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        var line3 = MakeMessage(queue, text: "Line 3");
+
+        Assert.False(queue.IsObsolete(line3));
+    }
+
+    [Fact]
+    public void CancelBySource_DoesNotInvalidateOtherSources()
+    {
+        var queue = new VoiceMessageQueue();
+        var bubble = MakeMessage(queue, TextSource.AddonBubble, "Bubble");
+
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        Assert.False(queue.IsObsolete(bubble));
+    }
+
+    [Fact]
+    public void CancelAll_InvalidatesEverySourceInFlight()
+    {
+        var queue = new VoiceMessageQueue();
+        var talk = MakeMessage(queue, TextSource.AddonTalk, "Talk");
+        var bubble = MakeMessage(queue, TextSource.AddonBubble, "Bubble");
+        queue.Enqueue(talk, isPriority: true);
+        queue.Enqueue(bubble);
+
+        queue.CancelAll();
+
+        Assert.True(queue.IsObsolete(talk));
+        Assert.True(queue.IsObsolete(bubble));
+    }
+
+    [Fact]
+    public void CancelBySource_RaisesSourceCancelled()
+    {
+        var queue = new VoiceMessageQueue();
+        var seen = new List<TextSource>();
+        queue.SourceCancelled += seen.Add;
+
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        Assert.Equal(new[] { TextSource.AddonTalk }, seen);
+    }
+
+    [Fact]
+    public void SourceCancelled_FiresAfterTheEpochMoved()
+    {
+        // The backend aborts the in-flight request in this handler; by then the epoch must
+        // already identify that request's message as obsolete, or the abort would race the
+        // "discard the result" check.
+        var queue = new VoiceMessageQueue();
+        var inFlight = MakeMessage(queue, text: "In flight");
+        bool obsoleteWhenNotified = false;
+        queue.SourceCancelled += _ => obsoleteWhenNotified = queue.IsObsolete(inFlight);
+
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        Assert.True(obsoleteWhenNotified);
     }
 
     [Fact]
