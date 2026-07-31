@@ -97,6 +97,10 @@ BUG FIXES
   instead — the line you skipped to went silent. The cancel is now tied to the
   exact request it belongs to, and it also survives a backend reconnect.
 
+[FIX] "Clear mapped players" now clears all of them
+  The button removed a single player and then aborted with an internal error,
+  so the list looked stuck. Clearing mapped NPCs and bubbles was never affected.
+
 [FIX] No more "Echokraut is creating errors" popup when the TTS server is down
   A backend that isn't running yet is a normal state at login, but Echokraut
   logged it as an error, which makes Dalamud raise its error popup. Connection

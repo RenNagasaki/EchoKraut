@@ -893,7 +893,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             {
                 _deletePlayersArmed = false;
                 _clearPlayersButton!.String = Loc.S("Clear mapped players");
-                foreach (var p in _npcData.MappedPlayers)
+                // ToList() first: the loop removes from the very list it walks. Iterating the
+                // live list threw "Collection was modified" on the first removal, so this button
+                // deleted exactly one player and then blew up. (The NPC and bubble buttons above
+                // and below already iterate a FindAll copy, which is why only this one broke.)
+                foreach (var p in _npcData.MappedPlayers.ToList())
                 {
                     _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, p.Name);
                     _npcData.RemoveCharacter(p);

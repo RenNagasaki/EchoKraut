@@ -237,9 +237,49 @@ Aufrufstellen mit demselben (schon vorhandenen) Muster hinzu. Der Kommentar an d
 suggerierte eine Thread-Garantie, die es nie gab: `OnVoicesMapped`/`OnCharacterMapped` setzen
 nur `bool`-Flags, der Node-Aufbau passiert ohnehin in `OnUpdate`.
 
-**Geplante Änderung (eigener Commit, nicht in 1b):** beide Listen hinter ein Lock oder auf
-`ConcurrentBag`/immutable Snapshots umstellen. Der Zugriff ist über ~16 Aufrufer verteilt
-(`MappedNpcs`/`MappedPlayers` sind public), also erst die Zugriffsflächen einsammeln.
+**⚠ Beim Angehen gestoppt — ein naives Lock baut einen Deadlock.** Befund:
+
+`DatabaseService` feuerte `VoiceClipLogged` **innerhalb** von `lock (_writeLock)`
+(`LogVoiceClip`, `LogOrUpdateVoiceClip`; `WipeAll` machte es bereits richtig). An diesem Event
+hängt `NpcDataService.LoadFromDatabase`. Ein `_mapLock` um die Listen ergäbe damit:
+
+| | hält | will |
+|---|---|---|
+| Thread A | `_writeLock` (LogOrUpdateVoiceClip) → Event → LoadFromDatabase | `_mapLock` |
+| Thread B | `_mapLock` (GetAddCharacterMapData) → `_db.SaveCharacter` | `_writeLock` |
+
+→ vollständiger Spiel-Freeze, deutlich schlimmer als die Race.
+
+**Bereits umgesetzt (Voraussetzung, sicher für sich):** beide Events aus dem `_writeLock`
+herausgezogen, mit Begründung am Event dokumentiert. Der Zyklus ist damit gebrochen.
+
+**Noch offen — der eigentliche B5-Kern.** Drei Teile, die zusammen gehören:
+1. `MappedNpcs`/`MappedPlayers` → `IReadOnlyList<NpcMapData>` + Snapshot. **Wichtig: über den
+   Typ, nicht per Konvention** — gibt die Property weiter eine `List<>` heraus und man ersetzt
+   sie nur durch eine Kopie, werden die **8 externen Mutationsstellen still wirkungslos**
+   (`List.Remove` compiliert weiter, trifft aber die Kopie). Mit `IReadOnlyList` bricht der
+   Compiler an jeder Stelle → keine stille Regression.
+2. Externe Mutationen auf Service-Methoden umbiegen. Sinnvoll: `RemoveCharacter(data)` pflegt
+   den Cache gleich mit — alle 8 Stellen machen ohnehin `RemoveCharacter(x)` **und**
+   `MappedXxx.Remove(x)` direkt hintereinander. Plus ein `ClearMappedCaches()` für den
+   Wipe-Pfad (`NativeConfigWindow:569`).
+3. Erst dann die Synchronisierung. **Ein Lock allein reicht nicht:** `GetAddCharacterMapData`
+   ist ein Read-Modify-Write (find → add) mit DB-Aufrufen mittendrin. Das Lock darf keinen
+   `_db.*`-Aufruf umschließen (sonst wieder Lock-Ordnung), also braucht die Operation entweder
+   eine echte Atomaritätsstrategie oder Copy-on-Write plus eine Regel, was bei einem Konflikt
+   gewinnt. **Das ist der Teil, der Nachdenken braucht, nicht Tippen.**
+
+Aufwand realistisch: eigener, konzentrierter Arbeitsblock mit In-Game-Test. Nicht nebenbei.
+
+### B6 · „Clear mapped players" wirft nach dem ersten Eintrag (bei B5 gefunden)
+`Windows/Native/NativeConfigWindow.cs:896`
+
+`foreach (var p in _npcData.MappedPlayers) { … _npcData.MappedPlayers.Remove(p); }` — Mutation
+der Liste, über die gerade iteriert wird → `InvalidOperationException: Collection was modified`
+beim ersten Entfernen. Der Button löschte also genau **einen** Spieler und brach dann ab. Die
+Schwester-Buttons („Clear mapped NPCs" / „Clear mapped bubbles") iterieren über eine
+`FindAll(...)`-Kopie und waren nie betroffen — deshalb fiel es nur hier auf.
+**✅ Umgesetzt:** `.ToList()` vor der Schleife.
 
 ### B4 · Leere Catch-Blöcke (S2486)
 ~60 in `DialogHarvestService`, 12 in `Plugin.Dispose`, 4 in `Live3DAudioEngine.StopAndDispose`.

@@ -107,6 +107,11 @@ FEHLERBEHEBUNGEN
   haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
   einen Neuaufbau der Backend-Verbindung.
 
+[FIX] "Zugeordnete Spieler leeren" leert jetzt wirklich alle
+  Der Knopf entfernte einen einzigen Spieler und brach dann mit einem internen
+  Fehler ab, sodass die Liste wie festgefahren aussah. Das Leeren zugeordneter
+  NPCs und Sprechblasen war nie betroffen.
+
 [FIX] Keine "Echokraut erzeugt Fehler"-Meldung mehr, wenn der TTS-Server aus ist
   Ein noch nicht laufendes Backend ist beim Anmelden der Normalfall, Echokraut
   hat es aber als Fehler protokolliert -- und daraufhin zeigt Dalamud seine

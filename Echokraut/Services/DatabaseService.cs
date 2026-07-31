@@ -1018,6 +1018,14 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>
+    /// Raised after a voice clip was written. **Always fire this outside <c>_writeLock</c>.**
+    /// `NpcDataService.LoadFromDatabase` is subscribed to it and touches its own state; firing
+    /// while holding the write lock means a handler runs under our lock, so any handler that
+    /// takes a lock of its own creates a lock-order cycle with every thread that takes that lock
+    /// first and then calls into this service (which the dialogue path does constantly).
+    /// `WipeAll` already got this right; `LogVoiceClip`/`LogOrUpdateVoiceClip` did not.
+    /// </summary>
     public event Action? VoiceClipLogged;
 
     public void LogVoiceClip(VoiceClipEntity voiceClip)
@@ -1026,12 +1034,17 @@ public class DatabaseService : IDatabaseService
         {
             _context.VoiceClips.Add(voiceClip);
             _context.SaveChanges();
-            if (!SuppressEvents) VoiceClipLogged?.Invoke();
         }
+
+        // Outside the lock — see the note on VoiceClipLogged.
+        if (!SuppressEvents) VoiceClipLogged?.Invoke();
     }
 
     public VoiceClipEntity LogOrUpdateVoiceClip(VoiceClipEntity voiceClip)
     {
+        VoiceClipEntity persisted;
+        var notify = false;
+
         lock (_writeLock)
         {
             var existing = _context.VoiceClips
@@ -1094,11 +1107,15 @@ public class DatabaseService : IDatabaseService
             if (!SuppressEvents)
             {
                 _context.SaveChanges();
-                VoiceClipLogged?.Invoke();
+                notify = true;
             }
 
-            return result;
+            persisted = result;
         }
+
+        // Outside the lock — see the note on VoiceClipLogged.
+        if (notify) VoiceClipLogged?.Invoke();
+        return persisted;
     }
 
     /// <summary>
