@@ -107,6 +107,13 @@ FEHLERBEHEBUNGEN
   haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
   einen Neuaufbau der Backend-Verbindung.
 
+[FIX] Keine "Echokraut erzeugt Fehler"-Meldung mehr, wenn der TTS-Server aus ist
+  Ein noch nicht laufendes Backend ist beim Anmelden der Normalfall, Echokraut
+  hat es aber als Fehler protokolliert -- und daraufhin zeigt Dalamud seine
+  Fehlermeldung. Verbindungs- und Stimmenlisten-Fehlschlaege werden jetzt als
+  Warnung protokolliert. Fehler, die tatsaechlich Sprachausgabe kosten, bleiben
+  Fehler.
+
 [FIX] Wiederholte Verbindungspruefungen verlieren keine Netzwerk-Sockets mehr
   Die regelmaessige Pruefung "ist der TTS-Server erreichbar" baute jedes Mal
   eine neue Verbindung auf und verwendete sie nie wieder, was ueber eine lange

@@ -118,7 +118,9 @@ namespace Echokraut.Backend
             {
                 // null = backend unavailable (distinct from a genuinely empty list) so MapVoices
                 // doesn't wipe existing voice assignments on a transient outage.
-                _log.Error(nameof(GetAvailableVoices), ex.ToString(), eventId);
+                // Warning, not Error: a backend that isn't up yet is the normal state at login,
+                // and every Error entry raises Dalamud's "Echokraut is creating errors" popup.
+                _log.Warning(nameof(GetAvailableVoices), ex.ToString(), eventId);
                 return null;
             }
         }

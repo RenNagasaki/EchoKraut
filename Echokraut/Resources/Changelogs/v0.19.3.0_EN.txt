@@ -97,6 +97,12 @@ BUG FIXES
   instead — the line you skipped to went silent. The cancel is now tied to the
   exact request it belongs to, and it also survives a backend reconnect.
 
+[FIX] No more "Echokraut is creating errors" popup when the TTS server is down
+  A backend that isn't running yet is a normal state at login, but Echokraut
+  logged it as an error, which makes Dalamud raise its error popup. Connection
+  and voice-list failures are now logged as warnings. Failures that actually
+  cost you speech are still errors.
+
 [FIX] Repeated backend connection checks no longer leak network sockets
   The periodic "is the TTS server reachable" probe opened a new connection every
   time and never reused it, which over a long session could exhaust the system's

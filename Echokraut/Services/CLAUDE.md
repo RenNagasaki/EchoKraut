@@ -260,6 +260,8 @@ Hook into game addon lifecycle to capture dialog events:
 
 ## Static Utilities (`DialogState`)
 - `DialogState` — cross-cutting UI state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedWindow`. Used by both UI modes.
+- **Speaker tracking goes through methods, not a public field.** `MarkSpeakerResolved` / `WasSpeakerResolved` / `ClearResolvedSpeakers` wrap a `ConcurrentDictionary`. It used to be a public `HashSet<int>` written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. Covered by `DialogStateTests`; those tests share process-wide static state, so no other test class may touch `DialogState` without giving it its own xUnit collection.
+- The rest of `DialogState` is still static mutable state (SonarQube **S2696**) — the `IDialogStateService` + DI conversion is a separate, wider change (~8 files) tracked in the audit doc as B1's second stage.
 - `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks.
 
 ## Key Patterns

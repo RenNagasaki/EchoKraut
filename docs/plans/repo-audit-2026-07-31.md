@@ -202,8 +202,13 @@ und geleert aus `AddonTalkHelper.OnPostUpdate` (Framework-Thread). Gleiches Race
 ### B2 · Nullability-Vertrag von `GetOrCreateNpcDataAsync` stimmt nicht
 `VoiceMessageProcessor.cs:418` deklariert `Task<NpcMapData>` (non-nullable), Zeile 149 prüft aber
 `if (npcData == null)`. Entweder ist der Check tot oder die Signatur lügt.
-**Geplante Änderung:** Signatur → `Task<NpcMapData?>` (der `_npcData.GetAddCharacterMapData`-Pfad
-kann realistisch nichts liefern), Check bleibt.
+
+**Ursprünglicher Vorschlag:** Signatur → `Task<NpcMapData?>`, Check bleibt — mit der Annahme, der
+`GetAddCharacterMapData`-Pfad könne nichts liefern.
+**Bei der Umsetzung geprüft: die Annahme war falsch.** `NpcDataService.GetAddCharacterMapData`
+(Zeilen 242-300) liefert auf **jedem** Pfad ein Objekt — findet es keine Zuordnung, fügt es `data`
+hinzu und gibt genau das zurück. Die Signatur ist also korrekt, der Null-Check ist toter Code.
+→ **Umgesetzt als Entfernung des Checks**, mit Kommentar warum er nicht feuern kann.
 
 ### B3 · Log-Level: routinemäßig unerreichbares Backend loggt `Error`
 `EchokrauTtsBackend.cs:124`, `AlltalkBackend.cs:108,140,150,156,163`
