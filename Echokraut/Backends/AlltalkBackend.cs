@@ -41,7 +41,8 @@ namespace Echokraut.Backend
             _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         }
 
-        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language)
+        // onJobStarted is unused: AllTalk has no per-request handle, its stop endpoint is global.
+        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language, Action<string>? onJobStarted = null)
         {
             _log.Info(nameof(GenerateAudioStreamFromVoice), "Generating Alltalk Audio", eventId);
 
@@ -110,7 +111,8 @@ namespace Echokraut.Backend
             }
         }
 
-        public async Task StopGenerating(EKEventId eventId)
+        // jobId is ignored — AllTalk's stop endpoint aborts whatever it is currently generating.
+        public async Task StopGenerating(EKEventId eventId, string? jobId = null)
         {
             _log.Info(nameof(StopGenerating), "Stopping Alltalk Generation", eventId);
             try

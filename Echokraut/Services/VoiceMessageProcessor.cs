@@ -132,10 +132,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             var language = _clientState.ClientLanguage;
             _log.Debug(nameof(ProcessSpeechAsync), $"Preparing for Inference: {speakerName} - {textValue} - {source}", eventId);
 
-            // Step 2: Clean and normalize text
+            // Step 2: Clean and normalize text. Chat lines can revise the language (detected from
+            // the text) and the speaker, so both come back out of this call.
             var originalText = textValue;
-            var cleanText = CleanText(textValue, source, eventId, ref language, ref speaker);
-            
+            var cleaned = await CleanTextAsync(textValue, source, eventId, language, speaker);
+            language = cleaned.Language;
+            speaker = cleaned.Speaker;
+            var cleanText = cleaned.Text;
+
             if (string.IsNullOrWhiteSpace(cleanText))
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Text not speakable after cleaning", eventId);
@@ -259,7 +263,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
     }
 
-    private string? CleanText(string textValue, TextSource source, EKEventId eventId, ref Dalamud.Game.ClientLanguage language, ref IGameObject? speaker)
+    /// <summary>
+    /// Result of <see cref="CleanTextAsync"/>. Chat lines can change the language (detected from
+    /// the text) and the speaker (redirected to the local player when 3D chat is off), which used
+    /// to travel back through <c>ref</c> parameters — impossible once the method is async.
+    /// </summary>
+    private sealed record CleanedText(string? Text, Dalamud.Game.ClientLanguage Language, IGameObject? Speaker);
+
+    private async Task<CleanedText> CleanTextAsync(string textValue, TextSource source, EKEventId eventId, Dalamud.Game.ClientLanguage language, IGameObject? speaker)
     {
         var cleanText = _textProcessing.StripAngleBracketedText(textValue);
         cleanText = _textProcessing.ReplaceSsmlTokens(cleanText);
@@ -279,7 +290,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             if (!_config.VoiceChatIn3D)
                 speaker = _gameObjects.LocalPlayer;
 
-            language = _languageDetection.GetTextLanguage(cleanText, eventId).Result;
+            language = await _languageDetection.GetTextLanguage(cleanText, eventId).ConfigureAwait(false);
         }
 
         // Apply transformations
@@ -298,16 +309,16 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
         cleanText = cleanText.Trim();
 
-        _log.Debug(nameof(CleanText), $"Cleantext: {cleanText}", eventId);
+        _log.Debug(nameof(CleanTextAsync), $"Cleantext: {cleanText}", eventId);
 
         // Validate result
         if (string.IsNullOrWhiteSpace(cleanText) || !cleanText.Any() || !_textProcessing.IsSpeakable(cleanText))
         {
-            _log.Info(nameof(CleanText), $"Text not speakable: {cleanText}", eventId);
-            return null;
+            _log.Info(nameof(CleanTextAsync), $"Text not speakable: {cleanText}", eventId);
+            return new CleanedText(null, language, speaker);
         }
 
-        return cleanText;
+        return new CleanedText(cleanText, language, speaker);
     }
 
     /// <summary>

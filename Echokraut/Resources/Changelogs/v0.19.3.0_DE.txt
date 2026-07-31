@@ -94,6 +94,19 @@ FEHLERBEHEBUNGEN
   zehntausende Zeilen je gesprochener Zeile; es ist jetzt eine einzelne
   Abfrage.
 
+[FIX] Das Spiel friert nicht mehr ein, waehrend Echokraut die Stimmen neu laedt
+  Stimmen neu laden, TTS-Engine wechseln, ein erfolgreicher Verbindungstest und
+  der Start einer lokalen Engine holten die Stimmenliste ueber das Netzwerk,
+  waehrend das Spiel darauf wartete -- bis zu fuenf Sekunden Standbild, wenn der
+  Server langsam oder weg war. Das laeuft jetzt im Hintergrund.
+
+[FIX] Das Ueberspringen einer Zeile bricht nicht mehr die falsche Erzeugung ab
+  Bei EchokrauTTS wurde beim Abbrechen immer der zuletzt gesehene Auftrag
+  abgebrochen. Hatte die naechste Zeile schon mit der Erzeugung begonnen, traf
+  es diese -- die Zeile, zu der man gesprungen war, blieb stumm. Der Abbruch
+  haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
+  einen Neuaufbau der Backend-Verbindung.
+
 [FIX] Wiederholte Verbindungspruefungen verlieren keine Netzwerk-Sockets mehr
   Die regelmaessige Pruefung "ist der TTS-Server erreichbar" baute jedes Mal
   eine neue Verbindung auf und verwendete sie nie wieder, was ueber eine lange

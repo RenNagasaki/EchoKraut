@@ -36,9 +36,17 @@ public class BackendService : IBackendService, IDisposable
     private ITTSBackend? _backend;
     private readonly Random _random;
 
-    // The entry whose backend request is in flight right now. Generation is serialised, so this
-    // is at most one — it lets OnSourceCancelled abort the request that is actually running.
-    private volatile VoiceMessageEntry? _generatingEntry;
+    /// <summary>
+    /// The backend request that is in flight right now, together with the engine's id for it (if
+    /// the engine hands one out). Generation is serialised, so there is at most one. Entry and job
+    /// id live in a single record so <see cref="OnSourceCancelled"/> reads a consistent pair —
+    /// reading them from two fields could pair one line's entry with the next line's job id.
+    /// The id is kept here rather than in the backend because the backend instance is recreated on
+    /// every <see cref="RefreshBackend"/>, which would silently drop it.
+    /// </summary>
+    private sealed record GenerationInFlight(VoiceMessageEntry Entry, string? JobId);
+
+    private volatile GenerationInFlight? _inFlight;
 
     public event Action? VoicesMapped;
     public event Action? CharacterMapped;
@@ -127,12 +135,6 @@ public class BackendService : IBackendService, IDisposable
         _log.Info(nameof(SetBackendType), $"Creating backend instance: {backendType}", eventId);
         _backend = CreateActiveBackend();
         MapVoices(eventId);
-    }
-
-    public bool ReloadService(string reloadModel, EKEventId eventId)
-    {
-        if (_backend == null) return false;
-        return _backend.ReloadService(reloadModel, eventId).Result;
     }
 
     private void MapVoices(EKEventId eventId)
@@ -361,10 +363,20 @@ public class BackendService : IBackendService, IDisposable
             }
             
             var responseStream = await _backend.GenerateAudioStreamFromVoice(
-                eventId, 
-                message, 
-                voice, 
-                message.Language);
+                eventId,
+                message,
+                voice,
+                message.Language,
+                // Attach the engine's job id to the in-flight record, so a cancellation aborts
+                // exactly this request. Guarded on the entry still being the current one: a
+                // late-arriving header must not resurrect a record the finally block already
+                // cleared, or graft this id onto the next line's entry.
+                onJobStarted: jobId =>
+                {
+                    var current = _inFlight;
+                    if (current != null && ReferenceEquals(current.Entry.Message, message))
+                        _inFlight = current with { JobId = jobId };
+                });
             
             if (responseStream != null)
             {
@@ -560,15 +572,17 @@ public class BackendService : IBackendService, IDisposable
     /// </summary>
     private void OnSourceCancelled(TextSource source)
     {
-        var current = _generatingEntry;
+        // Single read — Entry and JobId must come from the same snapshot.
+        var current = _inFlight;
         var backend = _backend;
-        if (current == null || backend == null || current.Message.Source != source) return;
+        if (current == null || backend == null || current.Entry.Message.Source != source) return;
 
-        var eventId = current.Message.EventId;
+        var eventId = current.Entry.Message.EventId;
+        var jobId = current.JobId;
         _log.Info(nameof(OnSourceCancelled), "Aborting in-flight generation — line was skipped", eventId);
         _ = Task.Run(async () =>
         {
-            try { await backend.StopGenerating(eventId); }
+            try { await backend.StopGenerating(eventId, jobId); }
             catch (Exception ex) { _log.Warning(nameof(OnSourceCancelled), ex.Message, eventId); }
         });
     }
@@ -630,7 +644,7 @@ public class BackendService : IBackendService, IDisposable
 
             // Generate audio. _generatingEntry is what lets a cancellation abort THIS request
             // (see OnSourceCancelled) instead of only discarding its result afterwards.
-            _generatingEntry = entry;
+            _inFlight = new GenerationInFlight(entry, null);
             bool success;
             try
             {
@@ -638,7 +652,7 @@ public class BackendService : IBackendService, IDisposable
             }
             finally
             {
-                _generatingEntry = null;
+                _inFlight = null;
             }
 
             // Generation can take seconds (slow GPU, long line). If the dialog was closed, the

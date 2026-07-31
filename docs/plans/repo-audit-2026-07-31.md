@@ -113,9 +113,13 @@ an `MapVoices` gehen (siehe C2) — sonst die billige Variante.
 
 Gleiche Freeze-Gefahr wie A4, plus klassische Sync-over-Async-Deadlock-Falle.
 
-**Geplante Änderung:** Signatur → `Task<bool> ReloadServiceAsync(...)`, Aufrufer (Backend-Tab)
-in `Task.Run` / `await`. Wenn kein Aufrufer das Ergebnis synchron braucht: `Task` zurückgeben.
-*Muss ich vor der Umsetzung an den Aufrufstellen verifizieren — habe ich noch nicht durchgesehen.*
+**Ursprünglicher Vorschlag:** Signatur → `Task<bool> ReloadServiceAsync(...)`.
+**Bei der Umsetzung verifiziert (wie im Plan angekündigt): `IBackendService.ReloadService` hat
+NULL Aufrufer** im ganzen Repo — weder UI noch Tests noch Installer. Es ist toter Code.
+→ **Umgesetzt als Entfernung** aus `IBackendService` + `BackendService` statt als Async-Umbau.
+`ITTSBackend.ReloadService` + die beiden Backend-Implementierungen bleiben vorerst stehen
+(AllTalks Reload-Endpoint ist real); sie fliegen mit **D2** in Phase 4 raus, wo die anderen
+toten Interface-Methoden (`Cancel`/`Pause`/`Resume`) ohnehin drankommen.
 
 ---
 
@@ -211,6 +215,26 @@ Log-Level-Regel im Projekt-CLAUDE.md sagt dafür explizit `Warning`.
 
 **Geplante Änderung:** Verbindungs-/Timeout-Fehler in beiden Backends auf `Warning`.
 `CheckReady` gibt den Text ohnehin an die UI zurück, dort ist er sichtbar.
+
+### B5 · `NpcDataService._mappedNpcs`/`_mappedPlayers` sind ungeschützte `List<>` (bei A4 gefunden)
+`Services/NpcDataService.cs:23-27, 232-233`
+
+**Neu, nicht Teil des ursprünglichen Audits — beim Umsetzen von A4 aufgefallen.**
+`RefreshSelectables` iteriert beide Listen per `ForEach`, während `GetAddCharacterMapData`
+(Dialogpfad, anderer Thread) `list.Add(...)` macht. Das ist ein `InvalidOperationException:
+Collection was modified` im besten Fall.
+
+**Wichtig:** die Race ist **nicht** durch A4 entstanden. `RefreshBackend` → `MapVoices` →
+`RefreshSelectables` läuft bereits heute off-thread — aus `Task.Run(RefreshBackend)` im
+`BackendService`-Konstruktor und aus dem `OnInstanceReady`-Event. A4 fügt nur weitere
+Aufrufstellen mit demselben (schon vorhandenen) Muster hinzu. Der Kommentar an der
+`_pendingRemapAfterConnect`-Stelle („defer to the main thread … fires VoicesMapped/UI events")
+suggerierte eine Thread-Garantie, die es nie gab: `OnVoicesMapped`/`OnCharacterMapped` setzen
+nur `bool`-Flags, der Node-Aufbau passiert ohnehin in `OnUpdate`.
+
+**Geplante Änderung (eigener Commit, nicht in 1b):** beide Listen hinter ein Lock oder auf
+`ConcurrentBag`/immutable Snapshots umstellen. Der Zugriff ist über ~16 Aufrufer verteilt
+(`MappedNpcs`/`MappedPlayers` sind public), also erst die Zugriffsflächen einsammeln.
 
 ### B4 · Leere Catch-Blöcke (S2486)
 ~60 in `DialogHarvestService`, 12 in `Plugin.Dispose`, 4 in `Live3DAudioEngine.StopAndDispose`.
