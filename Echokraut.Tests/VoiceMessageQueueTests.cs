@@ -493,4 +493,59 @@ public class VoiceMessageQueueTests
         Assert.Equal(1, stats.TotalCancelled);
         Assert.Equal(0, stats.TotalCompleted);
     }
+
+    // ── Retention of finished entries ─────────────────────────────────────────
+
+    [Fact]
+    public void FinishedEntries_ArePrunedOnceTheyOutliveTheRetention()
+    {
+        // Without pruning, _allEntries kept every line ever spoken for the whole session and
+        // CancelAll/GetStatistics walked that history on every dialogue advance.
+        var queue = new VoiceMessageQueue { TerminalRetention = TimeSpan.Zero };
+
+        var stale = new List<Guid>();
+        for (var i = 0; i < 20; i++)
+        {
+            queue.Enqueue(MakeMessage(text: $"Line {i}"));
+            queue.TryDequeuePendingGeneration(out var e);
+            queue.MarkAsCompleted(e!.Id);
+            stale.Add(e.Id);
+        }
+
+        // The next enqueue is what triggers the amortised sweep.
+        queue.Enqueue(MakeMessage(text: "Fresh"));
+
+        Assert.All(stale, id => Assert.Null(queue.GetEntry(id)));
+    }
+
+    [Fact]
+    public void FinishedEntry_StaysReachableInsideTheRetention()
+    {
+        // The playback loop and the UI still look an entry up right after it went terminal.
+        var queue = new VoiceMessageQueue(); // default retention (30s)
+        queue.Enqueue(MakeMessage());
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.MarkAsCompleted(entry!.Id);
+
+        queue.Enqueue(MakeMessage(text: "Next"));
+
+        Assert.NotNull(queue.GetEntry(entry.Id));
+    }
+
+    [Fact]
+    public void TerminalEntry_ReleasesItsGameObjectReferences()
+    {
+        // An entry lingers for the retention window — it must not pin an IGameObject for that
+        // long. Speaker/Stream stay: OnSourceEnded still saves the audio off the message.
+        var queue = new VoiceMessageQueue();
+        var message = MakeMessage();
+        queue.Enqueue(message);
+        queue.TryDequeuePendingGeneration(out var entry);
+
+        queue.MarkAsCancelled(entry!.Id);
+
+        Assert.Null(message.SpeakerObj);
+        Assert.Null(message.SpeakerFollowObj);
+        Assert.NotNull(message.Speaker);
+    }
 }

@@ -603,6 +603,22 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>
+    /// Single character row by primary key. Exists so the live dialogue path doesn't have to go
+    /// through <see cref="GetAllCharacters"/> — that one is the only uncached read in this
+    /// service and pulls the whole (post-harvest: five-figure) characters table under the write
+    /// lock, just to LINQ-scan it for one id.
+    /// </summary>
+    public CharacterEntity? FindCharacterById(int characterId)
+    {
+        if (characterId <= 0) return null;
+        lock (_writeLock)
+        {
+            if (_disposed) return null;
+            return _context.Characters.AsNoTracking().FirstOrDefault(c => c.Id == characterId);
+        }
+    }
+
     public CharacterEntity? FindCharacter(string name, Genders gender, NpcRaces race, int language)
     {
         lock (_writeLock)

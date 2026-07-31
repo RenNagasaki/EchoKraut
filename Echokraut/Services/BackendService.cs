@@ -226,6 +226,11 @@ public class BackendService : IBackendService, IDisposable
 
     private static readonly TimeSpan ReachabilityCacheTtl = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan ReachabilityRequestTimeout = TimeSpan.FromSeconds(3);
+
+    // Long-lived, like the backends' clients. A per-probe `using var http = new HttpClient(...)`
+    // leaves its socket in TIME_WAIT; over a long session of health probes that exhausts the
+    // ephemeral port pool — the same failure the AllTalk streaming client was fixed for.
+    private static readonly HttpClient _probeClient = new() { Timeout = ReachabilityRequestTimeout };
     private DateTime _lastReachabilityCheck = DateTime.MinValue;
     private bool _lastReachabilityResult;
     private readonly SemaphoreSlim _reachabilityLock = new(1, 1);
@@ -288,8 +293,7 @@ public class BackendService : IBackendService, IDisposable
             if (!readyPath.StartsWith('/')) readyPath = "/" + readyPath;
             var url = baseUrl + readyPath;
 
-            using var http = new HttpClient { Timeout = ReachabilityRequestTimeout };
-            var resp = await http.GetAsync(url);
+            using var resp = await _probeClient.GetAsync(url);
             return resp.IsSuccessStatusCode;
         }
         catch
@@ -520,11 +524,17 @@ public class BackendService : IBackendService, IDisposable
 
         var npcName = npcData.Name ?? string.Empty;
 
-        // Try to find voice by name
-        for (var i = 0; i < voices.Count; i++)
+        // Try to find voice by name. Guarded on a non-empty name because "anything".Contains("")
+        // is true — an NPC without a resolvable name (unnamed bubble speaker, "???" before the
+        // alias lookup resolves it) matched the very first voice in the list and never reached
+        // the race/gender filter below. IsVoiceFittingForNpc has the same guard.
+        if (!string.IsNullOrWhiteSpace(npcName))
         {
-            if (voices[i].VoiceName.Contains(npcName, StringComparison.OrdinalIgnoreCase))
-                return voices[i];
+            for (var i = 0; i < voices.Count; i++)
+            {
+                if (voices[i].VoiceName.Contains(npcName, StringComparison.OrdinalIgnoreCase))
+                    return voices[i];
+            }
         }
 
         // Find by race/gender

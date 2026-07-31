@@ -73,3 +73,29 @@ FEHLERBEHEBUNGEN
   Zwei Sprachproben koennen denselben kurzen Anzeigenamen ergeben. Die Liste
   haelt solche Eintraege jetzt auseinander und loest die Auswahl gegen genau
   die angezeigte Liste auf, statt still eine andere Stimme zu setzen.
+
+[FIX] Lange Spielsitzungen sammeln keinen Speicher mehr an
+  Jede gesprochene Zeile blieb fuer die gesamte Laufzeit in der Sprachwarte-
+  schlange und der Wiedergabe-Buchfuehrung liegen. Fertige Zeilen werden jetzt
+  freigegeben -- der Speicherbedarf waechst ueber eine lange Sitzung nicht mehr,
+  und das Abbrechen eines Dialogs bleibt schnell, statt mit der Spieldauer
+  langsamer zu werden.
+
+[FIX] Sprecher ohne Namen bekommen eine passende Stimme
+  Ein NPC, dessen Namen Echokraut nicht aufloesen konnte -- ein namenloser
+  Sprechblasen-Sprecher oder eine "???"-Zeile, bevor sie einer Figur zugeordnet
+  ist -- bekam immer die erste Stimme der Liste, unabhaengig von Rasse,
+  Geschlecht und Alter. Solche Sprecher durchlaufen jetzt die normale
+  Zuordnung wie alle anderen.
+
+[FIX] Dialoge werden nach einer grossen Dialog-Ernte nicht mehr langsam
+  Um den Sprecher aufzuloesen, wurde pro Zeile die komplette Figuren-Tabelle
+  aus der Datenbank gelesen. Bei einer geernteten Datenbank waren das
+  zehntausende Zeilen je gesprochener Zeile; es ist jetzt eine einzelne
+  Abfrage.
+
+[FIX] Wiederholte Verbindungspruefungen verlieren keine Netzwerk-Sockets mehr
+  Die regelmaessige Pruefung "ist der TTS-Server erreichbar" baute jedes Mal
+  eine neue Verbindung auf und verwendete sie nie wieder, was ueber eine lange
+  Sitzung den Socket-Pool des Systems erschoepfen konnte. Die Pruefung nutzt
+  jetzt eine einzige langlebige Verbindung.

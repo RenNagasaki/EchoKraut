@@ -453,7 +453,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 var resolvedCharId = ResolveCharacterByAlias(npcData.Name, npcData.Language, speaker, eventId);
                 if (resolvedCharId.HasValue)
                 {
-                    var aliasChar = _db.GetAllCharacters().FirstOrDefault(c => c.Id == resolvedCharId.Value);
+                    var aliasChar = _db.FindCharacterById(resolvedCharId.Value);
                     if (aliasChar != null && !string.IsNullOrEmpty(aliasChar.Name))
                     {
                         npcData.Name = aliasChar.Name;

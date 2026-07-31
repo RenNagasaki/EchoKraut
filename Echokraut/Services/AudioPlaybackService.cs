@@ -9,7 +9,7 @@ using Echokraut.Services.Queue;
 
 using ManagedBass;
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Numerics;
 using System.Threading;
@@ -24,7 +24,10 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
     private readonly EKConfiguration _configuration;
     private readonly IFramework _framework;
     private readonly Live3DAudioEngine _audioEngine;
-    private readonly Dictionary<Guid, VoiceMessage> _currentlyPlayingDictionary = new();
+    // Concurrent, not a plain Dictionary: entries are added from the playback loop (via
+    // PlayStream's onStreamCreated callback) and read/removed in OnSourceEnded, which BASS fires
+    // on a thread-pool thread. A plain Dictionary can corrupt its buckets under that overlap.
+    private readonly ConcurrentDictionary<Guid, VoiceMessage> _currentlyPlayingDictionary = new();
     private readonly CancellationTokenSource _cancellationTokenSource;
     private readonly Task _playbackTask;
 
@@ -98,6 +101,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         // Unconditional: a source that is still inside its (blocking) startup reports Stopped
         // although it is about to play. Gating the Stop on the state let exactly those through.
         _audioEngine.Stop(message.StreamId);
+        // A stopped source never raises SourceEnded, so OnSourceEnded won't clean up after it —
+        // drop the entry here or every skipped line leaks one.
+        _currentlyPlayingDictionary.TryRemove(message.StreamId, out _);
     }
 
     public void PausePlaying(VoiceMessage? message)
@@ -127,7 +133,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
     private void OnSourceEnded(Guid guid)
     {
         EKEventId eventId = new EKEventId(-1, TextSource.None);
-        if (!_currentlyPlayingDictionary.TryGetValue(guid, out var message))
+        // TryRemove, not TryGetValue: this is the end of the stream's life, so the entry goes with
+        // it. Leaving it behind leaked one VoiceMessage per spoken line for the whole session.
+        if (!_currentlyPlayingDictionary.TryRemove(guid, out var message))
         {
             _log.End(nameof(OnSourceEnded), eventId);
             return;
@@ -285,7 +293,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
             if (_queue.IsObsolete(message) || entry.State == Queue.VoiceMessageState.Cancelled)
             {
                 _log.Info(nameof(PlayAudioAsync), "Discarding audio — line was skipped during stream startup", eventId);
-                _currentlyPlayingDictionary.Remove(message.StreamId);
+                _currentlyPlayingDictionary.TryRemove(message.StreamId, out _);
                 _audioEngine.Stop(message.StreamId);
                 _queue.MarkAsCancelled(entry.Id);
                 message.Stream?.Dispose();

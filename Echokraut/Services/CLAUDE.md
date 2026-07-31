@@ -14,7 +14,7 @@ All business logic lives here as interface + implementation pairs, registered in
 | `ILogService` | `LogService` | Logging via Echotools. Event tracking with `Start`/`End`. |
 | `IDatabaseService` | `DatabaseService` | SQLite data access (EF Core). Schema migrations v1–v13. |
 | `IVolumeService` | `VolumeService` | Game volume integration, global volume, per-NPC volume. |
-| `IBackendService` | `BackendService` | Routes voice generation to the **active engine** (AllTalk or EchokrauTTS, per `Configuration.BackendSelection`) or audio files. `CreateActiveBackend()` + `Active*()` helpers are the single place that knows the active engine. `GenerateVoice` uses the persisted `Speaker.voice` key as a fallback when the resolved `Voice` object is null (stale selectable list after a late connect). `RefreshBackend`/`SetBackendType` → `MapVoices` → `RefreshSelectables`. |
+| `IBackendService` | `BackendService` | **Voice picking gotchas:** `PickVoice`'s name-match loop is guarded on a non-empty NPC name — `"anything".Contains("")` is true, so an unnamed speaker (bubble without a resolvable name, `???` before alias resolution) used to match `voices[0]` and never reach the race/gender filter. `IsVoiceFittingForNpc` carries the same guard; keep them in sync. The reachability probe uses a **static** `_probeClient`, not a per-call `new HttpClient` (socket exhaustion — same fix as the AllTalk streaming client). Routes voice generation to the **active engine** (AllTalk or EchokrauTTS, per `Configuration.BackendSelection`) or audio files. `CreateActiveBackend()` + `Active*()` helpers are the single place that knows the active engine. `GenerateVoice` uses the persisted `Speaker.voice` key as a fallback when the resolved `Voice` object is null (stale selectable list after a late connect). `RefreshBackend`/`SetBackendType` → `MapVoices` → `RefreshSelectables`. |
 | `IAudioPlaybackService` | `AudioPlaybackService` | Playback loop, lip sync, 3D audio via BASS. Fires `CurrentMessageChanged`, `AutoAdvanceRequested`. |
 | `IVoiceMessageProcessor` | `VoiceMessageProcessor` | Builds `VoiceMessage` from addon events, applies muting, language detection, NPC data lookup. Also logs voice clips to DB. |
 | `ITextProcessingService` | `TextProcessingService` | Text cleanup: stutter removal, punctuation, SE tags. |
@@ -73,6 +73,22 @@ Hook into game addon lifecycle to capture dialog events:
   - `PlayStream(..., Action<Guid>? onStreamCreated)` publishes the id right after the source is registered and **before** `Start()`; `PlayAudioAsync` assigns `message.StreamId` + the `_currentlyPlayingDictionary` entry from that callback.
   - `Source` tracks `_starting`. `StopAndDispose` used to early-out on `State == Stopped` — which is exactly the state during `Start()` — so it now only skips when `Stopped && !_starting`. `StartCore` bails before `Bass.CreateStream` and before `ChannelPlay` (under `_stateLock`) when `_cts` is cancelled, and `Start` swallows teardown fallout while cancelled. `StopPlaying` calls `Stop` unconditionally for the same reason (state-gated stops missed starting sources).
   - `PlayAudioAsync` re-checks `IsObsolete` / `entry.State == Cancelled` **after** `PlayStream` returns and discards without lip sync, toolbar update or completion. It deliberately does *not* key on the engine state: a very short clip may legitimately have finished already and must keep its normal completion path (local save runs off `OnSourceEnded`).
+- **Finished entries are pruned; they are not kept for the session.** `_allEntries` used to only
+  ever grow — every line ever spoken stayed resident, so `CancelAll`/`CancelBySource`/
+  `GetStatistics` walked the whole play history on each dialogue advance, and each entry pinned an
+  `IGameObject` through `VoiceMessage.SpeakerFollowObj`. Now: reaching a terminal state nulls the
+  two game-object handles (`ReleaseGameReferences` — `Speaker` and `Stream` stay, `OnSourceEnded`
+  still saves the audio off the message), and `Enqueue` runs an amortised `PruneTerminal()` that
+  drops terminal entries older than `TerminalRetention` (30 s, `internal` so tests can zero it).
+  The retention exists because the playback loop and the UI still look an entry up right after it
+  went terminal — do not prune on the transition itself.
+- **`AudioPlaybackService._currentlyPlayingDictionary` is concurrent and self-clearing.** It is
+  written from the playback loop (`PlayStream`'s `onStreamCreated`) and read from `OnSourceEnded`,
+  which BASS raises on a thread-pool thread — a plain `Dictionary` can corrupt under that overlap.
+  Removal happens in three places because a stream can end three ways: `OnSourceEnded` (`TryRemove`
+  instead of `TryGetValue` — natural end), `StopPlaying` (a stopped source never raises
+  `SourceEnded`, so nothing else would clean up after a skip) and the startup-skip branch in
+  `PlayAudioAsync`.
 - **In-flight generation is really aborted.** `IVoiceMessageQueue.SourceCancelled` fires after the epoch moved; `BackendService` subscribes and, when the entry it is currently generating (`_generatingEntry`) belongs to that source, calls `ITTSBackend.StopGenerating` fire-and-forget (EchokrauTTS `POST /cancel/{jobId}`, AllTalk stop endpoint). Discarding the result alone keeps it inaudible but still burns GPU time that the line the player is actually on needs.
 
 ## Dialog Harvest (`DialogHarvestService` + `LuabParser` + `LgbParser`)
@@ -130,6 +146,12 @@ Hook into game addon lifecycle to capture dialog events:
 - `FindCharacter()` uses `_writeLock` for thread safety with concurrent harvest writes.
 - `Dispose()` explicitly closes connection + calls `SqliteConnection.ClearAllPools()` to release file lock.
 - Constructor wraps `InitializeDatabase` in try-catch; calls `Dispose()` on failure so DB is released.
+- **`GetAllCharacters()` is the one uncached read — never call it on the live path.** It pulls the
+  whole `characters` table (`AsNoTracking().ToList()`) under `_writeLock`; everything else
+  (`GetNpcs`/`GetPlayers`/`GetVoices`/`GetPhoneticCorrections`/`GetMutedBaseIds`) serves from a
+  cache. Use **`FindCharacterById(int)`** for a single row — the alias resolver in
+  `VoiceMessageProcessor` used to call `GetAllCharacters().FirstOrDefault(c => c.Id == …)` per
+  spoken line, which on a harvested DB is a five-figure row scan per line.
 - **`DatabaseWiped` event** fires from `WipeAll()` after the row-level cleanup completes. `BackendService` subscribes to it in its constructor and calls `RefreshBackend()` so the voices table is repopulated from the running TTS backend instead of staying empty until the next plugin reload.
 - **BaseId-first runtime resolver** (`VoiceMessageProcessor.TryResolveByBaseId`): when the live speaker has a non-zero `IGameObject.BaseId` AND `_db.FindCharacterIdByNpcBaseId(baseId, language)` returns a hit, that character row is returned immediately — beating any name-based alias lookup, including unambiguous single-candidate matches. FFXIV cutscene actors keep their real ENpcBase even when the dialog box hides their name as "???" or a fakename, so this is the most reliable speaker identifier. Without it, anonymous speakers fell through to the alias map; if the real speaker hadn't been harvested with `(-???-)`, the resolver picked a wrong-but-present alias candidate and silently attributed the line to that NPC. The historical mis-attribution in existing DBs is what `INpcAttributionRepairService` cleans up.
 - **Attribution repair helpers** on `IDatabaseService`:

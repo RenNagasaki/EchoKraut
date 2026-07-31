@@ -67,3 +67,25 @@ BUG FIXES
   Two samples can produce the same short display name. The dropdown now keeps
   such entries apart and resolves your pick against the exact list it showed,
   so the selection is no longer silently applied to a different voice.
+
+[FIX] Long play sessions no longer accumulate memory
+  Every spoken line stayed in the speech queue and the playback bookkeeping for
+  as long as the game ran. Finished lines are now released, so a long session
+  no longer grows Echokraut's memory use — and cancelling a dialogue stays fast
+  instead of getting slower the longer you have played.
+
+[FIX] Speakers without a name get a fitting voice
+  An NPC whose name Echokraut could not resolve — an unnamed bubble speaker, or
+  a "???" line before it is matched to a character — was always given the first
+  voice in the list, regardless of race, gender or age. Such speakers now go
+  through the normal race/gender matching like everyone else.
+
+[FIX] Dialogue no longer slows down after a big dialog harvest
+  Resolving a speaker read the entire character table from the database for
+  every line. With a harvested database that meant tens of thousands of rows per
+  spoken line; it is now a single lookup.
+
+[FIX] Repeated backend connection checks no longer leak network sockets
+  The periodic "is the TTS server reachable" probe opened a new connection every
+  time and never reused it, which over a long session could exhaust the system's
+  socket pool. The probe now reuses one long-lived connection.

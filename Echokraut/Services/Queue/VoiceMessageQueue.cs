@@ -27,6 +27,14 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     // Cancellation epoch per source — bumped on every CancelBySource/CancelAll. See IsObsolete.
     private readonly ConcurrentDictionary<TextSource, long> _epochs = new();
 
+    /// <summary>
+    /// How long a finished entry stays in <c>_allEntries</c> before it is pruned. It has to
+    /// outlive the callers that still look the entry up right after it went terminal
+    /// (<c>GetEntry</c>, <c>GetEntriesByState</c>, the UI's statistics poll), but nothing reads an
+    /// entry minutes later. Settable for tests only.
+    /// </summary>
+    internal TimeSpan TerminalRetention { get; set; } = TimeSpan.FromSeconds(30);
+
     public event Action<TextSource>? SourceCancelled;
 
     // Statistics
@@ -40,11 +48,43 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         
         var entry = new VoiceMessageEntry(message);
         _allEntries[entry.Id] = entry;
-        
+
         if (isPriority)
             _priorityPendingQueue.Enqueue(entry);
         else
             _normalPendingQueue.Enqueue(entry);
+
+        // Amortised cleanup — no timer needed, the queue only grows when something is enqueued.
+        PruneTerminal();
+    }
+
+    /// <summary>
+    /// Drops finished entries older than <see cref="TerminalRetention"/> from
+    /// <c>_allEntries</c>. Without this the dictionary grows for the whole play session: every
+    /// line ever spoken stays resident, and <c>CancelAll</c>/<c>CancelBySource</c>/
+    /// <c>GetStatistics</c> walk the full history on every dialogue advance.
+    /// </summary>
+    private void PruneTerminal()
+    {
+        var cutoff = DateTime.UtcNow - TerminalRetention;
+        foreach (var entry in _allEntries.Values)
+        {
+            if (entry.IsTerminal && entry.CompletedAt.HasValue && entry.CompletedAt.Value <= cutoff)
+                _allEntries.TryRemove(entry.Id, out _);
+        }
+    }
+
+    /// <summary>
+    /// Runs once per entry, right after it reached a terminal state. Releases the references the
+    /// entry holds on the game world — an entry lingers for <see cref="TerminalRetention"/>
+    /// afterwards and must not keep an <c>IGameObject</c> alive for that long.
+    /// </summary>
+    private static void ReleaseGameReferences(VoiceMessageEntry entry)
+    {
+        // Only the game-object handles: Speaker (NpcMapData) and Stream stay, the playback path
+        // still reads them while it finishes up (OnSourceEnded saves the audio off the stream).
+        entry.Message.SpeakerObj = null;
+        entry.Message.SpeakerFollowObj = null;
     }
 
     public bool TryDequeuePendingGeneration(out VoiceMessageEntry? entry)
@@ -122,6 +162,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
             if (!entry.TransitionTo(VoiceMessageState.Completed)) return;
+            ReleaseGameReferences(entry);
             System.Threading.Interlocked.Increment(ref _totalCompleted);
             lock (_playingLock)
             {
@@ -137,6 +178,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
             if (!entry.TransitionTo(VoiceMessageState.Cancelled)) return;
+            ReleaseGameReferences(entry);
             System.Threading.Interlocked.Increment(ref _totalCancelled);
             lock (_playingLock)
             {
@@ -153,6 +195,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         {
             entry.Error = error;
             if (!entry.TransitionTo(VoiceMessageState.Failed)) return;
+            ReleaseGameReferences(entry);
             System.Threading.Interlocked.Increment(ref _totalFailed);
             lock (_playingLock)
             {
