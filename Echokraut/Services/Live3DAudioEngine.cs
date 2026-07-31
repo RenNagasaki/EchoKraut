@@ -193,7 +193,8 @@ public sealed class Live3DAudioEngine : IDisposable
                            Vector3D? initialPosition = null,
                            Func<Vector3D>? positionProvider = null,
                            int pollIntervalMs = 15,
-                           bool use3d = true)
+                           bool use3d = true,
+                           Action<Guid>? onStreamCreated = null)
     {
         EnsureInit();
         if (use3d && channels != 1) throw new InvalidOperationException("3D benötigt Mono (1 Kanal).");
@@ -205,6 +206,13 @@ public sealed class Live3DAudioEngine : IDisposable
                              leaveOpen, autoDetectWavHeader, volume, initialPosition ?? new Vector3D(), positionProvider, pollIntervalMs, use3d);
         if (!_sources.TryAdd(id, src))
             throw new InvalidOperationException("ID collision.");
+
+        // Hand the id to the caller BEFORE starting: Start() blocks (WAV header sniff on a slow
+        // network stream + prebuffer cushion, seconds on a sub-realtime TTS source). Without this
+        // the caller has no id to stop with during that window, so a line the player skipped mid-
+        // startup started playing anyway.
+        onStreamCreated?.Invoke(id);
+
         src.Start();
         return id;
     }
@@ -312,6 +320,10 @@ public sealed class Live3DAudioEngine : IDisposable
         // prebuffer start immediately for a fully-arrived clip instead of waiting for a cushion that
         // a short stream will never reach.
         volatile bool _readerDone;
+        // True while Start() is running. Start blocks for as long as the header sniff and the
+        // prebuffer cushion take, and State is still Stopped during that time — without this flag
+        // StopAndDispose would early-out and the source would start playing right after the stop.
+        volatile bool _starting;
         volatile int _ctsDisposed;
         SyncProcedure? _endSync;
         volatile float _volume;
@@ -385,6 +397,27 @@ public sealed class Live3DAudioEngine : IDisposable
         }
 
         public void Start()
+        {
+            _starting = true;
+            try
+            {
+                StartCore();
+            }
+            catch (Exception ex) when (_cts.IsCancellationRequested)
+            {
+                // Stopped while starting up: the teardown disposes the source stream and frees the
+                // channel under us, so anything thrown here is fallout of a cancellation we asked
+                // for, not a playback error.
+                _engine._log.Debug(nameof(Start), $"Startup aborted by stop: {ex.Message}",
+                                   new EKEventId(0, TextSource.None));
+            }
+            finally
+            {
+                _starting = false;
+            }
+        }
+
+        void StartCore()
         {
             if (_autoDetectWav)
             {
@@ -468,6 +501,10 @@ public sealed class Live3DAudioEngine : IDisposable
                            $"FMT DECIDED: sr={_sr} ch={_ch} bits={_bitsIn} ieeeFloat={_isIEEEFloatIn} convertToFloat={_convertToFloat} use3d={_use3d}",
                            new EKEventId(0, TextSource.None));
 
+            // The header sniff above reads from the source stream and can block for seconds on a
+            // slow network source. If the line was stopped meanwhile, never open a BASS channel.
+            if (_cts.IsCancellationRequested) return;
+
             _h = Bass.CreateStream(_sr, _ch, outFlags, StreamProcedureType.Push);
             if (_h == 0)
                 throw new InvalidOperationException($"CreateStream failed: {Bass.LastError}");
@@ -502,14 +539,18 @@ public sealed class Live3DAudioEngine : IDisposable
             _lastPos = _srcPos;
             _smoothPos = _srcPos;
             _lastTicks = Stopwatch.GetTimestamp();
-            PrebufferAndStartWithFadeIn();
+            if (!PrebufferAndStartWithFadeIn()) return;
             SetState(PlaybackState.Playing);
         }
 
-        void PrebufferAndStartWithFadeIn()
+        /// <summary>
+        /// Fills the prebuffer cushion and starts the channel. Returns false when the source was
+        /// stopped before playback could begin — the caller must not mark it as playing then.
+        /// </summary>
+        bool PrebufferAndStartWithFadeIn()
         {
-            if (_cts.IsCancellationRequested) return;
-            if (_h == 0) return;
+            if (_cts.IsCancellationRequested) return false;
+            if (_h == 0) return false;
             int frameOut = _bytesPerSampleOut * _ch;
 
             int silenceMs    = 10;
@@ -525,10 +566,20 @@ public sealed class Live3DAudioEngine : IDisposable
             // that keeps starving grows the cushion via the rebuffer watchdog below.
             WaitForCushion(frameOut, _cushionMs, StreamBufferPolicy.PrebufferTimeoutMs);
 
-            if (!Bass.ChannelPlay(_h, false))
-                throw new InvalidOperationException($"ChannelPlay failed: {Bass.LastError}");
+            // Waiting for the cushion can take seconds on a sub-realtime source. A stop that
+            // arrived meanwhile (player skipped the line, dialog closed) must win — otherwise the
+            // skipped line starts playing here, long after it was cancelled.
+            lock (_stateLock)
+            {
+                if (_cts.IsCancellationRequested || _h == 0) return false;
 
-            _rebufferWatchdog = Task.Run(RebufferLoop, _cts.Token);
+                if (!Bass.ChannelPlay(_h, false))
+                    throw new InvalidOperationException($"ChannelPlay failed: {Bass.LastError}");
+
+                _rebufferWatchdog = Task.Run(RebufferLoop, _cts.Token);
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -708,7 +759,9 @@ public sealed class Live3DAudioEngine : IDisposable
 
             lock (_stateLock)
             {
-                if (State == PlaybackState.Stopped) return;
+                // A source that is still inside Start() reports Stopped although it is about to
+                // play — cancelling it is exactly the case we must not skip here.
+                if (State == PlaybackState.Stopped && !_starting) return;
 
                 _playGate.Set();
                 _pollTimer?.Dispose();

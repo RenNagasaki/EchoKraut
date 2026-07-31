@@ -394,6 +394,27 @@ public class VoiceMessageQueueTests
     }
 
     [Fact]
+    public void CancelDuringStreamStartup_LeavesEntryCancelledAndMessageObsolete()
+    {
+        // The stream startup blocks (WAV sniff + prebuffer cushion): the entry is already marked
+        // Playing when the player skips. AudioPlaybackService re-checks both signals after the
+        // startup returns and discards the line — this is what those two signals must report.
+        var queue = new VoiceMessageQueue();
+        var line = MakeMessage(queue);
+        queue.Enqueue(line, isPriority: true);
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.MarkAsGenerating(entry!.Id);
+        queue.MarkAsReadyToPlay(entry.Id);
+        queue.TryDequeueReadyToPlay(out _);
+        queue.MarkAsPlaying(entry.Id);
+
+        queue.CancelBySource(TextSource.AddonTalk);
+
+        Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+        Assert.True(queue.IsObsolete(line));
+    }
+
+    [Fact]
     public void MessageStampedAfterCancel_IsNotObsolete()
     {
         var queue = new VoiceMessageQueue();

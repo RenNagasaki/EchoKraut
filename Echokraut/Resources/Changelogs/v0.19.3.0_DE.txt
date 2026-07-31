@@ -59,7 +59,9 @@ FEHLERBEHEBUNGEN
   Das Ueberspringen bricht die Zeile jetzt endgueltig ab und weist die
   TTS-Engine an, die Arbeit daran einzustellen, damit die Zeile, bei der du
   gerade bist, die GPU bekommt. Auch ein komplett abgebautes Dialogfenster
-  wird jetzt als geschlossen erkannt.
+  wird jetzt als geschlossen erkannt. Zeilen, die beim Ueberspringen schon ihr
+  Audio puffern, werden ebenfalls gestoppt -- bisher rutschten genau die am
+  Abbruch vorbei und liefen vollstaendig durch.
 
 [FIX] Stimmenauswahl in der Dialog-Leiste funktioniert auch ohne Stimme
   Ein NPC ohne nutzbare Stimme (oder ein stummgeschalteter) wurde nie als

@@ -95,8 +95,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         if (message == null) return;
         _isPlaying = false;
         _log.Info(nameof(StopPlaying), "Stopping voice inference", message.EventId);
-        if (_audioEngine.GetState(message.StreamId) != PlaybackState.Stopped)
-            _audioEngine.Stop(message.StreamId);
+        // Unconditional: a source that is still inside its (blocking) startup reports Stopped
+        // although it is about to play. Gating the Stop on the state let exactly those through.
+        _audioEngine.Stop(message.StreamId);
     }
 
     public void PausePlaying(VoiceMessage? message)
@@ -262,13 +263,35 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
             _log.Info(nameof(PlayAudioAsync), "Playing next queue item", eventId);
             _queue.MarkAsPlaying(entry.Id);
 
+            // PlayStream blocks until the stream is buffered and running (seconds on a slow
+            // streaming backend). The id is published through the callback so a cancellation
+            // arriving inside that window has something to stop.
             message.StreamId = _audioEngine.PlayStream(
                 message.Stream,
                 channels: 1,
                 initialPosition: new Vector3D(5, 0, 2),
-                use3d: message.Is3D);
+                use3d: message.Is3D,
+                onStreamCreated: id =>
+                {
+                    message.StreamId = id;
+                    _currentlyPlayingDictionary[id] = message;
+                });
 
-            _currentlyPlayingDictionary[message.StreamId] = message;
+            // The line may have been skipped while the stream was starting up. The engine already
+            // aborted the startup; make sure nothing downstream (lip sync, toolbar, completion)
+            // treats it as if it had played.
+            // (Deliberately not keyed on the engine state: a very short clip can legitimately have
+            // finished already, and that path must keep its normal completion handling.)
+            if (_queue.IsObsolete(message) || entry.State == Queue.VoiceMessageState.Cancelled)
+            {
+                _log.Info(nameof(PlayAudioAsync), "Discarding audio — line was skipped during stream startup", eventId);
+                _currentlyPlayingDictionary.Remove(message.StreamId);
+                _audioEngine.Stop(message.StreamId);
+                _queue.MarkAsCancelled(entry.Id);
+                message.Stream?.Dispose();
+                _isPlaying = false;
+                return;
+            }
 
             if (message.Source == TextSource.AddonTalk || message.Source == TextSource.VoiceTest)
                 CurrentMessageChanged?.Invoke(message);

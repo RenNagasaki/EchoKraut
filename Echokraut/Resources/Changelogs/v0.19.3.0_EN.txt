@@ -54,6 +54,8 @@ BUG FIXES
   Skipping a line now cancels its audio for good and tells the TTS engine to
   stop working on it, so the line you are actually on gets the GPU. Closing
   the dialog box is also detected when the game tears the window down outright.
+  A line that was already buffering its audio when you skipped is now stopped
+  as well — previously it slipped past the cancel and played out in full.
 
 [FIX] Voice dropdown in the dialogue toolbar works for NPCs without a voice
   An NPC that had no usable voice assigned (or was muted) never registered as
