@@ -86,6 +86,12 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
 - `PaginationBar.SetTotalItems()` only resets page when total changes.
 - Deferred page changes: button clicks set a flag, processed in next `OnUpdate`.
 
+## In-dialog toolbar voice dropdown (`DialogTalkController`)
+- Options are built via `VoiceOptionList.BuildLabels` (`Helper/Functional/`), **not** `voices.ConvertAll(v => v.VoiceName)`. `EchokrautVoice.VoiceName` is a display name derived from the sample filename, so two samples can produce the same label (`Male_All_NPC001.wav` / `Male_All-Elder_NPC001.wav` → both "NPC001") and a filename made only of grammar tokens produces an empty one. Duplicates get the sample filename appended; empty ones fall back to it.
+- The offered voices are cached in `_dropDownVoices` and the picked label is resolved with `VoiceOptionList.Resolve` against **that** snapshot. The old name lookup in a freshly fetched list returned the first same-named entry, so picking the second voice silently applied the first — the selection looked ignored.
+- The "did it actually change?" test compares `BackendVoice` against `Speaker.voice` (the persisted key), not object references: `NpcMapData.Voice` resolves through the per-instance `Voices` list and yields null when that list was never populated.
+- The dropdown needs `DialogState.CurrentVoiceMessage` to have a `Speaker` — see the dialog-lifecycle section in `Services/CLAUDE.md` for why that is published before the mute/no-voice/volume skip checks.
+
 ## Click Suppression
 - `DialogTalkController.SetWindowHitTest()` registers a hit-test function.
 - `NativeWindowManager` tests all windows: config, first-time, voice clip manager, voice clip detail.

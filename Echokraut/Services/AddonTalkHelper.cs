@@ -86,6 +86,10 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _addonLifecycle.RegisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
         _addonLifecycle.RegisterListener(AddonEvent.PostDraw, "Talk", OnPostDraw);
         _addonLifecycle.RegisterListener(AddonEvent.PostUpdate, "Talk", OnPostUpdate);
+        // Second close signal. OnPostUpdate only sees the close while the addon still receives
+        // updates — when Talk is torn down outright (cutscene end, zoning, ESC) that never
+        // happens, InDialog stays true and queued lines keep playing after the box is gone.
+        _addonLifecycle.RegisterListener(AddonEvent.PreFinalize, "Talk", OnPreFinalize);
     }
     
     private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
@@ -121,20 +125,33 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         {
             var visible = addonTalk->AtkUnitBase.IsVisible;
             if (!visible && wasTalking)
-            {
-                _log.Info(nameof(OnPostUpdate), $"Addon closed",
-                          new EKEventId(0, TextSource.AddonTalk));
-                wasTalking = false;
-                _audioPlayback.InDialog = false;
-                lastValue = new AddonTalkState();
-                if (_configuration.CancelSpeechOnTextAdvance)
-                    _cancelService.Cancel(DialogState.CurrentVoiceMessage, true);
-                DialogState.CurrentVoiceMessage = null;
-                // Reset alias-resolution tracking — the next dialog may spawn a different
-                // cast of NPCs and the "already spoken" disambiguation must start fresh.
-                DialogState.SpeakersResolvedThisDialog.Clear();
-            }
+                HandleAddonClosed(nameof(OnPostUpdate));
         }
+    }
+
+    private void OnPreFinalize(AddonEvent type, AddonArgs args)
+    {
+        if (wasTalking)
+            HandleAddonClosed(nameof(OnPreFinalize));
+    }
+
+    /// <summary>
+    /// Single close path for the Talk addon: stop treating us as "in dialog", flush the queued
+    /// AddonTalk lines and forget the current speaker. Idempotent — <see cref="wasTalking"/>
+    /// guards against the two close signals (PostUpdate / PreFinalize) both firing.
+    /// </summary>
+    private void HandleAddonClosed(string source)
+    {
+        _log.Info(source, "Addon closed", new EKEventId(0, TextSource.AddonTalk));
+        wasTalking = false;
+        _audioPlayback.InDialog = false;
+        lastValue = new AddonTalkState();
+        if (_configuration.CancelSpeechOnTextAdvance)
+            _cancelService.Cancel(DialogState.CurrentVoiceMessage, true);
+        DialogState.CurrentVoiceMessage = null;
+        // Reset alias-resolution tracking — the next dialog may spawn a different
+        // cast of NPCs and the "already spoken" disambiguation must start fresh.
+        DialogState.SpeakersResolvedThisDialog.Clear();
     }
 
     private unsafe void OnPostDraw(AddonEvent type, AddonArgs args)
@@ -271,5 +288,6 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _addonLifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
         _addonLifecycle.UnregisterListener(AddonEvent.PostDraw, "Talk", OnPostDraw);
         _addonLifecycle.UnregisterListener(AddonEvent.PostUpdate, "Talk", OnPostUpdate);
+        _addonLifecycle.UnregisterListener(AddonEvent.PreFinalize, "Talk", OnPreFinalize);
     }
 }

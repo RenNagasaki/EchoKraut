@@ -1,10 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.DataClasses;
@@ -75,6 +77,11 @@ public sealed unsafe class DialogTalkController : IDisposable
     private bool _dropDownWasOpen; // PostUpdate snapshot for resume-on-close detection
 
     private string _lastSpeakerKey = string.Empty;
+
+    // The voices currently offered by the dropdown, positionally aligned with its Options.
+    // The picked label is resolved against THIS snapshot (see VoiceOptionList) instead of a
+    // name lookup in a freshly fetched list — display names are not guaranteed unique.
+    private List<EchokrautVoice> _dropDownVoices = new();
 
     // Voice selection deferred from ATK event context to OnUpdate.
     // OptionSelectedHandler crashes at UpdateLabel (LabelNode.Node null after ReattachNode),
@@ -189,6 +196,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _autoAdvanceCheckbox = null;
         _voiceDropDown = null;
         _lastSpeakerKey = string.Empty;
+        _dropDownVoices = new List<EchokrautVoice>();
         _suppressNextAdvance = false;
         _dropDownIsOpen = false;
         _pausedForDropDown = false;
@@ -519,8 +527,9 @@ public sealed unsafe class DialogTalkController : IDisposable
                 _lastSpeakerKey = speakerKey;
                 var voices = _npcData.GetEchokrautVoices()
                     .FindAll(f => f.IsSelectable(speaker.Name, speaker.Gender, speaker.Race, speaker.BodyType));
-                var voiceNames    = voices.ConvertAll(v => v.VoiceName);
-                var selectedVoice = speaker.Voice?.VoiceName ?? string.Empty;
+                _dropDownVoices   = voices;
+                var voiceNames    = VoiceOptionList.BuildLabels(voices);
+                var selectedVoice = VoiceOptionList.LabelFor(voices, speaker.Voice);
                 // Only assign Options when the list actually changed in content. The reworked
                 // DropDownNode pools its popup buttons (RebuildPopupList only reallocates when the
                 // visible-button count changes) and guards disposals, so re-assigning is far safer
@@ -550,11 +559,12 @@ public sealed unsafe class DialogTalkController : IDisposable
         var msg = DialogState.CurrentVoiceMessage;
         if (msg?.Speaker != null)
         {
-            var voices = _npcData.GetEchokrautVoices()
-                .FindAll(f => f.IsSelectable(msg.Speaker.Name, msg.Speaker.Gender, msg.Speaker.Race, msg.Speaker.BodyType));
-            var newVoice = voices.Find(v => v.VoiceName == voiceName);
+            // Resolve against the exact list the dropdown was built from — a name lookup in a
+            // freshly fetched list picks the wrong entry when two samples share a display name.
+            var newVoice = VoiceOptionList.Resolve(_dropDownVoices, voiceName);
 
-            if (newVoice != null && newVoice != msg.Speaker.Voice)
+            if (newVoice != null &&
+                !string.Equals(newVoice.BackendVoice, msg.Speaker.voice, StringComparison.OrdinalIgnoreCase))
             {
                 // Voice changed: suppress audio resume so the new voice regenerates instead.
                 _pausedForDropDown = false;

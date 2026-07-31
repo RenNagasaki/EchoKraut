@@ -35,3 +35,31 @@ IMPROVEMENTS
   actor split configuration are gone for good, together with their settings,
   files and menu entries. Voice samples previously written to FF14-Voices/ stay
   on your disk untouched — delete them yourself if you no longer want them.
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[FIX] Streamed speech no longer stutters into gibberish on slower GPUs
+  When EchokrauTTS generates audio slower than it plays back, Echokraut now
+  pauses briefly to refill its buffer and grows that buffer until the line
+  plays through in one piece, instead of chopping the sentence apart. Fast
+  setups are unaffected — short lines still start as soon as they are ready.
+
+[FIX] Dialogue no longer plays after the dialog box is closed
+  Clicking quickly through a conversation could leave a line that was still
+  being generated in the pipeline; it then played back with the dialog long
+  gone. Cancelled lines are now dropped for good, and closing the dialog box
+  is detected even when the game tears the window down outright.
+
+[FIX] Voice dropdown in the dialogue toolbar works for NPCs without a voice
+  An NPC that had no usable voice assigned (or was muted) never registered as
+  the current speaker, so the toolbar's voice dropdown stayed empty and there
+  was no way to give that NPC a voice from the dialog. The speaker is now
+  published as soon as it is known.
+
+[FIX] Picking a voice with a duplicate display name applies the right voice
+  Two samples can produce the same short display name. The dropdown now keeps
+  such entries apart and resolves your pick against the exact list it showed,
+  so the selection is no longer silently applied to a different voice.

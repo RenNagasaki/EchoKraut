@@ -145,6 +145,36 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 return;
             }
 
+            // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
+            // This deliberately happens BEFORE the skip checks below (muted NPC, no voice
+            // assigned, volume 0): the in-dialog toolbar reads DialogState.CurrentVoiceMessage
+            // to know who is talking. Publishing only for lines that actually play was a
+            // catch-22 — an NPC with no usable voice offered no speaker, so the toolbar's voice
+            // dropdown stayed empty and the user could never assign the voice that would have
+            // made the line play (same for un-muting a muted NPC). Volume is filled in at
+            // step 6 once the voice is known.
+            var is3d = ShouldUse3DAudio(source);
+            var isDialogue = source is TextSource.AddonTalk or TextSource.AddonBattleTalk
+                             or TextSource.AddonCutsceneSelectString or TextSource.AddonSelectString
+                             or TextSource.VoiceTest;
+            var voiceMessage = new VoiceMessage
+            {
+                SpeakerObj = speaker,
+                SpeakerFollowObj = is3d && speaker != null ? speaker : _gameObjects.LocalPlayer,
+                Source = source,
+                Speaker = npcData,
+                Text = cleanText,
+                OriginalText = originalText,
+                Language = language,
+                EventId = eventId,
+                OnlyRequest = onlyRequest,
+                IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
+                Is3D = is3d
+            };
+
+            if (isDialogue)
+                DialogState.CurrentVoiceMessage = voiceMessage;
+
             // Step 4: Check if NPC/voice is muted
             if (IsNpcMuted(npcData, source, speaker, eventId))
             {
@@ -185,36 +215,13 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 return;
             }
 
-            // Step 7: Build voice message
-            var is3d = ShouldUse3DAudio(source);
-            var isDialogue = source is TextSource.AddonTalk or TextSource.AddonBattleTalk
-                             or TextSource.AddonCutsceneSelectString or TextSource.AddonSelectString
-                             or TextSource.VoiceTest;
-            var voiceMessage = new VoiceMessage
-            {
-                SpeakerObj = speaker,
-                SpeakerFollowObj = is3d && speaker != null ? speaker : _gameObjects.LocalPlayer,
-                Source = source,
-                Speaker = npcData,
-                Text = cleanText,
-                OriginalText = originalText,
-                Language = language,
-                EventId = eventId,
-                OnlyRequest = onlyRequest,
-                Volume = finalVolume,
-                IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
-                Is3D = is3d
-            };
+            // Step 7: Finish the message shell built at step 3.5
+            voiceMessage.Volume = finalVolume;
 
             _log.Debug(nameof(ProcessSpeechAsync), voiceMessage.GetDebugInfo(), eventId);
 
             // Log voice clip to database (regardless of mute/volume state)
             LogVoiceClip(voiceMessage);
-
-            // Update DialogState so UI controls (mute/unmute) have access to the current
-            // speaker even when the NPC is muted and audio won't play.
-            if (isDialogue)
-                DialogState.CurrentVoiceMessage = voiceMessage;
 
             // Step 8: Check if dialogue is muted
             if (speaker != null && _db.GetMutedBaseIds().Contains(speaker.BaseId))

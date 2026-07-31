@@ -291,4 +291,82 @@ public class VoiceMessageQueueTests
         Assert.NotNull(entry.CompletedAt);
         Assert.NotNull(entry.GetTotalProcessingTime());
     }
+
+    // ── Terminal states are final ─────────────────────────────────────────────
+    // A dialogue line whose generation is already running keeps running when the dialog
+    // closes. Without these guards the finished clip flipped its cancelled entry back to
+    // ReadyToPlay and played after the dialog box was long gone.
+
+    [Fact]
+    public void TransitionFromCancelled_IsRejected()
+    {
+        var entry = new VoiceMessageEntry(MakeMessage());
+        entry.TransitionTo(VoiceMessageState.Cancelled);
+
+        var moved = entry.TransitionTo(VoiceMessageState.ReadyToPlay);
+
+        Assert.False(moved);
+        Assert.True(entry.IsTerminal);
+        Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+    }
+
+    [Fact]
+    public void MarkAsReadyToPlay_AfterCancel_DoesNotEnqueueForPlayback()
+    {
+        var queue = new VoiceMessageQueue();
+        queue.Enqueue(MakeMessage());
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.MarkAsGenerating(entry!.Id);
+
+        // Dialog closes mid-generation…
+        queue.CancelBySource(TextSource.AddonTalk);
+        // …and the backend delivers the finished audio afterwards.
+        queue.MarkAsReadyToPlay(entry.Id);
+
+        Assert.False(queue.TryDequeueReadyToPlay(out var ready));
+        Assert.Null(ready);
+        Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+    }
+
+    [Fact]
+    public void MarkAsGenerating_AfterCancel_KeepsEntryCancelled()
+    {
+        var queue = new VoiceMessageQueue();
+        queue.Enqueue(MakeMessage());
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.CancelAll();
+
+        queue.MarkAsGenerating(entry!.Id);
+
+        Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+    }
+
+    [Fact]
+    public void MarkAsPlaying_AfterCancel_DoesNotBecomeCurrentlyPlaying()
+    {
+        var queue = new VoiceMessageQueue();
+        queue.Enqueue(MakeMessage());
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.MarkAsCancelled(entry!.Id);
+
+        queue.MarkAsPlaying(entry.Id);
+
+        Assert.Null(queue.GetCurrentlyPlaying());
+        Assert.Equal(VoiceMessageState.Cancelled, entry.State);
+    }
+
+    [Fact]
+    public void MarkAsCompleted_AfterCancel_DoesNotDoubleCount()
+    {
+        var queue = new VoiceMessageQueue();
+        queue.Enqueue(MakeMessage());
+        queue.TryDequeuePendingGeneration(out var entry);
+        queue.MarkAsCancelled(entry!.Id);
+
+        queue.MarkAsCompleted(entry.Id);
+
+        var stats = queue.GetStatistics();
+        Assert.Equal(1, stats.TotalCancelled);
+        Assert.Equal(0, stats.TotalCompleted);
+    }
 }

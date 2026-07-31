@@ -587,7 +587,19 @@ public class BackendService : IBackendService, IDisposable
             
             // Generate audio
             var success = await GenerateVoice(message);
-            
+
+            // Generation can take seconds (slow GPU, long line). If the dialog was closed or the
+            // queue flushed meanwhile, the entry is already Cancelled — drop the result instead
+            // of handing it to the playback queue, otherwise it plays after the dialog is gone.
+            if (entry.State == Queue.VoiceMessageState.Cancelled)
+            {
+                _log.Info(nameof(ProcessGenerationAsync), "Discarding generated audio — entry was cancelled", eventId);
+                message.Stream?.Dispose();
+                message.Stream = null;
+                _audioPlayback.RecreationStarted = false;
+                return;
+            }
+
             if (success && message.Stream != null)
             {
                 _queue.MarkAsReadyToPlay(entry.Id);

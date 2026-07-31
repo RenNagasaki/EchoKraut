@@ -25,10 +25,25 @@ public class VoiceMessageEntry
         Id = Guid.NewGuid();
     }
 
-    public void TransitionTo(VoiceMessageState newState)
+    /// <summary>
+    /// True once the entry reached a terminal state. Terminal entries never transition again —
+    /// a cancelled message must stay cancelled even if its (already running) generation finishes
+    /// afterwards, otherwise it gets re-queued and plays long after the dialog was closed.
+    /// </summary>
+    public bool IsTerminal => State is VoiceMessageState.Completed
+                                    or VoiceMessageState.Cancelled
+                                    or VoiceMessageState.Failed;
+
+    /// <summary>
+    /// Moves the entry to <paramref name="newState"/>. Returns false (and changes nothing) when
+    /// the entry is already terminal — see <see cref="IsTerminal"/>.
+    /// </summary>
+    public bool TransitionTo(VoiceMessageState newState)
     {
+        if (IsTerminal) return false;
+
         State = newState;
-        
+
         switch (newState)
         {
             case VoiceMessageState.Generating:
@@ -43,6 +58,8 @@ public class VoiceMessageEntry
                 CompletedAt = DateTime.UtcNow;
                 break;
         }
+
+        return true;
     }
 
     public TimeSpan? GetTotalProcessingTime()

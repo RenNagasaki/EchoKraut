@@ -69,7 +69,9 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
-            entry.TransitionTo(VoiceMessageState.Generating);
+            // A cancelled entry must not be pulled back into the pipeline — TransitionTo
+            // refuses terminal→non-terminal moves and we honour that here.
+            if (!entry.TransitionTo(VoiceMessageState.Generating)) return;
             _generatingEntries[entryId] = entry;
         }
     }
@@ -78,7 +80,13 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
-            entry.TransitionTo(VoiceMessageState.ReadyToPlay);
+            // Cancelled while generating (dialog closed, queue flushed): drop it instead of
+            // enqueuing for playback, otherwise the finished clip plays after the fact.
+            if (!entry.TransitionTo(VoiceMessageState.ReadyToPlay))
+            {
+                _generatingEntries.TryRemove(entryId, out _);
+                return;
+            }
             _generatingEntries.TryRemove(entryId, out _);
             _readyToPlayQueue.Enqueue(entry);
         }
@@ -88,7 +96,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
-            entry.TransitionTo(VoiceMessageState.Playing);
+            if (!entry.TransitionTo(VoiceMessageState.Playing)) return;
             lock (_playingLock)
             {
                 _currentlyPlaying = entry;
@@ -108,7 +116,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
-            entry.TransitionTo(VoiceMessageState.Completed);
+            if (!entry.TransitionTo(VoiceMessageState.Completed)) return;
             System.Threading.Interlocked.Increment(ref _totalCompleted);
             lock (_playingLock)
             {
@@ -123,7 +131,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
-            entry.TransitionTo(VoiceMessageState.Cancelled);
+            if (!entry.TransitionTo(VoiceMessageState.Cancelled)) return;
             System.Threading.Interlocked.Increment(ref _totalCancelled);
             lock (_playingLock)
             {
@@ -139,7 +147,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
         if (_allEntries.TryGetValue(entryId, out var entry))
         {
             entry.Error = error;
-            entry.TransitionTo(VoiceMessageState.Failed);
+            if (!entry.TransitionTo(VoiceMessageState.Failed)) return;
             System.Threading.Interlocked.Increment(ref _totalFailed);
             lock (_playingLock)
             {
@@ -165,27 +173,19 @@ public class VoiceMessageQueue : IVoiceMessageQueue
 
     public void CancelAll()
     {
-        // Clear all queues
-        while (_priorityPendingQueue.TryDequeue(out var entry))
-            MarkAsCancelled(entry.Id);
-        
-        while (_normalPendingQueue.TryDequeue(out var entry))
-            MarkAsCancelled(entry.Id);
-        
-        while (_readyToPlayQueue.TryDequeue(out var entry))
-            MarkAsCancelled(entry.Id);
-        
-        // Cancel generating entries
-        foreach (var entry in _generatingEntries.Values)
-            MarkAsCancelled(entry.Id);
-        
-        // Cancel currently playing
-        lock (_playingLock)
+        // Drain the queues so nothing stale is handed out afterwards…
+        while (_priorityPendingQueue.TryDequeue(out _)) { }
+        while (_normalPendingQueue.TryDequeue(out _)) { }
+        while (_readyToPlayQueue.TryDequeue(out _)) { }
+
+        // …then cancel every entry that hasn't finished yet. Walking _allEntries (rather than
+        // only the queues + _generatingEntries) is what catches an entry in flight between
+        // TryDequeuePendingGeneration and MarkAsGenerating: it sits in no collection at all for
+        // that window, so the old code left it alive and it played after the dialog had closed.
+        foreach (var entry in _allEntries.Values)
         {
-            if (_currentlyPlaying != null)
-            {
-                MarkAsCancelled(_currentlyPlaying.Id);
-            }
+            if (!entry.IsTerminal)
+                MarkAsCancelled(entry.Id);
         }
     }
 

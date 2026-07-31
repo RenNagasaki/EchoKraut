@@ -40,3 +40,31 @@ VERBESSERUNGEN
   Einstellungen, Dateien und Menueeintraege. Bereits nach FF14-Voices/
   geschriebene Sprachproben bleiben unangetastet auf deiner Festplatte; loesche
   sie selbst, wenn du sie nicht mehr moechtest.
+
+
+==============================================================================
+FEHLERBEHEBUNGEN
+==============================================================================
+
+[FIX] Gestreamte Sprache stottert auf schwaecheren GPUs nicht mehr
+  Erzeugt EchokrauTTS das Audio langsamer als es abgespielt wird, pausiert
+  Echokraut jetzt kurz zum Nachpuffern und vergroessert diesen Puffer so lange,
+  bis die Zeile am Stueck durchlaeuft, statt den Satz zu zerhacken. Schnelle
+  Systeme merken davon nichts -- kurze Zeilen starten weiterhin sofort.
+
+[FIX] Dialogzeilen spielen nicht mehr nach dem Schliessen des Dialogfensters
+  Wer schnell durch ein Gespraech klickte, liess Zeilen zurueck, die noch
+  generiert wurden; die liefen dann los, als das Fenster laengst zu war.
+  Abgebrochene Zeilen werden jetzt endgueltig verworfen, und das Schliessen des
+  Dialogfensters wird auch dann erkannt, wenn das Spiel es komplett abbaut.
+
+[FIX] Stimmenauswahl in der Dialog-Leiste funktioniert auch ohne Stimme
+  Ein NPC ohne nutzbare Stimme (oder ein stummgeschalteter) wurde nie als
+  aktueller Sprecher gemeldet -- die Auswahlliste blieb leer und man konnte
+  ihm im Dialog keine Stimme zuweisen. Der Sprecher wird jetzt gemeldet,
+  sobald er feststeht.
+
+[FIX] Auswahl bei doppelten Anzeigenamen greift auf die richtige Stimme
+  Zwei Sprachproben koennen denselben kurzen Anzeigenamen ergeben. Die Liste
+  haelt solche Eintraege jetzt auseinander und loest die Auswahl gegen genau
+  die angezeigte Liste auf, statt still eine andere Stimme zu setzen.

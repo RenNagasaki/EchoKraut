@@ -1,6 +1,7 @@
 using Echotools.Logging.Services;
 using System.Numerics;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
@@ -300,8 +301,13 @@ public sealed class Live3DAudioEngine : IDisposable
         readonly object _stateLock = new();
 
         int _h;
-        Task? _reader, _writer;
+        Task? _reader, _writer, _rebufferWatchdog;
         volatile int _ended;
+        // Cushion the stream (re)starts on. Grows on every underrun until the source's shortfall
+        // fits — see StreamBufferPolicy.
+        volatile int _cushionMs = StreamBufferPolicy.InitialCushionMs;
+        // True while the watchdog (not the user) holds the channel paused for a refill.
+        bool _rebuffering;
         // Set once the read loop has drained the whole source (all bytes buffered/queued). Lets the
         // prebuffer start immediately for a fully-arrived clip instead of waiting for a cushion that
         // a short stream will never reach.
@@ -471,10 +477,11 @@ public sealed class Live3DAudioEngine : IDisposable
                 Bass.ChannelSet3DAttributes(_h, ManagedBass.Mode3D.Normal, 1f, 1000f, -1, -1, 0);
             }
 
-            // Roomy playback buffer so the prebuffer below can bank ~1s of audio ahead of the device —
-            // absorbs jitter from a slower-than-real-time streaming source (EchokrauTTS XTTS) without
-            // starving. Must exceed the prebuffer target (1000ms) so that cushion actually fits.
-            var channelBufferMs = MathF.Max(_bufferMs, 1500);
+            // Roomy playback buffer so the prebuffer below can bank audio ahead of the device —
+            // absorbs jitter from a slower-than-real-time streaming source (EchokrauTTS XTTS)
+            // without starving. Must exceed the largest cushion the rebuffer watchdog can grow to
+            // (StreamBufferPolicy.MaxCushionMs), otherwise that cushion can never actually fit.
+            var channelBufferMs = MathF.Max(_bufferMs, StreamBufferPolicy.MaxCushionMs + 500);
             Bass.ChannelSetAttribute(_h, ChannelAttribute.Buffer, channelBufferMs / 1000f);
 
             Bass.ChannelSetAttribute(_h, ChannelAttribute.Volume, 1f);
@@ -509,27 +516,87 @@ public sealed class Live3DAudioEngine : IDisposable
             int silenceBytes = Math.Max(frameOut, _sr * frameOut * silenceMs / 1000);
             PushSilence(silenceBytes);
 
-            // Bigger prebuffer cushion so a source that delivers slower than real-time (e.g. EchokrauTTS
-            // XTTS token-streaming on a modest GPU) doesn't immediately starve the BASS push stream and
-            // produce underrun clicks. Start as soon as EITHER the cushion is reached OR the whole clip
-            // has already arrived (_readerDone) — the latter keeps short lines low-latency AND fully
-            // buffered (clean). Fast sources (AllTalk, local files) fill the cushion almost instantly,
-            // so their first-audio latency barely changes. The timeout is a safety cap for a stalled
-            // source; a slowly-progressing one keeps accumulating cushion until it's hit.
-            int targetMs   = 1000;
-            int targetByte = Math.Max(frameOut, _sr * frameOut * targetMs / 1000);
-
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 6000)
-            {
-                if (_readerDone) break;
-                int avail = Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available);
-                if (avail >= targetByte) break;
-                Thread.Sleep(5);
-            }
+            // Prebuffer cushion so a source that delivers slower than real-time (e.g. EchokrauTTS
+            // XTTS token-streaming on a modest GPU) doesn't immediately starve the BASS push stream.
+            // Start as soon as EITHER the cushion is reached OR the whole clip has already arrived
+            // (_readerDone) — the latter keeps short lines low-latency AND fully buffered (clean).
+            // Fast sources (AllTalk, local files) fill the cushion almost instantly, so their
+            // first-audio latency barely changes. See StreamBufferPolicy for the rules; a source
+            // that keeps starving grows the cushion via the rebuffer watchdog below.
+            WaitForCushion(frameOut, _cushionMs, StreamBufferPolicy.PrebufferTimeoutMs);
 
             if (!Bass.ChannelPlay(_h, false))
                 throw new InvalidOperationException($"ChannelPlay failed: {Bass.LastError}");
+
+            _rebufferWatchdog = Task.Run(RebufferLoop, _cts.Token);
+        }
+
+        /// <summary>
+        /// Blocks until the buffered audio reaches <paramref name="cushionMs"/>, the source is
+        /// fully read, the timeout expires, or playback is torn down.
+        /// </summary>
+        void WaitForCushion(int frameOut, int cushionMs, int timeoutMs)
+        {
+            int targetByte = StreamBufferPolicy.BytesForMs(cushionMs, _sr, frameOut);
+            var sw = Stopwatch.StartNew();
+
+            while (!_cts.IsCancellationRequested && _h != 0)
+            {
+                int avail = Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available);
+                if (avail < 0) return; // channel gone / errored — let the normal paths handle it
+                if (StreamBufferPolicy.ShouldStartPlayback(avail, targetByte, _readerDone,
+                                                           sw.ElapsedMilliseconds, timeoutMs))
+                    return;
+                Thread.Sleep(5);
+            }
+        }
+
+        /// <summary>
+        /// Watches the push-stream fill level while the source is still delivering. When it drops
+        /// to the low-water mark the clip would otherwise glitch its way through the rest of the
+        /// line; instead we pause, grow the cushion, refill, and resume. A user-initiated pause is
+        /// left alone — only a stream we paused ourselves gets resumed here.
+        /// </summary>
+        void RebufferLoop()
+        {
+            int frameOut = _bytesPerSampleOut * _ch;
+            int lowWaterByte = StreamBufferPolicy.BytesForMs(StreamBufferPolicy.LowWaterMs, _sr, frameOut);
+
+            while (!_cts.IsCancellationRequested && _h != 0 && !_readerDone)
+            {
+                if (State != PlaybackState.Playing) { Thread.Sleep(20); continue; }
+
+                int avail = Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available);
+                if (avail < 0) return;
+
+                if (!StreamBufferPolicy.ShouldRebuffer(avail, lowWaterByte, _readerDone))
+                {
+                    Thread.Sleep(20);
+                    continue;
+                }
+
+                _cushionMs = StreamBufferPolicy.NextCushionMs(_cushionMs);
+                _engine._log.Info(nameof(RebufferLoop),
+                    $"Stream underrun — pausing to rebuffer, cushion now {_cushionMs}ms",
+                    new EKEventId(0, TextSource.None));
+
+                lock (_stateLock)
+                {
+                    if (State != PlaybackState.Playing) continue; // user paused/stopped meanwhile
+                    if (_h == 0 || !Bass.ChannelPause(_h)) continue;
+                    _rebuffering = true;
+                }
+
+                WaitForCushion(frameOut, _cushionMs, StreamBufferPolicy.PrebufferTimeoutMs);
+
+                lock (_stateLock)
+                {
+                    // Only resume what WE paused, and only if the user didn't pause/stop since.
+                    if (_rebuffering && State == PlaybackState.Playing && _h != 0)
+                        Bass.ChannelPlay(_h, false);
+                    _rebuffering = false;
+                }
+            }
         }
 
         void PushSilence(int bytes)
@@ -634,7 +701,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
         public void StopAndDispose()
         {
-            Task? reader, writer;
+            Task? reader, writer, watchdog;
             int h, dsp;
             Stream src;
             bool leaveOpen;
@@ -653,6 +720,8 @@ public sealed class Live3DAudioEngine : IDisposable
 
                 reader = _reader; _reader = null;
                 writer = _writer; _writer = null;
+                watchdog = _rebufferWatchdog; _rebufferWatchdog = null;
+                _rebuffering = false;
 
                 lock (_bassLock)
                 {
@@ -675,7 +744,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
             _ = Task.Run(async () =>
             {
-                try { await SafeAwait(reader); await SafeAwait(writer); } catch { }
+                try { await SafeAwait(reader); await SafeAwait(writer); await SafeAwait(watchdog); } catch { }
 
                 try { if (dsp != 0) Bass.ChannelRemoveDSP(h, dsp); } catch { }
                 try { if (h != 0) Bass.StreamFree(h); } catch { }
