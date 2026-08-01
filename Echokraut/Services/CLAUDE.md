@@ -249,20 +249,41 @@ Hook into game addon lifecycle to capture dialog events:
     `Female_All-Child_NPC091.wav`. Bad: `voice_m_07.wav`, `Male_01.wav`, `Male_All_M01.wav`.
   - Subfolders inside the voice folder are **unverified** for both engines — keep the pack flat.
 - **Pack content + licensing (must hold for anything published at `VoicePackUrl`)**:
-  - Adult voices: curate from **VCTK 0.92** (CC BY 4.0) and/or **LibriTTS-R** (CC BY 4.0, 24 kHz).
-  - Child voices: **no freely redistributable English child-speech corpus exists** — everything is
-    LDC-gated or NC-licensed. Use formant-shifted young adult speakers (CC BY explicitly permits
-    adapted material) and label them "child-style", optionally topped up with Samrómur Children
-    (CC BY 4.0, but Icelandic).
   - Never include CC BY-NC / -ND / -SA material (EARS, Expresso, Emilia, MyST, People's Speech SA
     subset are all disqualified).
   - The zip **must** contain `LICENSE.txt` (full legalcode) and `ATTRIBUTION.csv` with one row per
     clip: source dataset, original speaker id, authors, license, source URL, and whether the clip
-    was modified (CC BY 4.0 §3(a) requires the modification notice for the shifted child voices).
+    was modified (CC BY 4.0 §3(a) requires the modification notice — every clip in the pack is
+    modified, since utterances are concatenated and normalised).
   - Keep the pack versioned and the attribution keyed by speaker id so a GDPR erasure request can
     actually be honoured; don't surface original speaker ids in the UI.
   - Upstream datasets are 1–100 GB and cannot be fetched at runtime — the pack is always a
-    pre-curated ~50 MB release asset hosted by us.
+    pre-curated release asset hosted by us.
+
+### Pack v1.0.0 — what was actually built (2026-08-01)
+260 voices, 1:1 gender ratio in both age groups, ~105 MB zipped:
+100 `Male_All_NPCM###` + 100 `Female_All_NPCF###` (adults),
+30 `Male_All-Child_NPCCM##` + 30 `Female_All-Child_NPCCF##` (children).
+One reference clip per voice, 7.5–14 s, 24 kHz / 16-bit / mono, plus its `.txt` transcript.
+Build scripts + `ATTRIBUTION.csv` live in `<path>/Dalamud/VoicePack/` (outside any repo).
+
+- **Adults: LibriTTS-R** (CC BY 4.0, Google restoration), splits `test-clean` + `dev-clean` +
+  `train-clean-100`. It is already 24 kHz mono — the pack's target format — so adults are never
+  resampled. Speaker gender comes from the corpus's own `speakers.tsv` (`doc.tar.gz` on
+  <https://www.openslr.org/141/>), never from pitch estimation.
+- **Children: Samrómur Children** (CC BY 4.0, Icelandic), dev+test tarballs (~97 MB each).
+  Real child speech, ages 6–14, ranked by an SNR/clipping score because the corpus is
+  crowdsourced and per-speaker quality varies far more than content does. 16 kHz → 24 kHz.
+  **Language mismatch is deliberate**: cloning references carry timbre, not language. If the
+  Icelandic prosody bleeds through in practice, the fallback is formant-shifted young LibriTTS-R
+  adults labelled "child-style" (CC BY permits adapted material).
+- **VCTK 0.92 was evaluated and rejected**: datashare.ed.ac.uk serves it as one 11.7 GB zip whose
+  single inner member is one deflate stream, so HTTP range requests can't pull individual files —
+  it's all-or-nothing. LibriTTS-R is reachable per clip through the HF `datasets-server` `/rows`
+  endpoint (throttles hard: ~3 workers, long backoff, cache every page).
+- **Never truncate a clip to hit the length cap.** Concatenate whole utterances only and skip any
+  that would overflow. Cutting mid-sentence desyncs the audio from its `.txt`, which F5-style
+  backends pair together — and it is invisible in every install-time check.
 
 ## Voice Clip Manager Service (`IVoiceClipManagerService` / `VoiceClipManagerService`)
 - Encapsulates voice clip actions so both ImGui and Native windows stay thin.
