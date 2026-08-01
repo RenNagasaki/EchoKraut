@@ -56,7 +56,13 @@ if not changelog_path.exists():
 DIVIDER = re.compile(r"^=+$")
 HEADER_KEYWORDS = ("CHANGELOG", "RELEASE-TAG", "RELEASE TAG")
 
-raw_text = changelog_path.read_text(encoding="utf-8")
+# utf-8-sig, NOT utf-8: editors on Windows save these files with a UTF-8 BOM
+# often enough that it has to be tolerated. With plain "utf-8" the BOM survives
+# as ﻿ on the first line, the opening "====" divider no longer matches
+# ^=+$, and the divider-pair walk below desynchronizes by one block — section
+# bodies become titles. Discord then rejects the payload with HTTP 400
+# ("embeds": ["1"]) because a title exceeds 256 chars. Happened for v0.19.3.0.
+raw_text = changelog_path.read_text(encoding="utf-8-sig")
 lines = raw_text.splitlines()
 
 sections = []
@@ -172,13 +178,21 @@ def to_markdown(body_lines):
 # applies to the DE counterpart of each section so a German reader sees the
 # identical visual structure. Color alone carries the semantic — no emojis,
 # the embed sidebar bar already does the visual lift.
+# The DE files have used several wordings for the same section over the
+# releases (GROSSE NEUERUNGEN / NEUE HAUPTFEATURES / NEUE HAUPTFUNKTIONEN,
+# BUGFIXES / FEHLERBEHEBUNGEN). All variants that actually occur in
+# Resources/Changelogs are mapped, so a German reader gets the same colors as
+# an English one instead of the purple fallback.
 SECTION_COLORS = {
-    "MAJOR NEW FEATURES": 0x4CAF50,
-    "NEUE HAUPTFEATURES": 0x4CAF50,
-    "IMPROVEMENTS":       0x2196F3,
-    "VERBESSERUNGEN":     0x2196F3,
-    "BUG FIXES":          0xFF9800,
-    "BUGFIXES":           0xFF9800,
+    "MAJOR NEW FEATURES":   0x4CAF50,
+    "NEUE HAUPTFEATURES":   0x4CAF50,
+    "NEUE HAUPTFUNKTIONEN": 0x4CAF50,
+    "GROSSE NEUERUNGEN":    0x4CAF50,
+    "IMPROVEMENTS":         0x2196F3,
+    "VERBESSERUNGEN":       0x2196F3,
+    "BUG FIXES":            0xFF9800,
+    "BUGFIXES":             0xFF9800,
+    "FEHLERBEHEBUNGEN":     0xFF9800,
 }
 DEFAULT_COLOR = 0x9C27B0  # purple — for unknown section names
 
@@ -187,12 +201,27 @@ DEFAULT_COLOR = 0x9C27B0  # purple — for unknown section names
 # the title so the reader sees they're still inside the same section.
 DESC_LIMIT = 4096
 
+# Discord caps embed titles at 256 chars and rejects the whole message with
+# HTTP 400 if one is longer. A section title comes straight from the source
+# file, so a malformed changelog can produce an oversized one — truncate rather
+# than let a formatting slip block the whole announcement.
+TITLE_LIMIT = 256
+
 
 def split_description(desc):
     if len(desc) <= DESC_LIMIT:
         return [desc]
     chunks, current = [], ""
     for para in desc.split("\n\n"):
+        # A single paragraph can exceed the limit on its own (one very long
+        # unbroken entry). Hard-split it first, otherwise it would be emitted
+        # oversized and rejected.
+        while len(para) > DESC_LIMIT:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.append(para[:DESC_LIMIT])
+            para = para[DESC_LIMIT:]
         candidate = (current + ("\n\n" if current else "") + para)
         if len(candidate) > DESC_LIMIT and current:
             chunks.append(current)
@@ -202,6 +231,13 @@ def split_description(desc):
     if current:
         chunks.append(current)
     return chunks
+
+
+def clamp_title(title):
+    if len(title) <= TITLE_LIMIT:
+        return title
+    print(f"::warning::Section title exceeds {TITLE_LIMIT} chars, truncating: {title[:80]!r}...")
+    return title[:TITLE_LIMIT - 1] + "…"
 
 
 embeds = []
@@ -215,7 +251,7 @@ for title, body_lines in sections:
     for idx, part in enumerate(parts):
         suffix = f" (part {idx + 1}/{len(parts)})" if len(parts) > 1 else ""
         embeds.append({
-            "title": f"{title}{suffix}",
+            "title": clamp_title(f"{title}{suffix}"),
             "description": part,
             "color": color,
         })
