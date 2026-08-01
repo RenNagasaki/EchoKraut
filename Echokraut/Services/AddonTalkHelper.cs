@@ -151,7 +151,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         DialogState.CurrentVoiceMessage = null;
         // Reset alias-resolution tracking — the next dialog may spawn a different
         // cast of NPCs and the "already spoken" disambiguation must start fresh.
-        DialogState.SpeakersResolvedThisDialog.Clear();
+        DialogState.ClearResolvedSpeakers();
     }
 
     private unsafe void OnPostDraw(AddonEvent type, AddonArgs args)

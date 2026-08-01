@@ -66,7 +66,6 @@ public interface IBackendService
     bool EnsureFittingVoice(NpcMapData npcData, EKEventId eventId);
     void RefreshBackend();
     void SetBackendType(TTSBackends backendType);
-    bool ReloadService(string reloadModel, EKEventId eventId);
 
     /// <summary>Called by NpcDataHelper when a new character mapping is created.</summary>
     void NotifyCharacterMapped();

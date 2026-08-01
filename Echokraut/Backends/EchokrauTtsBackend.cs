@@ -49,9 +49,6 @@ namespace Echokraut.Backend
 
         private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
-        // The most recent job id from an /tts response header — used for best-effort Stop.
-        private volatile string? _lastJobId;
-
         // No IAudioFileService dependency: unlike AllTalk's non-streaming branch, this backend
         // never writes to disk itself — the SaveToLocal path in AudioPlaybackService.OnSourceEnded
         // handles persistence from the returned stream.
@@ -121,12 +118,14 @@ namespace Echokraut.Backend
             {
                 // null = backend unavailable (distinct from a genuinely empty list) so MapVoices
                 // doesn't wipe existing voice assignments on a transient outage.
-                _log.Error(nameof(GetAvailableVoices), ex.ToString(), eventId);
+                // Warning, not Error: a backend that isn't up yet is the normal state at login,
+                // and every Error entry raises Dalamud's "Echokraut is creating errors" popup.
+                _log.Warning(nameof(GetAvailableVoices), ex.ToString(), eventId);
                 return null;
             }
         }
 
-        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language)
+        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null)
         {
             _log.Info(nameof(GenerateAudioStreamFromVoice), "Generating EchokrauTTS Audio", eventId);
             try
@@ -145,7 +144,11 @@ namespace Echokraut.Backend
                 res.EnsureSuccessStatusCode();
 
                 if (res.Headers.TryGetValues("X-Job-Id", out var jobIds))
-                    _lastJobId = jobIds.FirstOrDefault();
+                {
+                    var jobId = jobIds.FirstOrDefault();
+                    if (!string.IsNullOrEmpty(jobId))
+                        onJobStarted?.Invoke(jobId);
+                }
 
                 var responseStream = await res.Content.ReadAsStreamAsync().ConfigureAwait(false);
                 // Raw PCM s16le 24 kHz mono. When streaming is ON, hand the network stream straight to
@@ -199,10 +202,12 @@ namespace Echokraut.Backend
             return Task.FromResult(true);
         }
 
-        public async Task StopGenerating(EKEventId eventId)
+        public async Task StopGenerating(EKEventId eventId, string? jobId = null)
         {
-            var jobId = _lastJobId;
-            if (string.IsNullOrEmpty(jobId)) return; // best-effort: only the last job is cancellable
+            // No id = nothing to cancel. Deliberately does NOT fall back to a "most recent job"
+            // field: that pointed at the *next* line as soon as generation moved on, so a skip
+            // could abort the very line the player wanted to hear.
+            if (string.IsNullOrEmpty(jobId)) return;
             _log.Info(nameof(StopGenerating), $"Cancelling EchokrauTTS job {jobId}", eventId);
             try
             {

@@ -263,7 +263,11 @@ public partial class Plugin : IDalamudPlugin
             _echokrauTtsInstance.StartInstance();
         else
             _alltalkInstance.StartInstance();
-        _backend.RefreshBackend();
+        // Off-thread: RefreshBackend blocks on the backend's voice-list request, and this runs
+        // from HandleStartup, which is bounced onto the framework thread — blocking it here
+        // stalls the first frames after login. The instance also fires OnInstanceReady →
+        // RefreshBackend once it is actually up, so this is only the eager first attempt.
+        Task.Run(() => _backend.RefreshBackend());
     }
 
     private void StartPlayerEnrichment()

@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -595,12 +596,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             ProcessBackendSelection(sel);
         }
 
-        // Deferred voice remap after a successful connection test (see TestConnection). Runs on the
-        // main thread so RefreshBackend's DB/NPC-list work and VoicesMapped rebuild are frame-safe.
+        // Deferred voice remap after a successful connection test (see TestConnection). Off the
+        // frame thread: RefreshBackend → MapVoices → GetAvailableVoices is a *blocking* HTTP call
+        // (5s timeout), which froze the game for that long whenever the backend went away between
+        // the test and this remap. Safe to run in the background — the VoicesMapped/CharacterMapped
+        // handlers only set rebuild flags, and the actual node work happens in this OnUpdate.
         if (_pendingRemapAfterConnect)
         {
             _pendingRemapAfterConnect = false;
-            _backend.RefreshBackend();
+            Task.Run(() => _backend.RefreshBackend());
         }
 
         var enabled = _config.Enabled;
@@ -889,7 +893,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             {
                 _deletePlayersArmed = false;
                 _clearPlayersButton!.String = Loc.S("Clear mapped players");
-                foreach (var p in _npcData.MappedPlayers)
+                // ToList() first: the loop removes from the very list it walks. Iterating the
+                // live list threw "Collection was modified" on the first removal, so this button
+                // deleted exactly one player and then blew up. (The NPC and bubble buttons above
+                // and below already iterate a FindAll copy, which is why only this one broke.)
+                foreach (var p in _npcData.MappedPlayers.ToList())
                 {
                     _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, p.Name);
                     _npcData.RemoveCharacter(p);
@@ -967,11 +975,13 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Reset-Data actions (DB / file-state refresh) and easier to find for users.
         // Re-pulls the backend's voice list and re-runs character voice mapping. No-op
         // in None mode (no backend), so it dims along with the Streaming checkbox.
-        _atReloadVoicesButton = Button(Loc.S("Reload voices"), 180, () =>
+        // Off-thread: SetBackendType re-pulls the voice list over HTTP and blocks until the
+        // request finishes or times out — on the click (frame) thread that is a visible freeze.
+        _atReloadVoicesButton = Button(Loc.S("Reload voices"), 180, () => Task.Run(() =>
         {
             _backend.SetBackendType(_config.BackendSelection);
             _backend.NotifyCharacterMapped();
-        });
+        }));
 
         // Available commands
         var commandNodes = _commands.CommandKeys
@@ -1402,8 +1412,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         if (Enum.TryParse<TTSBackends>(option, out var backend))
         {
             // SwitchEngine flushes the queue, copies voices old→new, persists the selection, and
-            // reconnects the backend. No-op when already on that engine.
-            _voiceSync.SwitchEngine(backend);
+            // reconnects the backend. No-op when already on that engine. Off-thread because the
+            // reconnect blocks on the new engine's voice-list request (and the voice copy is file
+            // I/O) — the dropdown updates below stay on the frame thread, where ATK needs them.
+            Task.Run(() => _voiceSync.SwitchEngine(backend));
         }
 
         if (_backendDropDown == null || _backendDropDown.IsCollapsed) return;

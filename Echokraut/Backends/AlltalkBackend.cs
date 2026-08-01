@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -41,7 +41,8 @@ namespace Echokraut.Backend
             _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         }
 
-        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language)
+        // onJobStarted is unused: AllTalk has no per-request handle, its stop endpoint is global.
+        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language, Action<string>? onJobStarted = null)
         {
             _log.Info(nameof(GenerateAudioStreamFromVoice), "Generating Alltalk Audio", eventId);
 
@@ -105,12 +106,15 @@ namespace Echokraut.Backend
             }
             catch (Exception ex)
             {
-                _log.Error(nameof(GetAvailableVoices), ex.ToString(), eventId);
+                // Warning, not Error: an unreachable backend is the normal state at login and
+                // every Error entry raises Dalamud's "Echokraut is creating errors" popup.
+                _log.Warning(nameof(GetAvailableVoices), ex.ToString(), eventId);
                 return null; // null = backend unavailable, distinct from empty list (0 voices)
             }
         }
 
-        public async Task StopGenerating(EKEventId eventId)
+        // jobId is ignored — AllTalk's stop endpoint aborts whatever it is currently generating.
+        public async Task StopGenerating(EKEventId eventId, string? jobId = null)
         {
             _log.Info(nameof(StopGenerating), "Stopping Alltalk Generation", eventId);
             try
@@ -120,7 +124,7 @@ namespace Echokraut.Backend
             }
             catch (Exception ex)
             {
-                _log.Error(nameof(StopGenerating), ex.ToString(), eventId);
+                _log.Warning(nameof(StopGenerating), ex.ToString(), eventId);
             }
         }
 
@@ -137,7 +141,7 @@ namespace Echokraut.Backend
                     var msg = $"Server returned {(int)res.StatusCode} {res.ReasonPhrase}";
                     if (!string.IsNullOrWhiteSpace(body))
                         msg += $" — {body.Trim()}";
-                    _log.Error(nameof(CheckReady), msg, eventId);
+                    _log.Warning(nameof(CheckReady), msg, eventId);
                     return msg;
                 }
                 var responseString = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -147,19 +151,19 @@ namespace Echokraut.Backend
             catch (HttpRequestException ex)
             {
                 var msg = $"Connection failed: {ex.Message}";
-                _log.Error(nameof(CheckReady), msg, eventId);
+                _log.Warning(nameof(CheckReady), msg, eventId);
                 return msg;
             }
             catch (TaskCanceledException)
             {
                 const string msg = "Connection timed out";
-                _log.Error(nameof(CheckReady), msg, eventId);
+                _log.Warning(nameof(CheckReady), msg, eventId);
                 return msg;
             }
             catch (Exception ex)
             {
                 var msg = $"Unexpected error: {ex.Message}";
-                _log.Error(nameof(CheckReady), msg, eventId);
+                _log.Warning(nameof(CheckReady), msg, eventId);
                 return msg;
             }
         }
@@ -197,7 +201,7 @@ namespace Echokraut.Backend
             }
             catch (Exception ex)
             {
-                _log.Error(nameof(ReloadService), ex.ToString(), eventId);
+                _log.Warning(nameof(ReloadService), ex.ToString(), eventId);
             }
 
             return false;

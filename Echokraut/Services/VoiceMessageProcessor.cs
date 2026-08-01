@@ -132,10 +132,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             var language = _clientState.ClientLanguage;
             _log.Debug(nameof(ProcessSpeechAsync), $"Preparing for Inference: {speakerName} - {textValue} - {source}", eventId);
 
-            // Step 2: Clean and normalize text
+            // Step 2: Clean and normalize text. Chat lines can revise the language (detected from
+            // the text) and the speaker, so both come back out of this call.
             var originalText = textValue;
-            var cleanText = CleanText(textValue, source, eventId, ref language, ref speaker);
-            
+            var cleaned = await CleanTextAsync(textValue, source, eventId, language, speaker);
+            language = cleaned.Language;
+            speaker = cleaned.Speaker;
+            var cleanText = cleaned.Text;
+
             if (string.IsNullOrWhiteSpace(cleanText))
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Text not speakable after cleaning", eventId);
@@ -143,15 +147,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 return;
             }
 
-            // Step 3: Get or create NPC data
+            // Step 3: Get or create NPC data. Never null — INpcDataService.GetAddCharacterMapData
+            // returns the freshly-added `data` when it finds no existing mapping, so every path
+            // yields a character. (There used to be a null check here; it could not fire.)
             var npcData = await GetOrCreateNpcDataAsync(speaker, speakerName, cleanText, source, eventId, worldEnglish);
-            
-            if (npcData == null)
-            {
-                _log.Warning(nameof(ProcessSpeechAsync), "Failed to create NPC data", eventId);
-                _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
-            }
 
             // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
             // This deliberately happens BEFORE the skip checks below (muted NPC, no voice
@@ -259,7 +258,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
     }
 
-    private string? CleanText(string textValue, TextSource source, EKEventId eventId, ref Dalamud.Game.ClientLanguage language, ref IGameObject? speaker)
+    /// <summary>
+    /// Result of <see cref="CleanTextAsync"/>. Chat lines can change the language (detected from
+    /// the text) and the speaker (redirected to the local player when 3D chat is off), which used
+    /// to travel back through <c>ref</c> parameters — impossible once the method is async.
+    /// </summary>
+    private sealed record CleanedText(string? Text, Dalamud.Game.ClientLanguage Language, IGameObject? Speaker);
+
+    private async Task<CleanedText> CleanTextAsync(string textValue, TextSource source, EKEventId eventId, Dalamud.Game.ClientLanguage language, IGameObject? speaker)
     {
         var cleanText = _textProcessing.StripAngleBracketedText(textValue);
         cleanText = _textProcessing.ReplaceSsmlTokens(cleanText);
@@ -279,7 +285,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             if (!_config.VoiceChatIn3D)
                 speaker = _gameObjects.LocalPlayer;
 
-            language = _languageDetection.GetTextLanguage(cleanText, eventId).Result;
+            language = await _languageDetection.GetTextLanguage(cleanText, eventId).ConfigureAwait(false);
         }
 
         // Apply transformations
@@ -298,16 +304,16 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
         cleanText = cleanText.Trim();
 
-        _log.Debug(nameof(CleanText), $"Cleantext: {cleanText}", eventId);
+        _log.Debug(nameof(CleanTextAsync), $"Cleantext: {cleanText}", eventId);
 
         // Validate result
         if (string.IsNullOrWhiteSpace(cleanText) || !cleanText.Any() || !_textProcessing.IsSpeakable(cleanText))
         {
-            _log.Info(nameof(CleanText), $"Text not speakable: {cleanText}", eventId);
-            return null;
+            _log.Info(nameof(CleanTextAsync), $"Text not speakable: {cleanText}", eventId);
+            return new CleanedText(null, language, speaker);
         }
 
-        return cleanText;
+        return new CleanedText(cleanText, language, speaker);
     }
 
     /// <summary>
@@ -386,8 +392,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
 
         // Still multiple. Prefer one that hasn't been used this dialog yet.
-        var spoken = DialogState.SpeakersResolvedThisDialog;
-        var notYetSpoken = present.FirstOrDefault(c => !spoken.Contains(c));
+        var notYetSpoken = present.FirstOrDefault(c => !DialogState.WasSpeakerResolved(c));
         var pick = notYetSpoken != 0 ? notYetSpoken : present[0];
         _log.Debug(nameof(ResolveCharacterByAlias),
             $"Alias '{fakename}' has {present.Count} present candidates — picked {pick} (not-yet-spoken tie-break={notYetSpoken != 0}).",
@@ -453,14 +458,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 var resolvedCharId = ResolveCharacterByAlias(npcData.Name, npcData.Language, speaker, eventId);
                 if (resolvedCharId.HasValue)
                 {
-                    var aliasChar = _db.GetAllCharacters().FirstOrDefault(c => c.Id == resolvedCharId.Value);
+                    var aliasChar = _db.FindCharacterById(resolvedCharId.Value);
                     if (aliasChar != null && !string.IsNullOrEmpty(aliasChar.Name))
                     {
                         npcData.Name = aliasChar.Name;
                         // Track that this character has now been "used" via alias resolution
                         // in this dialog session. Drives the disambiguation tie-breaker for
                         // future multi-match lookups in the same cutscene.
-                        DialogState.SpeakersResolvedThisDialog.Add(resolvedCharId.Value);
+                        DialogState.MarkSpeakerResolved(resolvedCharId.Value);
                     }
                 }
             }

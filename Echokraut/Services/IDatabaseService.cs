@@ -24,6 +24,13 @@ public interface IDatabaseService : IDisposable
     List<CharacterEntity> GetNpcs();
     List<CharacterEntity> GetPlayers();
     List<CharacterEntity> GetAllCharacters();
+
+    /// <summary>
+    /// Single character row by primary key, without materialising the whole table. Use this on
+    /// the live dialogue path — <see cref="GetAllCharacters"/> is uncached and reads everything.
+    /// </summary>
+    CharacterEntity? FindCharacterById(int characterId);
+
     CharacterEntity? FindCharacter(string name, Genders gender, NpcRaces race, int language);
     CharacterEntity UpsertCharacter(CharacterEntity character);
     void DeleteCharacter(int characterId);

@@ -603,6 +603,22 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>
+    /// Single character row by primary key. Exists so the live dialogue path doesn't have to go
+    /// through <see cref="GetAllCharacters"/> — that one is the only uncached read in this
+    /// service and pulls the whole (post-harvest: five-figure) characters table under the write
+    /// lock, just to LINQ-scan it for one id.
+    /// </summary>
+    public CharacterEntity? FindCharacterById(int characterId)
+    {
+        if (characterId <= 0) return null;
+        lock (_writeLock)
+        {
+            if (_disposed) return null;
+            return _context.Characters.AsNoTracking().FirstOrDefault(c => c.Id == characterId);
+        }
+    }
+
     public CharacterEntity? FindCharacter(string name, Genders gender, NpcRaces race, int language)
     {
         lock (_writeLock)
@@ -1002,6 +1018,14 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>
+    /// Raised after a voice clip was written. **Always fire this outside <c>_writeLock</c>.**
+    /// `NpcDataService.LoadFromDatabase` is subscribed to it and touches its own state; firing
+    /// while holding the write lock means a handler runs under our lock, so any handler that
+    /// takes a lock of its own creates a lock-order cycle with every thread that takes that lock
+    /// first and then calls into this service (which the dialogue path does constantly).
+    /// `WipeAll` already got this right; `LogVoiceClip`/`LogOrUpdateVoiceClip` did not.
+    /// </summary>
     public event Action? VoiceClipLogged;
 
     public void LogVoiceClip(VoiceClipEntity voiceClip)
@@ -1010,12 +1034,17 @@ public class DatabaseService : IDatabaseService
         {
             _context.VoiceClips.Add(voiceClip);
             _context.SaveChanges();
-            if (!SuppressEvents) VoiceClipLogged?.Invoke();
         }
+
+        // Outside the lock — see the note on VoiceClipLogged.
+        if (!SuppressEvents) VoiceClipLogged?.Invoke();
     }
 
     public VoiceClipEntity LogOrUpdateVoiceClip(VoiceClipEntity voiceClip)
     {
+        VoiceClipEntity persisted;
+        var notify = false;
+
         lock (_writeLock)
         {
             var existing = _context.VoiceClips
@@ -1078,11 +1107,15 @@ public class DatabaseService : IDatabaseService
             if (!SuppressEvents)
             {
                 _context.SaveChanges();
-                VoiceClipLogged?.Invoke();
+                notify = true;
             }
 
-            return result;
+            persisted = result;
         }
+
+        // Outside the lock — see the note on VoiceClipLogged.
+        if (notify) VoiceClipLogged?.Invoke();
+        return persisted;
     }
 
     /// <summary>

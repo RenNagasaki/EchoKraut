@@ -67,3 +67,47 @@ BUG FIXES
   Two samples can produce the same short display name. The dropdown now keeps
   such entries apart and resolves your pick against the exact list it showed,
   so the selection is no longer silently applied to a different voice.
+
+[FIX] Long play sessions no longer accumulate memory
+  Every spoken line stayed in the speech queue and the playback bookkeeping for
+  as long as the game ran. Finished lines are now released, so a long session
+  no longer grows Echokraut's memory use — and cancelling a dialogue stays fast
+  instead of getting slower the longer you have played.
+
+[FIX] Speakers without a name get a fitting voice
+  An NPC whose name Echokraut could not resolve — an unnamed bubble speaker, or
+  a "???" line before it is matched to a character — was always given the first
+  voice in the list, regardless of race, gender or age. Such speakers now go
+  through the normal race/gender matching like everyone else.
+
+[FIX] Dialogue no longer slows down after a big dialog harvest
+  Resolving a speaker read the entire character table from the database for
+  every line. With a harvested database that meant tens of thousands of rows per
+  spoken line; it is now a single lookup.
+
+[FIX] The game no longer freezes while Echokraut reloads its voice list
+  Reloading voices, switching TTS engine, a successful connection test and
+  starting a local engine all fetched the voice list over the network while the
+  game waited for it — up to a five-second freeze when the server was slow or
+  gone. That work now happens in the background.
+
+[FIX] Skipping a line no longer aborts the wrong generation
+  On EchokrauTTS, cancelling always cancelled the most recent job the plugin had
+  seen. If the next line had already started generating, that one got aborted
+  instead — the line you skipped to went silent. The cancel is now tied to the
+  exact request it belongs to, and it also survives a backend reconnect.
+
+[FIX] "Clear mapped players" now clears all of them
+  The button removed a single player and then aborted with an internal error,
+  so the list looked stuck. Clearing mapped NPCs and bubbles was never affected.
+
+[FIX] No more "Echokraut is creating errors" popup when the TTS server is down
+  A backend that isn't running yet is a normal state at login, but Echokraut
+  logged it as an error, which makes Dalamud raise its error popup. Connection
+  and voice-list failures are now logged as warnings. Failures that actually
+  cost you speech are still errors.
+
+[FIX] Repeated backend connection checks no longer leak network sockets
+  The periodic "is the TTS server reachable" probe opened a new connection every
+  time and never reused it, which over a long session could exhaust the system's
+  socket pool. The probe now reuses one long-lived connection.
