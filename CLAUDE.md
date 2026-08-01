@@ -85,6 +85,13 @@ licensing requirements the pack must satisfy.
 `VoiceScdPaths` and `VoiceExtractKey` still exist, but only to answer *"does FFXIV already voice
 this line?"* for the dialog harvest filter and to parse text keys — they never read sample data.
 
+## Test-Checkliste
+`Testing/checklist.json` ist die Tester-Checkliste dieser Version (Plugin + EchokrauTTS als eigene
+`component`). Sie wird von der Checklisten-Seite auf `echokraut.cloud` am Versions-Tag gelesen und
+muss **vor jedem Tag** stimmen: `"version"` hochziehen, neue/geänderte Punkte mit `"new": true`
+markieren, alte `"new"`-Marken entfernen, `"id"` niemals ändern. Regeln und Format:
+`../CLAUDE.md` → „Test-Checklisten". Gehört zum selben Arbeitsschritt wie der Changelog-Eintrag.
+
 ## Rules
 - New features → `Services/`, follow interface → implementation pattern
 - Register in `ServiceBuilder.cs`, inject via constructor
