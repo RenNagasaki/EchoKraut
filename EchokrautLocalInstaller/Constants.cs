@@ -18,6 +18,15 @@ public static class Constants
     public const string DEFAULTTTSBACKEND = "xtts";
     public const string DEFAULTXTTSFP16 = "false";
 
+    // uv provides the managed Python that runs the wrapper's bootstrap.py. Kept inside the wrapper
+    // folder (.uv/) so the install stays self-contained. Must match what bootstrap/install_win.ps1
+    // fetches — that script is the standalone equivalent of EnsureUvAsync().
+    public const string UVWINDOWSASSET = "uv-x86_64-pc-windows-msvc.zip";
+    public const string UVWINDOWSURL =
+        "https://github.com/astral-sh/uv/releases/latest/download/" + UVWINDOWSASSET;
+    public const string UVFOLDERNAME = ".uv";
+    public const string UVPYTHONVERSION = "3.11";
+
     public const string MSBUILDTOOLSMSVC = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64";
     public const string MSBUILDTOOLSWIN10SDK = "Microsoft.VisualStudio.Component.Windows10SDK.19041";
     public const string MSBUILDTOOLSWIN11SDK = "Microsoft.VisualStudio.Component.Windows11SDK.22621";

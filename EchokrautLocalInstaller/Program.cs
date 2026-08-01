@@ -103,6 +103,61 @@ public class Program
         Log($"{label}: {finalMb:F1} MB downloaded in {sw.Elapsed.TotalSeconds:F1}s ({speed:F1} MB/s)");
     }
 
+    /// <summary>
+    /// Ensures <c>&lt;wrapperFolder&gt;/.uv/uv.exe</c> exists and returns its full path. This is the C#
+    /// equivalent of what <c>bootstrap/install_win.ps1</c> does before handing over to bootstrap.py —
+    /// doing it here lets us start uv directly instead of launching a hidden PowerShell with a bypassed
+    /// execution policy, which is what tripped Defender's ML classifier on the released installer.
+    /// Prefers a uv already on PATH (copied in, so the wrapper folder stays self-contained).
+    /// </summary>
+    static async Task<string> EnsureUvAsync(string wrapperFolder)
+    {
+        var uvDir = Path.Join(wrapperFolder, Constants.UVFOLDERNAME);
+        var uvExe = Path.Join(uvDir, "uv.exe");
+        if (File.Exists(uvExe))
+            return uvExe;
+
+        Directory.CreateDirectory(uvDir);
+
+        var onPath = FindOnPath("uv.exe");
+        if (onPath != null)
+        {
+            Log($"Reusing uv from PATH: {onPath}");
+            File.Copy(onPath, uvExe, true);
+            return uvExe;
+        }
+
+        var zipPath = Path.Join(uvDir, Constants.UVWINDOWSASSET);
+        Log($"Downloading uv from {Constants.UVWINDOWSURL}");
+        using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+            await DownloadFileAsync(client, Constants.UVWINDOWSURL, zipPath, "uv");
+        System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, uvDir, true);
+        try { File.Delete(zipPath); } catch { }
+
+        if (!File.Exists(uvExe))
+            throw new FileNotFoundException($"uv.exe missing after extracting {Constants.UVWINDOWSASSET}", uvExe);
+
+        Log($"uv ready at {uvExe}");
+        return uvExe;
+    }
+
+    static string? FindOnPath(string exeName)
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
+                            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                var candidate = Path.Join(dir.Trim('"'), exeName);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            catch { /* unusable PATH entry (invalid chars, unmapped drive) — just skip it */ }
+        }
+
+        return null;
+    }
+
     public static void Main(string[] args)
     {
         // The Python wrapper bootstrap emits UTF-8 NDJSON (German text + symbols like … → ä).
@@ -583,8 +638,17 @@ public class Program
             }
 
             InstanceProcess = new Process();
-            var fileName = IsWindows ? "powershell.exe" : "/bin/bash";
             var bootstrapDir = Path.Join(wrapperFolder, "bootstrap");
+            // Windows: start uv — and through it bootstrap.py — DIRECTLY instead of going through
+            // bootstrap/install_win.ps1. The old route was
+            //   powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File <script unzipped
+            //   from a download seconds ago>
+            // which is the textbook behaviour profile of a malware loader: Defender's ML classifier
+            // flagged the released installer as Trojan:Script/Wacatac.B!ml over it (a false positive,
+            // but one that deletes the auto-downloaded release on the user's machine). EnsureUvAsync
+            // does in C# exactly what the .ps1 did before running bootstrap.py; the .ps1 stays in the
+            // wrapper repo for standalone use, we just no longer invoke it.
+            var fileName = IsWindows ? await EnsureUvAsync(wrapperFolder) : "/bin/bash";
             var processInfo = new ProcessStartInfo(fileName)
             {
                 RedirectStandardOutput = true,
@@ -598,19 +662,23 @@ public class Program
             };
             if (IsWindows)
             {
-                processInfo.ArgumentList.Add("-NoProfile");
-                processInfo.ArgumentList.Add("-ExecutionPolicy");
-                processInfo.ArgumentList.Add("Bypass");
-                processInfo.ArgumentList.Add("-WindowStyle");
-                processInfo.ArgumentList.Add("Hidden");
-                processInfo.ArgumentList.Add("-File");
-                processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "install_win.ps1"));
+                // Mirrors the last line of install_win.ps1. --no-project is REQUIRED: the working
+                // directory (wrapperFolder) contains a pyproject.toml, and without it `uv run` treats
+                // that as a project and auto-creates AND syncs .venv from it (f5-tts → torch 2.12+cpu
+                // + torchcodec from PyPI) *before* bootstrap.py runs — clobbering the pinned torch
+                // (2.7.0+cu128, no torchcodec) that step_deps installs. bootstrap.py owns .venv.
+                processInfo.ArgumentList.Add("run");
+                processInfo.ArgumentList.Add("--no-project");
+                processInfo.ArgumentList.Add("--python");
+                processInfo.ArgumentList.Add(Constants.UVPYTHONVERSION);
+                processInfo.ArgumentList.Add("python");
+                processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "bootstrap.py"));
             }
             else
             {
                 processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "install_linux.sh"));
             }
-            // Forwarded to bootstrap.py (the .ps1/.sh pass @args through to it).
+            // Forwarded to bootstrap.py (on Linux the .sh passes @args through to it).
             processInfo.ArgumentList.Add("--host");
             processInfo.ArgumentList.Add("127.0.0.1");
             processInfo.ArgumentList.Add("--port");
