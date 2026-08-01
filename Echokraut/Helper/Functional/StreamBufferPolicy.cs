@@ -42,6 +42,23 @@ public static class StreamBufferPolicy
         return (int)Math.Clamp(bytes, frameBytes, int.MaxValue);
     }
 
+    /// <summary>
+    /// Audio buffered ahead of the playhead: everything handed to the output minus everything it
+    /// has already played. Never negative — the two counters are sampled independently, so the play
+    /// position can briefly read past the pushed total.
+    ///
+    /// <para><b>Why this is counted instead of asked.</b> The obvious source for "how much is
+    /// buffered" is the audio library itself (BASS: <c>BASS_DATA_AVAILABLE</c>), but that reports
+    /// the PLAYBACK buffer, which a push stream only fills while it is actually playing. Before the
+    /// first start it stays at a small constant however much is pushed into it, so a cushion
+    /// measured that way is never reached and playback falls back to its only other release
+    /// condition — "the whole clip has arrived". That is precisely how progressive streaming turns
+    /// back into "wait for the full audio" (measured 2026-08-01: bytes arriving at 2.42x real-time
+    /// for 3.4s, playback starting 4ms after the backend reported the clip finished).</para>
+    /// </summary>
+    public static int BufferedAhead(long pushedBytes, long playedBytes)
+        => (int)Math.Clamp(pushedBytes - playedBytes, 0, int.MaxValue);
+
     /// <summary>Doubled cushion, capped at <see cref="MaxCushionMs"/>.</summary>
     public static int NextCushionMs(int currentMs)
     {

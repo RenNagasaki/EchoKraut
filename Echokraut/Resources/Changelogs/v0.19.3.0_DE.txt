@@ -60,6 +60,15 @@ VERBESSERUNGEN
 FEHLERBEHEBUNGEN
 ==============================================================================
 
+[FIX] Gestreamte Sprache startet jetzt wirklich waehrend der Erzeugung
+  Mit eingeschaltetem Streaming wartete die Wiedergabe trotzdem auf die
+  komplette Zeile, bevor ueberhaupt ein Ton kam -- das Audio traf die ganze Zeit
+  laufend ein, aber die Stelle in Echokraut, die entscheidet "genug gepuffert,
+  jetzt abspielen", stellte der Audio-Engine eine Frage, die sie vor dem Start
+  der Wiedergabe nicht beantworten kann, und wartete deshalb bis zum Ende der
+  Zeile. Die Sprache beginnt jetzt, sobald die TTS-Engine ihre erste Sekunde
+  Audio erzeugt hat -- bei einem laengeren Satz mehrere Sekunden frueher.
+
 [FIX] Gestreamte Sprache stottert auf schwaecheren GPUs nicht mehr
   Erzeugt EchokrauTTS das Audio langsamer als es abgespielt wird, pausiert
   Echokraut jetzt kurz zum Nachpuffern und vergroessert diesen Puffer so lange,

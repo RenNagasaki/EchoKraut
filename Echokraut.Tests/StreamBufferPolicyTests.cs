@@ -93,6 +93,35 @@ public class StreamBufferPolicyTests
     }
 
     [Fact]
+    public void BufferedAhead_IsPushedMinusPlayed()
+    {
+        Assert.Equal(48_000, StreamBufferPolicy.BufferedAhead(pushedBytes: 96_000, playedBytes: 48_000));
+        Assert.Equal(96_000, StreamBufferPolicy.BufferedAhead(pushedBytes: 96_000, playedBytes: 0));
+    }
+
+    [Fact]
+    public void BufferedAhead_NeverGoesNegative()
+    {
+        // The pushed counter and the play position are sampled independently, so the position can
+        // briefly read past the total. A negative fill would look like a permanent underrun and
+        // make the rebuffer watchdog pause a perfectly healthy stream.
+        Assert.Equal(0, StreamBufferPolicy.BufferedAhead(pushedBytes: 1_000, playedBytes: 1_200));
+    }
+
+    [Fact]
+    public void BufferedAhead_FillsTheCushionWhileNothingHasPlayedYet()
+    {
+        // The regression this measurement replaced: before the first ChannelPlay nothing has been
+        // played, so everything pushed counts towards the cushion. Asking BASS instead returned a
+        // flat value there, the cushion was never reached, and playback waited for the whole clip.
+        var target = StreamBufferPolicy.BytesForMs(StreamBufferPolicy.InitialCushionMs, SampleRate, FrameBytes);
+        var buffered = StreamBufferPolicy.BufferedAhead(pushedBytes: target, playedBytes: 0);
+
+        Assert.True(StreamBufferPolicy.ShouldStartPlayback(
+            buffered, target, readerDone: false, elapsedMs: 50, timeoutMs: StreamBufferPolicy.PrebufferTimeoutMs));
+    }
+
+    [Fact]
     public void ChannelBufferMustBeAbleToHoldTheLargestCushion()
     {
         // Live3DAudioEngine sizes the BASS channel buffer as MaxCushionMs + 500. If the cushion

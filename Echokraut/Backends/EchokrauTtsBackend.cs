@@ -140,8 +140,19 @@ namespace Echokraut.Backend
                 };
                 AddAuth(req);
 
+                // Streaming diagnostics: how long until the response HEADERS came back, and whether
+                // we take the streaming path at all. A long header wait means the server held the
+                // response; a short one means any remaining delay is further down (see the arrival
+                // profile logged by Live3DAudioEngine.ReadLoop). Also settles from the log alone
+                // whether Configuration.StreamingGeneration is on — with it off, buffering the whole
+                // clip here is correct behaviour, not a bug.
+                var headerWait = System.Diagnostics.Stopwatch.StartNew();
                 var res = await _streamingClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
                 res.EnsureSuccessStatusCode();
+                _log.Debug(nameof(GenerateAudioStreamFromVoice),
+                    $"Response headers after {headerWait.ElapsedMilliseconds}ms " +
+                    $"(streaming={_config.StreamingGeneration}, transferEncodingChunked={res.Headers.TransferEncodingChunked}, " +
+                    $"contentLength={res.Content.Headers.ContentLength?.ToString() ?? "none"})", eventId);
 
                 if (res.Headers.TryGetValues("X-Job-Id", out var jobIds))
                 {

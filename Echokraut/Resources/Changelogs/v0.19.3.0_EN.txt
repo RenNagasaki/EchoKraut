@@ -54,6 +54,15 @@ IMPROVEMENTS
 BUG FIXES
 ==============================================================================
 
+[FIX] Streamed speech now really starts while it is still being generated
+  With streaming enabled, playback still waited for the complete line before
+  making a sound — the audio was arriving continuously the whole time, but the
+  part of Echokraut that decides "enough is buffered, start playing" was asking
+  the audio engine a question it cannot answer before playback runs, so it kept
+  waiting until the line was finished. Speech now begins about as soon as the
+  TTS engine has produced its first second of audio, which on a longer sentence
+  is several seconds earlier than before.
+
 [FIX] Streamed speech no longer stutters into gibberish on slower GPUs
   When EchokrauTTS generates audio slower than it plays back, Echokraut now
   pauses briefly to refill its buffer and grows that buffer until the line

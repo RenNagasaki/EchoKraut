@@ -320,6 +320,18 @@ public sealed class Live3DAudioEngine : IDisposable
         // prebuffer start immediately for a fully-arrived clip instead of waiting for a cushion that
         // a short stream will never reach.
         volatile bool _readerDone;
+        // Total bytes handed to BASS (output format), counted by us. This — minus the play position
+        // — is how much audio is buffered ahead of the playhead.
+        //
+        // It exists because BASS_ChannelGetData(BASS_DATA_AVAILABLE) reports the PLAYBACK buffer,
+        // which BASS only fills from a push stream's queue while the channel is actually playing.
+        // Before ChannelPlay it therefore sits at a small constant no matter how much we push, so a
+        // prebuffer cushion measured that way can never be reached: playback then waits for the only
+        // other release condition, _readerDone — i.e. until the whole clip has been generated. That
+        // was the "streaming still waits for the full audio" bug (measured 2026-08-01: bytes arrived
+        // progressively at 2.42x real-time from 21.5s on, yet playback started at 24.892s, 4ms after
+        // the backend reported done).
+        long _pushedOutBytes;
         // True while Start() is running. Start blocks for as long as the header sniff and the
         // prebuffer cushion take, and State is still Stopped during that time — without this flag
         // StopAndDispose would early-out and the source would start playing right after the stop.
@@ -419,7 +431,18 @@ public sealed class Live3DAudioEngine : IDisposable
 
         void StartCore()
         {
+            // Splits the gap between "backend handed us the stream" and "audio is audible" into its
+            // two very different halves: waiting for the source's FIRST bytes (model warm-up — not a
+            // bug) versus everything the engine does afterwards. Both lines carry a wall-clock
+            // timestamp in dalamud.log, which is what lines them up against the backend's job log.
+            var startup = Stopwatch.StartNew();
+
             ResolveInputFormat();
+            _engine._log.Debug(nameof(StartCore),
+                $"Input format resolved after {startup.ElapsedMilliseconds}ms " +
+                $"(this is the wait for the source's first bytes); {_sr}Hz {_ch}ch {_bitsIn}bit",
+                new EKEventId(0, TextSource.None));
+
             var outFlags = DeriveOutputFormat();
 
             // Resolving the format reads from the source stream and can block for seconds on a
@@ -435,6 +458,13 @@ public sealed class Live3DAudioEngine : IDisposable
             _smoothPos = _srcPos;
             _lastTicks = Stopwatch.GetTimestamp();
             if (!PrebufferAndStartWithFadeIn()) return;
+            // THE number the whole "streaming waits for the whole clip" question turns on: compare
+            // this line's wall-clock timestamp against the backend's "tts request done". Earlier =
+            // streaming works and the complaint is about time-to-first-audio (model warm-up above);
+            // equal = playback really does wait for the full clip.
+            _engine._log.Debug(nameof(StartCore),
+                $"Playback started {startup.ElapsedMilliseconds}ms after this source began starting up",
+                new EKEventId(0, TextSource.None));
             SetState(PlaybackState.Playing);
         }
 
@@ -609,12 +639,14 @@ public sealed class Live3DAudioEngine : IDisposable
 
             while (!_cts.IsCancellationRequested && _h != 0)
             {
-                int avail = Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available);
-                if (avail < 0) return; // channel gone / errored — let the normal paths handle it
-                if (StreamBufferPolicy.ShouldStartPlayback(avail, targetByte, _readerDone,
+                // Our own counter, NOT BASS_DATA_AVAILABLE: the latter reports the playback buffer,
+                // which a push stream only fills once it plays — so before the first ChannelPlay it
+                // never reaches the cushion and playback ended up waiting for the whole clip.
+                int buffered = BufferedOutBytes();
+                if (StreamBufferPolicy.ShouldStartPlayback(buffered, targetByte, _readerDone,
                                                            sw.ElapsedMilliseconds, timeoutMs))
                 {
-                    LogCushionWait(sw.ElapsedMilliseconds, cushionMs, avail, targetByte, bytesPerSecond, timeoutMs);
+                    LogCushionWait(sw.ElapsedMilliseconds, cushionMs, buffered, targetByte, bytesPerSecond, timeoutMs);
                     return;
                 }
                 Thread.Sleep(5);
@@ -642,9 +674,15 @@ public sealed class Live3DAudioEngine : IDisposable
             // expensive in the first place.
             var rate = elapsedMs > 0 ? availableBytes / (double)bytesPerSecond / (elapsedMs / 1000.0) : 0;
 
+            // bassAvailable is logged purely for comparison: while the channel has not started, it
+            // stays flat no matter how much is pushed — that gap between the two numbers IS the bug
+            // this measurement is about. Once playback runs, the two track each other.
+            var bassAvailable = _h != 0 ? Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available) : -1;
+
             _engine._log.Info(nameof(WaitForCushion),
                 $"Prebuffer wait {elapsedMs}ms for a {cushionMs}ms cushion ({reason}); " +
-                $"buffered {availableBytes}/{targetBytes} bytes ≈ {rate:F2}x real-time delivery",
+                $"buffered {availableBytes}/{targetBytes} bytes ≈ {rate:F2}x real-time delivery " +
+                $"(BASS reported {bassAvailable})",
                 new EKEventId(0, TextSource.None));
         }
 
@@ -719,7 +757,27 @@ public sealed class Live3DAudioEngine : IDisposable
 
                 if (wrote == 0) { Thread.Sleep(1); continue; }
                 off += wrote;
+                Interlocked.Add(ref _pushedOutBytes, wrote);
             }
+        }
+
+        /// <summary>
+        /// Audio buffered ahead of the playhead, in output-format bytes: what we pushed minus what
+        /// BASS has already played. Used instead of <c>BASS_DATA_AVAILABLE</c> because that reports
+        /// the playback buffer, which stays empty for a push stream that has not started yet — see
+        /// <see cref="_pushedOutBytes"/>. Valid in every state (stopped, playing, paused), so the
+        /// prebuffer and the rebuffer watchdog can both rely on it.
+        /// </summary>
+        int BufferedOutBytes()
+        {
+            var pushed = Interlocked.Read(ref _pushedOutBytes);
+            long played = 0;
+            if (_h != 0)
+            {
+                var pos = Bass.ChannelGetPosition(_h, PositionFlags.Bytes);
+                if (pos > 0) played = pos;
+            }
+            return StreamBufferPolicy.BufferedAhead(pushed, played);
         }
 
 
@@ -917,6 +975,16 @@ public sealed class Live3DAudioEngine : IDisposable
 
         async Task ReadLoop()
         {
+            // Arrival profile of the source stream — the one measurement that separates "the plugin
+            // buffers somewhere" from "the bytes genuinely arrive in one burst at the end". Both the
+            // plugin path and the EchokrauTTS wrapper have been cleared by code reading alone, which
+            // cannot both be true; this logs what actually reaches us.
+            var arrival = Stopwatch.StartNew();
+            long totalBytes = 0;
+            int blocks = 0;
+            long firstBlockMs = -1;
+            var firstArrivals = new List<string>(ArrivalSampleCount);
+
             try
             {
                 int frameIn = Math.Max(1, _bytesPerSampleIn * _ch);
@@ -935,6 +1003,10 @@ public sealed class Live3DAudioEngine : IDisposable
                 {
                     int n = await _source.ReadAsync(buf.AsMemory(0, buf.Length), _cts.Token).ConfigureAwait(false);
                     if (n <= 0) break;
+
+                    blocks++;
+                    totalBytes += n;
+                    RecordArrival(arrival, n, ref firstBlockMs, firstArrivals);
 
                     if (_autoDetectWav && !_headerChecked && !_source.CanSeek)
                         _headerChecked = true;
@@ -988,9 +1060,51 @@ public sealed class Live3DAudioEngine : IDisposable
             catch (OperationCanceledException) { }
             finally
             {
+                LogArrivalProfile(arrival.ElapsedMilliseconds, totalBytes, blocks, firstBlockMs, firstArrivals);
                 _readerDone = true;
                 _q.CompleteAdding();
             }
+        }
+
+        /// <summary>How many individual block arrivals are listed verbatim in the profile line.</summary>
+        const int ArrivalSampleCount = 8;
+
+        /// <summary>
+        /// Notes when a block arrived, for <see cref="LogArrivalProfile"/>. Kept out of the read
+        /// loop's body so the diagnostic doesn't add branches to an already dense method.
+        /// </summary>
+        static void RecordArrival(Stopwatch arrival, int bytes, ref long firstBlockMs, List<string> firstArrivals)
+        {
+            if (firstBlockMs < 0) firstBlockMs = arrival.ElapsedMilliseconds;
+            if (firstArrivals.Count < ArrivalSampleCount)
+                firstArrivals.Add($"{arrival.ElapsedMilliseconds}ms/{bytes}B");
+        }
+
+        /// <summary>
+        /// One line per finished source stream describing HOW the bytes arrived. Read it like this:
+        /// <list type="bullet">
+        /// <item>first block late and roughly equal to the total time, few blocks → the source sent
+        /// one burst at the end; nothing downstream of here can make that progressive.</item>
+        /// <item>first block early, many blocks spread over the elapsed time → delivery IS
+        /// progressive and any remaining "waits for the whole clip" feeling is downstream
+        /// (cushion / BASS push), where <c>WaitForCushion</c>'s line applies.</item>
+        /// </list>
+        /// Logged for every source (files included) so a local file gives the healthy reference
+        /// profile to compare a network stream against.
+        /// </summary>
+        void LogArrivalProfile(long elapsedMs, long totalBytes, int blocks, long firstBlockMs, List<string> firstArrivals)
+        {
+            if (blocks == 0) return;
+
+            var bytesPerSecond = Math.Max(1, _sr * Math.Max(1, _bytesPerSampleIn * _ch));
+            var audioSeconds = totalBytes / (double)bytesPerSecond;
+            var rate = elapsedMs > 0 ? audioSeconds / (elapsedMs / 1000.0) : 0;
+
+            _engine._log.Debug(nameof(ReadLoop),
+                $"Source arrival profile: {totalBytes} bytes ≈ {audioSeconds:F2}s audio in {elapsedMs}ms " +
+                $"via {blocks} block(s); first block after {firstBlockMs}ms; " +
+                $"≈{rate:F2}x real-time; first arrivals [{string.Join(", ", firstArrivals)}]",
+                new EKEventId(0, TextSource.None));
         }
 
         async Task EnqueueAligned(byte[] data, int frameIn, MemoryStream carry)
@@ -1199,6 +1313,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
                 if (wrote == 0) { await Task.Delay(5, _cts.Token).ConfigureAwait(false); continue; }
                 offset += wrote;
+                Interlocked.Add(ref _pushedOutBytes, wrote);
             }
         }
 
