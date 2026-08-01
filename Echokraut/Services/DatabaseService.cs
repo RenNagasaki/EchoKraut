@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -31,6 +31,13 @@ public class DatabaseService : IDatabaseService
     private volatile List<CharacterEntity> _cachedPlayers = new();
     private volatile List<VoiceEntity> _cachedVoices = new();
     private volatile List<PhoneticCorrectionEntity> _cachedPhonetics = new();
+
+    /// <summary>
+    /// The same phonetic rules already projected into the model the text pipeline consumes.
+    /// Cached alongside the entities because <c>VoiceMessageProcessor</c> needs them for EVERY
+    /// spoken line and used to rebuild the whole list per line.
+    /// </summary>
+    private volatile List<PhoneticCorrection> _cachedPhoneticModels = new();
     private volatile HashSet<uint> _cachedMutedBaseIds = new();
     /// <summary>(language, normalized-alias) → list of characterIds. Built from
     /// <c>character_speaker_aliases</c>. Multi-valued because some fakenames (notably the
@@ -943,6 +950,8 @@ public class DatabaseService : IDatabaseService
 
     public List<PhoneticCorrectionEntity> GetPhoneticCorrections() => _cachedPhonetics;
 
+    public List<PhoneticCorrection> GetPhoneticCorrectionModels() => _cachedPhoneticModels;
+
     public void UpsertPhoneticCorrection(string originalText, string correctedText)
     {
         lock (_writeLock)
@@ -1310,6 +1319,7 @@ public class DatabaseService : IDatabaseService
             _cachedPlayers = new List<CharacterEntity>();
             _cachedVoices = new List<VoiceEntity>();
             _cachedPhonetics = new List<PhoneticCorrectionEntity>();
+            _cachedPhoneticModels = new List<PhoneticCorrection>();
             _cachedMutedBaseIds = new HashSet<uint>();
             _cachedAliasMap = new Dictionary<(int, string), List<int>>();
         }
@@ -1482,8 +1492,12 @@ public class DatabaseService : IDatabaseService
 
     private void RefreshPhoneticCache()
     {
-        _cachedPhonetics = _context.PhoneticCorrections
+        var entities = _context.PhoneticCorrections
             .AsNoTracking()
+            .ToList();
+        _cachedPhonetics = entities;
+        _cachedPhoneticModels = entities
+            .Select(p => new PhoneticCorrection(p.OriginalText, p.CorrectedText))
             .ToList();
     }
 

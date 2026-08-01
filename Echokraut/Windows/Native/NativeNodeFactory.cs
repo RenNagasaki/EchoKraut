@@ -49,16 +49,25 @@ internal static class NativeNodeFactory
         return node;
     }
 
-    /// <summary>Enabled/disabled dim via alpha (1.0 / 0.4). Null-safe.</summary>
+    /// <summary>
+    /// Enabled/disabled dim via alpha (1.0 / 0.4). Null-safe and idempotent.
+    /// <para>The write is skipped when the alpha already matches. Callers drive this from
+    /// <c>OnUpdate</c> for dozens of nodes per window, so without the guard every frame issued
+    /// dozens of native ATK alpha writes (<c>Alpha</c> setter → <c>SetAlpha</c>) for values that
+    /// hadn't changed — the per-frame node mutation the Dalamud conventions warn about.</para>
+    /// </summary>
     public static void Dim(NodeBase? node, bool enabled)
     {
-        if (node != null) node.Alpha = enabled ? 1.0f : 0.4f;
+        if (node == null) return;
+        var alpha = enabled ? 1.0f : 0.4f;
+        if (Math.Abs(node.Alpha - alpha) > 0.001f)
+            node.Alpha = alpha;
     }
 
-    /// <summary>Null-safe visibility toggle.</summary>
+    /// <summary>Null-safe visibility toggle. Idempotent, same rationale as <see cref="Dim"/>.</summary>
     public static void SetVisible(NodeBase? node, bool visible)
     {
-        if (node != null) node.IsVisible = visible;
+        if (node != null && node.IsVisible != visible) node.IsVisible = visible;
     }
 
     /// <summary>

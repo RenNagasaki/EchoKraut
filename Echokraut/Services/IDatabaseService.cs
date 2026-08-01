@@ -23,6 +23,13 @@ public interface IDatabaseService : IDisposable
     // Characters
     List<CharacterEntity> GetNpcs();
     List<CharacterEntity> GetPlayers();
+    /// <summary>
+    /// The phonetic rules pre-projected into the model the text pipeline takes. Use this on the
+    /// live path — it is served from cache, whereas projecting <see cref="GetPhoneticCorrections"/>
+    /// rebuilds the list on every call, and the speech pipeline needs it for every spoken line.
+    /// </summary>
+    List<PhoneticCorrection> GetPhoneticCorrectionModels();
+
     List<CharacterEntity> GetAllCharacters();
 
     /// <summary>

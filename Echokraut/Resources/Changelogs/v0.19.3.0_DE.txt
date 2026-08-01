@@ -107,6 +107,11 @@ FEHLERBEHEBUNGEN
   haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
   einen Neuaufbau der Backend-Verbindung.
 
+[FIX] Einstellungsfenster kosten weniger, wenn sie offen stehen
+  Das Konfigurationsfenster schrieb in jedem Bild die Ausgrauung von rund
+  vierzig Bedienelementen neu, egal ob sich etwas geaendert hatte. Jetzt wird
+  nur noch geschrieben, wenn ein Element tatsaechlich seinen Zustand wechselt.
+
 [FIX] Zugeordnete NPC- und Spielerlisten stolpern nicht mehr unter Last
   Die Listen, die Echokraut im Speicher haelt, wurden von der Oberflaeche
   gelesen, waehrend die Dialog-Verarbeitung hineinschrieb -- das konnte einen

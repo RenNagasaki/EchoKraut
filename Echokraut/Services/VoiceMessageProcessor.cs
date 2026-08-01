@@ -294,9 +294,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         cleanText = _textProcessing.ReplaceRomanNumbers(cleanText);
         cleanText = _textProcessing.ReplaceCurrency(cleanText);
         cleanText = _textProcessing.ReplaceIntWithVerbal(cleanText, language);
-        var phoneticCorrections = _db.GetPhoneticCorrections()
-            .Select(p => new PhoneticCorrection(p.OriginalText, p.CorrectedText)).ToList();
-        cleanText = _textProcessing.ReplacePhonetics(cleanText, phoneticCorrections);
+        cleanText = _textProcessing.ReplacePhonetics(cleanText, _db.GetPhoneticCorrectionModels());
         cleanText = _textProcessing.AnalyzeAndImproveText(cleanText);
 
         if (source == TextSource.Chat)

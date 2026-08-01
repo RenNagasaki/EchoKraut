@@ -177,8 +177,10 @@ public class BackendService : IBackendService, IDisposable
             }
         }
 
-        // Refresh after adds
-        existingVoices = _db.GetVoices();
+        // Re-read only when the block above actually inserted something.
+        if (newVoices.Count > 0)
+            existingVoices = _db.GetVoices();
+
         var ekVoices = existingVoices.Select(VoiceEntityToEchokrautVoice).ToList();
         var oldVoices = ekVoices.FindAll(
             p => backendVoices.Find(f => f == p.BackendVoice) == null);
@@ -209,7 +211,10 @@ public class BackendService : IBackendService, IDisposable
         }
 
         _npcData.MigrateOldData();
-        ekVoices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+        // Same here: only the deletion loop above can have changed the table since ekVoices
+        // was built.
+        if (oldVoices.Count > 0)
+            ekVoices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
         _npcData.RefreshSelectables(ekVoices);
         VoicesMapped?.Invoke();
         _log.Info(nameof(MapVoices), "Voices mapped successfully", eventId);

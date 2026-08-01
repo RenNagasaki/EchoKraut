@@ -97,6 +97,11 @@ BUG FIXES
   instead — the line you skipped to went silent. The cancel is now tied to the
   exact request it belongs to, and it also survives a backend reconnect.
 
+[FIX] Settings windows are cheaper to keep open
+  Every frame, the config window rewrote the enabled/disabled shading of some
+  forty controls whether or not anything had changed. It now only writes when
+  a control actually changes state.
+
 [FIX] Mapped NPC and player lists no longer glitch under load
   The lists Echokraut keeps in memory were read by the UI while the dialogue
   pipeline was writing to them, which could throw and interrupt whatever was
