@@ -594,11 +594,18 @@ public sealed class Live3DAudioEngine : IDisposable
         /// <summary>
         /// Blocks until the buffered audio reaches <paramref name="cushionMs"/>, the source is
         /// fully read, the timeout expires, or playback is torn down.
+        ///
+        /// <para>Logs how long it actually waited whenever that is long enough to be noticeable.
+        /// This is the number to look at when playback "feels like it waits for the whole clip":
+        /// it separates "the cushion is simply large relative to this source's throughput" from
+        /// "the source keeps starving and the watchdog grew the cushion" — those need different
+        /// fixes, and the difference is not visible in the code.</para>
         /// </summary>
         void WaitForCushion(int frameOut, int cushionMs, int timeoutMs)
         {
             int targetByte = StreamBufferPolicy.BytesForMs(cushionMs, _sr, frameOut);
             var sw = Stopwatch.StartNew();
+            var bytesPerSecond = Math.Max(1, _sr * frameOut);
 
             while (!_cts.IsCancellationRequested && _h != 0)
             {
@@ -606,9 +613,39 @@ public sealed class Live3DAudioEngine : IDisposable
                 if (avail < 0) return; // channel gone / errored — let the normal paths handle it
                 if (StreamBufferPolicy.ShouldStartPlayback(avail, targetByte, _readerDone,
                                                            sw.ElapsedMilliseconds, timeoutMs))
+                {
+                    LogCushionWait(sw.ElapsedMilliseconds, cushionMs, avail, targetByte, bytesPerSecond, timeoutMs);
                     return;
+                }
                 Thread.Sleep(5);
             }
+        }
+
+        /// <summary>
+        /// One line per noticeable prebuffer wait: why it ended, how long it took, and the
+        /// delivery rate that implies. Below the threshold it stays silent, so a healthy fast
+        /// source (AllTalk, a cached file) logs nothing.
+        /// </summary>
+        void LogCushionWait(long elapsedMs, int cushionMs, int availableBytes, int targetBytes,
+                            int bytesPerSecond, int timeoutMs)
+        {
+            const int NoticeableWaitMs = 500;
+            if (elapsedMs < NoticeableWaitMs) return;
+
+            var reason = _readerDone ? "whole clip arrived"
+                       : availableBytes >= targetBytes ? "cushion filled"
+                       : elapsedMs >= timeoutMs ? "TIMED OUT — source never delivered enough"
+                       : "stopped";
+
+            // Audio buffered per second of waiting, relative to real time. Below 1.0 means the
+            // engine produces slower than playback consumes, which is what makes the cushion
+            // expensive in the first place.
+            var rate = elapsedMs > 0 ? availableBytes / (double)bytesPerSecond / (elapsedMs / 1000.0) : 0;
+
+            _engine._log.Info(nameof(WaitForCushion),
+                $"Prebuffer wait {elapsedMs}ms for a {cushionMs}ms cushion ({reason}); " +
+                $"buffered {availableBytes}/{targetBytes} bytes ≈ {rate:F2}x real-time delivery",
+                new EKEventId(0, TextSource.None));
         }
 
         /// <summary>
