@@ -18,13 +18,62 @@ public class NpcDataService : INpcDataService
     private readonly IDatabaseService _db;
     private readonly IJsonDataService _jsonData;
 
-    // In-memory lists maintained in sync with the database.
-    // These are the same mutable lists that UI code iterates/modifies.
-    private readonly List<NpcMapData> _mappedNpcs = new();
-    private readonly List<NpcMapData> _mappedPlayers = new();
+    // In-memory caches of the database, read from the UI (frame thread), the dialogue pipeline
+    // (thread pool) and the DB event handler.
+    //
+    // Copy-on-write: readers take the field once and get a complete, never-mutated snapshot;
+    // writers build a new list under _mapLock and publish it by assignment. Two reasons for this
+    // shape over a plain lock:
+    //   * A lock held across the reads would have to be held across DB calls too (this service
+    //     calls into IDatabaseService constantly), and IDatabaseService raises events that land
+    //     back here — that is exactly the lock-order cycle we avoid. _mapLock never wraps a _db
+    //     call.
+    //   * LoadFromDatabase clears and refills; with in-place mutation a concurrent reader saw a
+    //     transiently empty list. Publishing the finished list in one assignment removes that
+    //     window.
+    // Note this guards the *lists*, not the NpcMapData objects in them — those stay shared
+    // mutable state on purpose (SaveCharacter updates the canonical entry in place).
+    private readonly object _mapLock = new();
+    private volatile List<NpcMapData> _mappedNpcs = new();
+    private volatile List<NpcMapData> _mappedPlayers = new();
 
-    public List<NpcMapData> MappedNpcs => _mappedNpcs;
-    public List<NpcMapData> MappedPlayers => _mappedPlayers;
+    // IReadOnlyList, deliberately: handing out the List<> again would let callers mutate the
+    // snapshot, which silently does nothing. The type makes the compiler point at every such
+    // call site instead. Mutations go through RemoveCharacter / ClearMappedCaches.
+    public IReadOnlyList<NpcMapData> MappedNpcs => _mappedNpcs;
+    public IReadOnlyList<NpcMapData> MappedPlayers => _mappedPlayers;
+
+    /// <summary>Which cache a mutation targets. NPC vs player is picked by two different
+    /// criteria in this class (event source vs. ObjectKind), so it is always passed explicitly.
+    /// <see cref="None"/> means "no cache" — reads see an empty list, writes are dropped.</summary>
+    private enum MapList { None, Npc, Player }
+
+    /// <summary>Adds an entry to a cache. No-op if the exact instance is already in there.</summary>
+    private void AddToCache(MapList which, NpcMapData data)
+    {
+        lock (_mapLock) AddToCacheLocked(which, data);
+    }
+
+    /// <summary>Removes an entry from a cache.</summary>
+    private void RemoveFromCache(MapList which, NpcMapData data)
+    {
+        lock (_mapLock) RemoveFromCacheLocked(which, data);
+    }
+
+    /// <summary>
+    /// Empties both caches. Used by the "wipe database" flow, which drops the rows underneath us.
+    /// </summary>
+    public void ClearMappedCaches()
+    {
+        lock (_mapLock)
+        {
+            _mappedNpcs = new List<NpcMapData>();
+            _mappedPlayers = new List<NpcMapData>();
+        }
+    }
+
+    private static MapList ListFor(NpcMapData data)
+        => data.ObjectKind == ObjectKind.Pc ? MapList.Player : MapList.Npc;
 
     public NpcDataService(ILogService log, IDatabaseService db, IJsonDataService jsonData)
     {
@@ -55,17 +104,24 @@ public class NpcDataService : INpcDataService
         if (dbNpcCount == _mappedNpcs.Count && dbPlayerCount == _mappedPlayers.Count)
             return;
 
-        _mappedNpcs.Clear();
-        _mappedPlayers.Clear();
-
+        // Build both lists fully, then publish in one assignment each — a reader must never see
+        // a half-filled cache (the old in-place Clear()+Add loop had exactly that window).
+        var npcs = new List<NpcMapData>();
         foreach (var entity in _db.GetNpcs())
-            _mappedNpcs.Add(EntityToNpcMapData(entity, "npc"));
+            npcs.Add(EntityToNpcMapData(entity, "npc"));
 
+        var players = new List<NpcMapData>();
         foreach (var entity in _db.GetPlayers())
-            _mappedPlayers.Add(EntityToNpcMapData(entity, "player"));
+            players.Add(EntityToNpcMapData(entity, "player"));
+
+        lock (_mapLock)
+        {
+            _mappedNpcs = npcs;
+            _mappedPlayers = players;
+        }
 
         _log.Debug(nameof(LoadFromDatabase),
-            $"Loaded {_mappedNpcs.Count} NPCs, {_mappedPlayers.Count} players from database",
+            $"Loaded {npcs.Count} NPCs, {players.Count} players from database",
             new EKEventId(0, TextSource.None));
     }
 
@@ -241,63 +297,117 @@ public class NpcDataService : INpcDataService
 
     public NpcMapData GetAddCharacterMapData(NpcMapData data, EKEventId eventId, IBackendService backend)
     {
-        NpcMapData? result = null;
-        var datas = GetCharacterMapDatas(eventId);
+        // Which cache this lookup runs against is decided by the EVENT SOURCE, not by
+        // data.ObjectKind (dialogue → NPCs, chat/choices → players) — unchanged behaviour.
+        var which = ListForSource(eventId);
 
-        if (data.Race == NpcRaces.Unknown)
+        NpcMapData? result;
+        NpcMapData? staleToDelete = null;
+        bool isNew;
+
+        // The find-or-add runs as one atomic step: two dialogue lines for the same unseen NPC
+        // could otherwise both miss and both add. No _db call inside — the DB work happens
+        // after the lock (see the note on the cache fields).
+        lock (_mapLock)
         {
-            var oldResult = datas.Find(p => MatchesIdentity(p, data));
-            result = datas.Find(p => p.Name == data.Name && p.Language == data.Language && p.Race != NpcRaces.Unknown);
+            var datas = Snapshot(which);
 
-            if (result != null && oldResult != null)
+            if (data.Race == NpcRaces.Unknown)
             {
-                datas.Remove(oldResult);
-                RemoveCharacter(oldResult);
-            }
-        }
-        else if (data.Race != NpcRaces.Unknown)
-        {
-            result = datas.Find(p => p.Name == data.Name && p.Language == data.Language && p.Race == NpcRaces.Unknown);
+                // We only know a name: prefer an existing entry that already has a real race,
+                // and drop the race-less duplicate we may have stored earlier.
+                var oldResult = datas.Find(p => MatchesIdentity(p, data));
+                result = datas.Find(p => p.Name == data.Name && p.Language == data.Language && p.Race != NpcRaces.Unknown);
 
-            if (result != null)
-            {
-                data.Voice = result.Voice;
-                datas.Remove(result);
-                RemoveCharacter(result);
-                result = null;
-            }
-        }
-
-        if (result == null)
-        {
-            result = datas.Find(p => MatchesIdentity(p, data));
-
-            if (result == null)
-            {
-                datas.Add(data);
-                var voices = _db.GetVoices();
-                data.Voices = voices.Select(VoiceEntityToEchokrautVoice).ToList();
-                backend.GetVoiceOrRandom(eventId, data);
-                backend.NotifyCharacterMapped();
-                SaveCharacter(data);
-                var mapping = data.ObjectKind == ObjectKind.Pc ? "player" : "npc";
-                _log.Debug(nameof(GetAddCharacterMapData), $"Added new {mapping} to mapping: {data.ToString()}", eventId);
-                result = data;
+                if (result != null && oldResult != null)
+                {
+                    RemoveFromCacheLocked(which, oldResult);
+                    staleToDelete = oldResult;
+                }
             }
             else
             {
-                _log.Debug(nameof(GetAddCharacterMapData), $"Found existing mapping for: {data.ToString()} result: {result.ToString()}", eventId);
-                result.Voices ??= _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+                // We know the race now: an older race-less entry for the same name is obsolete,
+                // but its voice assignment carries over so the NPC keeps sounding the same.
+                var raceless = datas.Find(p => p.Name == data.Name && p.Language == data.Language && p.Race == NpcRaces.Unknown);
+                result = null;
+
+                if (raceless != null)
+                {
+                    data.Voice = raceless.Voice;
+                    RemoveFromCacheLocked(which, raceless);
+                    staleToDelete = raceless;
+                }
             }
+
+            if (result == null)
+            {
+                result = Snapshot(which).Find(p => MatchesIdentity(p, data));
+                isNew = result == null;
+                if (isNew)
+                {
+                    AddToCacheLocked(which, data);
+                    result = data;
+                }
+            }
+            else
+            {
+                isNew = false;
+            }
+        }
+
+        // ── everything below touches the DB and must stay outside _mapLock ──
+
+        if (staleToDelete != null)
+            RemoveCharacterFromDb(staleToDelete);
+
+        if (isNew)
+        {
+            data.Voices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+            backend.GetVoiceOrRandom(eventId, data);
+            backend.NotifyCharacterMapped();
+            SaveCharacter(data);
+            var mapping = data.ObjectKind == ObjectKind.Pc ? "player" : "npc";
+            _log.Debug(nameof(GetAddCharacterMapData), $"Added new {mapping} to mapping: {data}", eventId);
         }
         else
         {
-            _log.Debug(nameof(GetAddCharacterMapData), $"Found existing mapping for: {data.ToString()} result: {result.ToString()}", eventId);
-            result.Voices ??= _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+            _log.Debug(nameof(GetAddCharacterMapData), $"Found existing mapping for: {data} result: {result}", eventId);
+            result!.Voices ??= _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
         }
 
-        return result;
+        return result!;
     }
+
+    // Cache mutators for callers that ALREADY hold _mapLock (the lock is reentrant, but going
+    // through the public helpers would rebuild the list twice per step).
+    private void AddToCacheLocked(MapList which, NpcMapData data)
+    {
+        if (which == MapList.None) return;
+        var current = Snapshot(which);
+        if (current.Contains(data)) return;
+        var next = new List<NpcMapData>(current) { data };
+        if (which == MapList.Player) _mappedPlayers = next; else _mappedNpcs = next;
+    }
+
+    private void RemoveFromCacheLocked(MapList which, NpcMapData data)
+    {
+        if (which == MapList.None) return;
+        var current = Snapshot(which);
+        if (!current.Contains(data)) return;
+        var next = new List<NpcMapData>(current);
+        next.Remove(data);
+        if (which == MapList.Player) _mappedPlayers = next; else _mappedNpcs = next;
+    }
+
+    private static readonly List<NpcMapData> EmptyMap = new();
+
+    private List<NpcMapData> Snapshot(MapList which) => which switch
+    {
+        MapList.Player => _mappedPlayers,
+        MapList.Npc => _mappedNpcs,
+        _ => EmptyMap,
+    };
 
     public void SaveCharacterWithOldIdentity(NpcMapData data, string oldName, Genders oldGender, NpcRaces oldRace)
     {
@@ -329,11 +439,11 @@ public class NpcDataService : INpcDataService
         // to msg.Speaker, where msg was built before the most recent reload) would persist
         // to the DB but the next pipeline run would fetch the stale in-memory canonical with
         // the old voice. Without this sync, voice picks were observed "one behind".
-        var list = data.ObjectKind == ObjectKind.Pc ? _mappedPlayers : _mappedNpcs;
-        var canonical = list.Find(p => MatchesIdentity(p, data));
+        var which = ListFor(data);
+        var canonical = Snapshot(which).Find(p => MatchesIdentity(p, data));
         if (canonical == null)
         {
-            list.Add(data);
+            AddToCache(which, data);
         }
         else if (!ReferenceEquals(canonical, data))
         {
@@ -349,32 +459,41 @@ public class NpcDataService : INpcDataService
         }
     }
 
+    /// <summary>
+    /// Deletes the character from the database <b>and</b> drops it from the in-memory cache.
+    /// The cache part is why callers no longer touch <see cref="MappedNpcs"/> themselves — every
+    /// call site used to do `RemoveCharacter(x)` followed by `MappedXxx.Remove(x)`, and forgetting
+    /// the second half left a ghost entry in the UI.
+    /// </summary>
     public void RemoveCharacter(NpcMapData data)
+    {
+        RemoveFromCache(ListFor(data), data);
+        RemoveCharacterFromDb(data);
+    }
+
+    /// <summary>DB-only delete, for paths that already updated the cache themselves.</summary>
+    private void RemoveCharacterFromDb(NpcMapData data)
     {
         var existing = _db.FindCharacter(data.Name, data.Gender, data.Race, (int)data.Language);
         if (existing != null)
             _db.DeleteCharacter(existing.Id);
     }
 
-    private List<NpcMapData> GetCharacterMapDatas(EKEventId eventId)
+    /// <summary>
+    /// Which cache an event source maps to. Dialogue sources resolve against NPCs, chat and
+    /// player-choice sources against players. Every other source maps to <see cref="MapList.None"/>
+    /// — it matches nothing and is never added to, mirroring the old code, which handed such
+    /// sources a throwaway empty list (so the entry always counted as new and was filed by
+    /// SaveCharacter via ObjectKind instead).
+    /// </summary>
+    private static MapList ListForSource(EKEventId eventId) => eventId.TextSource switch
     {
-        switch (eventId.TextSource)
-        {
-            case TextSource.AddonTalk:
-            case TextSource.AddonBattleTalk:
-            case TextSource.AddonBubble:
-                _log.Debug(nameof(GetCharacterMapDatas), $"Found mapping: NPCs count: {_mappedNpcs.Count}", eventId);
-                return _mappedNpcs;
-            case TextSource.AddonSelectString:
-            case TextSource.AddonCutsceneSelectString:
-            case TextSource.Chat:
-                _log.Debug(nameof(GetCharacterMapDatas), $"Found mapping: Players count: {_mappedPlayers.Count}", eventId);
-                return _mappedPlayers;
-        }
-
-        _log.Debug(nameof(GetCharacterMapDatas), $"Didn't find a mapping.", eventId);
-        return new List<NpcMapData>();
-    }
+        TextSource.AddonTalk or TextSource.AddonBattleTalk or TextSource.AddonBubble
+            => MapList.Npc,
+        TextSource.AddonSelectString or TextSource.AddonCutsceneSelectString or TextSource.Chat
+            => MapList.Player,
+        _ => MapList.None,
+    };
 
     private static bool MatchesIdentity(NpcMapData a, NpcMapData b)
     {

@@ -1,4 +1,4 @@
-================================================================================
+﻿================================================================================
 ECHOKRAUT CHANGELOG
 v0.19.3.0
 ================================================================================
@@ -106,6 +106,13 @@ FEHLERBEHEBUNGEN
   es diese -- die Zeile, zu der man gesprungen war, blieb stumm. Der Abbruch
   haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
   einen Neuaufbau der Backend-Verbindung.
+
+[FIX] Zugeordnete NPC- und Spielerlisten stolpern nicht mehr unter Last
+  Die Listen, die Echokraut im Speicher haelt, wurden von der Oberflaeche
+  gelesen, waehrend die Dialog-Verarbeitung hineinschrieb -- das konnte einen
+  Fehler ausloesen und den laufenden Vorgang abbrechen, am ehesten sichtbar
+  waehrend einer Dialog-Ernte oder in einem regen Gespraech. Lesezugriffe
+  arbeiten jetzt auf einer stabilen Momentaufnahme.
 
 [FIX] "Zugeordnete Spieler leeren" leert jetzt wirklich alle
   Der Knopf entfernte einen einzigen Spieler und brach dann mit einem internen

@@ -8,8 +8,18 @@ namespace Echokraut.Services;
 
 public interface INpcDataService
 {
-    List<NpcMapData> MappedNpcs { get; }
-    List<NpcMapData> MappedPlayers { get; }
+    /// <summary>
+    /// Snapshot of the cached NPCs. Read-only by design: the cache is copy-on-write, so a
+    /// mutation applied to what a getter returned would silently affect nothing. Use
+    /// <see cref="RemoveCharacter"/> / <see cref="ClearMappedCaches"/> instead.
+    /// </summary>
+    IReadOnlyList<NpcMapData> MappedNpcs { get; }
+
+    /// <inheritdoc cref="MappedNpcs"/>
+    IReadOnlyList<NpcMapData> MappedPlayers { get; }
+
+    /// <summary>Empties both in-memory caches (used after the database is wiped).</summary>
+    void ClearMappedCaches();
     bool IsGenderedRace(NpcRaces race);
     void ReSetVoiceRaces(EchokrautVoice voice, EKEventId? eventId = null);
     void ReSetVoiceGenders(EchokrautVoice voice, EKEventId? eventId = null);

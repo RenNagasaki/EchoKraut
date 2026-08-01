@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -287,13 +287,9 @@ public sealed unsafe partial class NativeConfigWindow
             var npc = _vsNpcToRemove;
             _vsNpcToRemove = null;
             _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, npc.Name);
+            // RemoveCharacter drops the cache entry too, so the per-list dispatch that used to
+            // sit here is gone — it duplicated the service's own ObjectKind rule.
             _npcData.RemoveCharacter(npc);
-            if (npc.Name.StartsWith("BB"))
-                _npcData.MappedNpcs.Remove(npc);
-            else if (npc.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc)
-                _npcData.MappedPlayers.Remove(npc);
-            else
-                _npcData.MappedNpcs.Remove(npc);
             TriggerActiveRebuild();
         }
 
@@ -326,7 +322,7 @@ public sealed unsafe partial class NativeConfigWindow
 
     // ── Paginated mapped list build ──────────────────────────────────────────
 
-    private void StartMappedBuild(ScrollingListNode panel, List<NpcMapData> source, bool isBubble, int tabIndex)
+    private void StartMappedBuild(ScrollingListNode panel, IReadOnlyList<NpcMapData> source, bool isBubble, int tabIndex)
     {
         IEnumerable<NpcMapData> data = isBubble
             ? source.Where(n => n.HasBubbles)

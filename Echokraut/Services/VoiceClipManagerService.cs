@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -93,7 +94,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         // user's view: Edit kept showing "(none)" and the next clip's BuildVoiceMessage
         // started over from an empty resolvedVoice, retriggering the auto-pick on every dialog.
         var liveCache = objectKind == ObjectKind.Pc ? _npcData.MappedPlayers : _npcData.MappedNpcs;
-        var npcData = liveCache.Find(n =>
+        var npcData = liveCache.FirstOrDefault(n =>
             n.Name == name && n.Gender == gender && n.Race == race && n.Language == language);
 
         if (npcData == null)

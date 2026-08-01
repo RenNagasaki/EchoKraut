@@ -361,8 +361,8 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
             tree.OnItemSelected = row =>
             {
                 if (row == null) return;
-                var mapData = _npcData.MappedNpcs.Find(n => n.ToString() == row.NpcKey)
-                           ?? _npcData.MappedPlayers.Find(n => n.ToString() == row.NpcKey);
+                var mapData = _npcData.MappedNpcs.FirstOrDefault(n => n.ToString() == row.NpcKey)
+                           ?? _npcData.MappedPlayers.FirstOrDefault(n => n.ToString() == row.NpcKey);
                 _detailWindow?.ShowVoiceClips(row.DetailTitle, row.VoiceClips, row.NpcKey,
                     mapData != null ? () => OpenNpcEdit(mapData) : null);
             };
@@ -485,12 +485,12 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
         var hasFilter = !string.IsNullOrEmpty(filter);
 
         _npcList = _npcData.MappedNpcs
-            .FindAll(n => n.Language == _clientState.ClientLanguage
+            .Where(n => n.Language == _clientState.ClientLanguage
                 && (!hasFilter || n.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
         _playerList = _npcData.MappedPlayers
-            .FindAll(n => n.Language == _clientState.ClientLanguage
+            .Where(n => n.Language == _clientState.ClientLanguage
                 && (!hasFilter || n.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();

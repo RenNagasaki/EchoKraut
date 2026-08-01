@@ -566,8 +566,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _wipeRunning = false;
             try
             {
-                _npcData.MappedNpcs.Clear();
-                _npcData.MappedPlayers.Clear();
+                _npcData.ClearMappedCaches();
             }
             catch { }
             if (_wipeAllButton != null) _wipeAllButton.String = Loc.S("Wipe database & local audio");
@@ -873,11 +872,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             {
                 _deleteNpcsArmed = false;
                 _clearNpcsButton!.String = Loc.S("Clear mapped NPCs");
-                foreach (var npc in _npcData.MappedNpcs.FindAll(p => !p.Name.StartsWith("BB")))
+                foreach (var npc in _npcData.MappedNpcs.Where(p => !p.Name.StartsWith("BB")).ToList())
                 {
                     _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, npc.Name);
-                    _npcData.RemoveCharacter(npc);
-                    _npcData.MappedNpcs.Remove(npc);
+                    _npcData.RemoveCharacter(npc);   // drops the cache entry as well
                 }
             }
             else
@@ -900,8 +898,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
                 foreach (var p in _npcData.MappedPlayers.ToList())
                 {
                     _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, p.Name);
-                    _npcData.RemoveCharacter(p);
-                    _npcData.MappedPlayers.Remove(p);
+                    _npcData.RemoveCharacter(p);   // drops the cache entry as well
                 }
             }
             else
@@ -917,11 +914,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             {
                 _deleteBubblesArmed = false;
                 _clearBubblesButton!.String = Loc.S("Clear mapped bubbles");
-                foreach (var npc in _npcData.MappedNpcs.FindAll(p => p.Name.StartsWith("BB")))
+                foreach (var npc in _npcData.MappedNpcs.Where(p => p.Name.StartsWith("BB")).ToList())
                 {
                     _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, npc.Name);
-                    _npcData.RemoveCharacter(npc);
-                    _npcData.MappedNpcs.Remove(npc);
+                    _npcData.RemoveCharacter(npc);   // drops the cache entry as well
                 }
             }
             else

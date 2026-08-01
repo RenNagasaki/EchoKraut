@@ -30,7 +30,7 @@ All business logic lives here as interface + implementation pairs, registered in
 | `IRemoteUrlService` | `RemoteUrlService` | Download URLs from `Resources/RemoteUrls.json` with GitHub fallback. |
 | `INpcAttributionRepairService` | `NpcAttributionRepairService` | One-shot DB cleanup. Walks every `character_instance`, asks Lumina who the canonical NPC is for that `NpcBaseId`, and reassigns mis-attributed instances + voice_clips to the right character. Dry-run produces a `NpcAttributionRepairReport`; Apply consumes it. UI lives in `NativeGameDataToolsWindow`. |
 | `IJsonDataService` | `JsonDataService` | NPC data, voice names, model-gender map from JSON. Startup fetches the four data files (NpcRaces / NpcGenders / Emoticons / VoiceNames{LANG}) from the master branch on GitHub. `FetchUrl` **retries with backoff** (500/1500/3000 ms) on transient failures (HTTP 429/408/5xx, timeouts, network errors — see `IsTransient`) because the request burst gets rate-limited (429) on repeated launches, then returns null so the loader falls back to the **embedded copy** of that file (all four are `<EmbeddedResource>` in the csproj). Fetch/fallback failures log at Warning, not Error (recoverable). |
-| `INpcDataService` | `NpcDataService` | Per-NPC voice config persistence (`NpcMapData`). |
+| `INpcDataService` | `NpcDataService` | Per-NPC voice config persistence (`NpcMapData`) + the in-memory NPC/player caches. **The caches are copy-on-write** — see below. |
 | `IDialogHarvestService` | `DialogHarvestService` | Batch harvester: extracts quest/NPC dialog from game data, persists to SQLite with voice auto-assignment. |
 | `IVoicePackService` | `VoicePackService` | Downloads the curated, freely-licensed voice pack (zip from `RemoteUrlsData.VoicePackUrl`) and unpacks it into the target voice folder. **Legal replacement for the removed in-game sample extraction — no game asset is ever read.** |
 
@@ -258,6 +258,18 @@ Hook into game addon lifecycle to capture dialog events:
 - `GenerateForEncounter()` saves path to DB via `UpdateVoiceClipSaved()`.
 - `BuildVoiceMessage()` constructs `EKEventId` from base via `new EKEventId(baseId.Id, baseId.TextSource)`.
 - **Auto alias generation**: when `Configuration.AutoGenerateShareableAliases` is on, every successful `GenerateForVoiceClip` for a clip with `HasPlayerPlaceholder` automatically calls `GenerateAliasVariant(clip, isMale: true)` and `GenerateAliasVariant(clip, isMale: false)` afterward. Each runs as its own backend call; alias-variant failure is logged at warning level and does not fail the main generation. The alias text is `TalkTextHelper.GetPlayerAlias(clip.Language, isMale)` — uses the **clip's** language, not the current client language. Audio file paths diverge naturally because the substituted text differs (alias name vs. real player name).
+
+## Mapped-NPC caches (`NpcDataService`) — copy-on-write
+`_mappedNpcs` / `_mappedPlayers` are read from the UI (frame thread), the dialogue pipeline (thread pool) and the `VoiceClipLogged` handler. They used to be shared `List<NpcMapData>` handed straight out of `MappedNpcs`/`MappedPlayers`, which raced (`Collection was modified` while a reader iterated) and let callers mutate them from anywhere.
+
+- **Readers** take the `volatile` field once and get a complete, never-mutated snapshot. Safe to iterate without copying.
+- **Writers** build a new list under `_mapLock` and publish it by assignment (`AddToCache*` / `RemoveFromCache*` / `ClearMappedCaches`).
+- **`_mapLock` must never wrap an `IDatabaseService` call.** That is the whole reason for copy-on-write instead of a plain lock: this service calls into the DB constantly, and the DB raises events that land back here (`LoadFromDatabase`). A lock spanning both directions is a lock-order cycle → game freeze. `GetAddCharacterMapData` therefore decides *inside* the lock and does its DB work *after* it.
+- **`LoadFromDatabase` builds both lists fully, then publishes.** The old in-place `Clear()` + `Add()` loop left a window where a reader saw an empty cache.
+- **The properties are `IReadOnlyList` on purpose.** Handing back a `List<>` would let a caller mutate the snapshot, which silently affects nothing — the type makes that a compile error instead. Eight call sites used to do `RemoveCharacter(x)` **and** `MappedXxx.Remove(x)`; `RemoveCharacter` now maintains the cache itself, and `ClearMappedCaches()` covers the wipe path.
+- **Find-or-add in `GetAddCharacterMapData` is atomic.** Two dialogue lines for the same unseen NPC could otherwise both miss and both insert.
+- What this does *not* guard: the `NpcMapData` objects inside the lists. Those stay shared mutable state by design (`SaveCharacter` updates the canonical entry in place).
+- Covered by `NpcDataServiceCacheTests`, including a reader/writer concurrency test.
 
 ## Static Utilities (`DialogState`)
 - `DialogState` — cross-cutting UI state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedWindow`. Used by both UI modes.

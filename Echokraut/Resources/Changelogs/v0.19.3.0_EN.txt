@@ -1,4 +1,4 @@
-================================================================================
+﻿================================================================================
 ECHOKRAUT CHANGELOG
 v0.19.3.0
 ================================================================================
@@ -96,6 +96,12 @@ BUG FIXES
   seen. If the next line had already started generating, that one got aborted
   instead — the line you skipped to went silent. The cancel is now tied to the
   exact request it belongs to, and it also survives a backend reconnect.
+
+[FIX] Mapped NPC and player lists no longer glitch under load
+  The lists Echokraut keeps in memory were read by the UI while the dialogue
+  pipeline was writing to them, which could throw and interrupt whatever was
+  running — most visibly while a dialog harvest or a busy conversation was in
+  progress. Reads now work on a stable snapshot.
 
 [FIX] "Clear mapped players" now clears all of them
   The button removed a single player and then aborted with an internal error,

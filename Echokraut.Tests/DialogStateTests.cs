@@ -53,7 +53,7 @@ public class DialogStateTests
     }
 
     [Fact]
-    public void ConcurrentMarkAndClear_DoesNotThrow()
+    public async Task ConcurrentMarkAndClear_DoesNotThrow()
     {
         // The dialogue pipeline marks speakers from a thread-pool thread while the addon
         // lifecycle can clear on the framework thread. With the previous plain HashSet this
@@ -79,7 +79,7 @@ public class DialogStateTests
         }));
 
         // The assertion is that this completes at all — no exception from any worker.
-        Task.WaitAll(work.ToArray());
+        await Task.WhenAll(work);
         Assert.True(work.All(t => t.IsCompletedSuccessfully));
 
         DialogState.ClearResolvedSpeakers();
