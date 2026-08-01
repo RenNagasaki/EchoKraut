@@ -12,6 +12,7 @@ using Echokraut.Services;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
+using Echotools.UI;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
@@ -656,8 +657,12 @@ public sealed unsafe class DialogTalkController : IDisposable
         }
     }
 
+    /// <summary>
+    /// Enabled state of a toolbar control. Goes through <see cref="NodeState"/> so a dimmed control
+    /// is really unusable — this used to set the alpha only, which ATK ignores for input.
+    /// </summary>
     private static void SetEnabled(NodeBase node, bool enabled)
-        => node.Alpha = enabled ? EnabledAlpha : DisabledAlpha;
+        => NodeState.SetEnabled(node, enabled, DisabledAlpha);
 
     private bool IsMuted()
         // Per-instance mute (CharacterInstance.IsMuted, keyed by ENpcBase ID).

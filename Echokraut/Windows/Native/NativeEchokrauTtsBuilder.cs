@@ -88,11 +88,10 @@ public static class NativeEchokrauTtsBuilder
         {
             var state = instance.UpdateState;
             UpdateButton.String = UpdateButtonLabel(state);
-            // Only the two actionable states may be clicked: "check" (costs a GitHub request) and
-            // "update" (a real install). Checking and UpToDate are dead ends by design.
-            Dim(UpdateButton, enabled && state is WrapperUpdateState.NotChecked
-                                              or WrapperUpdateState.CheckFailed
-                                              or WrapperUpdateState.UpdateAvailable);
+            // Only the actionable states may be clicked: "check" (costs a GitHub request) and
+            // "update" (a real install). Checking and UpToDate are dead ends by design — and because
+            // Dim() only lowers the alpha, the click handler enforces the very same rule.
+            Dim(UpdateButton, enabled && WrapperUpdatePolicy.IsButtonActionable(state));
 
             // Nothing to update without a local install — the whole row is meaningless then.
             var showRow = config.EchokrauTts.LocalInstall;
@@ -292,9 +291,14 @@ public static class NativeEchokrauTtsBuilder
         // network round-trip, the update does the same blocking stop/download/install work Install
         // does. The installer keeps samples/ + models/, so voices and models are never re-downloaded.
         nodes.UpdateButton = Button(Loc.S("Check for updates"), 90, () =>
+        {
+            // The greyed-out look does NOT block the click — Dim() only lowers the node's alpha and
+            // ATK still delivers the event. So the dead states are rejected here, not by appearance.
+            var state = instance.UpdateState;
+            if (instance.Installing || !WrapperUpdatePolicy.IsButtonActionable(state)) return;
             Task.Run(async () =>
             {
-                if (instance.UpdateState != WrapperUpdateState.UpdateAvailable)
+                if (state != WrapperUpdateState.UpdateAvailable)
                 {
                     await instance.CheckForWrapperUpdateAsync();
                     return;
@@ -302,7 +306,8 @@ public static class NativeEchokrauTtsBuilder
                 if (instance.InstanceRunning || instance.InstanceStarting)
                     instance.StopInstance(new EKEventId(0, TextSource.Backend));
                 instance.UpdateWrapper();
-            }));
+            });
+        });
         nodes.UpdateButton.IsVisible = false;
         // Sized to the longest label it can ever show, so it doesn't jump between states.
         var updateMaxW = new[] { Loc.S("Update"), Loc.S("Check for updates"), Loc.S("Checking...") }

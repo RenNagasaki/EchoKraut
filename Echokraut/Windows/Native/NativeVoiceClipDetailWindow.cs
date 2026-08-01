@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
+using Echotools.UI;
 using Echotools.UI.Nodes;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
@@ -330,12 +331,10 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
             var lockedOut = isGen || !liveGen;
             var liveGenChanged = _liveGenSnapshot != liveGen;
 
-            // Bulk button — dimmed but not removed, so users can still see the batch
-            // operation exists. In None mode also IsEnabled=false so clicks are swallowed
-            // by ATK before reaching the no-op generation gate.
-            if (_genToggleButton != null) _genToggleButton.Alpha = liveGen ? 1.0f : 0.4f;
-            if (_genToggleButton != null && liveGenChanged)
-                _genToggleButton.IsEnabled = liveGen;
+            // Bulk button — dimmed but not removed, so users can still see the batch operation
+            // exists. In None mode it is really disabled, so the click is swallowed by ATK before
+            // reaching the no-op generation gate.
+            NodeState.SetEnabled(_genToggleButton, liveGen);
 
             try
             {
@@ -377,8 +376,11 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
                     // and shouldn't run every cycle.
                     if (liveGenChanged || wasSaved != nowSaved)
                     {
-                        genBtn.IsEnabled = liveGen;
-                        playBtn.IsEnabled = liveGen || nowSaved;
+                        // ApplyEnabled, not IsEnabled: these buttons take their click as a raw
+                        // MouseClick on their ImageNode, which the component's disabled state does
+                        // not cover. Input only — the dimming above is this block's own business.
+                        genBtn.ApplyEnabled(liveGen);
+                        playBtn.ApplyEnabled(liveGen || nowSaved);
                     }
 
                     // Update tracked state

@@ -358,9 +358,11 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         SetVisible(_engineLabel, s0);
         SetVisible(_engineRow, s0);
         SetVisible(_engineSep, s0);
-        // Highlight the selected engine (Alpha 1.0 active / 0.4 inactive), and lock during batch.
-        Dim(_engineAlltalkBtn, !batchActive && !isEk);
-        Dim(_engineEkBtn,      !batchActive && isEk);
+        // The SELECTED engine is the dimmed one — dimming really disables (NodeState), so marking
+        // the active engine bright would disable exactly the button you switch with. Both lock
+        // during a batch op.
+        Dim(_engineAlltalkBtn, !batchActive && isEk);
+        Dim(_engineEkBtn,      !batchActive && !isEk);
         SetVisible(_choiceLocalBtn, s0);
         SetVisible(_choiceLocalDesc, s0);
         SetVisible(_choiceRemoteBtn, s0);

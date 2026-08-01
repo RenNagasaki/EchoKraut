@@ -1,4 +1,5 @@
 using System;
+using Echokraut.Enums;
 
 namespace Echokraut.Helper.Functional;
 
@@ -42,6 +43,29 @@ public static class WrapperUpdatePolicy
         if (string.IsNullOrWhiteSpace(latest)) return false;
         return !string.Equals(installed, latest, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Button state after an install/update wrote a new tag to disk: back to
+    /// <see cref="WrapperUpdateState.NotChecked"/>, i.e. the button offers the check again.
+    /// <para>Without resetting, a finished update left the state at
+    /// <see cref="WrapperUpdateState.UpdateAvailable"/> and the button kept offering an install that
+    /// already ran. Going to <see cref="WrapperUpdateState.UpToDate"/> instead would be the more
+    /// informative answer, but it only *looks* disabled — see <see cref="IsButtonActionable"/> — and
+    /// the freshly installed tag is anyway the newest thing we know, so "ask again if you want to
+    /// know" is both honest and always actionable.</para>
+    /// </summary>
+    public static WrapperUpdateState StateAfterInstall() => WrapperUpdateState.NotChecked;
+
+    /// <summary>
+    /// Whether a click on the wrapper button may do anything. <b>The greyed-out look is not a
+    /// guard</b>: dimming a KamiToolKit node only lowers its alpha, ATK still delivers the click to
+    /// the component — so every caller must ask this before acting, and the same answer drives the
+    /// dimming so look and behaviour cannot drift apart.
+    /// </summary>
+    public static bool IsButtonActionable(WrapperUpdateState state)
+        => state is WrapperUpdateState.NotChecked
+                 or WrapperUpdateState.CheckFailed
+                 or WrapperUpdateState.UpdateAvailable;
 
     /// <summary>Display form of a possibly-unrecorded tag.</summary>
     public static string Display(string? version)

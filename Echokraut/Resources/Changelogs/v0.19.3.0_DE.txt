@@ -40,7 +40,9 @@ GROSSE NEUERUNGEN
   - Aktualisiert wird ausschliesslich das Backend-Programm. Deine Stimmen und
     die heruntergeladenen Modelle bleiben unangetastet -- kein Download von
     mehreren Gigabyte, kein erneutes Einspielen eigener Stimmen.
-  - Nach der Aktualisierung startet das Backend von selbst wieder.
+  - Nach der Aktualisierung startet das Backend von selbst wieder, und der
+    Knopf steht wieder auf "Nach Updates suchen" -- eine erledigte
+    Aktualisierung wird nie ein zweites Mal angeboten.
   - Ein vor dieser Version installiertes EchokrauTTS wird als die aktuell
     veroeffentlichte Version erkannt -- es wird also keine Aktualisierung
     angeboten, die nur neu installieren wuerde, was ohnehin schon da ist.
@@ -49,6 +51,13 @@ GROSSE NEUERUNGEN
 ==============================================================================
 VERBESSERUNGEN
 ==============================================================================
+
+[UI] Ausgegraute Bedienelemente sind jetzt wirklich unbenutzbar
+  Was Echokraut ausgraut, reagiert nun gar nicht mehr -- bisher war das
+  Ausgrauen rein optisch und der Knopf tat beim Klick trotzdem seine Arbeit.
+  Dazu gehoert: der Modus-Umschalter im Backend-Reiter und die Engine-Auswahl
+  im Einrichtungsassistenten grauen jetzt die *gewaehlte* Option aus, denn bei
+  der gibt es nichts mehr zu tun; die Alternativen bleiben hell und anklickbar.
 
 [Rechtliches] Saemtliche Extraktion von Spiel-Audio entfernt
   Der Voice-Starter-Set-Extractor, die SCD-/ADPCM-Audiodekoder und die

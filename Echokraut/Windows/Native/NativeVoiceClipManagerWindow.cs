@@ -11,6 +11,7 @@ using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
+using Echotools.UI;
 using Echotools.UI.Nodes;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
@@ -119,8 +120,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
     // Game-Data-Tools icon button "enabled" snapshot — gates NodeFlags toggles on
     // transitions only (CLAUDE.md: AddNodeFlags every frame can crash the game).
     private bool? _gameDataBtnEnabledState;
-    // Bulk-generate button "enabled" snapshot — same rationale.
-    private bool? _genAllBtnEnabledState;
 
     public NativeVoiceClipManagerWindow(
         IDatabaseService db,
@@ -390,16 +389,16 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
         var liveGen = _config.HasLiveGeneration;
         UpdateGenAllButtonState(liveGen);
 
-        // Game Data Tools icon button: route through ATK's component-disabled state via
-        // ButtonBase.IsEnabled. SetEnabledState triggers the FFXIV-standard disabled
-        // timeline (alpha ~0.7, multiplier 0.5) and silences cursor flip + click anim at
-        // the component level. The hover handlers wired on ImageNode bail on IsEnabled
-        // (see OnSetup); the disable transition itself force-clears any stuck hover
+        // Game Data Tools icon button: ApplyEnabled routes through ATK's component-disabled state
+        // (SetEnabledState triggers the FFXIV-standard disabled timeline — alpha ~0.7, multiplier
+        // 0.5 — and silences cursor flip + click anim) AND strips the ImageNode's mouse flags, which
+        // is where this button's click actually arrives. The hover handlers wired on ImageNode bail
+        // on IsEnabled (see OnSetup); the disable transition itself force-clears any stuck hover
         // state so the dimmed button never lingers brightened or showing a tooltip.
         if (_gameDataToolsButton != null && _gameDataBtnEnabledState != liveGen)
         {
             _gameDataBtnEnabledState = liveGen;
-            _gameDataToolsButton.IsEnabled = liveGen;
+            _gameDataToolsButton.ApplyEnabled(liveGen);
             if (!liveGen)
             {
                 _gameDataToolsButton.ImageNode.MultiplyColor = new System.Numerics.Vector3(1f, 1f, 1f);
@@ -640,19 +639,11 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
         return rows;
     }
 
-    // Bulk "Generate All Unsaved" — fully disabled in None mode (no backend to call). Dim
-    // *and* IsEnabled=false so clicks are swallowed by ATK instead of running through the
-    // no-op generation gate. Per-clip Generate buttons are handled in the detail window.
+    // Bulk "Generate All Unsaved" — fully disabled in None mode (no backend to call), so the click
+    // is swallowed by ATK instead of running through the no-op generation gate. NodeState does the
+    // dim + disable together and only writes on a change. Per-clip buttons live in the detail window.
     private void UpdateGenAllButtonState(bool liveGen)
-    {
-        if (_genAllToggleButton == null) return;
-        _genAllToggleButton.Alpha = liveGen ? 1.0f : 0.4f;
-        if (_genAllBtnEnabledState != liveGen)
-        {
-            _genAllBtnEnabledState = liveGen;
-            _genAllToggleButton.IsEnabled = liveGen;
-        }
-    }
+        => NodeState.SetEnabled(_genAllToggleButton, liveGen);
 
     private void UpdateStatusBar()
     {

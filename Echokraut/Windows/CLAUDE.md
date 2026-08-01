@@ -39,6 +39,42 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 | `NativeAlltalkBuilder` | `NativeAlltalkBuilder.cs` | AllTalk settings section builder. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
 
+## ⚠ Greyed out = unusable — always go through `NodeState`
+Alpha is cosmetic: ATK delivers hover, press animation and click to a node whatever its alpha is.
+A control that only had its alpha lowered still fires its handler — found in practice on the wrapper
+Update button, which kept reinstalling the release after the update had already run.
+
+**`Echotools.UI.NodeState.SetEnabled(node, enabled)` is the single place that gets this right**, and
+`NativeNodeFactory.Dim(node, enabled)` is just its local alias (kept because ~76 call sites use that
+name). It lives in Echotools so every plugin inherits the rule. What it does:
+- `INodeEnableState` implementers disable themselves (escape hatch, see below);
+- otherwise any `ComponentNode` — buttons, checkboxes, sliders, text inputs, dropdowns — gets
+  `AtkComponentBase.SetEnabledState`, the game's own disabled state;
+- otherwise a plain node loses its mouse flags (`RespondToMouse | HasCollision | EmitsEvents`), and
+  enabling restores **exactly** the ones that were taken, never a superset.
+
+Consequences to keep in mind:
+- **Writes happen only on a state change.** `NodeState` remembers the last applied state per node in a
+  `ConditionalWeakTable`, deliberately *not* by reading it back off the node — the native disabled
+  state may change the node's appearance, which would make an alpha-derived comparison flip every
+  frame and turn this into the per-frame ATK write the conventions warn about. A node it has never
+  touched counts as enabled/opaque, which is how KamiToolKit creates them.
+- **`DynamicIconButtonNode` is the escape-hatch case.** It is a button component, but its click
+  arrives as a raw `MouseClick` on its inner `ImageNode`, which `SetEnabledState` knows nothing about.
+  It therefore implements `INodeEnableState.ApplyEnabled`, which flips both. **Never set
+  `IsEnabled` on one of these directly** — that dims it and leaves the click alive. Call
+  `ApplyEnabled` when you manage the dimming yourself (per-clip play/generate buttons, Game Data
+  Tools button), or `NodeState.SetEnabled` when you want the standard dim too.
+- **A handler that must not run in a state should still say so itself.** The wrapper update button
+  routes both the `Dim` call and its handler's early-return through
+  `WrapperUpdatePolicy.IsButtonActionable(state)`, so look and behaviour cannot drift apart.
+- **⚠ Radio-style selectors dim the SELECTED option, not the unselected ones.** Backend tab's
+  Local/Remote/None (`NativeConfigWindow`) and the wizard's AllTalk/EchokrauTTS
+  (`NativeFirstTimeWindow`) mark the active choice by dimming it: it is the one with nothing left to
+  do, while the alternatives stay bright and clickable. Highlighting the active one instead — which
+  is what they did while dimming was cosmetic — now disables exactly the buttons the user switches
+  with. Do not "fix" this back.
+
 ## EchokrauTTS wrapper Update button (`NativeEchokrauTtsBuilder`)
 - `InstallRow` holds three nodes: Install/Reinstall, the **wrapper button**, and a version label.
   Both are visible whenever a local install exists (nothing to update without one).
@@ -46,7 +82,12 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
   → `CheckForWrapperUpdateAsync()` (a GitHub request, hence user-triggered only), then "Update" —
   clickable on a find, greyed out when already current. Sized at build time to its longest label so
   it doesn't jump between states. The click handler branches on the state, so it must read
-  `UpdateState` at click time, not capture it.
+  `UpdateState` at click time, not capture it — and it must reject the dead states itself
+  (`IsButtonActionable`), because dimming does not block clicks (see above).
+- **After a finished install/update the state goes back to `NotChecked`**, i.e. the button offers
+  the check again (`WrapperUpdatePolicy.StateAfterInstall`, called from `MarkInstalled`/`MarkUpdated`).
+  `UpToDate` would be more informative but is a dead state, and the just-installed tag is the newest
+  thing we know anyway. The found release is *kept* so a later reinstall still uses its zip.
 - The label mirrors the state: installed only (before a check — repeating the shipped baseline would
   not answer "is there something newer"), `(up to date)`, `(latest: X)`, or the failure reason.
 - **Visibility flips must re-flow the row.** `HorizontalListNode.OnRecalculateLayout` skips invisible

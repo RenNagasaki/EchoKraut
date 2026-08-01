@@ -724,13 +724,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             }
         }
 
-        // Mode switcher — selected button stays bright, others dim. Locked while an install
-        // is in progress (mid-install switch would race on alltalkFolder) AND while a batch
-        // op (harvest / voice-extract) runs — switching modes would change which backend
-        // the op talks to mid-flight.
-        Dim(_modeLocalBtn,  !modeLocked && isLocal);
-        Dim(_modeRemoteBtn, !modeLocked && isRemote);
-        Dim(_modeNoneBtn,   !modeLocked && isNone);
+        // Mode switcher — the SELECTED button is the dimmed one: dimming now really disables
+        // (NodeState), and the mode you are already in is the one with nothing left to do.
+        // Highlighting it the other way round would disable exactly the buttons you switch with.
+        // All three lock while an install is in progress (a mid-install switch would race on
+        // alltalkFolder) AND while a batch op (harvest / voice-pack download) runs — switching
+        // modes would change which backend the op talks to mid-flight.
+        Dim(_modeLocalBtn,  !modeLocked && !isLocal);
+        Dim(_modeRemoteBtn, !modeLocked && !isRemote);
+        Dim(_modeNoneBtn,   !modeLocked && !isNone);
 
         // Backend dropdown — must not flip mid-batch.
         Dim(_backendDropDown, !batchActive);
@@ -1356,10 +1358,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     }
 
     /// <summary>
-    /// Build a mode-switcher button styled to look like a small radio. The selected/active
-    /// state is conveyed via Alpha (1.0 active, 0.4 inactive) — set per frame in OnUpdate
-    /// since InstanceType is the source of truth and may flip from the FTU window or another
-    /// code path. Cheaper than tracking transitions; Alpha writes are idempotent.
+    /// Build a mode-switcher button styled to look like a small radio. <b>The selected mode is the
+    /// dimmed one</b> — dimming disables (see <c>NodeState</c>), and the mode already active has
+    /// nothing left to do, while the others stay bright and clickable. Applied per frame in
+    /// OnUpdate since InstanceType is the source of truth and may flip from the FTU window or
+    /// another code path; `NodeState` only writes on an actual change, so that costs nothing.
     ///
     /// Width is fixed at the caller-provided value — no auto-grow. The 3-button row is sized
     /// to fit the panel; auto-growing past it would push the third button outside the

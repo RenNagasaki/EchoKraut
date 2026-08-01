@@ -34,6 +34,8 @@
             { "id": "eli-check", "text": "\"Check for updates\" correctly reports either an available update or up-to-date", "new": true },
             { "id": "eli-update", "text": "\"Update\" installs the zip from the same release as the reported tag", "new": true },
             { "id": "eli-failed", "text": "A failed check returns the button to \"Check for updates\" (it does not claim you are up to date)", "new": true },
+            { "id": "eli-after-update", "text": "After the update finished, the button reads \"Check for updates\" again", "hint": "It must not still say \"Update\" — clicking it a second time must not reinstall the same release.", "new": true },
+            { "id": "eli-uptodate-inert", "text": "A greyed-out \"Update\" (after a check that found nothing) does nothing when clicked", "new": true },
             { "id": "eli-keep", "text": "Updating the wrapper leaves voices and models untouched", "critical": true }
           ]
         },
@@ -77,7 +79,9 @@
             { "id": "ui-clip", "text": "Voice Clip Manager: play, regenerate and delete all work" },
             { "id": "ui-log", "text": "Log tab keeps showing new entries and the filters take effect" },
             { "id": "ui-clamp", "text": "The window cannot be dragged fully off screen" },
-            { "id": "ui-lang", "text": "Language switching (EN/DE/FR/JA): no empty or truncated labels" }
+            { "id": "ui-lang", "text": "Language switching (EN/DE/FR/JA): no empty or truncated labels" },
+            { "id": "ui-disabled-inert", "text": "Greyed-out controls do nothing when clicked (buttons, checkboxes, sliders, dropdowns)", "hint": "In \"Audio files only\" mode the dimmed generate buttons and the dimmed chat/voice options must not react at all.", "new": true },
+            { "id": "ui-mode-switch", "text": "Settings -> Backend: the SELECTED mode is the greyed-out one, the other two are clickable and switch modes", "hint": "Same in the setup wizard for AllTalk / EchokrauTTS. You must never end up unable to switch back.", "new": true, "critical": true }
           ]
         },
         {

@@ -450,6 +450,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _config.EchokrauTts.InstalledWrapperVersion = LatestWrapperVersion;
         _config.FirstTime = false;
         _config.Save();
+        RefreshUpdateStateAfterInstall();
         Installing = false;
         CurrentInstallStatus = "Done";
         CurrentInstallProgress = 1.0f;
@@ -466,9 +467,23 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         // the tag of the release we actually downloaded, and tag + zip must stay paired.
         _config.EchokrauTts.InstalledWrapperVersion = LatestWrapperVersion;
         _config.Save();
+        RefreshUpdateStateAfterInstall();
         Installing = false;
         CurrentInstallStatus = "Done";
         CurrentInstallProgress = 1.0f;
+    }
+
+    /// <summary>
+    /// Puts the button back to "Check for updates" once an install/update wrote a new tag. Without
+    /// this the state stays <see cref="WrapperUpdateState.UpdateAvailable"/> and the button keeps
+    /// offering an install that already happened. <see cref="_foundRelease"/> is deliberately kept —
+    /// it is still the newest release we know of, and it must stay paired with its download URL for
+    /// a later reinstall.
+    /// </summary>
+    private void RefreshUpdateStateAfterInstall()
+    {
+        UpdateState = WrapperUpdatePolicy.StateAfterInstall();
+        UpdateCheckError = string.Empty;
     }
 
     private string LaunchDescription(bool download, bool update)

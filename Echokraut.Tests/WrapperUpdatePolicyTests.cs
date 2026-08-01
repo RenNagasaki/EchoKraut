@@ -1,3 +1,4 @@
+using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Xunit;
 
@@ -85,5 +86,33 @@ public class WrapperUpdatePolicyTests
     {
         var label = WrapperUpdatePolicy.BuildVersionLabel("", "0.0.0.3", "Wrapper", "latest");
         Assert.Equal($"Wrapper: {WrapperUpdatePolicy.UnknownVersion} (latest: 0.0.0.3)", label);
+    }
+
+    [Fact]
+    public void StateAfterInstall_ReturnsToTheCheckOffer()
+    {
+        // The reported bug: after the update wrote the new tag, the button kept offering "Update".
+        // It now goes back to "Check for updates" — an always-actionable state, which a greyed-out
+        // "Update" is not (see IsButtonActionable).
+        Assert.Equal(WrapperUpdateState.NotChecked, WrapperUpdatePolicy.StateAfterInstall());
+    }
+
+    [Theory]
+    [InlineData(WrapperUpdateState.NotChecked)]
+    [InlineData(WrapperUpdateState.CheckFailed)]
+    [InlineData(WrapperUpdateState.UpdateAvailable)]
+    public void IsButtonActionable_OfferedStates_AreClickable(WrapperUpdateState state)
+    {
+        Assert.True(WrapperUpdatePolicy.IsButtonActionable(state));
+    }
+
+    [Theory]
+    [InlineData(WrapperUpdateState.Checking)]
+    [InlineData(WrapperUpdateState.UpToDate)]
+    public void IsButtonActionable_DeadStates_AreRejected(WrapperUpdateState state)
+    {
+        // Dimming a node only lowers its alpha — ATK still delivers the click, so the click handler
+        // has to reject these itself. Same rule drives the dimming, so the two cannot drift apart.
+        Assert.False(WrapperUpdatePolicy.IsButtonActionable(state));
     }
 }

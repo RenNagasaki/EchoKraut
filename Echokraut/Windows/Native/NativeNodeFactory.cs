@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Echotools.UI;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
@@ -50,19 +51,14 @@ internal static class NativeNodeFactory
     }
 
     /// <summary>
-    /// Enabled/disabled dim via alpha (1.0 / 0.4). Null-safe and idempotent.
-    /// <para>The write is skipped when the alpha already matches. Callers drive this from
-    /// <c>OnUpdate</c> for dozens of nodes per window, so without the guard every frame issued
-    /// dozens of native ATK alpha writes (<c>Alpha</c> setter → <c>SetAlpha</c>) for values that
-    /// hadn't changed — the per-frame node mutation the Dalamud conventions warn about.</para>
+    /// Enabled/disabled state of a node: dims it <b>and</b> makes it actually unusable.
+    /// Null-safe and idempotent.
+    /// <para>Thin alias for <see cref="NodeState.SetEnabled"/> in Echotools.UI, which is where the
+    /// rule lives so every plugin gets it. Kept under the old name because ~76 call sites read
+    /// <c>Dim(x, enabled)</c> and the shorthand is the established vocabulary in this layer. See
+    /// <see cref="NodeState"/> for why alpha alone does not disable anything.</para>
     /// </summary>
-    public static void Dim(NodeBase? node, bool enabled)
-    {
-        if (node == null) return;
-        var alpha = enabled ? 1.0f : 0.4f;
-        if (Math.Abs(node.Alpha - alpha) > 0.001f)
-            node.Alpha = alpha;
-    }
+    public static void Dim(NodeBase? node, bool enabled) => NodeState.SetEnabled(node, enabled);
 
     /// <summary>Null-safe visibility toggle. Idempotent, same rationale as <see cref="Dim"/>.</summary>
     public static void SetVisible(NodeBase? node, bool visible)

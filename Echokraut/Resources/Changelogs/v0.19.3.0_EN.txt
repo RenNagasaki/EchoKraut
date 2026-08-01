@@ -36,7 +36,8 @@ MAJOR NEW FEATURES
   - The update replaces the backend program only. Your voices and the downloaded
     models are kept exactly as they are, so there is no multi-gigabyte download
     and no re-import of custom voices.
-  - The backend restarts by itself once the update is done.
+  - The backend restarts by itself once the update is done, and the button goes
+    back to "Check for updates" — a finished update is never offered again.
   - An EchokrauTTS installed before this release is recognised as the version
     that is currently published, so you are not offered an update that would
     only reinstall what you already have.
@@ -45,6 +46,13 @@ MAJOR NEW FEATURES
 ==============================================================================
 IMPROVEMENTS
 ==============================================================================
+
+[UI] Greyed-out controls are now really unusable
+  A control that Echokraut greys out no longer reacts at all — previously the
+  dimming was purely visual and the button still did its job when clicked. As
+  part of this, the Backend tab's mode switcher and the setup wizard's engine
+  switcher now grey out the option you have *selected*, since that is the one
+  with nothing left to do; the alternatives stay bright and clickable.
 
 [Legal] All game-audio extraction removed
   The voice starter-set extractor, the SCD/ADPCM audio decoders and the voice
