@@ -22,7 +22,6 @@ namespace Echokraut.Backend
         Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null);
 
         Task<string> CheckReady(EKEventId eventId);
-        Task<bool> ReloadService(string reloadModel, EKEventId eventId);
 
         /// <summary>
         /// Aborts a running synthesis. <paramref name="jobId"/> identifies the request to cancel;

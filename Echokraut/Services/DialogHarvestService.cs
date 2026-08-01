@@ -220,142 +220,26 @@ public class DialogHarvestService : IDialogHarvestService
         BeginPhase(Loc.S("Building DefaultTalk chain lookup..."), 1);
         var intermediateToDefaultTalk = new Dictionary<uint, HashSet<uint>>();
 
-        // GilShop: AcceptTalk (col 3) + FailTalk (col 4) → DefaultTalk
-        try
-        {
-            var gilShopRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "GilShop");
-            if (gilShopRaw != null)
-            {
-                foreach (var row in gilShopRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    try { var v = row.ReadUInt32Column(3); if (v != 0) ids.Add(v); } catch { }
-                    try { var v = row.ReadUInt32Column(4); if (v != 0) ids.Add(v); } catch { }
-                    if (ids.Count > 0) intermediateToDefaultTalk[row.RowId] = ids;
-                }
-            }
-        }
-        catch { }
+        // Sheets that link an intermediate row to one or more DefaultTalk rows, by raw column
+        // index. Same shape for all of them, so they go through one helper — see
+        // ProbeIntermediateSheet for why the failures are counted rather than swallowed.
+        var probeFailures = 0;
+        probeFailures += ProbeIntermediateSheet("GilShop",     [3, 4],                intermediateToDefaultTalk);   // AcceptTalk, FailTalk
+        probeFailures += ProbeIntermediateSheet("Warp",        [2, 3, 4],             intermediateToDefaultTalk);   // ConditionSuccess/Fail/Confirm
+        probeFailures += ProbeIntermediateSheet("FateShop",    [3,4,5,6,7,8,9,10,11,12], intermediateToDefaultTalk); // DefaultTalk[0..9]
+        probeFailures += ProbeIntermediateSheet("SpecialShop", [2043, 2044],          intermediateToDefaultTalk);   // Complete/NotCompleteText
+        probeFailures += ProbeIntermediateSheet("TripleTriad", [20, 21, 22, 23, 24],  intermediateToDefaultTalk);   // Challenge/Unavailable/NPCWin/Draw/PCWin
+        probeFailures += ProbeIntermediateSheet("PreHandler",  [4, 5],                intermediateToDefaultTalk);   // Accept/DenyMessage
 
-        // Warp: ConditionSuccessEvent (col 2) + ConditionFailEvent (col 3) + ConfirmEvent (col 4) → DefaultTalk
-        try
+        if (probeFailures > 0)
         {
-            var warpRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "Warp");
-            if (warpRaw != null)
-            {
-                foreach (var row in warpRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    try { var v = row.ReadUInt32Column(2); if (v != 0) ids.Add(v); } catch { }
-                    try { var v = row.ReadUInt32Column(3); if (v != 0) ids.Add(v); } catch { }
-                    try { var v = row.ReadUInt32Column(4); if (v != 0) ids.Add(v); } catch { }
-                    if (ids.Count > 0)
-                    {
-                        if (!intermediateToDefaultTalk.TryGetValue(row.RowId, out var existing))
-                            intermediateToDefaultTalk[row.RowId] = ids;
-                        else
-                            foreach (var id in ids) existing.Add(id);
-                    }
-                }
-            }
+            // Loud on purpose: hard-coded column indices drift between game patches, and a silent
+            // miss here shows up much later as "the harvest found nothing for these NPCs".
+            _log.Warning(nameof(DoHarvest),
+                $"{probeFailures} column reads failed while linking shop/warp sheets to DefaultTalk — " +
+                "the column indices are probably outdated for this game version, so some dialog links are missing.",
+                new EKEventId(0, TextSource.None));
         }
-        catch { }
-
-        // FateShop: DefaultTalk[0..9] (col 3-12) → DefaultTalk
-        try
-        {
-            var fateShopRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "FateShop");
-            if (fateShopRaw != null)
-            {
-                foreach (var row in fateShopRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    for (var i = 0; i < 10; i++)
-                    {
-                        try { var v = row.ReadUInt32Column(3 + i); if (v != 0) ids.Add(v); } catch { }
-                    }
-                    if (ids.Count > 0)
-                    {
-                        if (!intermediateToDefaultTalk.TryGetValue(row.RowId, out var existing))
-                            intermediateToDefaultTalk[row.RowId] = ids;
-                        else
-                            foreach (var id in ids) existing.Add(id);
-                    }
-                }
-            }
-        }
-        catch { }
-
-        // SpecialShop: CompleteText (col 2043) + NotCompleteText (col 2044) → DefaultTalk
-        try
-        {
-            var ssRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "SpecialShop");
-            if (ssRaw != null)
-            {
-                foreach (var row in ssRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    try { var v = row.ReadUInt32Column(2043); if (v != 0) ids.Add(v); } catch { }
-                    try { var v = row.ReadUInt32Column(2044); if (v != 0) ids.Add(v); } catch { }
-                    if (ids.Count > 0)
-                    {
-                        if (!intermediateToDefaultTalk.TryGetValue(row.RowId, out var existing))
-                            intermediateToDefaultTalk[row.RowId] = ids;
-                        else
-                            foreach (var id in ids) existing.Add(id);
-                    }
-                }
-            }
-        }
-        catch { }
-
-        // TripleTriad: DefaultTalk{Challenge/Unavailable/NPCWin/Draw/PCWin} (cols 20-24) → DefaultTalk
-        try
-        {
-            var ttRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "TripleTriad");
-            if (ttRaw != null)
-            {
-                foreach (var row in ttRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    for (var i = 20; i <= 24; i++)
-                    {
-                        try { var v = row.ReadUInt32Column(i); if (v != 0) ids.Add(v); } catch { }
-                    }
-                    if (ids.Count > 0)
-                    {
-                        if (!intermediateToDefaultTalk.TryGetValue(row.RowId, out var existing))
-                            intermediateToDefaultTalk[row.RowId] = ids;
-                        else
-                            foreach (var id in ids) existing.Add(id);
-                    }
-                }
-            }
-        }
-        catch { }
-
-        // PreHandler: AcceptMessage (col 4) + DenyMessage (col 5) → DefaultTalk
-        try
-        {
-            var phRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "PreHandler");
-            if (phRaw != null)
-            {
-                foreach (var row in phRaw)
-                {
-                    var ids = new HashSet<uint>();
-                    try { var v = row.ReadUInt32Column(4); if (v != 0) ids.Add(v); } catch { }
-                    try { var v = row.ReadUInt32Column(5); if (v != 0) ids.Add(v); } catch { }
-                    if (ids.Count > 0)
-                    {
-                        if (!intermediateToDefaultTalk.TryGetValue(row.RowId, out var existing))
-                            intermediateToDefaultTalk[row.RowId] = ids;
-                        else
-                            foreach (var id in ids) existing.Add(id);
-                    }
-                }
-            }
-        }
-        catch { }
 
         // SwitchTalk → SwitchTalkVariation (sub-rows) → DefaultTalk
         // ENpcData references SwitchTalk row IDs. SwitchTalkVariation uses the SAME row IDs
@@ -3965,5 +3849,49 @@ public class DialogHarvestService : IDialogHarvestService
             };
         }
         return TalkTextHelper.PlaceholderFullName;
+    }
+
+    /// <summary>
+    /// Reads <paramref name="columns"/> (raw indices) from every row of <paramref name="sheetName"/>
+    /// and merges the non-zero values into <paramref name="target"/> under the row's id.
+    /// Returns how many individual column reads failed.
+    /// </summary>
+    /// <remarks>
+    /// Raw column indices are version-specific: Square shifts them between patches, and reading a
+    /// shifted column throws. Skipping the value is the right call — a missing link beats a crashed
+    /// harvest — but the misses are counted and reported once by the caller, because ~30 silent
+    /// catch blocks turned "the indices are outdated" into "the harvest mysteriously found nothing".
+    /// </remarks>
+    private int ProbeIntermediateSheet(string sheetName, int[] columns, Dictionary<uint, HashSet<uint>> target)
+    {
+        var failures = 0;
+        try
+        {
+            var sheet = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, sheetName);
+            if (sheet == null) return 0;
+
+            foreach (var row in sheet)
+            {
+                var ids = new HashSet<uint>();
+                foreach (var column in columns)
+                {
+                    try
+                    {
+                        var value = row.ReadUInt32Column(column);
+                        if (value != 0) ids.Add(value);
+                    }
+                    catch { failures++; }
+                }
+                LuminaColumnProbe.MergeInto(target, row.RowId, ids);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Sheet missing entirely (renamed/removed in this game version) — the links it would
+            // have contributed are simply absent.
+            _log.Warning(nameof(ProbeIntermediateSheet),
+                $"Could not read sheet '{sheetName}': {ex.Message}", new EKEventId(0, TextSource.None));
+        }
+        return failures;
     }
 }

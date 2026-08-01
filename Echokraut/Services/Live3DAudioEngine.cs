@@ -419,104 +419,122 @@ public sealed class Live3DAudioEngine : IDisposable
 
         void StartCore()
         {
-            if (_autoDetectWav)
+            ResolveInputFormat();
+            var outFlags = DeriveOutputFormat();
+
+            // Resolving the format reads from the source stream and can block for seconds on a
+            // slow network source. If the line was stopped meanwhile, never open a BASS channel.
+            if (_cts.IsCancellationRequested) return;
+
+            CreateAndConfigureChannel(outFlags);
+
+            _reader = Task.Run(ReadLoop, _cts.Token);
+            _writer = Task.Run(WriteLoop, _cts.Token);
+
+            _lastPos = _srcPos;
+            _smoothPos = _srcPos;
+            _lastTicks = Stopwatch.GetTimestamp();
+            if (!PrebufferAndStartWithFadeIn()) return;
+            SetState(PlaybackState.Playing);
+        }
+
+        /// <summary>
+        /// Determines sample rate / channels / bit depth of the incoming data, consuming any WAV
+        /// header on the way. Falls back to the raw-PCM defaults (16-bit mono) whenever the source
+        /// isn't WAV or the header can't be parsed.
+        /// </summary>
+        void ResolveInputFormat()
+        {
+            if (!_autoDetectWav)
             {
-                if (_source.CanSeek)
+                UseRawPcmDefaults();
+                return;
+            }
+
+            if (_source.CanSeek)
+            {
+                long p0 = _source.Position;
+                Span<byte> head = stackalloc byte[12];
+                int n = _source.Read(head);
+                _source.Position = p0;
+
+                if (LooksLikeRiffWave12(head[..Math.Max(0, n)]))
                 {
-                    long p0 = _source.Position;
-                    Span<byte> head = stackalloc byte[12];
-                    int n = _source.Read(head);
-                    _source.Position = p0;
-
-                    bool looksWav = n >= 12 &&
-                                    head.Slice(0, 4).SequenceEqual("RIFF"u8) &&
-                                    head.Slice(8, 4).SequenceEqual("WAVE"u8);
-
-                    if (looksWav)
-                    {
-                        var ok = TryConsumeAllWavHeadersSeekable(_engine._log, _source, out var fmt);
-                        _engine._log.Info(nameof(Start), $"WAV seek parse ok={ok}, posNow={_source.Position}", new EKEventId(0, TextSource.None));
-
-                        if (ok)
-                        {
-                            _sr = fmt.SampleRate;
-                            _ch = fmt.Channels;
-                            _bitsIn = fmt.BitsPerSample;
-                            _isIEEEFloatIn = fmt.IsIEEEFloat;
-                        }
-                    }
-                    else
-                    {
-                        // Not WAV -> leave stream position untouched, treat as raw PCM defaults
-                        _isIEEEFloatIn = false;
-                        _bitsIn = 16;
-                        _ch = 1;
-                    }
+                    var ok = TryConsumeAllWavHeadersSeekable(_engine._log, _source, out var fmt);
+                    _engine._log.Debug(nameof(Start), $"WAV seek parse ok={ok}, posNow={_source.Position}", new EKEventId(0, TextSource.None));
+                    if (ok) ApplyWavFormat(fmt);
                 }
                 else
                 {
-                    TrySniffAndStripWavHeaderNonSeek(_source, _prefetchQueue, out var fmt);
-                    if (fmt != null)
-                    {
-                        _sr = fmt.SampleRate;
-                        _ch = fmt.Channels;
-                        _bitsIn = fmt.BitsPerSample;
-                        _isIEEEFloatIn = fmt.IsIEEEFloat;
-                    }
-                    else
-                    {
-                        _isIEEEFloatIn = false;
-                        _bitsIn = 16;
-                        _ch = 1;
-                    }
+                    // Not WAV -> leave stream position untouched, treat as raw PCM defaults
+                    UseRawPcmDefaults();
                 }
-
-                _headerChecked = true;
             }
             else
             {
-                // autoDetectWav off -> assume raw defaults
-                _isIEEEFloatIn = false;
-                _bitsIn = 16;
-                _ch = 1;
+                TrySniffAndStripWavHeaderNonSeek(_source, _prefetchQueue, out var fmt);
+                if (fmt != null) ApplyWavFormat(fmt);
+                else UseRawPcmDefaults();
             }
-            
+
+            _headerChecked = true;
+        }
+
+        void ApplyWavFormat(WavFormat fmt)
+        {
+            _sr = fmt.SampleRate;
+            _ch = fmt.Channels;
+            _bitsIn = fmt.BitsPerSample;
+            _isIEEEFloatIn = fmt.IsIEEEFloat;
+        }
+
+        void UseRawPcmDefaults()
+        {
+            _isIEEEFloatIn = false;
+            _bitsIn = 16;
+            _ch = 1;
+        }
+
+        /// <summary>
+        /// Derives the fade-in length, the sample sizes and the BASS channel flags from the
+        /// resolved input format. Returns the flags the channel has to be created with.
+        /// </summary>
+        BassFlags DeriveOutputFormat()
+        {
             const int FadeInMs = 150;
             _fadeTotalSamples = Math.Max(1, _sr * FadeInMs / 1000) * _ch;
             _fadePos = 0;
-            
+
             if (_use3d && _ch != 1) throw new InvalidOperationException("3D benötigt Mono (1 Kanal).");
 
             _bytesPerSampleIn = Math.Max(1, _bitsIn / 8);
             _convertToFloat = !_isIEEEFloatIn && _bitsIn != 16;
-            BassFlags outFlags;
-            if (_use3d)
-                outFlags = (_isIEEEFloatIn || _convertToFloat) ? (BassFlags.Float | BassFlags.Bass3D)
-                                                               : (BassFlags.Default | BassFlags.Bass3D);
-            else
-                outFlags = (_isIEEEFloatIn || _convertToFloat) ? BassFlags.Float : BassFlags.Default;
-            _bytesPerSampleOut = (_isIEEEFloatIn || _convertToFloat) ? 4 : 2;
 
-            _engine._log.Info(nameof(Start),
+            var wantsFloat = _isIEEEFloatIn || _convertToFloat;
+            _bytesPerSampleOut = wantsFloat ? 4 : 2;
+
+            var flags = wantsFloat ? BassFlags.Float : BassFlags.Default;
+            if (_use3d) flags |= BassFlags.Bass3D;
+
+            _engine._log.Debug(nameof(Start),
                            $"FMT DECIDED: sr={_sr} ch={_ch} bits={_bitsIn} ieeeFloat={_isIEEEFloatIn} convertToFloat={_convertToFloat} use3d={_use3d}",
                            new EKEventId(0, TextSource.None));
+            return flags;
+        }
 
-            // The header sniff above reads from the source stream and can block for seconds on a
-            // slow network source. If the line was stopped meanwhile, never open a BASS channel.
-            if (_cts.IsCancellationRequested) return;
-
+        /// <summary>Opens the push stream and applies buffer, volume, 3D and the end-sync hook.</summary>
+        void CreateAndConfigureChannel(BassFlags outFlags)
+        {
             _h = Bass.CreateStream(_sr, _ch, outFlags, StreamProcedureType.Push);
             if (_h == 0)
                 throw new InvalidOperationException($"CreateStream failed: {Bass.LastError}");
 
             if (_use3d)
-            {
                 Bass.ChannelSet3DAttributes(_h, ManagedBass.Mode3D.Normal, 1f, 1000f, -1, -1, 0);
-            }
 
-            // Roomy playback buffer so the prebuffer below can bank audio ahead of the device —
-            // absorbs jitter from a slower-than-real-time streaming source (EchokrauTTS XTTS)
-            // without starving. Must exceed the largest cushion the rebuffer watchdog can grow to
+            // Roomy playback buffer so the prebuffer can bank audio ahead of the device — absorbs
+            // jitter from a slower-than-real-time streaming source (EchokrauTTS XTTS) without
+            // starving. Must exceed the largest cushion the rebuffer watchdog can grow to
             // (StreamBufferPolicy.MaxCushionMs), otherwise that cushion can never actually fit.
             var channelBufferMs = MathF.Max(_bufferMs, StreamBufferPolicy.MaxCushionMs + 500);
             Bass.ChannelSetAttribute(_h, ChannelAttribute.Buffer, channelBufferMs / 1000f);
@@ -532,15 +550,6 @@ public sealed class Live3DAudioEngine : IDisposable
             _endSync = OnEndSync;
             if (Bass.ChannelSetSync(_h, SyncFlags.End, 0, _endSync) == 0)
                 throw new InvalidOperationException($"ChannelSetSync(End) failed: {Bass.LastError}");
-
-            _reader = Task.Run(ReadLoop, _cts.Token);
-            _writer = Task.Run(WriteLoop, _cts.Token);
-
-            _lastPos = _srcPos;
-            _smoothPos = _srcPos;
-            _lastTicks = Stopwatch.GetTimestamp();
-            if (!PrebufferAndStartWithFadeIn()) return;
-            SetState(PlaybackState.Playing);
         }
 
         /// <summary>
@@ -1131,17 +1140,8 @@ public sealed class Live3DAudioEngine : IDisposable
 
         }
 
-        bool _dumped;
         async Task PushAll(byte[] data)
         {
-            if (!_dumped)
-            {
-                _dumped = true;
-                var take = Math.Min(64, data.Length);
-                var hex = BitConverter.ToString(data, 0, take);
-                _engine._log.Info(nameof(PushAll), $"FIRST PUTDATA BYTES: {hex}", new EKEventId(0, TextSource.None));
-            }
-            
             int offset = 0;
             while (offset < data.Length && !_cts.IsCancellationRequested)
             {

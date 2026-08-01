@@ -97,6 +97,12 @@ BUG FIXES
   instead — the line you skipped to went silent. The cancel is now tied to the
   exact request it belongs to, and it also survives a backend reconnect.
 
+[FIX] The dialog harvest now says when game data has moved
+  Some game tables are read by fixed column position, which Square shifts
+  between patches. When that happened the harvest silently produced fewer
+  links and looked like it had simply found nothing. It now reports in the log
+  that the columns no longer match.
+
 [FIX] Settings windows are cheaper to keep open
   Every frame, the config window rewrote the enabled/disabled shading of some
   forty controls whether or not anything had changed. It now only writes when

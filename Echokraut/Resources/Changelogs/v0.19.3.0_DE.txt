@@ -107,6 +107,12 @@ FEHLERBEHEBUNGEN
   haengt jetzt an genau dem Auftrag, zu dem er gehoert, und uebersteht auch
   einen Neuaufbau der Backend-Verbindung.
 
+[FIX] Die Dialog-Ernte meldet jetzt, wenn Spieldaten verschoben wurden
+  Einige Spieltabellen werden ueber feste Spaltenpositionen gelesen, die Square
+  zwischen Patches verschiebt. Passierte das, lieferte die Ernte stillschweigend
+  weniger Verknuepfungen und sah aus, als haette sie schlicht nichts gefunden.
+  Jetzt steht im Log, dass die Spalten nicht mehr passen.
+
 [FIX] Einstellungsfenster kosten weniger, wenn sie offen stehen
   Das Konfigurationsfenster schrieb in jedem Bild die Ausgrauung von rund
   vierzig Bedienelementen neu, egal ob sich etwas geaendert hatte. Jetzt wird

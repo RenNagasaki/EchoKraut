@@ -190,21 +190,5 @@ namespace Echokraut.Backend
             return "de";
         }
 
-        public async Task<bool> ReloadService(string reloadModel, EKEventId eventId)
-        {
-            _log.Info(nameof(ReloadService), "Reloading Alltalk Service", eventId);
-            try
-            {
-                var content = new StringContent("");
-                await _httpClient.PostAsync(BuildUrl(_configuration.Alltalk.BaseUrl, _configuration.Alltalk.ReloadPath) + reloadModel, content).ConfigureAwait(false);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _log.Warning(nameof(ReloadService), ex.ToString(), eventId);
-            }
-
-            return false;
-        }
     }
 }

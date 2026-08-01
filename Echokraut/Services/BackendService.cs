@@ -5,6 +5,7 @@ using Echokraut.DataClasses.Database;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Services.Queue;
 using System;
 using System.IO;
@@ -173,7 +174,7 @@ public class BackendService : IBackendService, IDisposable
                 };
                 _npcData.ReSetVoiceGenders(newEkVoice, eventId);
                 _npcData.ReSetVoiceRaces(newEkVoice, eventId);
-                _db.UpsertVoice(EchokrautVoiceToEntity(newEkVoice));
+                _db.UpsertVoice(VoiceEntityMapper.ToEntity(newEkVoice));
             }
         }
 
@@ -181,7 +182,7 @@ public class BackendService : IBackendService, IDisposable
         if (newVoices.Count > 0)
             existingVoices = _db.GetVoices();
 
-        var ekVoices = existingVoices.Select(VoiceEntityToEchokrautVoice).ToList();
+        var ekVoices = existingVoices.Select(VoiceEntityMapper.ToVoice).ToList();
         var oldVoices = ekVoices.FindAll(
             p => backendVoices.Find(f => f == p.BackendVoice) == null);
 
@@ -214,7 +215,7 @@ public class BackendService : IBackendService, IDisposable
         // Same here: only the deletion loop above can have changed the table since ekVoices
         // was built.
         if (oldVoices.Count > 0)
-            ekVoices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+            ekVoices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         _npcData.RefreshSelectables(ekVoices);
         VoicesMapped?.Invoke();
         _log.Info(nameof(MapVoices), "Voices mapped successfully", eventId);
@@ -415,24 +416,6 @@ public class BackendService : IBackendService, IDisposable
         _queue.CancelAll();
     }
 
-    public void Cancel(VoiceMessage message)
-    {
-        if (message == null) return;
-        
-        _log.Info(nameof(Cancel), "Cancelling voice message", message.EventId);
-        // Queue will handle cancellation by source if needed
-    }
-
-    public void Pause(VoiceMessage message)
-    {
-        // Handled by AudioPlaybackService
-    }
-
-    public void Resume(VoiceMessage message)
-    {
-        // Handled by AudioPlaybackService
-    }
-
     public void NotifyCharacterMapped()
     {
         CharacterMapped?.Invoke();
@@ -443,7 +426,7 @@ public class BackendService : IBackendService, IDisposable
         _log.Debug(nameof(GetVoiceOrRandom),
             $"Searching voice: {npcData.Voice?.VoiceName ?? ""} for NPC: {npcData.Name}", eventId);
 
-        var ekVoices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+        var ekVoices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         var picked = PickVoice(npcData, ekVoices);
 
         if (picked != npcData.Voice)
@@ -502,7 +485,7 @@ public class BackendService : IBackendService, IDisposable
 
         var oldVoiceKey = npcData.voice ?? "";
         npcData.voice = ""; // clear so PickVoice's short-circuit doesn't keep the bad assignment
-        var voices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+        var voices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         var picked = PickVoice(npcData, voices);
 
         if (picked == null)
@@ -692,47 +675,6 @@ public class BackendService : IBackendService, IDisposable
             _audioPlayback.RecreationStarted = false;
             _log.Error(nameof(ProcessGenerationAsync), $"Error generating audio: {ex}", eventId);
         }
-    }
-
-    private static EchokrautVoice VoiceEntityToEchokrautVoice(VoiceEntity entity)
-    {
-        return new EchokrautVoice
-        {
-            BackendVoice = entity.BackendVoice,
-            voiceName = entity.VoiceName,
-            IsDefault = entity.IsDefault,
-            IsEnabled = entity.IsEnabled,
-            UseAsRandom = entity.UseAsRandom,
-            IsAdultVoice = entity.IsAdultVoice,
-            IsChildVoice = entity.IsChildVoice,
-            IsElderVoice = entity.IsElderVoice,
-            Volume = entity.Volume,
-            Note = entity.Note,
-            AllowedGenders = entity.AllowedGenders?.Select(g => (Genders)g.Gender).ToList() ?? new(),
-            AllowedRaces = entity.AllowedRaces?.Select(r => (NpcRaces)r.Race).ToList() ?? new()
-        };
-    }
-
-    private static VoiceEntity EchokrautVoiceToEntity(EchokrautVoice voice)
-    {
-        var entity = new VoiceEntity
-        {
-            BackendVoice = voice.BackendVoice ?? "",
-            VoiceName = voice.voiceName ?? "",
-            IsDefault = voice.IsDefault,
-            IsEnabled = voice.IsEnabled,
-            UseAsRandom = voice.UseAsRandom,
-            IsAdultVoice = voice.IsAdultVoice,
-            IsChildVoice = voice.IsChildVoice,
-            IsElderVoice = voice.IsElderVoice,
-            Volume = voice.Volume,
-            Note = voice.Note ?? ""
-        };
-        entity.AllowedGenders = voice.AllowedGenders
-            .Select(g => new VoiceAllowedGenderEntity { Gender = (int)g }).ToList();
-        entity.AllowedRaces = voice.AllowedRaces
-            .Select(r => new VoiceAllowedRaceEntity { Race = (int)r }).ToList();
-        return entity;
     }
 
     public void Dispose()

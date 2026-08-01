@@ -3,6 +3,7 @@ using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -363,7 +364,7 @@ public class NpcDataService : INpcDataService
 
         if (isNew)
         {
-            data.Voices = _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+            data.Voices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
             backend.GetVoiceOrRandom(eventId, data);
             backend.NotifyCharacterMapped();
             SaveCharacter(data);
@@ -373,7 +374,7 @@ public class NpcDataService : INpcDataService
         else
         {
             _log.Debug(nameof(GetAddCharacterMapData), $"Found existing mapping for: {data} result: {result}", eventId);
-            result!.Voices ??= _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+            result!.Voices ??= _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         }
 
         return result!;
@@ -575,7 +576,7 @@ public class NpcDataService : INpcDataService
 
     public List<EchokrautVoice> GetEchokrautVoices()
     {
-        return _db.GetVoices().Select(VoiceEntityToEchokrautVoice).ToList();
+        return _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
     }
 
     public List<PhoneticCorrection> GetPhoneticCorrections()
@@ -599,23 +600,4 @@ public class NpcDataService : INpcDataService
     public void MuteDialogue(uint baseId) => _db.MuteInstance(baseId);
 
     public void UnmuteDialogue(uint baseId) => _db.UnmuteInstance(baseId);
-
-    private static EchokrautVoice VoiceEntityToEchokrautVoice(VoiceEntity entity)
-    {
-        return new EchokrautVoice
-        {
-            BackendVoice = entity.BackendVoice,
-            voiceName = entity.VoiceName,
-            IsDefault = entity.IsDefault,
-            IsEnabled = entity.IsEnabled,
-            UseAsRandom = entity.UseAsRandom,
-            IsAdultVoice = entity.IsAdultVoice,
-            IsChildVoice = entity.IsChildVoice,
-            IsElderVoice = entity.IsElderVoice,
-            Volume = entity.Volume,
-            Note = entity.Note,
-            AllowedGenders = entity.AllowedGenders?.Select(g => (Genders)g.Gender).ToList() ?? new(),
-            AllowedRaces = entity.AllowedRaces?.Select(r => (NpcRaces)r.Race).ToList() ?? new()
-        };
-    }
 }

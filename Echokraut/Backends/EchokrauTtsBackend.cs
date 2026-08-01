@@ -195,13 +195,6 @@ namespace Echokraut.Backend
             }
         }
 
-        public Task<bool> ReloadService(string reloadModel, EKEventId eventId)
-        {
-            // EchokrauTTS has no live reload — switching the loaded model means restarting the
-            // process with --language, which the instance service owns. No-op here.
-            return Task.FromResult(true);
-        }
-
         public async Task StopGenerating(EKEventId eventId, string? jobId = null)
         {
             // No id = nothing to cancel. Deliberately does NOT fall back to a "most recent job"

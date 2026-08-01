@@ -41,9 +41,6 @@ public interface IBackendService
     Task<bool> GenerateVoice(VoiceMessage message);
     Task<string> CheckReady(EKEventId eventId);
     void CancelAll();
-    void Cancel(VoiceMessage message);
-    void Pause(VoiceMessage message);
-    void Resume(VoiceMessage message);
     void GetVoiceOrRandom(EKEventId eventId, NpcMapData npcData);
     /// <summary>
     /// Pure voice resolution: picks a voice for the given NPC from the supplied voice list
