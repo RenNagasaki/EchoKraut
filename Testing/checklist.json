@@ -66,7 +66,13 @@
             { "id": "voice-auto", "text": "New NPCs automatically get a fitting voice (gender / race)" },
             { "id": "voice-manual", "text": "A manually assigned voice survives a restart", "critical": true },
             { "id": "voice-test", "text": "Previewing a voice in the voice selection works" },
-            { "id": "voice-pack", "text": "The voice pack downloads and its voices show up in the selection" },
+            { "id": "voice-pack", "text": "The voice pack downloads and its 260 voices show up in the selection", "hint": "Game Data Tools -> Voice Pack, or a fresh engine install. Expect 100 male and 100 female adult voices plus 30 male and 30 female child voices.", "new": true, "critical": true },
+            { "id": "voice-pack-install", "text": "A fresh local AllTalk / EchokrauTTS install seeds its voices from the pack automatically", "hint": "Install an engine from scratch. The setup wizard should show download progress and the engine's voice folder should end up holding the pack's voices.", "new": true, "critical": true },
+            { "id": "voice-pack-manual", "text": "Manual download from Game Data Tools keeps voices that are already there", "hint": "It targets the active engine's voice folder when the engine runs locally, otherwise your local save location, and must not delete existing files.", "new": true },
+            { "id": "voice-pack-child", "text": "Child NPCs get one of the child voices, not an adult one", "hint": "Talk to an obviously young NPC. The pack ships 30 male and 30 female child voices (their filenames contain '-Child'); auto-assignment should pick from those.", "new": true, "critical": true },
+            { "id": "voice-pack-gender", "text": "Male NPCs get male pack voices and female NPCs female ones", "hint": "Gender and race are read out of the voice filename. If everyone ends up with the same voice, or gender is ignored, the filenames were not parsed.", "new": true, "critical": true },
+            { "id": "voice-pack-custom", "text": "A configured custom voices URL still wins: the pack download is skipped", "hint": "With a custom voices URL set, installing an engine must not pull the pack over your own voices.", "new": true },
+            { "id": "voice-pack-license", "text": "LICENSE.txt and ATTRIBUTION.csv end up in the voice folder", "hint": "Both ship inside the pack and must be present after the download - they carry the CC BY 4.0 attribution for every voice.", "new": true },
             { "id": "voice-phonetic", "text": "Phonetic corrections are applied to pronunciation" },
             { "id": "voice-mute", "text": "A muted dialogue stays silent" }
           ]
