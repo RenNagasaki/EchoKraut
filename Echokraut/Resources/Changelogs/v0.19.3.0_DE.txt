@@ -28,6 +28,11 @@ GROSSE NEUERUNGEN
     greifen.
   - Eigene Stimmen ueber eine Custom-Voices-URL werden weiterhin nie
     ueberschrieben.
+  - Das Paket ist jetzt veroeffentlicht und enthaelt 260 Stimmen: 100
+    maennliche und 100 weibliche Erwachsene sowie 30 maennliche und 30
+    weibliche Kinder, je ein Referenzclip von 8 bis 14 Sekunden in 24 kHz.
+    Die Erwachsenenstimmen stammen aus LibriTTS-R, die Kinderstimmen aus
+    Samromur Children -- beide unter CC BY 4.0.
 
 [NEU] EchokrauTTS-Backend aktualisieren, ohne es neu zu installieren
   Unter Einstellungen -> Backend steht jetzt, welche EchokrauTTS-Version

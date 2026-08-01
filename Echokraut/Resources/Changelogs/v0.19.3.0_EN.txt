@@ -24,6 +24,10 @@ MAJOR NEW FEATURES
     XTTS and F5 can use them for cloning without any conversion, and they are
     named so that gender, race and adult/child filtering works out of the box.
   - Custom voices set via a custom voices URL are still never overwritten.
+  - The pack is now published and holds 260 voices: 100 male and 100 female
+    adults, plus 30 male and 30 female children, each an 8 to 14 second
+    reference clip at 24 kHz. Adult voices come from LibriTTS-R and the child
+    voices from Samromur Children, both under CC BY 4.0.
 
 [NEW] Update the EchokrauTTS backend without reinstalling it
   Settings -> Backend now shows which EchokrauTTS version you have installed,

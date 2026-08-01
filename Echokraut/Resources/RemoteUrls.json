@@ -29,5 +29,5 @@
     "Japanese": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/VoiceNamesJA.json"
   },
   "questNpcAliasesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/QuestNpcAliases.json",
-  "voicePackUrl": ""
+  "voicePackUrl": "https://github.com/RenNagasaki/Echokraut/releases/download/EK-VoicePack-1.0.0/EchokrautVoicePack-1.0.0.zip"
 }
