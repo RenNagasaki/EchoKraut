@@ -41,6 +41,7 @@ Echokraut/
   Helper/Functional/     — Stateless pure utilities (no DI)
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
+    WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
   Localization/          — Loc.cs with DE/FR/JP translations
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients

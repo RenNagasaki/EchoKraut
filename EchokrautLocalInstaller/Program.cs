@@ -175,17 +175,20 @@ public class Program
                             Convert.ToBoolean(args[12]));
                     break;
                 case "echokrautts":
-                    // echokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> [ttsBackend] [xttsFp16]
+                case EchokrauTtsServeArgs.UpdateMode:
+                    // <mode> <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> [ttsBackend] [xttsFp16]
                     // One mode for both install + start: the wrapper bootstrap installs (idempotent)
                     // AND serves in a single long-running process. When a URL is given the wrapper is
                     // (re)downloaded first; otherwise we just run the existing install. ttsBackend
                     // (f5/xtts) + xttsFp16 (true/false) are optional for back-compat with older
                     // plugins; default to xtts / false.
-                    var ttsBackend = args.Length > 7 && !string.IsNullOrWhiteSpace(args[7]) ? args[7] : "xtts";
-                    var xttsFp16 = args.Length > 8 && !string.IsNullOrWhiteSpace(args[8]) ? args[8] : "false";
-                    Log($"Mode: echokrautts | installRoot={args[1]} | url={(string.IsNullOrEmpty(args[2]) ? "(none)" : args[2])} | isWindows={args[3]} | port={args[4]} | language={args[5]} | parentPid={args[6]} | ttsBackend={ttsBackend} | xttsFp16={xttsFp16}");
+                    // updateechokrautts takes the SAME arguments and serves the same way — the only
+                    // difference is that the zip is unpacked with PRESERVEDECHOKRAUTTSFOLDERS skipped,
+                    // so the user's voice samples and downloaded models survive a wrapper update.
+                    var serveArgs = EchokrauTtsServeArgs.FromWrapperMode(args);
+                    Log($"Mode: {args[0]} | {serveArgs.Describe()} | isWindows={args[3]}");
                     IsWindows = Convert.ToBoolean(args[3]);
-                    StartEchokrauTts(args[1], args[2], args[4], args[5], args[6], ttsBackend, xttsFp16).Wait();
+                    StartEchokrauTts(serveArgs).Wait();
                     break;
                 case "installcustomdata":
                     // Args: installcustomdata <installFolder> <customModelUrl> <customVoicesUrl> <isWindows> <shouldRestart>
@@ -207,13 +210,12 @@ public class Program
                     // pipe shutdown above. The restart carries the same serve args as the
                     // echokrautts mode so engine/fp16/language stay consistent.
                     var ekRestart = Convert.ToBoolean(args[5]);
-                    var ekBackend = args.Length > 9 && !string.IsNullOrWhiteSpace(args[9]) ? args[9] : "xtts";
-                    var ekFp16 = args.Length > 10 && !string.IsNullOrWhiteSpace(args[10]) ? args[10] : "false";
-                    Log($"Mode: installcustomdataek | installRoot={args[1]} | customModelUrl={args[2]} | customVoicesUrl={args[3]} | isWindows={args[4]} | shouldRestart={ekRestart} | port={args[6]} | language={args[7]} | parentPid={args[8]} | ttsBackend={ekBackend} | xttsFp16={ekFp16}");
+                    var ekServeArgs = EchokrauTtsServeArgs.FromCustomDataMode(args);
+                    Log($"Mode: installcustomdataek | customModelUrl={args[2]} | customVoicesUrl={args[3]} | isWindows={args[4]} | shouldRestart={ekRestart} | {ekServeArgs.Describe()}");
                     IsWindows = Convert.ToBoolean(args[4]);
                     InstallCustomDataEchokrauTts(args[1], args[2], args[3]).Wait();
                     if (ekRestart)
-                        StartEchokrauTts(args[1], "", args[6], args[7], args[8], ekBackend, ekFp16).Wait();
+                        StartEchokrauTts(ekServeArgs).Wait();
                     break;
             }
         }
@@ -551,22 +553,31 @@ public class Program
     /// on the <c>ready</c> event, write <c>Ready.EchokrauTTS.txt</c> next to this exe (the plugin
     /// polls it). The process stays alive serving until killed.
     /// </summary>
-    static async Task StartEchokrauTts(string installRoot, string echokrauTtsUrl, string port,
-        string language, string parentPid, string ttsBackend = "xtts", string xttsFp16 = "false")
+    /// <summary>
+    /// Download the wrapper (when a URL is given), then run its bootstrap, which installs what is
+    /// missing and serves in the same long-running process. With
+    /// <see cref="EchokrauTtsServeArgs.PreserveUserData"/> the zip is unpacked keeping
+    /// <see cref="Constants.PRESERVEDECHOKRAUTTSFOLDERS"/> (samples/, models/), so a wrapper update
+    /// never touches the user's voices or the multi-GB downloaded models.
+    /// </summary>
+    static async Task StartEchokrauTts(EchokrauTtsServeArgs serve)
     {
         try
         {
-            var wrapperFolder = Path.Join(installRoot, Constants.ECHOKRAUTTSFOLDERNAME);
+            var wrapperFolder = Path.Join(serve.InstallRoot, Constants.ECHOKRAUTTSFOLDERNAME);
 
-            if (!string.IsNullOrEmpty(echokrauTtsUrl))
+            if (!string.IsNullOrEmpty(serve.EchokrauTtsUrl))
             {
                 Log($"Downloading EchokrauTTS wrapper to {wrapperFolder}");
-                Directory.CreateDirectory(installRoot);
-                var zipPath = Path.Join(installRoot, "echokrautts.zip");
+                Directory.CreateDirectory(serve.InstallRoot);
+                var zipPath = Path.Join(serve.InstallRoot, "echokrautts.zip");
                 using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
-                    await DownloadFileAsync(client, echokrauTtsUrl, zipPath, "EchokrauTTS wrapper");
+                    await DownloadFileAsync(client, serve.EchokrauTtsUrl, zipPath, "EchokrauTTS wrapper");
                 Directory.CreateDirectory(wrapperFolder);
-                System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, wrapperFolder, overwriteFiles: true);
+                if (serve.PreserveUserData)
+                    ExtractPreservingUserData(zipPath, wrapperFolder);
+                else
+                    System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, wrapperFolder, overwriteFiles: true);
                 try { File.Delete(zipPath); } catch { }
                 Log("EchokrauTTS wrapper extracted");
             }
@@ -603,17 +614,17 @@ public class Program
             processInfo.ArgumentList.Add("--host");
             processInfo.ArgumentList.Add("127.0.0.1");
             processInfo.ArgumentList.Add("--port");
-            processInfo.ArgumentList.Add(port);
+            processInfo.ArgumentList.Add(serve.Port);
             processInfo.ArgumentList.Add("--language");
-            processInfo.ArgumentList.Add(language);
+            processInfo.ArgumentList.Add(serve.Language);
             processInfo.ArgumentList.Add("--parent-pid");
-            processInfo.ArgumentList.Add(parentPid);
+            processInfo.ArgumentList.Add(serve.ParentPid);
             // Sub-engine (f5/xtts). Both are installed by the bootstrap; this picks which one serves.
             processInfo.ArgumentList.Add("--tts-backend");
-            processInfo.ArgumentList.Add(ttsBackend);
+            processInfo.ArgumentList.Add(serve.TtsBackend);
             // XTTS half-precision (true/false). No-op for f5 / non-CUDA — the wrapper gates it.
             processInfo.ArgumentList.Add("--xtts-fp16");
-            processInfo.ArgumentList.Add(xttsFp16);
+            processInfo.ArgumentList.Add(serve.XttsFp16);
 
             InstanceProcess.StartInfo = processInfo;
             InstanceProcess.OutputDataReceived += (_, e) => HandleEchokrauTtsNdjson(e.Data);
@@ -635,6 +646,69 @@ public class Program
             Log($"Error while running EchokrauTTS: {ex}", ConsoleColor.Red);
             StopInstance();
         }
+    }
+
+    /// <summary>
+    /// Extract the wrapper zip over an EXISTING install, skipping every entry that lives under one
+    /// of <see cref="Constants.PRESERVEDECHOKRAUTTSFOLDERS"/>. This is what makes "update" different
+    /// from "reinstall": wrapper code is overwritten, the user's voice samples and the downloaded
+    /// models (multiple GB) stay exactly as they are.
+    /// <para>Only files are written and nothing is ever deleted — a file the new release dropped
+    /// stays behind rather than being removed, which is the safe direction for a mode whose whole
+    /// promise is "your data survives".</para>
+    /// </summary>
+    static void ExtractPreservingUserData(string zipPath, string destFolder)
+    {
+        var fullDest = Path.GetFullPath(destFolder);
+        var destPrefix = fullDest.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var written = 0;
+        var preserved = 0;
+
+        using var archive = System.IO.Compression.ZipFile.OpenRead(zipPath);
+        foreach (var entry in archive.Entries)
+        {
+            var relative = entry.FullName.Replace('\\', '/');
+            // Directory entries carry no content; the directories we need are created below.
+            if (relative.EndsWith('/') || string.IsNullOrEmpty(entry.Name)) continue;
+
+            if (IsPreservedEchokrauTtsPath(relative))
+            {
+                preserved++;
+                continue;
+            }
+
+            var targetPath = Path.GetFullPath(Path.Join(fullDest, relative));
+            // Zip-slip guard: an entry named ../../something must not write outside the wrapper.
+            if (!targetPath.StartsWith(destPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                Log($"Skipping zip entry outside the wrapper folder: {entry.FullName}", ConsoleColor.Yellow);
+                continue;
+            }
+
+            var dir = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            // Called in its static form: ExtractToFile is an extension on ZipFileExtensions and this
+            // file references the compression types fully-qualified (no using directive for them).
+            System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, targetPath, overwrite: true);
+            written++;
+        }
+
+        Log($"Wrapper update: {written} file(s) written, {preserved} kept " +
+            $"({string.Join(", ", Constants.PRESERVEDECHOKRAUTTSFOLDERS)} untouched)");
+    }
+
+    /// <summary>
+    /// True when a zip entry belongs to preserved user data. Matched on the FIRST path segment only
+    /// — the layout is <c>echokrautts/samples</c> and <c>echokrautts/models</c> at the wrapper root,
+    /// and matching anywhere would also swallow a legitimate python package that happens to be named
+    /// <c>models</c> deeper in the tree.
+    /// </summary>
+    static bool IsPreservedEchokrauTtsPath(string relativePath)
+    {
+        var slash = relativePath.IndexOf('/');
+        if (slash <= 0) return false; // top-level file — wrapper code, always updated
+        var first = relativePath[..slash];
+        return Constants.PRESERVEDECHOKRAUTTSFOLDERS.Contains(first, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Parse one NDJSON line from the wrapper bootstrap; log it and, on <c>ready</c>, write

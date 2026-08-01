@@ -77,6 +77,7 @@ public class RemoteUrlService : IRemoteUrlService, IDisposable
             InstallerUrl = StringOrFallback(remote.InstallerUrl, fallback.InstallerUrl),
             InstallerVersion = StringOrFallback(remote.InstallerVersion, fallback.InstallerVersion),
             EchokrauTtsUrl = StringOrFallback(remote.EchokrauTtsUrl, fallback.EchokrauTtsUrl),
+            EchokrauTtsVersion = StringOrFallback(remote.EchokrauTtsVersion, fallback.EchokrauTtsVersion),
             VoicesUrl = StringOrFallback(remote.VoicesUrl, fallback.VoicesUrl),
             Voices2Url = StringOrFallback(remote.Voices2Url, fallback.Voices2Url),
             MsBuildToolsUrl = StringOrFallback(remote.MsBuildToolsUrl, fallback.MsBuildToolsUrl),

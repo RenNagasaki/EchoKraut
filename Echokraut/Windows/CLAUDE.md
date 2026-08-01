@@ -32,12 +32,25 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 | `VoiceClipRowNode` | `VoiceClipRowNode.cs` | `TreeListItemNode<VcRow>` item view (icon+title+subtitle) + the `VcRow` model for the VCM tree. |
 | `NativeVoiceClipDetailWindow` | `NativeVoiceClipDetailWindow.cs` | Detail view for a quest-type group's clips. Hosts the per-NPC actions (Generate All / Delete All / Edit Character via `ShowVoiceClips`'s `onEditCharacter` callback). PaginationBar, word-wrapped text, play/stop buttons. |
 | `NativeFirstTimeWindow` | `NativeFirstTimeWindow.cs` | 3-step first-time setup wizard (engine-aware — AllTalk/EchokrauTTS). |
-| `NativeEchokrauTtsBuilder` | `NativeEchokrauTtsBuilder.cs` | EchokrauTTS settings section builder (Local + Remote), mirrors `NativeAlltalkBuilder`. Used by Backend tab + First-Time wizard. |
+| `NativeEchokrauTtsBuilder` | `NativeEchokrauTtsBuilder.cs` | EchokrauTTS settings section builder (Local + Remote), mirrors `NativeAlltalkBuilder`. Used by Backend tab + First-Time wizard. The install row also carries the **wrapper Update button + version label** (see below). |
 | `NativeChangelogWindow` | `NativeChangelogWindow.cs` | One-shot popup after plugin update — concatenates every unseen changelog entry into a `ScrollingListNode` with a bottom "I've read it" button that calls `IChangelogService.MarkAllSeen()`. Driven by `Plugin.HandleStartup`/`OnLogin`. **Body must be split** at `===…===` divider lines AND single blank lines (see `SplitIntoSections`); a single giant MultiLine `TextNode` with `Size.Y > ~500px` does not render in ATK. **Always call `list.RecalculateLayout()` after AddNode** — without it the scrollbar doesn't know the cumulative content height and scrolling silently does nothing. |
 | `NativeVoiceConfigWindow` | `NativeVoiceConfigWindow.cs` | Per-Voice config popup (Allowed races/genders). |
 | `NativeNpcEditWindow` | `NativeNpcEditWindow.cs` | Per-NPC override popup (Race, Gender, Voice, Volume, Mute). Opened from VC Manager's `Edit Character` button. |
 | `NativeAlltalkBuilder` | `NativeAlltalkBuilder.cs` | AllTalk settings section builder. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
+
+## EchokrauTTS wrapper Update button (`NativeEchokrauTtsBuilder`)
+- `InstallRow` holds three nodes: Install/Reinstall, **Update**, and a version label reading
+  `Wrapper: <installed> (latest: <remote>)`. The label is visible whenever a local install exists;
+  the Update button only when `WrapperUpdatePolicy.IsUpdateAvailable` says so.
+- **Visibility flips must re-flow the row.** `HorizontalListNode.OnRecalculateLayout` skips invisible
+  nodes, but only when it actually runs — so the builder tracks `_prevUpdateAvailable` and calls
+  `InstallRow.RecalculateLayout()` on the flip. Doing it every frame would be a per-frame node
+  mutation; not doing it leaves the label sitting where the hidden button used to be.
+- The button reads the remote tag from `IEchokrauTtsInstanceService.LatestWrapperVersion`, so the
+  builder signature (and both call sites) stay unchanged — no `IRemoteUrlService` in the UI layer.
+- Click stops a running instance and calls `UpdateWrapper()` inside `Task.Run` (same off-UI-thread
+  rule as Install/Stop — it does blocking download + process work).
 
 ## Native window teardown (KamiToolKit gotcha)
 - `NativeAddon.Close()` is **async** — it queues an ATK detach on the framework thread and returns immediately. `NativeAddon.Dispose()` calls `Close()` internally but then runs managed cleanup right away, so the ATK addon may still be attached when our managed handles get freed → dangling pointer → game crashes later in `AtkUldManager.Finalizer`.

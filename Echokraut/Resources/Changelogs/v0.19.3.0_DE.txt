@@ -29,6 +29,20 @@ GROSSE NEUERUNGEN
   - Eigene Stimmen ueber eine Custom-Voices-URL werden weiterhin nie
     ueberschrieben.
 
+[NEU] EchokrauTTS-Backend aktualisieren, ohne es neu zu installieren
+  Unter Einstellungen -> Backend steht jetzt, welche EchokrauTTS-Version
+  installiert ist und welche verfuegbar waere. Sobald eine neuere
+  veroeffentlicht wird, erscheint neben "Neuinstallieren" ein
+  Aktualisieren-Knopf.
+
+  - Aktualisiert wird ausschliesslich das Backend-Programm. Deine Stimmen und
+    die heruntergeladenen Modelle bleiben unangetastet -- kein Download von
+    mehreren Gigabyte, kein erneutes Einspielen eigener Stimmen.
+  - Nach der Aktualisierung startet das Backend von selbst wieder.
+  - Ein vor dieser Version installiertes EchokrauTTS wird als die aktuell
+    veroeffentlichte Version erkannt -- es wird also keine Aktualisierung
+    angeboten, die nur neu installieren wuerde, was ohnehin schon da ist.
+
 
 ==============================================================================
 VERBESSERUNGEN

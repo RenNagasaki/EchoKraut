@@ -1,6 +1,7 @@
 using Dalamud.Configuration;
 using Dalamud.Plugin;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using System;
@@ -172,7 +173,26 @@ public class Configuration : IPluginConfiguration
         Alltalk?.MigrateLegacyInstanceTypeFields();
         MigrateTtsInstallRoot();
         MigrateBackendSelectionForExistingInstalls();
+        MigrateWrapperVersionForExistingInstalls();
         MigrateLegacyLogConfig();
+    }
+
+    /// <summary>
+    /// One-shot backfill of <see cref="EchokrauTtsData.InstalledWrapperVersion"/> for local installs
+    /// made before the wrapper version handshake existed. Their wrapper can only be
+    /// <see cref="WrapperUpdatePolicy.AssumedLegacyVersion"/> — the single published release — so
+    /// recording it keeps the Backend tab from showing "?" and from offering an update that would
+    /// re-download the build the user already runs.
+    /// <para>Idempotent: gated on a blank value, and only for a completed local install. Remote/None
+    /// users have no wrapper on disk, so their empty tag stays empty and gets the real value from
+    /// the install that eventually writes it.</para>
+    /// </summary>
+    public void MigrateWrapperVersionForExistingInstalls()
+    {
+        if (EchokrauTts is not { LocalInstall: true } ek) return;
+        if (!string.IsNullOrWhiteSpace(ek.InstalledWrapperVersion)) return;
+
+        ek.InstalledWrapperVersion = WrapperUpdatePolicy.AssumedLegacyVersion;
     }
 
     /// <summary>

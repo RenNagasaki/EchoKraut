@@ -8,6 +8,15 @@ public static class Constants
     public const string ECHOKRAUTTSSAMPLESFOLDER = "samples";
     public const string ECHOKRAUTTSMODELSFOLDER = "models";
     public const string ECHOKRAUTTSCUSTOMMODELFOLDER = "echokraut_custom";
+    // Top-level wrapper folders that a wrapper UPDATE must never touch: the user's voice samples
+    // and the (multi-GB) downloaded models. Only the "updateechokrautts" mode honours this — a
+    // full reinstall deliberately starts from a clean wrapper folder.
+    public static readonly string[] PRESERVEDECHOKRAUTTSFOLDERS =
+        { ECHOKRAUTTSSAMPLESFOLDER, ECHOKRAUTTSMODELSFOLDER };
+
+    // Fallbacks for the optional trailing wrapper args — an older plugin build may omit them.
+    public const string DEFAULTTTSBACKEND = "xtts";
+    public const string DEFAULTXTTSFP16 = "false";
 
     public const string MSBUILDTOOLSMSVC = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64";
     public const string MSBUILDTOOLSWIN10SDK = "Microsoft.VisualStudio.Component.Windows10SDK.19041";

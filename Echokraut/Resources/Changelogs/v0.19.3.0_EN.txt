@@ -25,6 +25,19 @@ MAJOR NEW FEATURES
     named so that gender, race and adult/child filtering works out of the box.
   - Custom voices set via a custom voices URL are still never overwritten.
 
+[NEW] Update the EchokrauTTS backend without reinstalling it
+  Settings -> Backend now shows which EchokrauTTS version you have installed and
+  which one is available. When a newer one is published, an Update button
+  appears next to Reinstall.
+
+  - The update replaces the backend program only. Your voices and the downloaded
+    models are kept exactly as they are, so there is no multi-gigabyte download
+    and no re-import of custom voices.
+  - The backend restarts by itself once the update is done.
+  - An EchokrauTTS installed before this release is recognised as the version
+    that is currently published, so you are not offered an update that would
+    only reinstall what you already have.
+
 
 ==============================================================================
 IMPROVEMENTS

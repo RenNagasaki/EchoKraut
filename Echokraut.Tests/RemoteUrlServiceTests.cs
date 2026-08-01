@@ -146,6 +146,30 @@ public class RemoteUrlServiceTests
     }
 
     [Fact]
+    public void FetchUrls_Success_PreservesEchokrauTtsVersion()
+    {
+        // Same class of regression as the two fields above: a field missing from MergeWithFallback
+        // silently arrives empty, which here would permanently disable the wrapper Update offer.
+        var json = MakeValidJson(d => d.EchokrauTtsVersion = "0.0.0.3");
+        using var http = MakeHttpClient(HttpStatusCode.OK, json);
+
+        var service = new RemoteUrlService(_logMock.Object, http);
+
+        Assert.Equal("0.0.0.3", service.Urls.EchokrauTtsVersion);
+    }
+
+    [Fact]
+    public void FetchUrls_EmptyEchokrauTtsVersion_FallsBackToEmbedded()
+    {
+        var json = MakeValidJson(d => d.EchokrauTtsVersion = "");
+        using var http = MakeHttpClient(HttpStatusCode.OK, json);
+
+        var service = new RemoteUrlService(_logMock.Object, http);
+
+        Assert.Equal(MakeFallback().EchokrauTtsVersion, service.Urls.EchokrauTtsVersion);
+    }
+
+    [Fact]
     public void FetchUrls_UnexpectedVersion_ReturnsFallbackValues()
     {
         var json = MakeValidJson(d => d.Version = 999);

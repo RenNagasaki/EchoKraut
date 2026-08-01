@@ -19,6 +19,14 @@ public class EchokrauTtsDataTests
     }
 
     [Fact]
+    public void InstalledWrapperVersion_DefaultsToEmpty()
+    {
+        // Empty means "unknown", which WrapperUpdatePolicy treats as update-available — that is what
+        // makes pre-handshake installs pick up the current wrapper instead of staying stale forever.
+        Assert.Equal("", new EchokrauTtsData().InstalledWrapperVersion);
+    }
+
+    [Fact]
     public void CustomUrls_Roundtrip()
     {
         var data = new EchokrauTtsData

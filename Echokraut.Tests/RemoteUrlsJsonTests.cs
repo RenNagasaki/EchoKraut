@@ -52,6 +52,19 @@ public class RemoteUrlsJsonTests
     }
 
     [Fact]
+    public void JsonFile_EchokrauTtsVersionMatchesTheTagInTheWrapperUrl()
+    {
+        // The wrapper Update button compares the installed tag against echokrauTtsVersion, while the
+        // download uses echokrauTtsUrl. Bumping one without the other either offers an update that
+        // reinstalls the same build, or silently ships a new wrapper nobody is offered.
+        var data = LoadFromFile();
+
+        Assert.False(string.IsNullOrWhiteSpace(data.EchokrauTtsUrl), "echokrauTtsUrl is missing");
+        Assert.False(string.IsNullOrWhiteSpace(data.EchokrauTtsVersion), "echokrauTtsVersion is missing");
+        Assert.Contains($"/{data.EchokrauTtsVersion}/", data.EchokrauTtsUrl);
+    }
+
+    [Fact]
     public void JsonFile_AllUrlsAreWellFormed()
     {
         var data = LoadFromFile();

@@ -30,6 +30,20 @@ namespace Echokraut.DataClasses
         /// <summary>True once the local bootstrap install completed successfully.</summary>
         public bool LocalInstall { get; set; } = false;
 
+        /// <summary>
+        /// Git release tag of the EchokrauTTS wrapper currently extracted under
+        /// <c>{TtsInstallRoot}\echokrautts</c>. Written by <c>IEchokrauTtsInstanceService</c> after a
+        /// successful install/update from <c>RemoteUrlsData.EchokrauTtsVersion</c>; compared against
+        /// that same remote value to offer the Update button (<c>WrapperUpdatePolicy</c>).
+        /// <para>Installs made before the handshake existed carry no value; they are backfilled once
+        /// with <c>WrapperUpdatePolicy.AssumedLegacyVersion</c> by
+        /// <c>Configuration.MigrateWrapperVersionForExistingInstalls</c>, because the only wrapper
+        /// they can be running is the single published release. Still empty (Remote/None users, no
+        /// wrapper on disk) reads as "unknown" and offers no update — the policy requires a local
+        /// install first.</para>
+        /// </summary>
+        public string InstalledWrapperVersion { get; set; } = "";
+
         /// <summary>Auto-start the local instance on plugin load (when this engine is active).</summary>
         public bool AutoStartLocalInstance { get; set; } = true;
 

@@ -25,6 +25,13 @@ public class RemoteUrlsData
     [JsonPropertyName("echokrauTtsUrl")]
     public string EchokrauTtsUrl { get; set; } = string.Empty;
 
+    /// <summary>Git release tag of the wrapper zip behind <see cref="EchokrauTtsUrl"/>. Compared
+    /// against <c>EchokrauTtsData.InstalledWrapperVersion</c> to offer the in-UI Update button.
+    /// Bump this together with the URL on every wrapper release — empty disables the update offer
+    /// entirely (users then only get a new wrapper via Reinstall).</summary>
+    [JsonPropertyName("echokrauTtsVersion")]
+    public string EchokrauTtsVersion { get; set; } = string.Empty;
+
     [JsonPropertyName("voicesUrl")]
     public string VoicesUrl { get; set; } = string.Empty;
 

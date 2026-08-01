@@ -42,6 +42,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public string CurrentInstallStatus { get; private set; } = string.Empty;
     public float CurrentInstallProgress { get; private set; }
 
+    /// <inheritdoc/>
+    public string LatestWrapperVersion => _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+
     private bool IsWindows { get; }
 
     private Task? _instanceThread;
@@ -60,10 +63,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     }
 
     /// <summary>Download the wrapper + bootstrap (install) + serve. Marks LocalInstall on ready.</summary>
-    public void Install() => Launch(download: true);
+    public void Install() => Launch(download: true, update: false);
 
     /// <summary>Run the wrapper bootstrap (install-if-needed) + serve, without re-downloading.</summary>
-    public void StartInstance() => Launch(download: false);
+    public void StartInstance() => Launch(download: false, update: false);
+
+    /// <inheritdoc/>
+    public void UpdateWrapper() => Launch(download: true, update: true);
 
     /// <inheritdoc/>
     public void InstallCustomData(EKEventId eventId, bool installProcess = false)
@@ -157,7 +163,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         catch { return DefaultPort; }
     }
 
-    private void Launch(bool download)
+    private void Launch(bool download, bool update)
     {
         var eventId = new EKEventId(0, TextSource.Backend);
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
@@ -179,7 +185,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = Task.Run(() => RunInstance(download, eventId));
+            _instanceThread = Task.Run(() => RunInstance(download, update, eventId));
         }
         catch (Exception ex)
         {
@@ -188,14 +194,16 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16>
-    private ProcessStartInfo BuildProcessInfo(bool download, string installerExe) => new(installerExe)
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16>
+    // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
+    // and models/ are skipped so user voices and downloaded models survive).
+    private ProcessStartInfo BuildProcessInfo(bool download, bool update, string installerExe) => new(installerExe)
     {
         UseShellExecute = true,
         CreateNoWindow = false,
         ArgumentList =
         {
-            "echokrautts",
+            update ? "updateechokrautts" : "echokrautts",
             _config.TtsInstallRoot,
             download ? _remoteUrls.Urls.EchokrauTtsUrl : string.Empty,
             IsWindows.ToString(),
@@ -350,6 +358,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private void MarkInstalled()
     {
         _config.EchokrauTts.LocalInstall = true;
+        _config.EchokrauTts.InstalledWrapperVersion = _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
         _config.FirstTime = false;
         _config.Save();
         Installing = false;
@@ -357,24 +366,83 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         CurrentInstallProgress = 1.0f;
     }
 
-    private void RunInstance(bool download, EKEventId eventId)
+    /// <summary>
+    /// Records the wrapper tag after an update. Unlike <see cref="MarkInstalled"/> this must NOT
+    /// touch <c>LocalInstall</c>/<c>FirstTime</c> — an update only happens on an install that
+    /// already exists, and the first-time wizard state is none of its business.
+    /// </summary>
+    private void MarkUpdated()
+    {
+        _config.EchokrauTts.InstalledWrapperVersion = _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+        _config.Save();
+        Installing = false;
+        CurrentInstallStatus = "Done";
+        CurrentInstallProgress = 1.0f;
+    }
+
+    private string LaunchDescription(bool download, bool update)
+    {
+        if (update) return $"Updating EchokrauTTS wrapper to {_remoteUrls.Urls.EchokrauTtsVersion}";
+        return download ? "Installing + starting EchokrauTTS" : "Starting EchokrauTTS instance";
+    }
+
+    /// <summary>Status text when the installer exited before the ready file appeared. A plain start
+    /// (no download) shows nothing — there was no install phase to fail.</summary>
+    private static string FailureStatus(bool download, bool update)
+    {
+        if (update) return "Failed: update did not complete";
+        return download ? "Failed: install did not complete" : string.Empty;
+    }
+
+    /// <summary>
+    /// Post-ready bookkeeping for the two download flavours. <b>An update must never reach
+    /// <see cref="DownloadVoicePack"/></b>: the installer deliberately left <c>samples/</c> alone,
+    /// and the pack service wipes that folder before unpacking — it would take the user's voices
+    /// with it, which is exactly what the update promises not to do.
+    /// </summary>
+    private void CompleteDownloadPhase(bool download, bool update, EKEventId eventId)
+    {
+        if (update)
+        {
+            MarkUpdated();
+            _log.Info(nameof(CompleteDownloadPhase),
+                $"EchokrauTTS wrapper updated to {_config.EchokrauTts.InstalledWrapperVersion}", eventId);
+            return;
+        }
+        if (!download) return;
+
+        // Fresh install: seed the curated voice pack into echokrautts/samples (mirror of AllTalk's
+        // install-time download) before marking complete — UNLESS the user supplied their own custom
+        // voices, in which case they don't want the default pack (they install their voices via
+        // "Install only custom data").
+        if (string.IsNullOrWhiteSpace(_config.EchokrauTts.CustomVoicesUrl))
+            DownloadVoicePack(eventId);
+        else
+            _log.Info(nameof(CompleteDownloadPhase),
+                "Custom voices provided — skipping voice pack download.", eventId);
+        MarkInstalled();
+    }
+
+    private void RunInstance(bool download, bool update, EKEventId eventId)
     {
         try
         {
             if (download)
             {
                 Installing = true;
-                CurrentInstallStatus = "Installing EchokrauTTS (downloads model + deps, may take a while)...";
+                CurrentInstallStatus = update
+                    ? "Updating the EchokrauTTS wrapper (voices and models are kept)..."
+                    : "Installing EchokrauTTS (downloads model + deps, may take a while)...";
                 CurrentInstallProgress = 0.10f;
             }
             InstanceStarting = true;
-            _log.Info(nameof(RunInstance), download ? "Installing + starting EchokrauTTS" : "Starting EchokrauTTS instance", eventId);
+            _log.Info(nameof(RunInstance), LaunchDescription(download, update), eventId);
 
             var installerExe = EnsureInstaller(eventId);
             var readyFile = Path.Join(Path.GetDirectoryName(installerExe), ReadyFileName);
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
 
-            _instanceProcess = new Process { StartInfo = BuildProcessInfo(download, installerExe) };
+            _instanceProcess = new Process { StartInfo = BuildProcessInfo(download, update, installerExe) };
             _instanceProcess.Start();
             _instanceProcessIsRunning = true;
 
@@ -388,25 +456,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             {
                 _log.Warning(nameof(RunInstance), "Installer exited before EchokrauTTS became ready", eventId);
                 Installing = false;
-                CurrentInstallStatus = download ? "Failed: install did not complete" : string.Empty;
+                CurrentInstallStatus = FailureStatus(download, update);
                 InstanceRunning = false;
                 _instanceProcessIsRunning = false;
                 return;
             }
 
-            if (download)
-            {
-                // Fresh install: seed the curated voice pack into echokrautts/samples (mirror of
-                // AllTalk's install-time download) before marking complete — UNLESS the user supplied
-                // their own custom voices, in which case they don't want the default pack (they
-                // install their voices via "Install only custom data").
-                if (string.IsNullOrWhiteSpace(_config.EchokrauTts.CustomVoicesUrl))
-                    DownloadVoicePack(eventId);
-                else
-                    _log.Info(nameof(RunInstance),
-                        "Custom voices provided — skipping voice pack download.", eventId);
-                MarkInstalled();
-            }
+            CompleteDownloadPhase(download, update, eventId);
 
             InstanceRunning = true;
             _log.Info(nameof(RunInstance), "EchokrauTTS instance ready", eventId);

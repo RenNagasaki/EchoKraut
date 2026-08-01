@@ -25,9 +25,29 @@ public interface IEchokrauTtsInstanceService
     /// <summary>Coarse 0..1 install progress estimate.</summary>
     float CurrentInstallProgress { get; }
 
+    /// <summary>
+    /// Wrapper release tag currently offered by <c>RemoteUrls.json</c> (<c>echokrauTtsVersion</c>).
+    /// Surfaced here rather than injecting <c>IRemoteUrlService</c> into the UI: this service owns
+    /// everything else about the local wrapper's lifecycle, and it already holds the URL config.
+    /// Empty when no wrapper release is published — the UI then offers no update.
+    /// </summary>
+    string LatestWrapperVersion { get; }
+
     void Install();
     void StartInstance();
     void StopInstance(EKEventId eventId);
+
+    /// <summary>
+    /// Update ONLY the wrapper code to the release behind <c>RemoteUrlsData.EchokrauTtsUrl</c>,
+    /// keeping the expensive user data: the installer's <c>updateechokrautts</c> mode extracts the
+    /// zip over <c>echokrautts\</c> but skips every entry under <c>samples\</c> and <c>models\</c>,
+    /// so voices and downloaded models are neither deleted nor re-downloaded. The wrapper is
+    /// (re)started afterwards, exactly like <see cref="Install"/> — install and serve are one
+    /// process for this engine. On success <c>EchokrauTtsData.InstalledWrapperVersion</c> is set to
+    /// the remote tag. Runs off the UI thread; progress surfaces via
+    /// <see cref="CurrentInstallStatus"/> / <see cref="CurrentInstallProgress"/>.
+    /// </summary>
+    void UpdateWrapper();
 
     /// <summary>
     /// Install ONLY the user-supplied custom data (a model zip into

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Echokraut.Helper.Functional;
 using System.Numerics;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
@@ -38,7 +39,13 @@ public static class NativeEchokrauTtsBuilder
         public TextButtonNode InstallCustomDataButton = null!;
         public HorizontalListNode InstallCustomDataRow = null!;
         public TextButtonNode InstallButton = null!;
+        public TextButtonNode UpdateButton = null!;
+        public TextNode VersionLabel = null!;
         public HorizontalListNode InstallRow = null!;
+        // The Install row toggles the Update button's visibility, and HorizontalListNode only skips
+        // hidden nodes when its layout is recalculated — so track the last state and re-flow on flip
+        // instead of leaving a gap (or recalculating every frame).
+        private bool? _prevUpdateAvailable;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
         public HorizontalListNode StartStopRow = null!;
@@ -58,6 +65,8 @@ public static class NativeEchokrauTtsBuilder
             InstallButton.String = InstallLabel(instance, config);
             Dim(InstallButton, pathValid && !instance.Installing && !batchActive);
 
+            UpdateVersionRow(config, instance, pathValid && !instance.Installing && !batchActive);
+
             // Install-custom-data only makes sense once a local install exists, and never mid-install.
             Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
 
@@ -66,6 +75,31 @@ public static class NativeEchokrauTtsBuilder
                 && !instance.InstanceRunning && !instance.InstanceStarting
                 && !instance.Installing && !batchActive);
             Dim(StopButton, (instance.InstanceRunning || instance.InstanceStarting) && !instance.InstanceStopping);
+        }
+
+        /// <summary>
+        /// Wrapper version handshake row: the label states what's installed (and what's available),
+        /// the Update button only appears when the two actually differ. Kept out of
+        /// <see cref="Update"/> so that per-frame method stays within its complexity budget.
+        /// </summary>
+        private void UpdateVersionRow(Configuration config, IEchokrauTtsInstanceService instance, bool enabled)
+        {
+            var installed = config.EchokrauTts.InstalledWrapperVersion;
+            var latest = instance.LatestWrapperVersion;
+
+            VersionLabel.IsVisible = config.EchokrauTts.LocalInstall;
+            VersionLabel.String = WrapperUpdatePolicy.BuildVersionLabel(
+                installed, latest, Loc.S("Wrapper"), Loc.S("latest"));
+
+            var updateAvailable = WrapperUpdatePolicy.IsUpdateAvailable(
+                config.EchokrauTts.LocalInstall, installed, latest);
+            if (_prevUpdateAvailable != updateAvailable)
+            {
+                UpdateButton.IsVisible = updateAvailable;
+                InstallRow.RecalculateLayout();
+                _prevUpdateAvailable = updateAvailable;
+            }
+            Dim(UpdateButton, enabled);
         }
 
         private static string InstallLabel(IEchokrauTtsInstanceService instance, Configuration config)
@@ -91,7 +125,8 @@ public static class NativeEchokrauTtsBuilder
         public NodeBase[] AllNodes => [BaseUrlInput, TestConnectionButton, ConnectionResultLabel];
     }
 
-    public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config, IEchokrauTtsInstanceService instance, bool cudaAvailable)
+    public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
+        IEchokrauTtsInstanceService instance, bool cudaAvailable)
     {
         var nodes = new LocalInstanceNodes { CudaAvailable = cudaAvailable };
 
@@ -191,8 +226,13 @@ public static class NativeEchokrauTtsBuilder
             .Max(s => nodes.InstallButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (installMaxW > nodes.InstallButton.Width)
             nodes.InstallButton.Size = new Vector2(installMaxW, 24);
+
+        BuildUpdateControls(nodes, instance, width);
+
         nodes.InstallRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.InstallRow.AddNode(nodes.InstallButton);
+        nodes.InstallRow.AddNode(nodes.UpdateButton);
+        nodes.InstallRow.AddNode(nodes.VersionLabel);
 
         nodes.StartButton = Button(Loc.S("Start"), 80, () => Task.Run(() => instance.StartInstance()));
         var startMaxW = new[] { Loc.S("Start"), Loc.S("Starting..."), Loc.S("Running") }
@@ -205,6 +245,31 @@ public static class NativeEchokrauTtsBuilder
         nodes.StartStopRow.AddNode(nodes.StopButton);
 
         return nodes;
+    }
+
+    /// <summary>
+    /// Wrapper-update button + version label, both living in the install row. The button starts
+    /// hidden — <see cref="LocalInstanceNodes.Update"/> decides per frame whether an update is
+    /// actually available and re-flows the row when that flips.
+    /// </summary>
+    private static void BuildUpdateControls(LocalInstanceNodes nodes, IEchokrauTtsInstanceService instance, float width)
+    {
+        // Same launch shape as Install (stop first, then run off the UI thread), but the installer
+        // keeps samples/ + models/, so voices and models are never re-downloaded.
+        nodes.UpdateButton = Button(Loc.S("Update"), 90, () =>
+            Task.Run(() =>
+            {
+                if (instance.InstanceRunning || instance.InstanceStarting)
+                    instance.StopInstance(new EKEventId(0, TextSource.Backend));
+                instance.UpdateWrapper();
+            }));
+        nodes.UpdateButton.IsVisible = false;
+
+        // Whatever the two buttons don't claim, down to a floor that keeps the label readable.
+        var labelWidth = Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width - 12);
+        nodes.VersionLabel = Label(string.Empty, labelWidth);
+        nodes.VersionLabel.Size = new Vector2(labelWidth, 24);
+        nodes.VersionLabel.AddTextFlags(TextFlags.Ellipsis);
     }
 
     public static RemoteInstanceNodes BuildRemoteInstance(float width, Configuration config)
