@@ -65,6 +65,16 @@ public class RemoteUrlsJsonTests
     }
 
     [Fact]
+    public void JsonFile_HasAReleasesApiUrlForTheUpdateCheck()
+    {
+        // Without it the "Check for updates" button can only report a configuration error.
+        var data = LoadFromFile();
+
+        Assert.False(string.IsNullOrWhiteSpace(data.EchokrauTtsReleasesUrl), "echokrauTtsReleasesUrl is missing");
+        Assert.True(Uri.IsWellFormedUriString(data.EchokrauTtsReleasesUrl, UriKind.Absolute));
+    }
+
+    [Fact]
     public void JsonFile_AllUrlsAreWellFormed()
     {
         var data = LoadFromFile();

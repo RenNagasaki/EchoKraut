@@ -1,11 +1,13 @@
 using Echotools.Logging.Services;
 using Echokraut.DataClasses;
+using Echokraut.Enums;
 using Echotools.Logging.DataClasses;
 using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -42,10 +44,95 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public string CurrentInstallStatus { get; private set; } = string.Empty;
     public float CurrentInstallProgress { get; private set; }
 
+    // Result of the last "Check for updates". Null until the user asks; once set it takes precedence
+    // over the RemoteUrls baseline for BOTH the tag and the download URL — they must stay paired, or
+    // an update would install the old zip and record the new version against it.
+    private GitHubReleaseParser.Release? _foundRelease;
+
     /// <inheritdoc/>
-    public string LatestWrapperVersion => _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+    public string LatestWrapperVersion =>
+        _foundRelease?.Tag ?? _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+
+    /// <inheritdoc/>
+    public WrapperUpdateState UpdateState { get; private set; } = WrapperUpdateState.NotChecked;
+
+    /// <inheritdoc/>
+    public string UpdateCheckError { get; private set; } = string.Empty;
+
+    /// <summary>Zip to install: the release found by the update check, else the shipped baseline.</summary>
+    private string WrapperDownloadUrl =>
+        _foundRelease?.DownloadUrl ?? _remoteUrls.Urls.EchokrauTtsUrl;
+
+    /// <inheritdoc/>
+    public async Task CheckForWrapperUpdateAsync()
+    {
+        var eventId = new EKEventId(0, TextSource.Backend);
+        var apiUrl = _remoteUrls.Urls.EchokrauTtsReleasesUrl;
+        if (string.IsNullOrWhiteSpace(apiUrl))
+        {
+            UpdateCheckError = "no release URL configured";
+            UpdateState = WrapperUpdateState.CheckFailed;
+            _log.Warning(nameof(CheckForWrapperUpdateAsync),
+                "RemoteUrls.echokrauTtsReleasesUrl is empty — cannot check for wrapper updates.", eventId);
+            return;
+        }
+
+        UpdateState = WrapperUpdateState.Checking;
+        UpdateCheckError = string.Empty;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
+            // GitHub rejects API requests without a User-Agent, and asks for an explicit API version.
+            req.Headers.TryAddWithoutValidation("User-Agent", "Echokraut");
+            req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
+
+            var res = await _updateCheckClient.SendAsync(req).ConfigureAwait(false);
+            var body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+            {
+                // 403 here is almost always the unauthenticated rate limit (60/h per IP), which is
+                // worth naming: it is not an outage and it resolves by waiting.
+                var hint = res.StatusCode == HttpStatusCode.Forbidden ? " (GitHub rate limit?)" : string.Empty;
+                Fail($"GitHub returned {(int)res.StatusCode}{hint}", eventId);
+                return;
+            }
+
+            if (!GitHubReleaseParser.TryParseLatestRelease(body, out var release, out var reason))
+            {
+                Fail(reason, eventId);
+                return;
+            }
+
+            _foundRelease = release;
+            UpdateState = WrapperUpdatePolicy.IsUpdateAvailable(
+                _config.EchokrauTts.LocalInstall, _config.EchokrauTts.InstalledWrapperVersion, release!.Tag)
+                ? WrapperUpdateState.UpdateAvailable
+                : WrapperUpdateState.UpToDate;
+            _log.Info(nameof(CheckForWrapperUpdateAsync),
+                $"Latest wrapper release is {release.Tag}; installed is " +
+                $"{WrapperUpdatePolicy.Display(_config.EchokrauTts.InstalledWrapperVersion)} → {UpdateState}", eventId);
+        }
+        catch (Exception ex)
+        {
+            // Offline, DNS, timeout — recoverable and user-triggered, so Warning, not Error.
+            Fail(ex.Message, eventId);
+        }
+    }
+
+    /// <summary>A failed lookup must never look like "you are up to date" — it returns the button to
+    /// "Check for updates" and keeps the reason for the label next to it.</summary>
+    private void Fail(string reason, EKEventId eventId)
+    {
+        UpdateCheckError = reason;
+        UpdateState = WrapperUpdateState.CheckFailed;
+        _log.Warning(nameof(CheckForWrapperUpdateAsync), $"Wrapper update check failed: {reason}", eventId);
+    }
 
     private bool IsWindows { get; }
+
+    // Short timeout: the update check is a foreground action the user is waiting on, and a hanging
+    // GitHub request must not leave the button stuck in "Checking...".
+    private static readonly HttpClient _updateCheckClient = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     private Task? _instanceThread;
     private Process? _instanceProcess;
@@ -172,7 +259,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _log.Warning(nameof(Launch), "Install path is invalid, aborting.", eventId);
             return;
         }
-        if (download && string.IsNullOrWhiteSpace(_remoteUrls.Urls.EchokrauTtsUrl))
+        if (download && string.IsNullOrWhiteSpace(WrapperDownloadUrl))
         {
             _log.Warning(nameof(Launch),
                 "EchokrauTTS wrapper URL is not configured (RemoteUrls.echokrauTtsUrl) — local install " +
@@ -205,7 +292,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             update ? "updateechokrautts" : "echokrautts",
             _config.TtsInstallRoot,
-            download ? _remoteUrls.Urls.EchokrauTtsUrl : string.Empty,
+            download ? WrapperDownloadUrl : string.Empty,
             IsWindows.ToString(),
             Port().ToString(),
             LanguageCode(_clientState.ClientLanguage),
@@ -358,7 +445,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private void MarkInstalled()
     {
         _config.EchokrauTts.LocalInstall = true;
-        _config.EchokrauTts.InstalledWrapperVersion = _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+        // LatestWrapperVersion, not the RemoteUrls baseline: after a successful update check this is
+        // the tag of the release we actually downloaded, and tag + zip must stay paired.
+        _config.EchokrauTts.InstalledWrapperVersion = LatestWrapperVersion;
         _config.FirstTime = false;
         _config.Save();
         Installing = false;
@@ -373,7 +462,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// </summary>
     private void MarkUpdated()
     {
-        _config.EchokrauTts.InstalledWrapperVersion = _remoteUrls.Urls.EchokrauTtsVersion ?? string.Empty;
+        // LatestWrapperVersion, not the RemoteUrls baseline: after a successful update check this is
+        // the tag of the release we actually downloaded, and tag + zip must stay paired.
+        _config.EchokrauTts.InstalledWrapperVersion = LatestWrapperVersion;
         _config.Save();
         Installing = false;
         CurrentInstallStatus = "Done";

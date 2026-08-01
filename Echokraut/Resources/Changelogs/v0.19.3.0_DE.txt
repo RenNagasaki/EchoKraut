@@ -31,10 +31,12 @@ GROSSE NEUERUNGEN
 
 [NEU] EchokrauTTS-Backend aktualisieren, ohne es neu zu installieren
   Unter Einstellungen -> Backend steht jetzt, welche EchokrauTTS-Version
-  installiert ist und welche verfuegbar waere. Sobald eine neuere
-  veroeffentlicht wird, erscheint neben "Neuinstallieren" ein
-  Aktualisieren-Knopf.
+  installiert ist -- daneben ein Knopf "Nach Updates suchen".
 
+  - Ein Klick fragt bei GitHub nach der neuesten Backend-Version. Gibt es eine,
+    wird der Knopf zu "Aktualisieren"; bist du schon aktuell, steht das da und
+    der Knopf bleibt ausgegraut. Im Hintergrund wird nichts abgefragt -- es
+    passiert nur, wenn du es anstoesst.
   - Aktualisiert wird ausschliesslich das Backend-Programm. Deine Stimmen und
     die heruntergeladenen Modelle bleiben unangetastet -- kein Download von
     mehreren Gigabyte, kein erneutes Einspielen eigener Stimmen.

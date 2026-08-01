@@ -25,6 +25,16 @@ public class RemoteUrlsData
     [JsonPropertyName("echokrauTtsUrl")]
     public string EchokrauTtsUrl { get; set; } = string.Empty;
 
+    /// <summary>
+    /// GitHub API endpoint for the wrapper's latest release. Queried ONLY when the user presses
+    /// "Check for updates" — unauthenticated GitHub API calls are capped at 60/h per user IP, so it
+    /// must never run on a timer or at startup. The answer supplies both the tag and the zip URL, so
+    /// publishing a release is enough; <see cref="EchokrauTtsUrl"/> / <see cref="EchokrauTtsVersion"/>
+    /// stay as the shipped baseline for fresh installs. Empty disables the check.
+    /// </summary>
+    [JsonPropertyName("echokrauTtsReleasesUrl")]
+    public string EchokrauTtsReleasesUrl { get; set; } = string.Empty;
+
     /// <summary>Git release tag of the wrapper zip behind <see cref="EchokrauTtsUrl"/>. Compared
     /// against <c>EchokrauTtsData.InstalledWrapperVersion</c> to offer the in-UI Update button.
     /// Bump this together with the URL on every wrapper release — empty disables the update offer

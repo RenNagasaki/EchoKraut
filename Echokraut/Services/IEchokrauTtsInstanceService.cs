@@ -1,6 +1,7 @@
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using System;
+using System.Threading.Tasks;
 
 namespace Echokraut.Services;
 
@@ -26,12 +27,28 @@ public interface IEchokrauTtsInstanceService
     float CurrentInstallProgress { get; }
 
     /// <summary>
-    /// Wrapper release tag currently offered by <c>RemoteUrls.json</c> (<c>echokrauTtsVersion</c>).
-    /// Surfaced here rather than injecting <c>IRemoteUrlService</c> into the UI: this service owns
-    /// everything else about the local wrapper's lifecycle, and it already holds the URL config.
-    /// Empty when no wrapper release is published — the UI then offers no update.
+    /// Newest wrapper release tag known right now: the shipped baseline from <c>RemoteUrls.json</c>
+    /// (<c>echokrauTtsVersion</c>) until <see cref="CheckForWrapperUpdateAsync"/> replaces it with
+    /// what GitHub reports. Surfaced here rather than injecting <c>IRemoteUrlService</c> into the
+    /// UI: this service owns the wrapper's lifecycle and already holds the URL config.
     /// </summary>
     string LatestWrapperVersion { get; }
+
+    /// <summary>Where the wrapper button stands: not checked yet, checking, update available, up to
+    /// date, or the check failed. Drives the button's label and whether it can be clicked.</summary>
+    WrapperUpdateState UpdateState { get; }
+
+    /// <summary>Why the last check failed (empty unless <see cref="UpdateState"/> is
+    /// <see cref="WrapperUpdateState.CheckFailed"/>) — shown next to the button.</summary>
+    string UpdateCheckError { get; }
+
+    /// <summary>
+    /// Ask GitHub for the wrapper's latest release and remember both its tag and its zip URL.
+    /// <para>Runs ONLY on explicit user request. Unauthenticated GitHub API calls are limited to 60
+    /// per hour per user IP, and this plugin already fetches several files from GitHub at startup —
+    /// so this must never be put on a timer or into the startup path.</para>
+    /// </summary>
+    Task CheckForWrapperUpdateAsync();
 
     void Install();
     void StartInstance();

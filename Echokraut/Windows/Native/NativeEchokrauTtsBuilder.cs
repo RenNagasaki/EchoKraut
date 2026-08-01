@@ -42,10 +42,10 @@ public static class NativeEchokrauTtsBuilder
         public TextButtonNode UpdateButton = null!;
         public TextNode VersionLabel = null!;
         public HorizontalListNode InstallRow = null!;
-        // The Install row toggles the Update button's visibility, and HorizontalListNode only skips
-        // hidden nodes when its layout is recalculated — so track the last state and re-flow on flip
-        // instead of leaving a gap (or recalculating every frame).
-        private bool? _prevUpdateAvailable;
+        // The button's visibility follows the local install, and HorizontalListNode only skips hidden
+        // nodes when its layout is recalculated — so track the last state and re-flow on flip instead
+        // of leaving a gap (or recalculating every frame).
+        private bool? _prevUpdateButtonShown;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
         public HorizontalListNode StartStopRow = null!;
@@ -78,28 +78,62 @@ public static class NativeEchokrauTtsBuilder
         }
 
         /// <summary>
-        /// Wrapper version handshake row: the label states what's installed (and what's available),
-        /// the Update button only appears when the two actually differ. Kept out of
-        /// <see cref="Update"/> so that per-frame method stays within its complexity budget.
+        /// The wrapper row: one button that first offers "Check for updates" and afterwards becomes
+        /// "Update" — clickable when a newer release was found, greyed out when there is none, so
+        /// "you are current" stays readable instead of the button disappearing. Next to it, what is
+        /// installed and what is available. Kept out of <see cref="Update"/> so that per-frame method
+        /// stays within its complexity budget.
         /// </summary>
         private void UpdateVersionRow(Configuration config, IEchokrauTtsInstanceService instance, bool enabled)
         {
-            var installed = config.EchokrauTts.InstalledWrapperVersion;
-            var latest = instance.LatestWrapperVersion;
+            var state = instance.UpdateState;
+            UpdateButton.String = UpdateButtonLabel(state);
+            // Only the two actionable states may be clicked: "check" (costs a GitHub request) and
+            // "update" (a real install). Checking and UpToDate are dead ends by design.
+            Dim(UpdateButton, enabled && state is WrapperUpdateState.NotChecked
+                                              or WrapperUpdateState.CheckFailed
+                                              or WrapperUpdateState.UpdateAvailable);
 
-            VersionLabel.IsVisible = config.EchokrauTts.LocalInstall;
-            VersionLabel.String = WrapperUpdatePolicy.BuildVersionLabel(
-                installed, latest, Loc.S("Wrapper"), Loc.S("latest"));
+            // Nothing to update without a local install — the whole row is meaningless then.
+            var showRow = config.EchokrauTts.LocalInstall;
+            VersionLabel.IsVisible = showRow;
+            VersionLabel.String = VersionLabelText(config, instance, state);
 
-            var updateAvailable = WrapperUpdatePolicy.IsUpdateAvailable(
-                config.EchokrauTts.LocalInstall, installed, latest);
-            if (_prevUpdateAvailable != updateAvailable)
+            if (_prevUpdateButtonShown != showRow)
             {
-                UpdateButton.IsVisible = updateAvailable;
+                UpdateButton.IsVisible = showRow;
                 InstallRow.RecalculateLayout();
-                _prevUpdateAvailable = updateAvailable;
+                _prevUpdateButtonShown = showRow;
             }
-            Dim(UpdateButton, enabled);
+        }
+
+        private static string UpdateButtonLabel(WrapperUpdateState state) => state switch
+        {
+            WrapperUpdateState.Checking => Loc.S("Checking..."),
+            // A failed check goes back to offering the check, so it can simply be retried — showing
+            // "Update" (disabled) there would read as "you are up to date", which we do not know.
+            WrapperUpdateState.NotChecked or WrapperUpdateState.CheckFailed => Loc.S("Check for updates"),
+            _ => Loc.S("Update"),
+        };
+
+        private static string VersionLabelText(Configuration config, IEchokrauTtsInstanceService instance,
+                                               WrapperUpdateState state)
+        {
+            var installed = WrapperUpdatePolicy.Display(config.EchokrauTts.InstalledWrapperVersion);
+            var wrapper = Loc.S("Wrapper");
+
+            // Before a check, the "latest" half would only repeat the version we shipped with — that
+            // is not an answer to "is there something newer", so it is left out until we know.
+            return state switch
+            {
+                WrapperUpdateState.CheckFailed =>
+                    $"{wrapper}: {installed} ({Loc.S("update check failed")}: {instance.UpdateCheckError})",
+                WrapperUpdateState.UpToDate => $"{wrapper}: {installed} ({Loc.S("up to date")})",
+                WrapperUpdateState.UpdateAvailable => WrapperUpdatePolicy.BuildVersionLabel(
+                    config.EchokrauTts.InstalledWrapperVersion, instance.LatestWrapperVersion,
+                    wrapper, Loc.S("latest")),
+                _ => $"{wrapper}: {installed}",
+            };
         }
 
         private static string InstallLabel(IEchokrauTtsInstanceService instance, Configuration config)
@@ -254,16 +288,27 @@ public static class NativeEchokrauTtsBuilder
     /// </summary>
     private static void BuildUpdateControls(LocalInstanceNodes nodes, IEchokrauTtsInstanceService instance, float width)
     {
-        // Same launch shape as Install (stop first, then run off the UI thread), but the installer
-        // keeps samples/ + models/, so voices and models are never re-downloaded.
-        nodes.UpdateButton = Button(Loc.S("Update"), 90, () =>
-            Task.Run(() =>
+        // One button, two jobs — see UpdateVersionRow. Both run off the UI thread: the check does a
+        // network round-trip, the update does the same blocking stop/download/install work Install
+        // does. The installer keeps samples/ + models/, so voices and models are never re-downloaded.
+        nodes.UpdateButton = Button(Loc.S("Check for updates"), 90, () =>
+            Task.Run(async () =>
             {
+                if (instance.UpdateState != WrapperUpdateState.UpdateAvailable)
+                {
+                    await instance.CheckForWrapperUpdateAsync();
+                    return;
+                }
                 if (instance.InstanceRunning || instance.InstanceStarting)
                     instance.StopInstance(new EKEventId(0, TextSource.Backend));
                 instance.UpdateWrapper();
             }));
         nodes.UpdateButton.IsVisible = false;
+        // Sized to the longest label it can ever show, so it doesn't jump between states.
+        var updateMaxW = new[] { Loc.S("Update"), Loc.S("Check for updates"), Loc.S("Checking...") }
+            .Max(s => nodes.UpdateButton.LabelNode.GetTextDrawSize(s).X) + 36;
+        if (updateMaxW > nodes.UpdateButton.Width)
+            nodes.UpdateButton.Size = new Vector2(updateMaxW, 24);
 
         // Whatever the two buttons don't claim, down to a floor that keeps the label readable.
         var labelWidth = Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width - 12);

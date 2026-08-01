@@ -26,10 +26,13 @@ MAJOR NEW FEATURES
   - Custom voices set via a custom voices URL are still never overwritten.
 
 [NEW] Update the EchokrauTTS backend without reinstalling it
-  Settings -> Backend now shows which EchokrauTTS version you have installed and
-  which one is available. When a newer one is published, an Update button
-  appears next to Reinstall.
+  Settings -> Backend now shows which EchokrauTTS version you have installed,
+  next to a "Check for updates" button.
 
+  - Press it and Echokraut asks GitHub for the newest backend release. If there
+    is one, the button turns into "Update"; if you are already current, it says
+    so and stays greyed out. Nothing is checked in the background, so this never
+    costs you anything unless you ask for it.
   - The update replaces the backend program only. Your voices and the downloaded
     models are kept exactly as they are, so there is no multi-gigabyte download
     and no re-import of custom voices.

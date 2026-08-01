@@ -40,9 +40,15 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
 
 ## EchokrauTTS wrapper Update button (`NativeEchokrauTtsBuilder`)
-- `InstallRow` holds three nodes: Install/Reinstall, **Update**, and a version label reading
-  `Wrapper: <installed> (latest: <remote>)`. The label is visible whenever a local install exists;
-  the Update button only when `WrapperUpdatePolicy.IsUpdateAvailable` says so.
+- `InstallRow` holds three nodes: Install/Reinstall, the **wrapper button**, and a version label.
+  Both are visible whenever a local install exists (nothing to update without one).
+- **One button, two jobs**, driven by `IEchokrauTtsInstanceService.UpdateState`: "Check for updates"
+  → `CheckForWrapperUpdateAsync()` (a GitHub request, hence user-triggered only), then "Update" —
+  clickable on a find, greyed out when already current. Sized at build time to its longest label so
+  it doesn't jump between states. The click handler branches on the state, so it must read
+  `UpdateState` at click time, not capture it.
+- The label mirrors the state: installed only (before a check — repeating the shipped baseline would
+  not answer "is there something newer"), `(up to date)`, `(latest: X)`, or the failure reason.
 - **Visibility flips must re-flow the row.** `HorizontalListNode.OnRecalculateLayout` skips invisible
   nodes, but only when it actually runs — so the builder tracks `_prevUpdateAvailable` and calls
   `InstallRow.RecalculateLayout()` on the flip. Doing it every frame would be a per-frame node
