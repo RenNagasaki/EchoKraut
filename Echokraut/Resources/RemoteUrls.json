@@ -19,15 +19,15 @@
     "https://huggingface.co/coqui/XTTS-v2/resolve/v2.0.3/speakers_xtts.pth?download=true",
     "https://huggingface.co/coqui/XTTS-v2/resolve/v2.0.3/vocab.json?download=true"
   ],
-  "npcRacesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/NpcRaces.json",
-  "npcGendersUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/NpcGenders.json",
-  "emoticonsUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/Emoticons.json",
+  "npcRacesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/NpcRaces.json",
+  "npcGendersUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/NpcGenders.json",
+  "emoticonsUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/Emoticons.json",
   "voiceNameUrls": {
-    "German": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/VoiceNamesDE.json",
-    "English": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/VoiceNamesEN.json",
-    "French": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/VoiceNamesFR.json",
-    "Japanese": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/VoiceNamesJA.json"
+    "German": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/VoiceNamesDE.json",
+    "English": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/VoiceNamesEN.json",
+    "French": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/VoiceNamesFR.json",
+    "Japanese": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/VoiceNamesJA.json"
   },
-  "questNpcAliasesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/QuestNpcAliases.json",
+  "questNpcAliasesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/QuestNpcAliases.json",
   "voicePackUrl": "https://github.com/RenNagasaki/Echokraut/releases/download/EK-VoicePack-1.0.0/EchokrautVoicePack-1.0.0.zip"
 }

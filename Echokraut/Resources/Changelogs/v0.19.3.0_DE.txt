@@ -176,6 +176,14 @@ FEHLERBEHEBUNGEN
   Warnung protokolliert. Fehler, die tatsaechlich Sprachausgabe kosten, bleiben
   Fehler.
 
+[FIX] Nachtraeglich aktualisierte Daten kommen wieder bei dir an
+  Einiges holt Echokraut zur Laufzeit statt es fest einzubauen -- die
+  Download-Adressen, die Tabellen fuer NPC-Rassen und -Geschlechter, Emoticons,
+  die Stimmennamen-Listen und die Quest-NPC-Aliasse. Das alles wurde von einem
+  Branch gelesen, den die Release-Pipeline nicht mehr aktualisiert; er war damit
+  still eingefroren, und spaeter veroeffentlichte Korrekturen kamen nie an.
+  Gelesen wird jetzt vom Branch, der die Releases tatsaechlich bekommt.
+
 [FIX] Wiederholte Verbindungspruefungen verlieren keine Netzwerk-Sockets mehr
   Die regelmaessige Pruefung "ist der TTS-Server erreichbar" baute jedes Mal
   eine neue Verbindung auf und verwendete sie nie wieder, was ueber eine lange

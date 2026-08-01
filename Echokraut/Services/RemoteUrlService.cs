@@ -13,7 +13,7 @@ namespace Echokraut.Services;
 public class RemoteUrlService : IRemoteUrlService, IDisposable
 {
     private const string RemoteJsonUrl =
-        "https://raw.githubusercontent.com/RenNagasaki/Echokraut/master/Echokraut/Resources/RemoteUrls.json";
+        "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/RemoteUrls.json";
     private const int ExpectedVersion = 1;
     private const string EmbeddedResourceName = "Echokraut.Resources.RemoteUrls.json";
 

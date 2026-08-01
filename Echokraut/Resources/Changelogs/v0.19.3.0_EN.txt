@@ -161,6 +161,14 @@ BUG FIXES
   and voice-list failures are now logged as warnings. Failures that actually
   cost you speech are still errors.
 
+[FIX] Remotely updated data reaches you again
+  Echokraut fetches a few things at runtime rather than baking them into the
+  build — the download URLs, the NPC race and gender tables, emoticons, voice
+  name lists and quest NPC aliases. All of that was read from a branch that the
+  release pipeline stopped updating, so it had quietly frozen: corrections
+  published after that point never arrived. It now reads from the branch that
+  actually receives releases.
+
 [FIX] Repeated backend connection checks no longer leak network sockets
   The periodic "is the TTS server reachable" probe opened a new connection every
   time and never reused it, which over a long session could exhaust the system's
