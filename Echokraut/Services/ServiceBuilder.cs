@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Dalamud.Plugin.Services;
 using Dalamud.Plugin;
 using Echokraut.DataClasses;
@@ -194,6 +194,9 @@ public static class ServiceBuilder
 
 
 
+        // Single shared instance — it IS the cross-cutting dialogue state.
+        container.RegisterFactory<IDialogStateService>(_ => new DialogStateService());
+
         container.RegisterFactory<IVoiceTestService>(c => new VoiceTestService(
             c.GetService<ILogService>(),
             c.GetService<IVolumeService>(),
@@ -202,7 +205,8 @@ public static class ServiceBuilder
             clientState,
             c.GetService<IGameObjectService>(),
             configuration,
-            c.GetService<INpcDataService>()));
+            c.GetService<INpcDataService>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IVoiceMessageProcessor>(c => new VoiceMessageProcessor(
             c.GetService<ILogService>(),
@@ -220,7 +224,8 @@ public static class ServiceBuilder
             c.GetService<IDatabaseService>(),
             c.GetService<ILodestoneService>(),
             c.GetService<IAudioFileService>(),
-            c.GetService<Queue.IVoiceMessageQueue>()));
+            c.GetService<Queue.IVoiceMessageQueue>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IAddonCancelService>(c => new AddonCancelService(
             c.GetService<IAudioPlaybackService>(),
@@ -254,7 +259,8 @@ public static class ServiceBuilder
             c.GetService<IAddonCancelService>(),
             c.GetService<IGameObjectService>(),
             c.GetService<ITextProcessingService>(),
-            c.GetService<ISoundHelper>()));
+            c.GetService<ISoundHelper>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IAddonBattleTalkHelper>(c => new AddonBattleTalkHelper(
             c.GetService<IVoiceMessageProcessor>(),
@@ -264,7 +270,8 @@ public static class ServiceBuilder
             c.GetService<IAddonCancelService>(),
             c.GetService<IGameObjectService>(),
             c.GetService<ITextProcessingService>(),
-            c.GetService<ISoundHelper>()));
+            c.GetService<ISoundHelper>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IAddonSelectStringHelper>(c => new AddonSelectStringHelper(
             c.GetService<IVoiceMessageProcessor>(),
@@ -274,7 +281,8 @@ public static class ServiceBuilder
             configuration,
             c.GetService<IAddonCancelService>(),
             c.GetService<IGameObjectService>(),
-            c.GetService<ITextProcessingService>()));
+            c.GetService<ITextProcessingService>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IAddonCutSceneSelectStringHelper>(c => new AddonCutSceneSelectStringHelper(
             c.GetService<IVoiceMessageProcessor>(),
@@ -283,7 +291,8 @@ public static class ServiceBuilder
             configuration,
             c.GetService<IAddonCancelService>(),
             c.GetService<IGameObjectService>(),
-            c.GetService<ITextProcessingService>()));
+            c.GetService<ITextProcessingService>(),
+            c.GetService<IDialogStateService>()));
 
         container.RegisterFactory<IAddonBubbleHelper>(c => new AddonBubbleHelper(
             c.GetService<IVoiceMessageProcessor>(),

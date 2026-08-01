@@ -1,4 +1,4 @@
-using Dalamud.Game.Command;
+﻿using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.Windows;
@@ -150,7 +150,8 @@ public partial class Plugin : IDalamudPlugin
     private void WireEvents()
     {
         _audioPlayback.AutoAdvanceRequested += eventId => _addonTalkHelper.Click(eventId);
-        _audioPlayback.CurrentMessageChanged += msg => DialogState.CurrentVoiceMessage = msg;
+        var dialogState = _services.GetService<IDialogStateService>();
+        _audioPlayback.CurrentMessageChanged += msg => dialogState.CurrentVoiceMessage = msg;
 
         _commands.ToggleConfigRequested    += _windowManager.ToggleConfig;
         _commands.ToggleFirstTimeRequested += _windowManager.ToggleFirstTime;

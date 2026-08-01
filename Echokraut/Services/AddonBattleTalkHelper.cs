@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
@@ -27,6 +27,7 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
 
     private readonly VoiceLineSkipGuard _voiceSkip = new();
 
+    private readonly IDialogStateService _dialogState;
     public void NotifyNextIsVoice() => _voiceSkip.Notify();
     private AddonBattleTalkState lastValue;
 
@@ -38,7 +39,8 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
         IAddonCancelService cancelService,
         IGameObjectService gameObjects,
         ITextProcessingService textProcessing,
-        ISoundHelper soundHelper)
+        ISoundHelper soundHelper,
+        IDialogStateService dialogState)
     {
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
@@ -50,6 +52,8 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
         _soundHelper = soundHelper ?? throw new ArgumentNullException(nameof(soundHelper));
         _soundHelper.BattleBubbleVoiceLine += NotifyNextIsVoice;
         HookIntoFrameworkUpdate();
+        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+
     }
 
     private void HookIntoFrameworkUpdate()
@@ -106,7 +110,7 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
 
         // Notify observers that the addon state was advanced
         if (!_configuration.VoiceBattleDialogQueued)
-            _cancelService.Cancel(DialogState.CurrentVoiceMessage);
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
 
         text = _textProcessing.NormalizePunctuation(text);
 

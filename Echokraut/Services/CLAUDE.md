@@ -272,10 +272,13 @@ Hook into game addon lifecycle to capture dialog events:
 - What this does *not* guard: the `NpcMapData` objects inside the lists. Those stay shared mutable state by design (`SaveCharacter` updates the canonical entry in place).
 - Covered by `NpcDataServiceCacheTests`, including a reader/writer concurrency test.
 
-## Static Utilities (`DialogState`)
-- `DialogState` — cross-cutting UI state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedWindow`. Used by both UI modes.
-- **Speaker tracking goes through methods, not a public field.** `MarkSpeakerResolved` / `WasSpeakerResolved` / `ClearResolvedSpeakers` wrap a `ConcurrentDictionary`. It used to be a public `HashSet<int>` written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. Covered by `DialogStateTests`; those tests share process-wide static state, so no other test class may touch `DialogState` without giving it its own xUnit collection.
-- The rest of `DialogState` is still static mutable state (SonarQube **S2696**) — the `IDialogStateService` + DI conversion is a separate, wider change (~8 files) tracked in the audit doc as B1's second stage.
+## Dialogue state (`IDialogStateService` / `DialogStateService`)
+Cross-cutting dialogue state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedWindow`, plus speaker tracking (`MarkSpeakerResolved` / `WasSpeakerResolved` / `ClearResolvedSpeakers`).
+
+- **Injected, not static.** This was a static `DialogState` class (SonarQube **S2696**); it is now a normal service consumed by `VoiceMessageProcessor`, all four addon helpers, `VoiceTestService`, `DialogTalkController` and `Plugin.WireEvents`.
+- **It only works because container factories are lazy singletons.** `ServiceContainer.GetService` caches what a factory returns, so every consumer shares one instance. A per-resolve instance would split the state between the addon hooks, the pipeline and the toolbar without any visible error — that caching is pinned by `ServiceContainerTests.GetService_FactoryRegistration_RunsOnceAndCachesTheInstance`.
+- **Speaker tracking is a `ConcurrentDictionary` behind methods.** It used to be a public `HashSet<int>`, written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. `CurrentVoiceMessage`/`IsVoiced` are `volatile` for the same reason.
+- Covered by `DialogStateTests` (per-test instances now — no shared process state, unlike the static version).
 - `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks.
 
 ## Key Patterns

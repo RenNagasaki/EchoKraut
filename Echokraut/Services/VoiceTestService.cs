@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Plugin.Services;
@@ -21,6 +21,7 @@ internal class VoiceTestService : IVoiceTestService
     private readonly Configuration _config;
     private readonly INpcDataService _npcData;
 
+    private readonly IDialogStateService _dialogState;
     public EchokrautVoice? TestingVoice { get; private set; }
     public bool IsPlaying => _audioPlayback.IsPlaying;
 
@@ -34,7 +35,8 @@ internal class VoiceTestService : IVoiceTestService
         IClientState clientState,
         IGameObjectService gameObjects,
         Configuration config,
-        INpcDataService npcData)
+        INpcDataService npcData,
+        IDialogStateService dialogState)
     {
         _log = log;
         _volumeService = volumeService;
@@ -46,6 +48,8 @@ internal class VoiceTestService : IVoiceTestService
         _npcData = npcData;
 
         _audioPlayback.CurrentMessageChanged += OnCurrentMessageChanged;
+        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+
     }
 
     public bool IsTestingVoice(EchokrautVoice voice) => TestingVoice == voice;
@@ -114,8 +118,8 @@ internal class VoiceTestService : IVoiceTestService
     public void StopVoice()
     {
         TestingVoice = null;
-        if (DialogState.CurrentVoiceMessage != null)
-            _audioPlayback.StopPlaying(DialogState.CurrentVoiceMessage);
+        if (_dialogState.CurrentVoiceMessage != null)
+            _audioPlayback.StopPlaying(_dialogState.CurrentVoiceMessage);
         _log.End(nameof(StopVoice), new EKEventId(0, TextSource.AddonTalk));
         TestStateChanged?.Invoke();
     }

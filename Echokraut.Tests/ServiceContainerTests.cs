@@ -32,6 +32,24 @@ public class ServiceContainerTests
     }
 
     [Fact]
+    public void GetService_FactoryRegistration_RunsOnceAndCachesTheInstance()
+    {
+        // Factory registrations must behave as lazy singletons, not per-call construction.
+        // Services that carry shared state — IDialogStateService being the obvious one — are
+        // registered this way, and a fresh instance per resolve would silently split that state
+        // between the addon hooks, the speech pipeline and the toolbar.
+        var container = new ServiceContainer();
+        var built = 0;
+        container.RegisterFactory<ITestService>(_ => { built++; return new ConcreteService(); });
+
+        var a = container.GetService<ITestService>();
+        var b = container.GetService<ITestService>();
+
+        Assert.Same(a, b);
+        Assert.Equal(1, built);
+    }
+
+    [Fact]
     public void GetService_UnregisteredType_Throws()
     {
         var container = new ServiceContainer();

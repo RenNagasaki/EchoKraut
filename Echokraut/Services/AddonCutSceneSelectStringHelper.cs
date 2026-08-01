@@ -1,4 +1,4 @@
-using Dalamud.Plugin.Services;
+﻿using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using Echokraut.Enums;
@@ -28,6 +28,7 @@ public class AddonCutSceneSelectStringHelper : IAddonCutSceneSelectStringHelper
     private readonly IGameObjectService _gameObjects;
     private readonly ITextProcessingService _textProcessing;
 
+    private readonly IDialogStateService _dialogState;
     private List<string> options = new List<string>();
 
     public AddonCutSceneSelectStringHelper(
@@ -37,7 +38,8 @@ public class AddonCutSceneSelectStringHelper : IAddonCutSceneSelectStringHelper
         Configuration configuration,
         IAddonCancelService cancelService,
         IGameObjectService gameObjects,
-        ITextProcessingService textProcessing)
+        ITextProcessingService textProcessing,
+        IDialogStateService dialogState)
     {
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
@@ -47,6 +49,8 @@ public class AddonCutSceneSelectStringHelper : IAddonCutSceneSelectStringHelper
         _gameObjects = gameObjects ?? throw new ArgumentNullException(nameof(gameObjects));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
         HookIntoAddonLifecycle();
+        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+
     }
 
     private void HookIntoAddonLifecycle()
@@ -101,7 +105,7 @@ public class AddonCutSceneSelectStringHelper : IAddonCutSceneSelectStringHelper
         var _baseId = _log.Start(nameof(HandleChange), TextSource.AddonCutsceneSelectString);
         var eventId = new EKEventId(_baseId.Id, _baseId.TextSource);
         // Notify observers that the addon state was advanced
-        _cancelService.Cancel(DialogState.CurrentVoiceMessage);
+        _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
 
         text = _textProcessing.NormalizePunctuation(text);
 

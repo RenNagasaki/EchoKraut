@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text.SeStringHandling;
@@ -36,6 +36,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly ILodestoneService _lodestone;
     private readonly IAudioFileService _audioFiles;
     private readonly Queue.IVoiceMessageQueue _queue;
+    private readonly IDialogStateService _dialogState;
 
     public VoiceMessageProcessor(
         ILogService log,
@@ -53,7 +54,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         IDatabaseService db,
         ILodestoneService lodestone,
         IAudioFileService audioFiles,
-        Queue.IVoiceMessageQueue queue)
+        Queue.IVoiceMessageQueue queue,
+        IDialogStateService dialogState)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
@@ -71,6 +73,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         _lodestone = lodestone ?? throw new ArgumentNullException(nameof(lodestone));
         _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
     }
 
     /// <summary>
@@ -154,7 +157,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
             // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
             // This deliberately happens BEFORE the skip checks below (muted NPC, no voice
-            // assigned, volume 0): the in-dialog toolbar reads DialogState.CurrentVoiceMessage
+            // assigned, volume 0): the in-dialog toolbar reads _dialogState.CurrentVoiceMessage
             // to know who is talking. Publishing only for lines that actually play was a
             // catch-22 — an NPC with no usable voice offered no speaker, so the toolbar's voice
             // dropdown stayed empty and the user could never assign the voice that would have
@@ -181,7 +184,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             };
 
             if (isDialogue)
-                DialogState.CurrentVoiceMessage = voiceMessage;
+                _dialogState.CurrentVoiceMessage = voiceMessage;
 
             // Step 4: Check if NPC/voice is muted
             if (IsNpcMuted(npcData, source, speaker, eventId))
@@ -326,7 +329,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     ///     (anonymous "???" speakers always have their real ENpcBase spawned in the
     ///     scene, even when the dialog box hides their name).</item>
     /// <item>If still ambiguous, prefer one not yet resolved during this dialog session
-    ///     (<see cref="DialogState.SpeakersResolvedThisDialog"/>). FFXIV cutscenes
+    ///     (<see cref="_dialogState.SpeakersResolvedThisDialog"/>). FFXIV cutscenes
     ///     typically have each actor speak with a different fakename in turn — this
     ///     tie-breaker mirrors the harvest's silent-actor heuristic.</item>
     /// </list>
@@ -390,7 +393,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
 
         // Still multiple. Prefer one that hasn't been used this dialog yet.
-        var notYetSpoken = present.FirstOrDefault(c => !DialogState.WasSpeakerResolved(c));
+        var notYetSpoken = present.FirstOrDefault(c => !_dialogState.WasSpeakerResolved(c));
         var pick = notYetSpoken != 0 ? notYetSpoken : present[0];
         _log.Debug(nameof(ResolveCharacterByAlias),
             $"Alias '{fakename}' has {present.Count} present candidates — picked {pick} (not-yet-spoken tie-break={notYetSpoken != 0}).",
@@ -463,7 +466,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                         // Track that this character has now been "used" via alias resolution
                         // in this dialog session. Drives the disambiguation tie-breaker for
                         // future multi-match lookups in the same cutscene.
-                        DialogState.MarkSpeakerResolved(resolvedCharId.Value);
+                        _dialogState.MarkSpeakerResolved(resolvedCharId.Value);
                     }
                 }
             }

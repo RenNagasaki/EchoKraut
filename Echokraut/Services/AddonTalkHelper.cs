@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Numerics;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -43,6 +43,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
     private bool wasWatchingCutscene = false;
     private readonly VoiceLineSkipGuard _voiceSkip = new();
 
+    private readonly IDialogStateService _dialogState;
     public void NotifyNextIsVoice() => _voiceSkip.Notify();
 
     public static nint Address { get; set; }
@@ -58,7 +59,8 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         IAddonCancelService cancelService,
         IGameObjectService gameObjects,
         ITextProcessingService textProcessing,
-        ISoundHelper soundHelper)
+        ISoundHelper soundHelper,
+        IDialogStateService dialogState)
     {
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
@@ -73,6 +75,8 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _soundHelper.TalkVoiceLine += NotifyNextIsVoice;
 
         HookIntoFrameworkUpdate();
+        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+
     }
 
     public void RecreateInference()
@@ -108,13 +112,13 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
             (AtkEventType)eventArgs.AtkEventType == AtkEventType.InputReceived;
 
         // Check if click is inside an owned Echokraut window — don't cancel speech
-        if (eventType == AtkEventType.MouseClick && DialogState.IsInsideOwnedWindow != null
-            && DialogState.IsInsideOwnedWindow(new System.Numerics.Vector2(eventData->MouseData.PosX, eventData->MouseData.PosY)))
+        if (eventType == AtkEventType.MouseClick && _dialogState.IsInsideOwnedWindow != null
+            && _dialogState.IsInsideOwnedWindow(new System.Numerics.Vector2(eventData->MouseData.PosX, eventData->MouseData.PosY)))
             return;
 
         if (isControllerButtonClick || isDialogueAdvancing)
             if (_configuration.CancelSpeechOnTextAdvance)
-                _cancelService.Cancel(DialogState.CurrentVoiceMessage);
+                _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
     }
 
     private unsafe void OnPostUpdate(AddonEvent type, AddonArgs args)
@@ -147,11 +151,11 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _audioPlayback.InDialog = false;
         lastValue = new AddonTalkState();
         if (_configuration.CancelSpeechOnTextAdvance)
-            _cancelService.Cancel(DialogState.CurrentVoiceMessage, true);
-        DialogState.CurrentVoiceMessage = null;
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage, true);
+        _dialogState.CurrentVoiceMessage = null;
         // Reset alias-resolution tracking — the next dialog may spawn a different
         // cast of NPCs and the "already spoken" disambiguation must start fresh.
-        DialogState.ClearResolvedSpeakers();
+        _dialogState.ClearResolvedSpeakers();
     }
 
     private unsafe void OnPostDraw(AddonEvent type, AddonArgs args)
@@ -199,14 +203,14 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _audioPlayback.RecreationStarted = true;
         var (speaker, text) = state;
         var voiceNext = _voiceSkip.ConsumeIsVoice(500);
-        DialogState.IsVoiced = false;
+        _dialogState.IsVoiced = false;
 
         var _baseId = _log.Start(nameof(HandleChange), TextSource.AddonTalk);
         var eventId = new EKEventId(_baseId.Id, _baseId.TextSource);
 
         // Notify observers that the addon state was advanced
         if (_configuration.CancelSpeechOnTextAdvance)
-            _cancelService.Cancel(DialogState.CurrentVoiceMessage);
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
 
         text = _textProcessing.NormalizePunctuation(text);
 
@@ -218,7 +222,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
             _log.Info(nameof(HandleChange), $"Skipping voice-acted line: {text}", eventId);
             _log.End(nameof(HandleChange), eventId);
             _audioPlayback.RecreationStarted = false;
-            DialogState.IsVoiced = true;
+            _dialogState.IsVoiced = true;
             return;
         }
 

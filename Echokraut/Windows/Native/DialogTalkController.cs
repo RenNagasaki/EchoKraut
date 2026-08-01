@@ -50,6 +50,7 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private readonly AddonController _talkController;
 
+    private readonly IDialogStateService _dialogState;
     private SimpleImageNode? _background;
     private HorizontalListNode? _layout;
     private DynamicIconButtonNode? _playStopButton;
@@ -113,9 +114,11 @@ public sealed unsafe class DialogTalkController : IDisposable
         IFramework framework,
         ILogService log,
         INpcDataService npcData,
-        IEchokrautIpc ipc)
+        IEchokrautIpc ipc,
+        IDialogStateService dialogState)
     {
         _log = log;
+        _dialogState = dialogState;
         _config = config;
         _audioPlayback = audioPlayback;
         _lipSync = lipSync;
@@ -155,7 +158,7 @@ public sealed unsafe class DialogTalkController : IDisposable
     public void SetWindowHitTest(Func<Vector2, bool> hitTest)
     {
         _isInsideOwnedWindow = hitTest;
-        DialogState.IsInsideOwnedWindow = hitTest;
+        _dialogState.IsInsideOwnedWindow = hitTest;
     }
 
     public void Dispose()
@@ -410,7 +413,7 @@ public sealed unsafe class DialogTalkController : IDisposable
             ProcessVoiceSelection(selected);
         }
 
-        var msg = DialogState.CurrentVoiceMessage;
+        var msg = _dialogState.CurrentVoiceMessage;
 
         // Master toggle — ShowExtraOptionsInDialogue hides the whole row. Every other
         // condition (speaker missing, dialogue voiced, etc.) only dims individual buttons
@@ -457,7 +460,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _dropDownWasOpen = _dropDownIsOpen;
 
         var inDialog      = _audioPlayback.InDialog;
-        var notVoiced     = !DialogState.IsVoiced;
+        var notVoiced     = !_dialogState.IsVoiced;
         var isMuted       = IsMuted();
         var hasSpeakerObj = msg?.SpeakerObj != null;
         var speaker       = msg?.Speaker;
@@ -556,7 +559,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         // Apply voice change FIRST — pure config/service calls, no native node access.
         // This must happen before Collapse because Collapse (via ReattachNode) can crash,
         // and if the outer OnUpdate catch fires the voice change code would never run.
-        var msg = DialogState.CurrentVoiceMessage;
+        var msg = _dialogState.CurrentVoiceMessage;
         if (msg?.Speaker != null)
         {
             // Resolve against the exact list the dropdown was built from — a name lookup in a
@@ -659,12 +662,12 @@ public sealed unsafe class DialogTalkController : IDisposable
     private bool IsMuted()
         // Per-instance mute (CharacterInstance.IsMuted, keyed by ENpcBase ID).
         // Distinct from Edit NPC's "Enabled" toggle, which disables the whole character context.
-        => DialogState.CurrentVoiceMessage?.SpeakerObj != null
-           && _npcData.IsDialogueMuted(DialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+        => _dialogState.CurrentVoiceMessage?.SpeakerObj != null
+           && _npcData.IsDialogueMuted(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
 
     private void OnDropDownOpened()
     {
-        var msg = DialogState.CurrentVoiceMessage;
+        var msg = _dialogState.CurrentVoiceMessage;
         if (msg != null && _audioPlayback.GetStreamState(msg.StreamId) == PlaybackState.Playing)
         {
             _audioPlayback.PausePlaying(msg);
@@ -674,7 +677,7 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private void OnPlayStopClick()
     {
-        var msg = DialogState.CurrentVoiceMessage;
+        var msg = _dialogState.CurrentVoiceMessage;
         var isActive = _audioPlayback.IsPlaying || (msg != null && _audioPlayback.GetStreamState(msg.StreamId) == PlaybackState.Paused);
 
         if (isActive)
@@ -690,20 +693,20 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private void OnMuteClick(bool isChecked)
     {
-        if (DialogState.CurrentVoiceMessage?.SpeakerObj == null) return;
+        if (_dialogState.CurrentVoiceMessage?.SpeakerObj == null) return;
 
         if (isChecked)
         {
-            _npcData.MuteDialogue(DialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+            _npcData.MuteDialogue(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
             if (_audioPlayback.IsPlaying)
             {
-                _lipSync.TryStopLipSync(DialogState.CurrentVoiceMessage);
-                _audioPlayback.StopPlaying(DialogState.CurrentVoiceMessage);
+                _lipSync.TryStopLipSync(_dialogState.CurrentVoiceMessage);
+                _audioPlayback.StopPlaying(_dialogState.CurrentVoiceMessage);
             }
         }
         else
         {
-            _npcData.UnmuteDialogue(DialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+            _npcData.UnmuteDialogue(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
             _recreateInference();
         }
     }

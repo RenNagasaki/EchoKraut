@@ -1,4 +1,4 @@
-using System.Numerics;
+﻿using System.Numerics;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -49,7 +49,8 @@ public class NativeWindowManager : IWindowManager
             framework,
             services.GetService<ILogService>(),
             services.GetService<INpcDataService>(),
-            services.GetService<IEchokrautIpc>());
+            services.GetService<IEchokrautIpc>(),
+            services.GetService<IDialogStateService>());
 
         _configWindow = new NativeConfigWindow(
             config,
