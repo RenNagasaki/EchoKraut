@@ -260,6 +260,38 @@ Hook into game addon lifecycle to capture dialog events:
   - Upstream datasets are 1–100 GB and cannot be fetched at runtime — the pack is always a
     pre-curated release asset hosted by us.
 
+### Pack v1.1.0 — child voices rebuilt from English adults (2026-08-02)
+Same 260 voices and the same 200 adults as v1.0.0; **only the 60 child voices were replaced**,
+~112 MB zipped. The Samrómur (Icelandic) children of v1.0.0 did not hold up in practice — the
+cloned output was not good enough — so the documented fallback was taken: child voices are now
+**pitch- and formant-shifted English LibriTTS-R adults**, i.e. child-*sounding* adult speakers,
+not recordings of children. The pack is therefore single-source (LibriTTS-R) and single-language.
+
+- **The shift is Praat `Change gender...`** (`praat-parselmouth`): resample — which raises pitch
+  AND formants together — then restore duration and retarget the pitch median. Moving the
+  **formants** is the whole point; raising pitch alone reads as helium, raising formants with it
+  reads as a physically smaller speaker.
+- Chosen by ear from an A/B set (`demo_child/`), setting "B medium":
+  girls `formant 1.20 / 262 Hz / range 1.15`, boys `formant 1.14 / 240 Hz / range 1.00`.
+  Result 237–270 Hz, which is the real 7–10-year-old band.
+- **Both child genders come from adult FEMALE sources.** Boys and girls are acoustically
+  near-identical at that age, and a male source would need a formant ratio near 1.4 and audibly
+  falls apart. Sources are paired lowest-pitch-first with the lower (boy) target so each clip gets
+  the least manipulation that reaches its target. Source selection is by **measured** F0 ≥ 172 Hz,
+  not by corpus gender metadata.
+- **Sourcing pitfall — the clean splits are nearly exhausted.** `test-clean` + `dev-clean` +
+  `train-clean-100` hold ~330 speakers and 200 already ship as adults; only 58 were left and the
+  F0 filter passes ~45 % of those. `build_children.py` therefore has three source paths in order:
+  the indexed splits → `stream_sources` over `train-clean-360` → reusing the pack's own adult
+  female clips. The middle one walks the split **without a prior index**: rows are ordered by
+  speaker, so one `/rows` window every 300 rows *is* a speaker sample and every throttled request
+  produces a candidate instead of only mapping one. It filled 39 of the 60; the reuse path was not
+  needed, so no speaker appears twice in the pack.
+- CC BY 4.0 permits adaptations, but §3(a) requires declaring them: every child row in
+  `ATTRIBUTION.csv` carries the exact formant ratio, target pitch and range factor, and `README.txt`
+  states plainly that these are not recordings of children.
+- `build_children_samromur_v1.py` is kept — it built the published v1.0.0 and is the record of it.
+
 ### Pack v1.0.0 — what was actually built (2026-08-01)
 260 voices, 1:1 gender ratio in both age groups, ~105 MB zipped:
 100 `Male_All_NPCM###` + 100 `Female_All_NPCF###` (adults),
@@ -274,9 +306,8 @@ Build scripts + `ATTRIBUTION.csv` live in `<path>/Dalamud/VoicePack/` (outside a
 - **Children: Samrómur Children** (CC BY 4.0, Icelandic), dev+test tarballs (~97 MB each).
   Real child speech, ages 6–14, ranked by an SNR/clipping score because the corpus is
   crowdsourced and per-speaker quality varies far more than content does. 16 kHz → 24 kHz.
-  **Language mismatch is deliberate**: cloning references carry timbre, not language. If the
-  Icelandic prosody bleeds through in practice, the fallback is formant-shifted young LibriTTS-R
-  adults labelled "child-style" (CC BY permits adapted material).
+  The language mismatch was a deliberate bet — cloning references carry timbre, not language —
+  and it **lost**: see v1.1.0 above, which replaced these with the formant-shift fallback.
 - **VCTK 0.92 was evaluated and rejected**: datashare.ed.ac.uk serves it as one 11.7 GB zip whose
   single inner member is one deflate stream, so HTTP range requests can't pull individual files —
   it's all-or-nothing. LibriTTS-R is reachable per clip through the HF `datasets-server` `/rows`

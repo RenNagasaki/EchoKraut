@@ -7,7 +7,12 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`
-- Exclusions configured: `KamiToolKit/**`, `Echotools/**`, `EchokrautLocalInstaller/**`
+- Exclusions: `KamiToolKit/**`, `Echotools/**`, `EchokrautLocalInstaller/**`, `OtterGui/**`
+- ⚠ **Pass them on the `begin` command every time** — they are per-analysis, not stored on the
+  project. A run without them pulls the submodules back into the issue list (once measured:
+  685 → 1226 open issues). Quoting matters: `/d:sonar.exclusions="..."` inside a `cmd //c "..."`
+  from the Bash tool loses its inner quotes and the argument is silently dropped. Put the
+  scan sequence in a `.cmd` file instead of inlining it.
 
 ## Hook Enforcement (some CLAUDE.md rules are now deterministic gates)
 Several enforceable rules are backed by Claude Code hooks, not just prose. Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.

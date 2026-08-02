@@ -1,0 +1,28 @@
+================================================================================
+ECHOKRAUT CHANGELOG
+v0.19.3.1
+================================================================================
+
+
+==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[Stimmen] Das Stimmpaket bringt neue Kinderstimmen
+  Die Kinderstimmen des ersten Pakets waren echte Aufnahmen von Kindern, aber in
+  einer anderen Sprache, und die daraus geklonte Sprache klang in der Praxis
+  nicht gut genug. Alle 60 wurden ersetzt. Die neuen Kinderstimmen entstehen aus
+  englischen Sprechern derselben Quelle wie die Erwachsenenstimmen, deren
+  Tonhoehe und Stimmtrakt in eine Kinderlage angehoben wurden; sie haben damit
+  die Klangfarbe eines Kindes und einen englischen Akzent. Die 200
+  Erwachsenenstimmen bleiben unveraendert.
+
+  - Die Dateinamen bleiben gleich. Ein NPC, dem bereits eine Kinderstimme
+    zugewiesen ist, behaelt seine Zuordnung und klingt ab jetzt nur anders.
+  - Zum Aktualisieren das Stimmpaket in den Game Data Tools erneut
+    herunterladen oder die TTS-Engine neu installieren. Achtung: bei einer
+    lokal installierten Engine wird dabei der komplette Stimmenordner ersetzt -
+    eigene Stimmen vorher herausnehmen.
+  - Es sind kindlich klingende erwachsene Sprecher, keine Aufnahmen von Kindern.
+    Was genau an jedem Clip veraendert wurde, steht in der ATTRIBUTION.csv des
+    Pakets, so wie es die Lizenz der Originalaufnahmen verlangt.
