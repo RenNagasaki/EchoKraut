@@ -697,30 +697,43 @@ public sealed class Live3DAudioEngine : IDisposable
             int frameOut = _bytesPerSampleOut * _ch;
             int lowWaterByte = StreamBufferPolicy.BytesForMs(StreamBufferPolicy.LowWaterMs, _sr, frameOut);
 
+            // Backdated past the interval so the FIRST rebuffer is never held back by it.
+            long lastRebufferMs = -StreamBufferPolicy.MinRebufferIntervalMs - 1;
+            var sinceStart = Stopwatch.StartNew();
+
             while (!_cts.IsCancellationRequested && _h != 0 && !_readerDone)
             {
                 if (State != PlaybackState.Playing) { Thread.Sleep(20); continue; }
 
-                int avail = Bass.ChannelGetData(_h, IntPtr.Zero, (int)DataFlags.Available);
-                if (avail < 0) return;
-
-                if (!StreamBufferPolicy.ShouldRebuffer(avail, lowWaterByte, _readerDone))
+                // Our own fill counter, the same one WaitForCushion uses — NOT BASS_DATA_AVAILABLE.
+                // That reports the playback buffer, which BASS refills only gradually after a
+                // resume, so measuring it here made the watchdog react to its own resume: pause →
+                // refill → resume → "underrun" → pause … thousands of iterations per second, each
+                // one an Info line ("cushion now 6000ms" repeated in the same millisecond).
+                if (!StreamBufferPolicy.ShouldRebuffer(BufferedOutBytes(), lowWaterByte, _readerDone)
+                    || !StreamBufferPolicy.MayRebufferAgain(sinceStart.ElapsedMilliseconds - lastRebufferMs))
                 {
                     Thread.Sleep(20);
                     continue;
                 }
 
+                bool paused;
+                lock (_stateLock)
+                {
+                    // Pause first, count it as a rebuffer only if the pause really happened. Growing
+                    // the cushion and logging before this — and `continue`ing without a sleep when
+                    // the pause failed — turned a channel that refuses to pause into a hot loop.
+                    paused = State == PlaybackState.Playing && _h != 0 && Bass.ChannelPause(_h);
+                    if (paused) _rebuffering = true;
+                }
+
+                if (!paused) { Thread.Sleep(20); continue; } // user paused/stopped meanwhile
+
+                lastRebufferMs = sinceStart.ElapsedMilliseconds;
                 _cushionMs = StreamBufferPolicy.NextCushionMs(_cushionMs);
                 _engine._log.Info(nameof(RebufferLoop),
                     $"Stream underrun — pausing to rebuffer, cushion now {_cushionMs}ms",
                     new EKEventId(0, TextSource.None));
-
-                lock (_stateLock)
-                {
-                    if (State != PlaybackState.Playing) continue; // user paused/stopped meanwhile
-                    if (_h == 0 || !Bass.ChannelPause(_h)) continue;
-                    _rebuffering = true;
-                }
 
                 WaitForCushion(frameOut, _cushionMs, StreamBufferPolicy.PrebufferTimeoutMs);
 
@@ -930,6 +943,18 @@ public sealed class Live3DAudioEngine : IDisposable
 
         public void Set3DSourcePosition(Vector3D position)
         {
+            // The smoothing state is only initialised in StartCore, i.e. AFTER the (blocking)
+            // prebuffer. PollPosition can never get here earlier because it gates on
+            // State == Playing, but this method is public: any other caller reaching it during
+            // startup would dereference null and take the whole process down (measured
+            // 2026-08-03). Seed from the first position instead of relying on the caller's guard.
+            if (_smoothPos is null || _lastPos is null)
+            {
+                _smoothPos = position;
+                _lastPos = position;
+                _lastTicks = Stopwatch.GetTimestamp();
+            }
+
             var now = Stopwatch.GetTimestamp();
             var dt = Math.Max(1e-4f, (float)(now - _lastTicks) / Stopwatch.Frequency);
 

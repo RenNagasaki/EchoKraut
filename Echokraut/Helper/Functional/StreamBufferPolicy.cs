@@ -34,6 +34,15 @@ public static class StreamBufferPolicy
     /// <summary>Safety cap for the initial prebuffer wait (a source that never delivers).</summary>
     public const int PrebufferTimeoutMs = 6000;
 
+    /// <summary>
+    /// Shortest time allowed between two rebuffers of the same stream. A rebuffer is a pause, a
+    /// refill and a resume — it can never sensibly happen more than a couple of times a second, so
+    /// anything faster is the watchdog reacting to its own resume rather than to the source. The
+    /// interval bounds that structurally: whatever the fill level says, at most one rebuffer (and
+    /// one log line) per this window.
+    /// </summary>
+    public const int MinRebufferIntervalMs = 500;
+
     /// <summary>Bytes that hold <paramref name="ms"/> of audio at the given rate and frame size.</summary>
     public static int BytesForMs(int ms, int sampleRate, int frameBytes)
     {
@@ -86,4 +95,12 @@ public static class StreamBufferPolicy
     /// </summary>
     public static bool ShouldRebuffer(long availableBytes, long lowWaterBytes, bool readerDone)
         => !readerDone && availableBytes < lowWaterBytes;
+
+    /// <summary>
+    /// True when enough time has passed since the last rebuffer for another one to be plausible.
+    /// The first rebuffer of a stream (<paramref name="msSinceLastRebuffer"/> below zero, i.e. none
+    /// yet) is always allowed. See <see cref="MinRebufferIntervalMs"/>.
+    /// </summary>
+    public static bool MayRebufferAgain(long msSinceLastRebuffer)
+        => msSinceLastRebuffer < 0 || msSinceLastRebuffer >= MinRebufferIntervalMs;
 }

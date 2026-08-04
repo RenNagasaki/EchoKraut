@@ -98,6 +98,12 @@ markieren, alte `"new"`-Marken entfernen, `"id"` niemals ändern. Regeln und For
 `../CLAUDE.md` → „Test-Checklisten". Gehört zum selben Arbeitsschritt wie der Changelog-Eintrag.
 
 ## Rules
+- ⚠ **Never read a `Vector3D` back out of ManagedBass.** `ManagedBass.Vector3D` is a **class** (that
+  is why `ChannelSet3DPosition` accepts `null` for the orientation), so the `ref Vector3D` parameters
+  of `Bass.Get3DPosition` / `Bass.ChannelGet3DPosition` hand BASS a pointer to a managed object
+  reference and it writes floats over the object header — an instant `AccessViolationException` that
+  takes the whole game down (measured 2026-08-03). Writing is fine (the object goes by value); only
+  float/int/enum readbacks (`Get3DFactors`, `ChannelGet3DAttributes`, `Bass.Info`) are safe.
 - New features → `Services/`, follow interface → implementation pattern
 - Register in `ServiceBuilder.cs`, inject via constructor
 - No doc files unless asked

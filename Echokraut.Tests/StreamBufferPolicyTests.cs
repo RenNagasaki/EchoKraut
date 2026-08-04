@@ -93,6 +93,31 @@ public class StreamBufferPolicyTests
     }
 
     [Fact]
+    public void MayRebufferAgain_HoldsBackAStormOfRebuffers()
+    {
+        // The log storm this rule bounds: the watchdog reacted to its own resume and paused/logged
+        // thousands of times within a single millisecond.
+        Assert.False(StreamBufferPolicy.MayRebufferAgain(0));
+        Assert.False(StreamBufferPolicy.MayRebufferAgain(StreamBufferPolicy.MinRebufferIntervalMs - 1));
+    }
+
+    [Fact]
+    public void MayRebufferAgain_AllowsTheFirstOneAndTheNextAfterTheInterval()
+    {
+        Assert.True(StreamBufferPolicy.MayRebufferAgain(-1));   // none yet
+        Assert.True(StreamBufferPolicy.MayRebufferAgain(StreamBufferPolicy.MinRebufferIntervalMs));
+        Assert.True(StreamBufferPolicy.MayRebufferAgain(10_000));
+    }
+
+    [Fact]
+    public void MinRebufferIntervalMs_StaysBelowTheInitialCushion()
+    {
+        // A rebuffer refills to at least InitialCushionMs, so a genuine one always takes longer
+        // than the interval — the guard can only ever suppress spurious repeats, never real ones.
+        Assert.True(StreamBufferPolicy.MinRebufferIntervalMs < StreamBufferPolicy.InitialCushionMs);
+    }
+
+    [Fact]
     public void BufferedAhead_IsPushedMinusPlayed()
     {
         Assert.Equal(48_000, StreamBufferPolicy.BufferedAhead(pushedBytes: 96_000, playedBytes: 48_000));

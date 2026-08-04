@@ -24,7 +24,8 @@
             { "id": "be-ekt", "text": "EchokrauTTS backend: connection is detected and voices are loaded" },
             { "id": "be-switch", "text": "Switching backends at runtime works without restarting the game" },
             { "id": "be-offline", "text": "Backend down or unreachable: a clear message instead of a crash or a freeze", "critical": true },
-            { "id": "be-stream", "text": "Streaming generation: playback starts before the clip has finished generating", "hint": "Not only at the very end — audio should audibly start well before generation completes." }
+            { "id": "be-stream", "text": "Streaming generation: playback starts before the clip has finished generating", "hint": "Not only at the very end — audio should audibly start well before generation completes." },
+            { "id": "be-stream-log", "text": "Streaming playback does not flood dalamud.log", "hint": "Play a few streamed lines, then search dalamud.log for \"Stream underrun\": a handful of lines is fine, hundreds of identical lines with the same timestamp are not. Watch for stutter while a line plays.", "new": true }
           ]
         },
         {
@@ -55,8 +56,10 @@
         {
           "title": "3D audio",
           "items": [
-            { "id": "3d-dir", "text": "The voice comes from the NPC's direction — turning the camera audibly moves it", "critical": true },
+            { "id": "3d-dir", "text": "The voice comes from the NPC's direction — turning the camera audibly moves it", "hint": "Test this with the camera TILTED as well, not just level: the old reading was only correct while the camera was horizontal.", "critical": true, "new": true },
             { "id": "3d-dist", "text": "Distance matters: farther away is quieter" },
+            { "id": "3d-range-start", "text": "The audible range setting survives a restart", "hint": "Set the range, restart the game, and compare how far away a voice is still audible — without touching the slider again. It used to fall back to the engine default on every start.", "new": true },
+            { "id": "3d-no-doppler", "text": "A moving speaker does not change the voice's pitch", "hint": "Move the slider once, then listen to a walking NPC or move yourself while a line plays: the voice must not warble or detune.", "new": true },
             { "id": "3d-off", "text": "With 3D audio disabled, playback is clean and centred" }
           ]
         },

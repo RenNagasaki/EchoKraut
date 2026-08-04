@@ -1,4 +1,4 @@
-﻿using Dalamud.Game.Command;
+using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.Windows;
@@ -340,10 +340,17 @@ public partial class Plugin : IDalamudPlugin
         if (_camera != null && localPlayer != null)
         {
             var matrix = _camera->CameraBase.SceneCamera.ViewMatrix;
+            // The view matrix is row-major world→view, so its COLUMNS hold the camera axes in world
+            // space: forward = column 2, up = column 1. Verified in-game against the game's own
+            // CameraBase.CalculateSceneCameraYaw — this reading matches it to three decimals at
+            // every camera angle (2026-08-03). The previous reading (m2,m1,m0 / m6,m5,m4) happens
+            // to agree while the camera is level, which is why it looked correct, but drifts as
+            // soon as it is pitched: measured 146° where the real yaw was 101°, with an "up" vector
+            // pointing down.
             _audioPlayback.UpdateListenerState(
                 localPlayer.Position,
-                matrix[2], matrix[1], matrix[0],
-                matrix[6], matrix[5], matrix[4]);
+                matrix[2], matrix[6], matrix[10],
+                matrix[1], matrix[5], matrix[9]);
         }
     }
 

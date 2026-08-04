@@ -69,6 +69,13 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
         _audioEngine = new Live3DAudioEngine(_log);
         _audioEngine.ConfigureListener(new Vector3D(0, 0, 0), new Vector3D(0, 0, 1), new Vector3D(0, 1, 0));
+        // The configured audible range has to be applied HERE, not only from the settings slider.
+        // Until this call existed, Update3DFactors ran exclusively from the three slider callbacks
+        // in NativeConfigWindow, so a fresh session always used BASS's default rolloff of 1 while
+        // the config said 0.3 — the setting only took effect once the user happened to touch the
+        // slider, and was lost again on the next start (measured in-game 2026-08-03: BASS reported
+        // rolloff 1 in a fresh session).
+        Update3DFactors(_configuration.Voice3DAudibleRange);
         _audioEngine.SourceEnded += OnSourceEnded;
 
         _cancellationTokenSource = new CancellationTokenSource();
@@ -80,7 +87,11 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
     public void Update3DFactors(float audibleRange)
     {
-        Bass.Set3DFactors(1, audibleRange, 1);
+        // Doppler stays OFF (0). Live3DAudioEngine.ConfigureListener deliberately initialises it
+        // that way, and this method used to pass 1 — so merely dragging the settings slider
+        // switched Doppler on and pitch-shifted voices whenever the speaker or the player moved.
+        // With the call above, that inconsistency would now hit every session at startup.
+        Bass.Set3DFactors(1, audibleRange, 0);
         Bass.Apply3D();
         _log.Info(nameof(Update3DFactors), $"Updated 3D factors to: {audibleRange}", new EKEventId(0, TextSource.AddonBubble));
     }
