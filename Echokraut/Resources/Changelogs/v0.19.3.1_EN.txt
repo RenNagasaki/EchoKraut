@@ -54,6 +54,26 @@ BUG FIXES
   shifted the pitch of a voice whenever the speaker or you moved. It stays off now,
   as it was always meant to.
 
+[Dialogue] Your character's name is used consistently again
+  Lines that address you by name are stored with a placeholder, which is filled in
+  with your character's name when the line is spoken. That name was only picked up
+  once the first dialogue of a session had played, so before that everything using
+  it failed quietly: the Voice Clip Manager could generate audio in which the TTS
+  reads "-PlayerFirstName-" out loud, and the same stored line read differently
+  before and after your first conversation. Your name is now kept up to date on its
+  own, generating a line whose placeholder could not be filled is refused outright
+  instead of producing that audio, and the Voice Clip Manager now shows the stored
+  line as it is, placeholder included.
+
+[Dialogue] Talking to an NPC no longer duplicates its harvested lines
+  A line spoken in game was stored with your character's name baked into it, so it
+  no longer matched the harvested entry it belonged to and ended up as a second
+  entry for the same line. Both pointed at the same audio file but were tracked
+  separately. Live dialogue is now stored with the placeholder, like the harvest
+  does. Game Data Tools has a new "Player Name Cleanup" that restores existing
+  entries and merges the duplicates - it lists what it would change before you
+  apply it, and never deletes an audio file.
+
 [Playback] Fixed a crash when a voice was positioned during startup
   Positioning a voice while it was still buffering could dereference uninitialised
   state and take the whole game down with it.

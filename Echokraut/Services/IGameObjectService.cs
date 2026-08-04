@@ -16,6 +16,21 @@ public interface IGameObjectService
     ulong LocalPlayerContentId { get; }
 
     /// <summary>
+    /// Re-reads the local player and refreshes the cached name / content id / gender, clearing
+    /// them when no player is present (logged out, character switch in progress).
+    ///
+    /// **Must be ticked from the framework loop.** Those three values used to be filled only as
+    /// a side effect of the <see cref="LocalPlayer"/> getter, which nothing calls until the first
+    /// dialog line is processed — so a freshly loaded plugin reported an empty player name while
+    /// the user was logged in. Everything that resolves a player placeholder degrades silently in
+    /// that window: <c>TalkTextHelper.SubstitutePlaceholders</c> becomes a no-op (the Voice Clip
+    /// Manager then bakes a literal "-PlayerFirstName-" into generated audio, at exactly the
+    /// on-disk path the live path later adopts), and <c>BackfillAudioFiles</c> loses its
+    /// placeholder detection.
+    /// </summary>
+    void RefreshLocalPlayer();
+
+    /// <summary>
     /// The player content ID to persist for a voice clip: the real local-player content ID when
     /// the clip text contains a player placeholder, otherwise 0 (player-independent).
     /// </summary>

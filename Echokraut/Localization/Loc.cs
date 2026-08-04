@@ -700,6 +700,40 @@ public static class Loc
                 { FR, "Réparation appliquée. {0} attributions réassignées, {1} clips vocaux déplacés, {2} clips dupliqués fusionnés et supprimés, {3} personnages vides supprimés. Rouvrez le Gestionnaire de clips vocaux pour voir la vue nettoyée." },
                 { JP, "修復を適用しました。{0} 件の帰属を移動、{1} 件のボイスクリップを移動、{2} 件の重複クリップをマージ＆削除、{3} 件の空キャラクター行を削除しました。クリーンな表示を確認するにはボイスクリップマネージャーを再度開いてください。" } },
 
+        // ── Player Name Cleanup (Game Data Tools section) ────────────────
+        ["Player Name Cleanup"] = new() { { DE, "Spielernamen bereinigen" }, { FR, "Nettoyage du nom du joueur" }, { JP, "プレイヤー名のクリーンアップ" } },
+        ["Dialogues stored before this version could contain your character's real name instead of the -PlayerName- placeholder, which created a duplicate entry next to the harvested one. This puts the placeholders back and merges the duplicates. No audio file is deleted."]
+            = new() {
+                { DE, "Vor dieser Version gespeicherte Dialoge können den echten Namen deines Charakters statt des Platzhalters -PlayerName- enthalten; dadurch entstand ein doppelter Eintrag neben dem geharvesteten. Dies setzt die Platzhalter wieder ein und führt die Duplikate zusammen. Es wird keine Audiodatei gelöscht." },
+                { FR, "Les dialogues enregistrés avant cette version peuvent contenir le vrai nom de votre personnage au lieu du marqueur -PlayerName-, ce qui créait une entrée en double à côté de celle issue de la collecte. Ceci rétablit les marqueurs et fusionne les doublons. Aucun fichier audio n'est supprimé." },
+                { JP, "このバージョンより前に保存されたセリフには、プレースホルダー -PlayerName- ではなくキャラクター名がそのまま含まれている場合があり、収集済みの項目とは別に重複した項目が作られていました。これはプレースホルダーを復元し、重複を統合します。音声ファイルは削除されません。" } },
+        ["Apply Cleanup"] = new() { { DE, "Bereinigung anwenden" }, { FR, "Appliquer le nettoyage" }, { JP, "クリーンアップを適用" } },
+        ["Applying cleanup — please wait..."] = new() {
+            { DE, "Bereinigung wird angewendet — bitte warten..." },
+            { FR, "Application du nettoyage — veuillez patienter..." },
+            { JP, "クリーンアップを適用中 — お待ちください..." } },
+        ["Your character name isn't known yet — log in and try again."] = new() {
+            { DE, "Dein Charaktername ist noch nicht bekannt — melde dich an und versuche es erneut." },
+            { FR, "Le nom de votre personnage n'est pas encore connu — connectez-vous et réessayez." },
+            { JP, "キャラクター名がまだ判明していません — ログインしてからもう一度お試しください。" } },
+        ["Cleanup cancelled."] = new() { { DE, "Bereinigung abgebrochen." }, { FR, "Nettoyage annulé." }, { JP, "クリーンアップを中止しました。" } },
+        ["Cleanup failed: {0}"] = new() { { DE, "Bereinigung fehlgeschlagen: {0}" }, { FR, "Échec du nettoyage : {0}" }, { JP, "クリーンアップに失敗しました: {0}" } },
+        ["Scanned {0} dialogues. Nothing to clean up — no stored dialogue contains your character's name."]
+            = new() {
+                { DE, "{0} Dialoge geprüft. Nichts zu bereinigen — kein gespeicherter Dialog enthält deinen Charakternamen." },
+                { FR, "{0} dialogues analysés. Rien à nettoyer — aucun dialogue enregistré ne contient le nom de votre personnage." },
+                { JP, "{0} 件のセリフをスキャンしました。クリーンアップは不要です — キャラクター名を含む保存済みセリフはありません。" } },
+        ["Found {0} dialogues to restore and {1} duplicates to merge (out of {2} scanned). Press Apply Cleanup to write the changes.{3}"]
+            = new() {
+                { DE, "{0} wiederherzustellende Dialoge und {1} zusammenzuführende Duplikate gefunden (von {2} geprüften). Bereinigung anwenden drücken, um die Änderungen zu schreiben.{3}" },
+                { FR, "{0} dialogues à restaurer et {1} doublons à fusionner (sur {2} analysés). Appuyez sur Appliquer le nettoyage pour écrire les modifications.{3}" },
+                { JP, "復元するセリフ {0} 件、統合する重複 {1} 件を検出しました（スキャン {2} 件）。「クリーンアップを適用」を押すと変更が書き込まれます。{3}" } },
+        ["Cleanup applied. Restored {0} dialogues, merged {1} duplicates, moved {2} generated audio records, dropped {3} redundant ones. Re-open the Voice Clip Manager to see the cleaned view."]
+            = new() {
+                { DE, "Bereinigung abgeschlossen. {0} Dialoge wiederhergestellt, {1} Duplikate zusammengeführt, {2} Einträge erzeugter Audios verschoben, {3} überflüssige entfernt. Voice-Clip-Manager neu öffnen, um die bereinigte Sicht zu sehen." },
+                { FR, "Nettoyage appliqué. {0} dialogues restaurés, {1} doublons fusionnés, {2} enregistrements audio déplacés, {3} redondants supprimés. Rouvrez le Gestionnaire de clips vocaux pour voir la vue nettoyée." },
+                { JP, "クリーンアップを適用しました。{0} 件のセリフを復元、{1} 件の重複を統合、{2} 件の生成音声レコードを移動、{3} 件の不要なものを削除しました。クリーンな表示を確認するにはボイスクリップマネージャーを再度開いてください。" } },
+
         ["Select a directory via dialog."] = new() { { DE, "Verzeichnis über Dialog auswählen." }, { FR, "Sélectionner un dossier via le dialogue." }, { JP, "ダイアログでフォルダを選択。" } },
         ["Choose audio files directory"] = new() { { DE, "Audiodateien-Verzeichnis wählen" }, { FR, "Choisir le dossier des fichiers audio" }, { JP, "音声ファイルディレクトリを選択" } },
         ["Choose alltalk instance directory"] = new() { { DE, "Alltalk-Instanzverzeichnis wählen" }, { FR, "Choisir le dossier de l'instance Alltalk" }, { JP, "Alltalkインスタンスディレクトリを選択" } },

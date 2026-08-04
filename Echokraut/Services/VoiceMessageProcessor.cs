@@ -564,7 +564,17 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 _db.GetOrCreateInstance(character.Id, message.SpeakerObj.BaseId, zoneName, mapX, mapY);
 
             var npcBaseId = message.SpeakerObj != null ? (long)message.SpeakerObj.BaseId : 0;
-            var originalText = message.OriginalText ?? "";
+
+            // Re-tokenise before persisting. The game hands us the line with the player's name
+            // already substituted; storing it that way created a second, player-specific row
+            // beside the harvested one (which carries -PlayerFirstName- & co.), splitting the
+            // clip's generation rows across two player_content_id buckets while both rows point
+            // at the very same WAV. voice_clips must only ever contain tokens — see
+            // PlayerNameTokenizer. No-op while the player name is unknown, and the spoken text
+            // (message.Text / message.OriginalText) is deliberately left untouched.
+            var playerName = _gameObjects.LocalPlayerName ?? "";
+            var originalText = PlayerNameTokenizer.Tokenize(message.OriginalText ?? "", playerName);
+            var cleanedText = PlayerNameTokenizer.Tokenize(message.Text ?? "", playerName);
 
             // wav_file_name = the same on-disk hash AudioFileService uses when it writes
             // the file. Stored on every live-path clip so DatabaseService.LogOrUpdateVoiceClip
@@ -584,7 +594,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 Language = (int)message.Language,
                 VoiceKey = speaker?.voice ?? "",
                 OriginalText = originalText,
-                CleanedText = message.Text ?? "",
+                CleanedText = cleanedText,
                 WavFileName = wavFileName,
                 // Read-side (VoiceClipManagerService.GetEffectivePlayerId) keys generation rows on
                 // this flag, so it must be set in the live path too — otherwise generations are

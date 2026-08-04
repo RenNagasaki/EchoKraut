@@ -106,6 +106,17 @@ public interface IDatabaseService : IDisposable
     /// the Id may still be 0 until the caller flushes.
     /// </summary>
     VoiceClipEntity LogOrUpdateVoiceClip(VoiceClipEntity voiceClip);
+
+    /// <summary>
+    /// One-shot cleanup for rows written before the live path tokenised player names: rewrites
+    /// the literal player name back into <c>-PlayerName-</c> / <c>-PlayerFirstName-</c> /
+    /// <c>-PlayerLastName-</c> and merges each row into its harvested twin when tokenising makes
+    /// the two identical (generation rows follow, the duplicate goes). No file on disk is
+    /// touched — both spellings always hashed to the same WAV name. Pass
+    /// <paramref name="dryRun"/> to preview.
+    /// </summary>
+    PlayerNameRetokenizeResult RetokenizePlayerNames(string playerName, bool dryRun,
+        System.Threading.CancellationToken ct = default);
     List<VoiceClipEntity> GetVoiceClips(int limit = 1000, int offset = 0,
         string? npcNameFilter = null, string? textFilter = null,
         int? textSourceFilter = null, bool? savedFilter = null);

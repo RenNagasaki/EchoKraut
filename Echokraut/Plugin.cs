@@ -40,6 +40,7 @@ public partial class Plugin : IDalamudPlugin
     private readonly IAlltalkInstanceService _alltalkInstance;
     private readonly IEchokrauTtsInstanceService _echokrauTtsInstance;
     private readonly ICommandService _commands;
+    private readonly IGameObjectService _gameObjects;
 
     // Camera pointer (unsafe, stays in Plugin)
     private static unsafe Camera* _camera = null;
@@ -113,6 +114,7 @@ public partial class Plugin : IDalamudPlugin
         _alltalkInstance = _services.GetService<IAlltalkInstanceService>();
         _echokrauTtsInstance = _services.GetService<IEchokrauTtsInstanceService>();
         _commands       = _services.GetService<ICommandService>();
+        _gameObjects    = _services.GetService<IGameObjectService>();
 
         var npcData = _services.GetService<INpcDataService>();
         npcData.RefreshSelectables(_configuration.EchokrautVoices);
@@ -217,6 +219,11 @@ public partial class Plugin : IDalamudPlugin
         var eventId = new EKEventId(0, TextSource.None);
         try
         {
+            // The audio backfill's placeholder detection reads LocalPlayerName; make sure the
+            // cache is warm before it runs instead of relying on the framework tick having
+            // happened to fire since login.
+            _gameObjects.RefreshLocalPlayer();
+
             var db = _services.GetService<IDatabaseService>();
             if (db.NeedsMigration(_configuration))
             {
@@ -229,9 +236,8 @@ public partial class Plugin : IDalamudPlugin
             {
                 _log.Info(nameof(RunDataMigrationsIfLoggedIn),
                     "Running legacy audio-file backfill", eventId);
-                var gameObjects = _services.GetService<IGameObjectService>();
                 var audioFiles = _services.GetService<IAudioFileService>();
-                db.BackfillAudioFiles(_configuration, gameObjects, audioFiles);
+                db.BackfillAudioFiles(_configuration, _gameObjects, audioFiles);
             }
         }
         catch (Exception ex)
@@ -328,10 +334,23 @@ public partial class Plugin : IDalamudPlugin
         }
     }
  
+    /// <summary>Normal poll interval for the cached local-player identity (name / content id /
+    /// gender). The values only change on a character switch, so once a minute is plenty.</summary>
+    private const long PlayerRefreshIntervalMs = 60_000;
+
+    /// <summary>Retry interval while the cache is cold (logged in but no name yet, e.g. right
+    /// after login). Short, because everything that resolves a player placeholder silently
+    /// degrades in that window — see <see cref="IGameObjectService.RefreshLocalPlayer"/>.</summary>
+    private const long PlayerRefreshRetryMs = 2_000;
+
+    private long _lastPlayerRefreshTick;
+
     private unsafe void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework fw)
     {
-        if (_camera == null) 
-        { 
+        RefreshLocalPlayerThrottled();
+
+        if (_camera == null)
+        {
             var mgr = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
             if (mgr != null) _camera = mgr->GetActiveCamera();
         }
@@ -352,6 +371,19 @@ public partial class Plugin : IDalamudPlugin
                 matrix[2], matrix[6], matrix[10],
                 matrix[1], matrix[5], matrix[9]);
         }
+    }
+
+    private void RefreshLocalPlayerThrottled()
+    {
+        var interval = string.IsNullOrEmpty(_gameObjects.LocalPlayerName)
+            ? PlayerRefreshRetryMs
+            : PlayerRefreshIntervalMs;
+
+        var now = Environment.TickCount64;
+        if (now - _lastPlayerRefreshTick < interval) return;
+
+        _lastPlayerRefreshTick = now;
+        _gameObjects.RefreshLocalPlayer();
     }
 
     public void Dispose()

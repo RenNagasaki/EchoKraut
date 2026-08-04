@@ -83,7 +83,6 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IDatabaseService>(),
             services.GetService<IVoiceClipManagerService>(),
             services.GetService<IAudioPlaybackService>(),
-            services.GetService<IGameObjectService>(),
             config)
         {
             InternalName = "EchokrautEncounterDetail",
@@ -148,6 +147,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IDialogHarvestService>(),
             services.GetService<IVoicePackService>(),
             services.GetService<INpcAttributionRepairService>(),
+            services.GetService<IDatabaseService>(),
+            services.GetService<IGameObjectService>(),
             clientState,
             services.GetService<ILogService>(),
             config,

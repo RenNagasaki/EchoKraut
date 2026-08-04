@@ -37,6 +37,7 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 | `NativeVoiceConfigWindow` | `NativeVoiceConfigWindow.cs` | Per-Voice config popup (Allowed races/genders). |
 | `NativeNpcEditWindow` | `NativeNpcEditWindow.cs` | Per-NPC override popup (Race, Gender, Voice, Volume, Mute). Opened from VC Manager's `Edit Character` button. |
 | `NativeAlltalkBuilder` | `NativeAlltalkBuilder.cs` | AllTalk settings section builder. |
+| `NativeGameDataToolsWindow` | `NativeGameDataToolsWindow.cs` | Data-pipeline window: Quest Dialog Harvest, Voice Pack download, NPC Attribution Repair, **Player Name Cleanup** (`IDatabaseService.RetokenizePlayerNames`), Quest Lua Debug. The two DB-cleanup sections share one shape — Dry Run first, Apply enabled only after a dry run reported work, both run in `Task.Run` with their own `CancellationTokenSource`, output text written under `_statusLock` and drained into the `TextNode` in `OnUpdate`. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
 
 ## ⚠ Greyed out = unusable — always go through `NodeState`
@@ -154,6 +155,11 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
 - **Header color:** the internal KTK header defaults to journal-brown (`GetColor(1)`); `RecolorTreeHeaders` recolors to `LabelColor` via reflection on the private `TreeListNode.HeaderNodes`, after each Options set. Fail-soft. Caveat: a bare window resize (no rebuild) leaves headers brown until the next filter/page change.
 - Uses `IVoiceClipManagerService` for business logic. **Quest-type dropdown** at top is a tree pre-filter only. Language tracks `IClientState.ClientLanguage`.
 - Harvest is **not** triggered here — run it from `NativeGameDataToolsWindow`. VCM is a viewer/editor over persisted data; GDT is the data-pipeline window.
+- **The detail window shows the STORED text, placeholders included** — it must not substitute the
+  local player's name into `-PlayerFirstName-` & co. The row is player-independent, and the
+  substitution silently no-ops while the player-name cache is cold, so the same row used to read
+  differently before and after the session's first dialog (which looked like the DB row had been
+  overwritten). See `Services/CLAUDE.md` → "Player-name placeholders".
 - Detail window uses `ContentPadding = new Vector2(8.0f, -20.0f)` to remove empty tab bar space; reloads on `VoiceClipUpdated` (not just `VoiceClipLogged`); auto-refreshes on `VoiceClipLogged` for the open group.
 
 ## Pagination

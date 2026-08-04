@@ -104,6 +104,16 @@
           ]
         },
         {
+          "title": "Player name placeholders",
+          "items": [
+            { "id": "pn-spoken", "text": "A line that addresses you by name is spoken with your character name, never with \"-PlayerFirstName-\"", "hint": "Restart the game and, WITHOUT talking to any NPC first, generate audio in the Voice Clip Manager for a harvested line containing -PlayerFirstName- or -PlayerName-, then play it. Previously the placeholder itself was read out loud.", "new": true, "critical": true },
+            { "id": "pn-display", "text": "The Voice Clip Manager shows the stored line with its placeholder, before and after your first conversation", "hint": "Open a harvested line containing -PlayerFirstName-. It must read identically right after login and after talking to an NPC. It used to switch to your character name once the first dialogue had played.", "new": true },
+            { "id": "pn-no-dupe", "text": "Talking to an NPC does not add a second entry for a line that was already harvested", "hint": "Harvest a quest whose dialogue addresses you by name, note the entry, then play that dialogue in game. The Voice Clip Manager must still show ONE entry for that line, still with the placeholder.", "new": true },
+            { "id": "pn-cleanup", "text": "Game Data Tools -> Player Name Cleanup restores old entries and merges duplicates", "hint": "Dry Run reports what it would restore/merge with before/after samples and changes nothing. Apply then removes the duplicates while the surviving entry keeps its generated audio. A second run must report nothing left to do.", "new": true },
+            { "id": "pn-cleanup-nologin", "text": "Player Name Cleanup refuses to run while your character name is unknown", "hint": "Trigger it before login: it must say the character name isn't known yet instead of doing anything.", "new": true }
+          ]
+        },
+        {
           "title": "Endurance & stability",
           "items": [
             { "id": "perf-fps", "text": "No noticeable FPS drops while playback is running" },

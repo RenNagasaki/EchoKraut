@@ -66,6 +66,26 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         => BuildVoiceMessageInternal(voiceClip, null, null);
 
     /// <summary>
+    /// Refuses to send a line to the backend while it still carries an unresolved player-name
+    /// placeholder. <see cref="TalkTextHelper.SubstitutePlaceholders"/> silently returns the text
+    /// unchanged when the player name is unknown (cold
+    /// <see cref="IGameObjectService.LocalPlayerName"/> cache), and the resulting WAV — with the
+    /// TTS reading "-PlayerFirstName-" out loud — lands on exactly the on-disk path the live
+    /// path adopts later, so a single bad generation keeps being replayed forever. Failing the
+    /// generation is cheap; poisoning the audio cache is not.
+    /// </summary>
+    private bool HasUsableText(string? text, int voiceClipId, string caller, EKEventId eventId)
+    {
+        if (!TalkTextHelper.ContainsPlayerPlaceholder(text ?? "")) return true;
+
+        _log.Warning(caller,
+            $"Refusing to generate voice clip {voiceClipId}: text still contains an unresolved " +
+            $"player-name placeholder (local player name is '{_gameObjects.LocalPlayerName}'). " +
+            "Log in and try again.", eventId);
+        return false;
+    }
+
+    /// <summary>
     /// Build a VoiceMessage that substitutes a generic localized alias (Adventurer / Abenteurer(in) /
     /// Aventurier(ière) / 冒険者) for the player-name placeholders, instead of the local player's
     /// real name. Uses the clip's language for alias localization. Used to produce shareable
@@ -253,6 +273,9 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                 return false;
             }
 
+            if (!HasUsableText(message.Text, voiceClip.Id, nameof(GenerateForVoiceClip), eventId))
+                return false;
+
             _log.Info(nameof(GenerateForVoiceClip), $"Generating audio for voice clip {voiceClip.Id}: {message.Text}", eventId);
 
             var success = await _backend.GenerateVoice(message);
@@ -313,6 +336,12 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                     $"No voice on clip {voiceClip.Id}; skipping alias gender={aliasGender}", eventId);
                 return;
             }
+
+            // Alias variants substitute a localized noun instead of the player name, so they are
+            // not affected by a cold name cache — but the same guard still applies if a clip
+            // carries a placeholder shape the substitution doesn't know.
+            if (!HasUsableText(message.Text, voiceClip.Id, nameof(GenerateAliasVariant), eventId))
+                return;
 
             var success = await _backend.GenerateVoice(message);
             if (!success || message.Stream == null)

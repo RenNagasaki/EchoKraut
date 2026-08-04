@@ -32,20 +32,42 @@ public class GameObjectService : IGameObjectService
         {
             var player = _objectTable.LocalPlayer;
             if (player != null)
-            {
-                _localPlayerName = player.Name.TextValue;
-                unsafe
-                {
-                    var chara = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)player.Address;
-                    _localPlayerIsMale = chara->DrawData.CustomizeData.Sex == 0;
-                    _localPlayerContentId = chara->ContentId;
-                }
-            }
+                CachePlayerIdentity(player);
             return player;
         }
     }
 
-    // Safe to read from any thread — updated whenever LocalPlayer is accessed on the main thread.
+    public void RefreshLocalPlayer()
+    {
+        var player = _objectTable.LocalPlayer;
+        if (player != null)
+        {
+            CachePlayerIdentity(player);
+            return;
+        }
+
+        // No player (title screen, logout, mid character switch). Clear rather than keep the
+        // previous character's identity: a stale name would be substituted into another
+        // character's dialog and baked into that character's audio files. An empty name is
+        // handled defensively everywhere (placeholders stay unresolved, generation is refused),
+        // a wrong one is not.
+        _localPlayerName = "";
+        _localPlayerContentId = 0;
+    }
+
+    private void CachePlayerIdentity(IGameObject player)
+    {
+        _localPlayerName = player.Name.TextValue;
+        unsafe
+        {
+            var chara = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)player.Address;
+            _localPlayerIsMale = chara->DrawData.CustomizeData.Sex == 0;
+            _localPlayerContentId = chara->ContentId;
+        }
+    }
+
+    // Safe to read from any thread — refreshed on the framework tick via RefreshLocalPlayer()
+    // and whenever LocalPlayer is accessed on the main thread.
     public string LocalPlayerName => _localPlayerName;
     public ulong LocalPlayerContentId => _localPlayerContentId;
     public bool LocalPlayerIsMale => _localPlayerIsMale;

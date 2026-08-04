@@ -56,6 +56,27 @@ FEHLERBEHEBUNGEN
   die Tonhoehe veraenderte, sobald sich der Sprecher oder du bewegten. Er bleibt
   jetzt aus, so wie vorgesehen.
 
+[Dialoge] Der Name deines Charakters wird wieder durchgaengig verwendet
+  Zeilen, die dich mit Namen ansprechen, werden mit einem Platzhalter gespeichert,
+  der beim Sprechen durch deinen Charakternamen ersetzt wird. Dieser Name wurde
+  aber erst bekannt, nachdem der erste Dialog einer Sitzung gelaufen war - bis
+  dahin scheiterte alles, was ihn braucht, stillschweigend: der Voice Clip Manager
+  konnte Audio erzeugen, in dem die Stimme woertlich "-PlayerFirstName-" vorliest,
+  und dieselbe gespeicherte Zeile las sich vor und nach dem ersten Gespraech
+  unterschiedlich. Der Name wird jetzt von selbst aktuell gehalten, eine Zeile mit
+  nicht ersetzbarem Platzhalter wird gar nicht erst erzeugt, und der Voice Clip
+  Manager zeigt die gespeicherte Zeile so wie sie ist - mit Platzhalter.
+
+[Dialoge] Ein Gespraech mit einem NPC dupliziert seine geharvesteten Zeilen nicht mehr
+  Eine im Spiel gesprochene Zeile wurde mit deinem Charakternamen darin gespeichert
+  und passte damit nicht mehr zu dem geharvesteten Eintrag, zu dem sie gehoert - es
+  entstand ein zweiter Eintrag fuer dieselbe Zeile. Beide zeigten auf dieselbe
+  Audiodatei, wurden aber getrennt gefuehrt. Live-Dialoge werden jetzt mit dem
+  Platzhalter gespeichert, genau wie beim Harvest. In den Game Data Tools gibt es
+  dafuer neu "Player Name Cleanup": es stellt bestehende Eintraege wieder her und
+  fuehrt die Duplikate zusammen, zeigt vorher an was es aendern wuerde und loescht
+  nie eine Audiodatei.
+
 [Wiedergabe] Absturz behoben, wenn eine Stimme waehrend des Starts positioniert wurde
   Wurde eine Stimme positioniert, waehrend sie noch puffert, konnte uninitialisierter
   Zustand ausgelesen werden und das ganze Spiel mitreissen.

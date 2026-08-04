@@ -187,6 +187,44 @@ Hook into game addon lifecycle to capture dialog events:
 - Defensive: if `LastSeenChangelogVersion` is corrupt/unparseable, the service returns an empty list (don't show the entire history) and warns. Same for unparseable plugin version.
 - Source of truth: the embedded `Resources/Changelogs/v{TO}_{LANG}.txt` files. For external use (GitHub releases, Discord, etc.) reformat from the same content — there's no separate public-facing copy in the repo to keep in sync.
 
+## Player-name placeholders (`-PlayerName-` / `-PlayerFirstName-` / `-PlayerLastName-`)
+The harvest stores lines that address the player with these tokens
+(`DialogHarvestService.ExtractTextWithPlayerName`); the live runtime gets the same line from the
+game with the name already substituted. Four rules keep the two halves in sync — breaking any one
+of them reproduces a bug that was live in 0.19.3.0:
+
+- **`IGameObjectService.LocalPlayerName` must be ticked, not stumbled upon.** It (plus content id
+  and gender) used to be filled ONLY as a side effect of the `LocalPlayer` getter, which nothing
+  calls until the first dialog line is processed — so a freshly loaded plugin reported an empty
+  player name while the user was logged in. Everything downstream degrades *silently* in that
+  window: `TalkTextHelper.SubstitutePlaceholders` returns the text unchanged, `BackfillAudioFiles`
+  loses its placeholder detection, and `GetEffectivePlayerContentId` answers 0.
+  `RefreshLocalPlayer()` is now called from `Plugin.OnFrameworkUpdate` (every 60 s; every 2 s while
+  the name is still empty) and once from `RunDataMigrationsIfLoggedIn`. It **clears** the cache
+  when no player is present, because a stale name from the previous character is worse than none.
+- **`voice_clips` only ever stores tokens.** `VoiceMessageProcessor.LogVoiceClip` runs the text
+  through `Helper/Functional/PlayerNameTokenizer` before persisting (the spoken `message.Text` /
+  `OriginalText` stay untouched). Without it the live row's `OriginalText` differed from the
+  harvested row's, the `(CharacterId, NpcBaseId, OriginalText)` upsert missed, and the same dialog
+  line ended up as two rows — both pointing at the same WAV (the filename hash collapses
+  `-PlayerFirstName-` and `<PLAYERFIRSTNAME>` to the same token) but tracked under different
+  `player_content_id` buckets via `HasPlayerPlaceholder`.
+- **A placeholder must never reach the backend.** `VoiceClipManagerService.HasUsableText` refuses
+  the generation when `ContainsPlayerPlaceholder` is still true after substitution. The failure is
+  sticky otherwise: the WAV in which the TTS reads "-PlayerFirstName-" out loud lands on exactly
+  the path `TryLoadCachedAudio`'s disk fallback adopts, so one bad generation is replayed forever.
+- **Two placeholder vocabularies exist and are NOT interchangeable.** Text/DB side uses
+  `-PlayerName-` (`TalkTextHelper.Placeholder*`); the file-name hash uses `<PLAYERNAME>`
+  (`AudioFileService.RemovePlayerNameInText`). They deliberately normalise to the same on-disk
+  name — that is what lets the harvested row, the live row and a restored backup share one file.
+
+`IDatabaseService.RetokenizePlayerNames(playerName, dryRun, ct)` is the one-shot cleanup for
+databases written before this (UI: Game Data Tools → "Player Name Cleanup", dry run + apply). It
+rewrites literal-name rows back to tokens and, when that makes a row identical to its harvested
+twin, moves the generation rows over and deletes the duplicate. Generation rows that would collide
+on `(voice_clip_id, player_content_id, alias_gender)` are dropped — they described the same file.
+Nothing on disk is touched. Covered by `RetokenizePlayerNamesTests` + `PlayerNameTokenizerTests`.
+
 ## Live-path orphan WAV adoption
 - `VoiceMessageProcessor.TryLoadCachedAudio` (Step 8.5 in `ProcessSpeechAsync`) does a **two-stage cache lookup** before handing the message to the backend:
   1. DB `voice_clip_generations` row — fast path for clips this install previously generated/adopted.

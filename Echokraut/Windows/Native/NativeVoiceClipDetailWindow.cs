@@ -24,7 +24,6 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
     private readonly IDatabaseService _db;
     private readonly IVoiceClipManagerService _voiceClipManager;
     private readonly IAudioPlaybackService _audioPlayback;
-    private readonly IGameObjectService _gameObjects;
     private readonly Configuration _config;
 
     private float _contentWidth;
@@ -82,13 +81,11 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
         IDatabaseService db,
         IVoiceClipManagerService voiceClipManager,
         IAudioPlaybackService audioPlayback,
-        IGameObjectService gameObjects,
         Configuration config)
     {
         _db = db;
         _voiceClipManager = voiceClipManager;
         _audioPlayback = audioPlayback;
-        _gameObjects = gameObjects;
         _config = config;
 
         _onVoiceClipUpdated = () =>
@@ -496,7 +493,12 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
         {
             Size = new Vector2(_colText, 18),
             Position = new Vector2(0, 5),
-            String = TalkTextHelper.SubstitutePlaceholders(vc.OriginalText, _gameObjects.LocalPlayerName, _gameObjects.LocalPlayerIsMale),
+            // Raw stored text, placeholders included. Substituting the local player's name here
+            // would suggest the clip belongs to this character — it does not, the row is
+            // player-independent. It also made the same row read differently before and after
+            // the first dialog of a session, because the substitution silently no-ops while the
+            // player-name cache is cold.
+            String = vc.OriginalText,
             FontType = FontType.Axis,
             FontSize = 12,
             TextColor = LabelColor,

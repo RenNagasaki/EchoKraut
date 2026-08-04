@@ -32,6 +32,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private readonly IDialogHarvestService _dialogHarvest;
     private readonly IVoicePackService _voicePack;
     private readonly INpcAttributionRepairService _repair;
+    private readonly IDatabaseService _db;
+    private readonly IGameObjectService _gameObjects;
     private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly Configuration _config;
@@ -74,6 +76,20 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private string _repairOutputText = string.Empty;
     private volatile bool _repairOutputDirty;
 
+    // ── Player Name Cleanup section ──────────────────────────────────────────
+    // Re-tokenises voice_clips rows that were written with the literal player name (live path
+    // before the tokenisation fix) and merges them into their harvested twin. Shares the repair
+    // section's busy flag / output plumbing shape but keeps its own state so both can be read
+    // side by side.
+    private TextButtonNode? _retokenizeDryRunButton;
+    private TextButtonNode? _retokenizeApplyButton;
+    private TextNode? _retokenizeOutput;
+    private CancellationTokenSource? _retokenizeCts;
+    private volatile bool _retokenizeBusy;
+    private volatile bool _retokenizePreviewHasWork;
+    private string _retokenizeOutputText = string.Empty;
+    private volatile bool _retokenizeOutputDirty;
+
     // ── Bottom row: shortcuts to other plugin windows ────────────────────────
     private DynamicIconButtonNode? _configButton;
     private DynamicIconButtonNode? _voiceClipManagerButton;
@@ -96,6 +112,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         IDialogHarvestService dialogHarvest,
         IVoicePackService voicePack,
         INpcAttributionRepairService repair,
+        IDatabaseService db,
+        IGameObjectService gameObjects,
         IClientState clientState,
         ILogService log,
         Configuration config,
@@ -105,6 +123,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         _dialogHarvest = dialogHarvest;
         _voicePack = voicePack;
         _repair = repair;
+        _db = db;
+        _gameObjects = gameObjects;
         _clientState = clientState;
         _log = log;
         _config = config;
@@ -127,6 +147,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         _voicePackCts?.Dispose();
         _repairCts?.Cancel();
         _repairCts?.Dispose();
+        _retokenizeCts?.Cancel();
+        _retokenizeCts?.Dispose();
         base.Dispose();
     }
 
@@ -237,6 +259,37 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         list.AddNode(Separator(w));
 
+        // ── Player Name Cleanup ──────────────────────────────────────────────
+        var retokenizeDesc = WrappedLabel(
+            Loc.S("Dialogues stored before this version could contain your character's real name " +
+                  "instead of the -PlayerName- placeholder, which created a duplicate entry next to " +
+                  "the harvested one. This puts the placeholders back and merges the duplicates. " +
+                  "No audio file is deleted."),
+            w);
+
+        _retokenizeDryRunButton = Button(Loc.S("Dry Run"), 140, OnRetokenizeDryRunClick);
+        _retokenizeApplyButton = Button(Loc.S("Apply Cleanup"), 160, OnRetokenizeApplyClick);
+        _retokenizeApplyButton.IsEnabled = false;
+
+        var retokenizeRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
+        retokenizeRow.AddNode(_retokenizeDryRunButton);
+        retokenizeRow.AddNode(_retokenizeApplyButton);
+
+        _retokenizeOutput = new TextNode
+        {
+            Size = new Vector2(w, 100),
+            String = Loc.S("Press Dry Run to scan the database."),
+            FontType = FontType.Axis,
+            FontSize = 12,
+            TextColor = LabelColor,
+        };
+        _retokenizeOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+
+        CreateCollapsibleSection(list, Loc.S("Player Name Cleanup"), w, true,
+            [retokenizeDesc, retokenizeRow, _retokenizeOutput]);
+
+        list.AddNode(Separator(w));
+
         // ── Import / Export (placeholder) ────────────────────────────────────
         var importDesc = WrappedLabel(
             Loc.S("Coming soon: backup / restore of database + configuration, and import/export " +
@@ -319,6 +372,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         UpdateProgressBar();
         UpdateRepairOutput();
+        UpdateRetokenizeOutput();
         ClampToScreen(addon);
     }
 
@@ -342,6 +396,28 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             _repairApplyButton.IsEnabled = !_repairBusy && _lastRepairReport != null && _lastRepairReport.Actions.Count > 0;
         if (_repairDryRunButton != null)
             _repairDryRunButton.IsEnabled = !_repairBusy;
+    }
+
+    private void UpdateRetokenizeOutput()
+    {
+        if (_retokenizeOutputDirty && _retokenizeOutput != null)
+        {
+            string text;
+            lock (_statusLock)
+            {
+                text = _retokenizeOutputText;
+                _retokenizeOutputDirty = false;
+            }
+            _retokenizeOutput.String = text ?? string.Empty;
+            var measured = _retokenizeOutput.GetTextDrawSize(false).Y;
+            if (measured > 0)
+                _retokenizeOutput.Size = new Vector2(_retokenizeOutput.Size.X, measured + 6);
+        }
+
+        if (_retokenizeApplyButton != null)
+            _retokenizeApplyButton.IsEnabled = !_retokenizeBusy && _retokenizePreviewHasWork;
+        if (_retokenizeDryRunButton != null)
+            _retokenizeDryRunButton.IsEnabled = !_retokenizeBusy;
     }
 
     /// <summary>Translates the dropdown selection into the <c>questTypeFilter</c> argument
@@ -655,6 +731,89 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         return string.Format(
             Loc.S("Repair applied. Reassigned {0} instances, moved {1} voice clips, merged-and-deleted {2} duplicate clips, deleted {3} emptied character rows. Re-open the Voice Clip Manager to see the cleaned view."),
             result.InstancesReassigned, result.VoiceClipsMoved, result.VoiceClipsMergedAndDeleted, result.CharactersDeleted);
+    }
+
+    // ── Player Name Cleanup handlers ─────────────────────────────────────────
+
+    private void OnRetokenizeDryRunClick() => RunRetokenize(dryRun: true);
+
+    private void OnRetokenizeApplyClick()
+    {
+        if (!_retokenizePreviewHasWork) return;
+        RunRetokenize(dryRun: false);
+    }
+
+    private void RunRetokenize(bool dryRun)
+    {
+        if (_retokenizeBusy) return;
+
+        var playerName = _gameObjects.LocalPlayerName;
+        if (string.IsNullOrWhiteSpace(playerName))
+        {
+            SetRetokenizeOutput(Loc.S("Your character name isn't known yet — log in and try again."));
+            return;
+        }
+
+        _retokenizeBusy = true;
+        SetRetokenizeOutput(dryRun
+            ? Loc.S("Scanning database — please wait...")
+            : Loc.S("Applying cleanup — please wait..."));
+        _retokenizeCts?.Dispose();
+        _retokenizeCts = new CancellationTokenSource();
+        var ct = _retokenizeCts.Token;
+
+        Task.Run(() =>
+        {
+            try
+            {
+                var result = _db.RetokenizePlayerNames(playerName, dryRun, ct);
+                _retokenizePreviewHasWork = dryRun && result.HasWork;
+                SetRetokenizeOutput(FormatRetokenizeResult(result, dryRun));
+            }
+            catch (OperationCanceledException)
+            {
+                SetRetokenizeOutput(Loc.S("Cleanup cancelled."));
+            }
+            catch (Exception ex)
+            {
+                SetRetokenizeOutput(string.Format(Loc.S("Cleanup failed: {0}"), ex.Message));
+            }
+            finally
+            {
+                _retokenizeBusy = false;
+            }
+        }, ct);
+    }
+
+    private void SetRetokenizeOutput(string text)
+    {
+        lock (_statusLock)
+        {
+            _retokenizeOutputText = text;
+            _retokenizeOutputDirty = true;
+        }
+    }
+
+    private static string FormatRetokenizeResult(PlayerNameRetokenizeResult result, bool dryRun)
+    {
+        if (!result.HasWork)
+        {
+            return string.Format(
+                Loc.S("Scanned {0} dialogues. Nothing to clean up — no stored dialogue contains your character's name."),
+                result.Scanned);
+        }
+
+        var samples = result.Samples.Count > 0
+            ? "\n\n" + string.Join("\n", result.Samples.Select(s => "  " + s))
+            : string.Empty;
+
+        return dryRun
+            ? string.Format(
+                Loc.S("Found {0} dialogues to restore and {1} duplicates to merge (out of {2} scanned). Press Apply Cleanup to write the changes.{3}"),
+                result.Rewritten, result.MergedAndDeleted, result.Scanned, samples)
+            : string.Format(
+                Loc.S("Cleanup applied. Restored {0} dialogues, merged {1} duplicates, moved {2} generated audio records, dropped {3} redundant ones. Re-open the Voice Clip Manager to see the cleaned view."),
+                result.Rewritten, result.MergedAndDeleted, result.GenerationsMoved, result.GenerationsDropped);
     }
 
     // ── Local node factories ─────────────────────────────────────────────────
