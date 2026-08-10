@@ -155,3 +155,65 @@ existiert), plus **1–2 Tage** für die Sprachdimension im Plugin.
 - HUI-Audio-Corpus-German: <https://arxiv.org/abs/2106.06309> · <https://github.com/iisys-hof/HUI-Audio-Corpus-German>
 - JVS: <https://arxiv.org/abs/1908.06248> · <https://sites.google.com/site/shinnosuketakamichi/research-topics/jvs_corpus>
 - Common Voice: <https://commonvoice.mozilla.org/en/datasets>
+
+## ⚠ KORREKTUR meiner eigenen Lizenzangabe (2026-08-11, nach der Entscheidung „nur Deutsch")
+
+**Ich hatte HUI oben mit „CC0" in die Tabelle geschrieben. Das war nicht belegt.** Die Angabe stammte
+aus einer Suchmaschinen-Zusammenfassung, nicht aus der Quelle. Nachgeprüft:
+
+| geprüft | Aussage zur Datenlizenz |
+|---|---|
+| Downloadseite `opendata.iisys.de` | **keine** |
+| Paper-Abstract (arXiv 2106.06309) | **keine** (das CC-BY-SA-Symbol dort gilt dem *Paper*) |
+| GitHub-README | **keine** |
+| GitHub-Repo-Lizenz | Apache-2.0 — das ist der **Code** der Pipeline, nicht die Audios |
+
+⇒ **HUI selbst nennt nirgends eine Datenlizenz.** Für ein öffentlich verteiltes Paket, dessen ganzer
+Zweck nachprüfbare Lizenzlage ist, wäre das ein Blocker.
+
+**Die Grundlage kommt stattdessen von der Quelle: LibriVox.** LibriVox veröffentlicht alle Aufnahmen
+als Public-Domain-Widmung, ausdrücklich auch für kommerzielle Nutzung und **ohne**
+Namensnennungspflicht. Das ist tragfähiger als CC0 es wäre — und es ist derselbe Boden, auf dem das
+englische Paket schon steht (`attribution_adults.json` nennt „Google LLC (LibriTTS-R); LibriVox
+volunteer readers").
+
+⚠ **Zwei Einschränkungen, die ich nicht kleinreden will** (und ich bin kein Jurist):
+1. LibriVox sagt „public domain **in den USA**, nicht zwangsläufig in anderen Ländern". Für eine
+   Verteilung aus Deutschland heraus ist zusätzlich relevant, ob die **Vorlagen** (die vorgelesenen
+   Bücher) auch hier gemeinfrei sind — deutsche Schutzfrist ist 70 Jahre nach Tod des Urhebers.
+2. Eine echte „Public-Domain-Widmung" kennt das deutsche Recht nicht; CC0 ist dort der übliche Ersatz.
+
+**Praktische Folge für den Aufbau:** HUI als *bequeme Vorverarbeitung* von LibriVox behandeln, aber
+die Herkunft je Sprecher bis zur LibriVox-Aufnahme zurückverfolgen und **so** attributieren — nicht
+„HUI, CC0" schreiben, sondern Vorleser + LibriVox-Quelle, wie es das englische Paket bereits tut.
+
+## Deutsch: konkreter Stand (2026-08-11)
+
+**Entscheidung des Users: erstmal nur Deutsch.**
+
+Gemessene Fakten zum Bezug:
+
+- Quelle: `opendata.iisys.de/opendata/Datasets/HUI-Audio-Corpus-German/dataset_clean/others_Clean.zip`
+- **14,8 GB**, `Accept-Ranges: bytes` ⇒ **fortsetzbar und jederzeit abbrechbar**
+- Die fünf großen Einzelsprecher (Bernd Ungerer, Hokuspokus, Friedrich, Karlsson, Eva K) liegen
+  separat; die **~117 übrigen Sprecher stecken alle in `others_Clean.zip`** — das ist das Archiv,
+  auf das es für Stimmenvielfalt ankommt. Die fünf großen sind für ein Paket mit 200 verschiedenen
+  Stimmen fast wertlos (viel Material, aber nur fünf Stimmen).
+- „Clean" = engere Qualitätsauswahl derselben Sprecher (15 GB statt 23 GB).
+- Alles 44,1 kHz ⇒ **herunterrechnen** auf die geforderten 24 kHz.
+
+⚠ **Plattenplatz ist knapp: 57 GB frei auf `F:` (89 % belegt).** Zip 15 GB + entpackt geschätzt
+20–25 GB = 35–40 GB. Es geht, aber ohne Reserve. **Deshalb: Download läuft, Entpacken NICHT** — das
+entscheidest du, wenn du wieder da bist. Der Download liegt in
+`<path>/Dalamud/VoicePack/stage_de/` (kein git-Repo, also keine Gefahr, 15 GB zu
+committen).
+
+⚠ **Offene technische Frage: HUI liefert offenbar keine Geschlechtsangabe je Sprecher.** Das Paket
+braucht aber 100 männliche und 100 weibliche Stimmen. Lösbar ohne neue Quelle: **das Geschlecht über
+die gemessene Grundfrequenz ableiten** — genau das Verfahren, das beim englischen Paket schon für die
+Kinderauswahl benutzt wurde (F0-Schwelle statt Korpus-Metadaten, weil die Metadaten unzuverlässig
+waren). `score_children.py` und `audiokit.py` sind dafür wiederverwendbar.
+
+**Die entscheidende Zahl bleibt ungemessen:** wie viele der ~117 Sprecher nach `SNR ≥ 30 dB`,
+`≥ 2 s`, `Clipping ≤ 0,1 %` und **je Geschlecht** übrig bleiben. Erst der Probelauf auf dem
+entpackten Archiv sagt, ob 100/100 erreichbar sind oder ob aus Common Voice aufgefüllt werden muss.
