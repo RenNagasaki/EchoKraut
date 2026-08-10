@@ -439,6 +439,48 @@ wichtigste Gruppe, sind nicht betroffen. Nur fehlkonfigurierte Installationen me
 sogar die wertvollsten — genau sie zeigen die Zuordnungslücken. Gesendet wird dann der angezeigte
 Sprechername.
 
+### Versandtakt Live-Pfad — entschieden (User, 2026-08-11)
+
+**Alle 60 Sekunden gehen alle noch nicht gesendeten Zeilen raus**, gesammelt in einer Anfrage.
+
+- ⚠ **„Unbekannt" heißt hier ausschließlich „von dieser Installation noch nicht gesendet".** Nicht
+  „nicht in der lokalen DB", nicht „kein Audio vorhanden" — das war die Präzisierung von gestern und
+  ist hier die entscheidende Lesart.
+- **Streuung ±10 s** auf das Intervall. Ohne das schlagen nach einer Server- oder Netzstörung alle
+  Clients gleichzeitig wieder auf.
+- **Vorzeitiges Senden ab ~200 gepufferten Zeilen** — nicht wegen der Geschwindigkeit, sondern um die
+  Anfragegröße zu begrenzen.
+- **429 und 5xx**: still schlucken, Backoff verdoppeln, Zeilen im Puffer lassen. Nie eine Meldung im
+  Spiel.
+
+### ⚠ Nicht Geschwindigkeit ist das Risiko, sondern Verlust
+
+Ob eine Zeile jetzt oder in 60 Sekunden ankommt, ist für die Datenbank ohne Bedeutung — niemand
+wartet darauf. Was wirklich weh tut: **ein reiner Speicherpuffer verliert bei jedem Sitzungsende die
+letzte Minute.** Absturz, Plugin-Neuladen, Ausloggen, Spiel beenden — jedes Mal weg. In einem
+modifizierten Spiel endet eine Sitzung öfter unsanft, als einem lieb ist, und die letzte Minute vor
+einem Absturz ist ausgerechnet die mit dem frischen Inhalt.
+
+Deshalb, unabhängig vom Intervall:
+
+- **Puffer liegt auf der Platte**, nicht nur im Speicher (kleine Datei unter `<localSaveLocation>`).
+  Beim Start wird gelesen, was liegen geblieben ist, und mitgeschickt.
+- **Beim Entladen ein letzter Versuch**, aber ⚠ **ohne zu blockieren**: `Plugin.Dispose` läuft auf
+  dem Framework-Thread, und dort auf einen HTTP-Aufruf zu warten hängt das Spiel beim Ausloggen auf
+  (im Repo als Regel notiert: kein `Thread.Sleep` in `Plugin.Dispose`). Was nicht mehr rausgeht,
+  bleibt in der Datei und geht beim nächsten Start mit.
+- **Erst nach bestätigtem 200 als gesendet markieren** — sonst frisst ein Timeout die Zeilen
+  genauso zuverlässig wie ein Absturz.
+
+Mit persistentem Puffer ist das Intervall dann fast beliebig: 60 s ist ein guter Kompromiss aus
+wenigen Anfragen und kurzem Nachlauf.
+
+### Harvest-Pfad — bestätigt (User, 2026-08-11)
+
+`/v1/lines/import` wird **ausschließlich nach einem abgeschlossenen Harvest** ausgelöst, nie beim
+Start und nie im Hintergrund während des Spielens. Regeln wie oben: blockweise, fortsetzbar,
+gemerkt an (Spiel-Patch, Harvest-Version, Sprache).
+
 ### Übrige Regeln
 
 - Neuer `ILineSubmissionService`: puffert, dedupliziert lokal, sendet im Hintergrund.
@@ -560,3 +602,8 @@ have reported them, so a single source cannot inject anything.
   antwortet, sonst färbt `RemoteUrlsReachabilityTests` rot.
 - **Umfang: JEDE unvertonte Zeile wird gemeldet**, nicht nur die lokal fehlenden. Aufrufpunkt
   deshalb `VoiceMessageProcessor.cs:187` (Schritt 3.5) statt `LogVoiceClip`.
+- **Live-Pfad: alle 60 s (±10 s Streuung) alle noch nicht gesendeten Zeilen**, vorzeitig ab ~200
+  gepufferten. Puffer **auf der Platte**, damit ein Absturz nicht die letzte Minute frisst; als
+  gesendet gilt erst, was mit 200 bestätigt wurde.
+- **Harvest-Pfad nur nach einem abgeschlossenen Harvest**, blockweise und gemerkt an
+  (Spiel-Patch, Harvest-Version, Sprache).
