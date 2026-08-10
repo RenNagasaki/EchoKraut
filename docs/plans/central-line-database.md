@@ -299,12 +299,59 @@ Nutzerverwaltungs-System — es gibt genau einen Benutzer.
 
 ## Client-Seite (Plugin)
 
+### Umfang: JEDE unvertonte Zeile, ausnahmslos (User, 2026-08-10)
+
+Gemeldet wird **jede Dialogzeile, die das Spiel nicht selbst vertont** — **unabhängig davon**, ob
+lokal Audio existiert, ob die Zeile in der lokalen DB steht, ob sie im `*.ekpack` enthalten war oder
+ob der Nutzer den NPC stummgeschaltet hat. Nur „was mir fehlt" zu melden wäre wertlos: die zentrale
+DB soll den vollständigen Bestand abbilden, nicht die Lücken einer einzelnen Installation.
+
+**Vertonte Zeilen kommen dabei von selbst nicht vor**, ohne dass man dafür etwas prüfen müsste:
+`AddonTalkHelper.HandleChange` verlässt sich bei einer vertonten Zeile früh (`voiceNext` ⇒
+„Skipping voice-acted line") und ruft den Prozessor gar nicht erst auf. Was `ProcessSpeechAsync`
+erreicht, ist damit per Konstruktion unvertont.
+
+### ⚠ Der Aufrufpunkt ist NICHT `LogVoiceClip` — dort gehen Zeilen verloren
+
+Ursprünglich hatte ich `VoiceMessageProcessor.LogVoiceClip` vorgeschlagen. **Das ist falsch.** Am
+Code geprüft (`VoiceMessageProcessor.cs`): `LogVoiceClip` steht in Zeile 235, **hinter vier Early
+Returns**:
+
+| Zeile | Abbruch | greift im None-Modus? |
+|---|---|---|
+| 193 | NPC stummgeschaltet (`IsNpcMuted`) | **ja** — keine `HasLiveGeneration`-Bedingung |
+| 207 | keine Stimme gesetzt | nein (nur bei Live-Generierung) |
+| 214 | Stimmen-Lautstärke 0 | nein (nur bei Live-Generierung) |
+| 226 | Endlautstärke ≤ 0 | **ja** — keine Bedingung |
+
+⚠ **Der Kommentar direkt über `LogVoiceClip` behauptet „regardless of mute/volume state" — das
+stimmt nicht.** Ein stummgeschalteter NPC oder eine Endlautstärke von 0 lässt die Zeile fallen,
+bevor sie überhaupt geloggt wird. (Nebenbefund: damit fehlen diese Zeilen auch der **lokalen** DB —
+ein eigenständiger Altfehler, hier nur notiert, nicht Teil dieses Plans.)
+
+⇒ **Der Meldeaufruf gehört an Schritt 3.5, `VoiceMessageProcessor.cs:187`**, direkt nachdem der
+NPC aufgelöst und `voiceMessage` gebaut ist und `DialogState.CurrentVoiceMessage` gesetzt wird —
+**vor** allen Stumm-, Stimmen- und Lautstärkeprüfungen. Dort liegen NPC, Sprache, Geschlecht, Rasse
+und Text bereits vor, und die Zeile ist bereits als sprechbar erkannt (die Textprüfung sitzt
+davor, Zeile ~150).
+
+Kleiner Restfall, bewusst in Kauf genommen: **Schritt 1** (`IsBackendAvailable`, Zeile ~122) bricht
+ab, wenn ein Nutzer *Local* ohne Installation oder *Remote* ohne URL eingestellt hat. Im
+**None-Modus liefert `IsBackendAvailable()` true** (`BackendService.cs:227`) — Paket-Nutzer, also die
+wichtigste Gruppe, sind nicht betroffen. Nur fehlkonfigurierte Installationen melden nichts.
+
+**Auch nicht auflösbare Sprecher werden gemeldet.** Zeilen mit `???` oder einem Fakenamen sind
+sogar die wertvollsten — genau sie zeigen die Zuordnungslücken. Gesendet wird dann der angezeigte
+Sprechername.
+
+### Übrige Regeln
+
 - Neuer `ILineSubmissionService`: puffert, dedupliziert lokal, sendet im Hintergrund.
-  **Nie auf dem Frame-Thread** — das ist im Repo mehrfach schmerzhaft gelernt worden (`Windows/CLAUDE.md`
+  **Nie auf dem Frame-Thread** — im Repo mehrfach schmerzhaft gelernt (`Windows/CLAUDE.md`
   → „Backend calls must not run on the frame thread").
-- Aufrufpunkt: dort, wo die Zeile ohnehin schon aufgelöst und persistiert wird —
-  `VoiceMessageProcessor.LogVoiceClip`. Dort liegen NPC, Sprache, Geschlecht, Rasse und der bereits
-  tokenisierte Text vor.
+- **Die lokale „schon gesendet"-Menge bedeutet NICHT „lokal bekannt".** Sie verhindert nur, dass
+  dieselbe Installation dieselbe Zeile mehrfach schickt. Ob die Zeile lokal in der DB steht oder
+  Audio hat, spielt für den Versand **keine** Rolle.
 - **Statischer `HttpClient`**, kein `new` je Aufruf. Im Repo zweimal als Socket-Erschöpfung
   aufgetreten (`BackendService`-Probe, AllTalk-Streaming-Client).
 - Der alte Upload-Pfad (`UploadVoiceLine`, `DriveUploadService`) fliegt raus; `DriveLinkHelper` und
@@ -412,3 +459,5 @@ have reported them, so a single source cannot inject anything.
 - **Repo-Name `echolines`.**
 - **Web-UI** mit manueller Freigabe, Massenimport der Drive-Dateien und Phase-4-Ansicht.
 - **Docker-Image über GitHub Action**, GitLab-CI mit GitHub-Spiegel analog Echokraut.
+- **Umfang: JEDE unvertonte Zeile wird gemeldet**, nicht nur die lokal fehlenden. Aufrufpunkt
+  deshalb `VoiceMessageProcessor.cs:187` (Schritt 3.5) statt `LogVoiceClip`.
