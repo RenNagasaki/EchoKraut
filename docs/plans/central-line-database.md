@@ -149,6 +149,40 @@ deshalb in der Liste weit oben stehen und den Schalter benennen, nicht nur das F
   - Du kannst es jederzeit unter Einstellungen -> Allgemein abschalten.
 ```
 
+## Adresse (User, 2026-08-10)
+
+**`https://echolines.echotools.cloud`**
+
+| | |
+|---|---|
+| Meldung | `POST https://echolines.echotools.cloud/v1/lines` |
+| Admin-Oberfläche | `https://echolines.echotools.cloud/admin` |
+
+**Gemessen (2026-08-10):** der Host löst auf, TLS terminiert, `GET /` antwortet **HTTP 404 in 52 ms**.
+DNS und Reverse Proxy stehen also bereits; es fehlt nur die Anwendung dahinter.
+
+### Die URL gehört in `RemoteUrls.json`, nicht in den Code
+
+Das Plugin hat mit `IRemoteUrlService` + `Resources/RemoteUrls.json` bereits den Mechanismus, mit dem
+Adressen **ohne neues Plugin-Release** geändert werden können — inklusive Rückfall auf die
+eingebettete Kopie, wenn der Abruf scheitert. Ein hart einkompilierter Endpunkt bedeutet dagegen:
+zieht der Dienst um, sind alle installierten Plugins bis zum nächsten Release blind.
+
+⇒ Neues Feld, z. B. `echolinesUrl`, plus der übliche Merge-Fallback in `RemoteUrlsData`.
+
+⚠ **Aber erst eintragen, wenn der Endpunkt antwortet.** `RemoteUrlsReachabilityTests` ruft die in
+`RemoteUrls.json` hinterlegten Adressen **wirklich** ab und erwartet Erfolg (`AlltalkUrl`,
+`InstallerUrl`, `MsBuildToolsUrl`, `NpcRacesUrl`, … in einer festen Liste). Ein Eintrag, der noch
+404 liefert, färbt den Testlauf rot. Zwei saubere Wege:
+
+1. Feld erst mit dem Deployment ergänzen — am einfachsten.
+2. Oder den Test für dieses Feld tolerant machen, so wie er es beim GitHub-Releases-Abruf mit
+   403/429 schon tut (Ratenbegrenzung sagt nichts über die Richtigkeit der URL aus).
+
+Für einen reinen Schreibendpunkt bietet sich zusätzlich ein `GET /v1/health` an — dann kann der
+Reachability-Test etwas prüfen, ohne beim Testlauf Zeilen in die Produktivdatenbank zu schreiben.
+**Ein Test, der `POST /v1/lines` aufruft, würde genau das tun** — also nicht machen.
+
 ## Schnittstelle
 
 Ein Endpunkt, gestapelt, immer 200 — wie gewünscht:
@@ -459,5 +493,8 @@ have reported them, so a single source cannot inject anything.
 - **Repo-Name `echolines`.**
 - **Web-UI** mit manueller Freigabe, Massenimport der Drive-Dateien und Phase-4-Ansicht.
 - **Docker-Image über GitHub Action**, GitLab-CI mit GitHub-Spiegel analog Echokraut.
+- **Adresse: `https://echolines.echotools.cloud`** (`/v1/lines` melden, `/admin` verwalten). URL über
+  `RemoteUrls.json` beziehen, nicht hart einkompilieren — aber erst eintragen, wenn der Endpunkt
+  antwortet, sonst färbt `RemoteUrlsReachabilityTests` rot.
 - **Umfang: JEDE unvertonte Zeile wird gemeldet**, nicht nur die lokal fehlenden. Aufrufpunkt
   deshalb `VoiceMessageProcessor.cs:187` (Schritt 3.5) statt `LogVoiceClip`.
