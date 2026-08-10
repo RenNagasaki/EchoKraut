@@ -29,6 +29,16 @@ public interface INpcDataService
     void SaveCharacter(NpcMapData data);
     void SaveCharacterWithOldIdentity(NpcMapData data, string oldName, Genders oldGender, NpcRaces oldRace);
     void RemoveCharacter(NpcMapData data);
+
+    /// <summary>
+    /// Deletes the character from the database WITHOUT touching the in-memory mapped lists.
+    ///
+    /// <para>For bulk deletes that run off the frame thread: the mapped lists are plain
+    /// <c>List&lt;&gt;</c> that the UI enumerates every frame, so mutating them from a background
+    /// task is a race. Callers use this and then refresh the caches once, on the frame thread
+    /// (<see cref="ClearMappedCaches"/>).</para>
+    /// </summary>
+    void RemoveCharacterFromDatabase(NpcMapData data);
     List<EchokrautVoice> GetEchokrautVoices();
     void SaveVoice(EchokrautVoice voice);
     List<PhoneticCorrection> GetPhoneticCorrections();

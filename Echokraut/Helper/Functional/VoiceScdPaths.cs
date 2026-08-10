@@ -85,10 +85,23 @@ public static class VoiceScdPaths
     }
 
     /// <summary>
-    /// True if at least one candidate SCD path resolves via Lumina. Stops at the first hit,
-    /// so cost is amortized across the small (≤ 18) candidate set. Used by the harvest to
-    /// drop already-voiced cutscene lines — Echokraut won't TTS-fy what FFXIV already
-    /// speaks in the user's locale.
+    /// Smallest SCD we accept as actual voice acting. Square Enix ships stub files for lines it
+    /// cut: measured on live game data (2026-08-09) those are either 1 byte or a 416/448-byte
+    /// header with no audio payload, while the smallest real clip is comfortably above 1 KB —
+    /// 80 German / 76 English cutscene lines sit in that gap. The boundary is therefore
+    /// empirical, not a guess.
+    /// </summary>
+    public const int MinVoicedScdBytes = 1024;
+
+    /// <summary>
+    /// True if at least one candidate SCD path resolves via Lumina <b>and holds real audio</b>.
+    /// Used by the harvest to drop already-voiced lines — Echokraut won't TTS-fy what FFXIV
+    /// already speaks in the user's locale.
+    ///
+    /// <para>⚠ Existence alone is not enough, and the scan must not stop at the first file it
+    /// finds: a line can have a 1-byte <c>_m_</c> stub next to a real <c>_f_</c> clip, so a
+    /// first-hit-wins loop would classify it from the stub. We keep scanning until a candidate
+    /// clears <see cref="MinVoicedScdBytes"/>.</para>
     /// </summary>
     public static bool Exists(IDataManager dataManager, string audioBase, string langCode)
     {
@@ -96,7 +109,8 @@ public static class VoiceScdPaths
         {
             try
             {
-                if (dataManager.GetFile(path) != null)
+                var file = dataManager.GetFile(path);
+                if (file != null && file.Data.Length >= MinVoicedScdBytes)
                     return true;
             }
             catch

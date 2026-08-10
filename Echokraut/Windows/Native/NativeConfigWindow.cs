@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
@@ -97,6 +98,14 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private volatile bool _wipeRunning;
     private volatile bool _wipeCompleted;
     private int _wipeDeletedCount;
+
+    // Bulk clears run off the frame thread — see RunBulkClear. One shared guard so the three
+    // buttons can't overlap each other (they all delete characters through the same DbContext).
+    private volatile bool _clearRunning;
+    private volatile bool _clearCompleted;
+    private int _clearedCount;
+    private TextButtonNode? _clearButtonInProgress;
+    private string _clearButtonLabel = "";
     private DateTime _lastDeleteClick = DateTime.MinValue;
     private TextButtonNode? _clearNpcsButton;
     private TextButtonNode? _clearPlayersButton;
@@ -575,6 +584,18 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
                 new EKEventId(0, TextSource.None));
         }
 
+        if (_clearCompleted)
+        {
+            _clearCompleted = false;
+            _clearRunning = false;
+            try { _npcData.ClearMappedCaches(); } catch { }
+            if (_clearButtonInProgress != null)
+                _clearButtonInProgress.String = _clearButtonLabel;
+            _clearButtonInProgress = null;
+            _log.Info(nameof(OnUpdate), $"Cleared {_clearedCount} mapped characters.",
+                new EKEventId(0, TextSource.None));
+        }
+
         if (_lastDeleteClick.AddSeconds(5) <= DateTime.Now && (_deleteNpcsArmed || _deletePlayersArmed || _deleteBubblesArmed || _wipeAllArmed))
         {
             _deleteNpcsArmed = false;
@@ -815,6 +836,90 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // General tab
     // ─────────────────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Deletes a set of mapped characters off the frame thread.
+    ///
+    /// <para>⚠ These three buttons used to do the whole job inside the ATK click handler, i.e. on
+    /// the game's main thread: per character a recursive <c>Directory.Delete</c>, a
+    /// <c>FindCharacter</c> query and a <c>DeleteCharacter</c> — and the latter runs
+    /// <c>SaveChanges()</c> <b>plus a full <c>RefreshCharacterCaches()</c></b> whenever
+    /// <c>BulkMode</c> is off. That is N cache rebuilds, N commits and N recursive directory
+    /// deletes without ever yielding a frame. It went unnoticed while N was "NPCs you actually
+    /// met"; once the dialog harvest fills the database with tens of thousands of characters it
+    /// freezes and then kills the game.</para>
+    ///
+    /// <para>Two fixes, both needed: run it in a <see cref="Task"/> (so the frame thread keeps
+    /// running) and hold <c>BulkMode</c> for the duration, which collapses the N cache rebuilds
+    /// into the single <c>RefreshCaches</c> in the <c>finally</c>. The snapshot is taken on the
+    /// calling thread because the mapped lists are the UI's own caches.</para>
+    /// </summary>
+    private void RunBulkClear(TextButtonNode button, string idleLabel, Func<List<NpcMapData>> snapshot)
+    {
+        List<NpcMapData> targets;
+        try { targets = snapshot(); }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(RunBulkClear), $"Could not read the character list: {ex}", new EKEventId(0, TextSource.None));
+            button.String = idleLabel;
+            return;
+        }
+
+        if (targets.Count == 0) { button.String = idleLabel; return; }
+
+        _clearRunning = true;
+        _clearButtonInProgress = button;
+        _clearButtonLabel = idleLabel;
+        button.String = Loc.S("Clearing...");
+
+        Task.Run(() =>
+        {
+            var removed = 0;
+            try
+            {
+                _db.BulkMode = true;
+                foreach (var entry in targets)
+                {
+                    try
+                    {
+                        _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, entry.Name);
+                        // DB-only: the mapped lists are plain List<> that OnUpdate enumerates, so
+                        // they must not be mutated from here. They are rebuilt in one go by the
+                        // ClearMappedCaches call on the frame thread once this finishes.
+                        _npcData.RemoveCharacterFromDatabase(entry);
+                        removed++;
+                    }
+                    catch (Exception ex)
+                    {
+                        // One bad row (locked folder, already-deleted character) must not abort
+                        // the whole clear — the user asked for all of them to go.
+                        _log.Warning(nameof(RunBulkClear), $"Could not remove '{entry.Name}': {ex.Message}",
+                            new EKEventId(0, TextSource.None));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error(nameof(RunBulkClear), $"Clear failed: {ex}", new EKEventId(0, TextSource.None));
+            }
+            finally
+            {
+                try
+                {
+                    _db.BulkMode = false;
+                    _db.FlushChanges();
+                    _db.RefreshCaches();
+                }
+                catch (Exception ex)
+                {
+                    _log.Warning(nameof(RunBulkClear), $"Cache refresh after clear failed: {ex.Message}",
+                        new EKEventId(0, TextSource.None));
+                }
+                _clearedCount = removed;
+                _clearCompleted = true;
+            }
+        });
+    }
+
     private ScrollingListNode BuildGeneralPanel(Vector2 pos, Vector2 size)
     {
         var w    = size.X;
@@ -870,15 +975,12 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Unrecoverable actions
         _clearNpcsButton = Button(Loc.S("Clear mapped NPCs"), 160, () =>
         {
+            if (_clearRunning) return;
             if (_deleteNpcsArmed)
             {
                 _deleteNpcsArmed = false;
-                _clearNpcsButton!.String = Loc.S("Clear mapped NPCs");
-                foreach (var npc in _npcData.MappedNpcs.Where(p => !p.Name.StartsWith("BB")).ToList())
-                {
-                    _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, npc.Name);
-                    _npcData.RemoveCharacter(npc);   // drops the cache entry as well
-                }
+                RunBulkClear(_clearNpcsButton!, Loc.S("Clear mapped NPCs"),
+                    () => _npcData.MappedNpcs.Where(p => !p.Name.StartsWith("BB")).ToList());
             }
             else
             {
@@ -889,19 +991,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         });
         _clearPlayersButton = Button(Loc.S("Clear mapped players"), 160, () =>
         {
+            if (_clearRunning) return;
             if (_deletePlayersArmed)
             {
                 _deletePlayersArmed = false;
-                _clearPlayersButton!.String = Loc.S("Clear mapped players");
                 // ToList() first: the loop removes from the very list it walks. Iterating the
                 // live list threw "Collection was modified" on the first removal, so this button
-                // deleted exactly one player and then blew up. (The NPC and bubble buttons above
-                // and below already iterate a FindAll copy, which is why only this one broke.)
-                foreach (var p in _npcData.MappedPlayers.ToList())
-                {
-                    _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, p.Name);
-                    _npcData.RemoveCharacter(p);   // drops the cache entry as well
-                }
+                // deleted exactly one player and then blew up.
+                RunBulkClear(_clearPlayersButton!, Loc.S("Clear mapped players"),
+                    () => _npcData.MappedPlayers.ToList());
             }
             else
             {
@@ -912,15 +1010,12 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         });
         _clearBubblesButton = Button(Loc.S("Clear mapped bubbles"), 160, () =>
         {
+            if (_clearRunning) return;
             if (_deleteBubblesArmed)
             {
                 _deleteBubblesArmed = false;
-                _clearBubblesButton!.String = Loc.S("Clear mapped bubbles");
-                foreach (var npc in _npcData.MappedNpcs.Where(p => p.Name.StartsWith("BB")).ToList())
-                {
-                    _audioFiles.RemoveSavedNpcFiles(_config.LocalSaveLocation, npc.Name);
-                    _npcData.RemoveCharacter(npc);   // drops the cache entry as well
-                }
+                RunBulkClear(_clearBubblesButton!, Loc.S("Clear mapped bubbles"),
+                    () => _npcData.MappedNpcs.Where(p => p.Name.StartsWith("BB")).ToList());
             }
             else
             {

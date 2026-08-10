@@ -146,6 +146,7 @@ public class NativeWindowManager : IWindowManager
         _gameDataToolsWindow = new NativeGameDataToolsWindow(
             services.GetService<IDialogHarvestService>(),
             services.GetService<IVoicePackService>(),
+            services.GetService<IAudioPackageService>(),
             services.GetService<INpcAttributionRepairService>(),
             services.GetService<IDatabaseService>(),
             services.GetService<IGameObjectService>(),

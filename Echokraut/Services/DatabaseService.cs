@@ -1932,6 +1932,51 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    // ── Audio package export ────────────────────────────────
+
+    public List<AudioPackageExportRow> GetAudioPackageExportRows(int? language = null)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<AudioPackageExportRow>();
+
+            var query =
+                from g in _context.VoiceClipGenerations.AsNoTracking()
+                join vc in _context.VoiceClips.AsNoTracking() on g.VoiceClipId equals vc.Id
+                join c in _context.Characters.AsNoTracking() on vc.CharacterId equals c.Id
+                where language == null || vc.Language == language.Value
+                select new AudioPackageExportRow
+                {
+                    SavePath = g.SavePath,
+                    AliasGender = g.AliasGender,
+                    // The generation's voice is what was actually spoken; the clip's snapshot is
+                    // the fallback for rows written before that column was filled.
+                    VoiceKey = string.IsNullOrEmpty(g.VoiceKey) ? vc.VoiceKey : g.VoiceKey,
+
+                    NpcName = c.Name,
+                    Gender = c.Gender,
+                    Race = c.Race,
+                    RaceStr = c.RaceStr,
+                    ObjectKind = c.ObjectKind,
+                    Language = vc.Language,
+
+                    NpcBaseId = vc.NpcBaseId,
+                    TextSource = vc.TextSource,
+                    QuestType = vc.QuestType,
+                    BodyType = vc.BodyType,
+                    OriginalText = vc.OriginalText,
+                    CleanedText = vc.CleanedText,
+                    HasPlayerPlaceholder = vc.HasPlayerPlaceholder,
+                    WavFileName = vc.WavFileName,
+                    ZoneName = vc.ZoneName,
+                    MapX = vc.MapX,
+                    MapY = vc.MapY,
+                };
+
+            return query.ToList();
+        }
+    }
+
     // ── Lodestone lookup cache ──────────────────────────────
 
     public LodestoneLookupEntity? GetLodestoneLookup(string name, string world)

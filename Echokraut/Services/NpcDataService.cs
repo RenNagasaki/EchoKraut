@@ -472,6 +472,8 @@ public class NpcDataService : INpcDataService
         RemoveCharacterFromDb(data);
     }
 
+    public void RemoveCharacterFromDatabase(NpcMapData data) => RemoveCharacterFromDb(data);
+
     /// <summary>DB-only delete, for paths that already updated the cache themselves.</summary>
     private void RemoveCharacterFromDb(NpcMapData data)
     {

@@ -32,6 +32,7 @@ All business logic lives here as interface + implementation pairs, registered in
 | `IJsonDataService` | `JsonDataService` | NPC data, voice names, model-gender map from JSON. Startup fetches the four data files (NpcRaces / NpcGenders / Emoticons / VoiceNames{LANG}) from the master branch on GitHub. `FetchUrl` **retries with backoff** (500/1500/3000 ms) on transient failures (HTTP 429/408/5xx, timeouts, network errors — see `IsTransient`) because the request burst gets rate-limited (429) on repeated launches, then returns null so the loader falls back to the **embedded copy** of that file (all four are `<EmbeddedResource>` in the csproj). Fetch/fallback failures log at Warning, not Error (recoverable). |
 | `INpcDataService` | `NpcDataService` | Per-NPC voice config persistence (`NpcMapData`) + the in-memory NPC/player caches. **The caches are copy-on-write** — see below. |
 | `IDialogHarvestService` | `DialogHarvestService` | Batch harvester: extracts quest/NPC dialog from game data, persists to SQLite with voice auto-assignment. |
+| `IAudioPackageService` | `AudioPackageService` | Export/import of `*.ekpack` audio packages (zip + `manifest.json`). See "Audio packages" below. |
 | `IVoicePackService` | `VoicePackService` | Downloads the curated, freely-licensed voice pack (zip from `RemoteUrlsData.VoicePackUrl`) and unpacks it into the target voice folder. **Legal replacement for the removed in-game sample extraction — no game asset is ever read.** |
 
 ## EchokrauTTS engine (2nd TTS backend)
@@ -139,7 +140,18 @@ Hook into game addon lifecycle to capture dialog events:
   The DB alias capture above is the runtime path and keeps ALL aliases including suspicious ones (the live resolver disambiguates via BaseId). The JSON split is purely about cleaning the community-PR target.
   
   Filter pipeline: skips when the fakename equals the NPC name (no aliasing), the NPC is unresolved (`NpcId=0`), the per-language name is missing, or the fakename is an anonymous `???` marker (those go DB-only). Capture-regex: `^\(-([^-]+)-\)`. Collision-detect helper `FindCollidingNames` does case-insensitive substring match against the per-language name index, skipping names <4 chars and the current NPC's own name. Pure accumulator + collision detector are `internal static` for testability.
-- **Cut_scene unvoiced harvest** (`HarvestCutsceneDialogs`): scans every `cut_scene/*` Excel sheet via `IDataManager.Excel.SheetNames`, parses TEXT keys with `VoiceExtractKey.TryParse`, resolves shortname → NPC via the existing English name index, and persists each line as a `LinkedDialog` with `QuestType.None` + `TextSource.AddonTalk`. **Voiced lines are filtered out** via `VoiceScdPaths.Exists(IDataManager, audioBase, langCode)` — if FFXIV ships an SCD audio file for the harvest language, the line is skipped (the harvest only captures the silent residue). Gated on `harvestNonQuest` because we don't parse `.cutb` timeline files and can't tell which quest a cutscene belongs to. Race/Gender resolved per-NPC via `npcBaseSheet.GetRow` + `GetRaceString` + `DetermineGender`.
+- **Cut_scene unvoiced harvest** (`HarvestCutsceneDialogs`): scans every `cut_scene/*` Excel sheet via `IDataManager.Excel.SheetNames`, parses TEXT keys with `VoiceExtractKey.TryParse`, resolves shortname → NPC via the existing English name index, and persists each line as a `LinkedDialog` with `QuestType.None` + `TextSource.AddonTalk`. **Voiced lines are filtered out** via `VoiceScdPaths.Exists(IDataManager, audioBase, langCode)` — if FFXIV ships an SCD audio file for the harvest language, the line is skipped (the harvest only captures the silent residue). ⚠ **Existence alone is not "voiced", and the scan must not stop at the first file found**: SE ships stub SCDs for cut lines (1 byte, or a 416/448-byte header with no payload), and a line can have a stub `_m_` variant next to a real `_f_` one. `Exists` keeps scanning until a candidate clears `MinVoicedScdBytes` (1024 — empirical: 80 de / 76 en cutscene lines sit in the gap between the stubs and the smallest real clip). Gated on `harvestNonQuest` because we don't parse `.cutb` timeline files and can't tell which quest a cutscene belongs to. Race/Gender resolved per-NPC via `npcBaseSheet.GetRow` + `GetRaceString` + `DetermineGender`.
+- **Scripted sheet families** (`HarvestScriptedSheetDialogs`): harvests `custom/*`, `raid/*`, `content/*`, `warp/*`, `transport/*`, `opening/*`, `guild_order/*`, `leve/*` — ordinary Talk-addon NPC conversations (beast tribes, seasonal events, side content, inn keepers, aetheryte attendants). **Measured 2026-08-09: ~14,700 lines, by far the largest gap that existed** (the cutscene pass contributes 132). Key convention is `TEXT_<SHEET LEAF UPPER>_<SPEAKER>_<line numbering>`, parsed by the pure `Helper/Functional/ScriptedSheetKey`. Attribution order: (1) speaker token resolves against the NPC name index (11,617 lines), (2) token unknown but the sheet has exactly ONE owner via `CustomTalk` col 2 → `ENpcBase` (`BuildCustomTalkOwnerMap`, 2,905 lines). Anything else goes to `<localSaveLocation>/harvest/scripted_alias_candidates.json` (`ScriptedAliasCandidate`) rather than being guessed. Shares the `harvestNonQuest` gate with the cutscene pass (`QuestType.None`).
+  - **No voiced-filter is applied and none is needed.** The entire voiced corpus under `cut/*/sound/` is the cutscene family — all 25,410 resolvable SCDs share the single prefix `vo_voiceman_*` — and `SoundHelper` only recognises `^cut/.*/(vo_|voice)` as a Talk voice line. These families ship no voice acting (probed: 0 hits across all of them).
+  - **`dungeon/*` is deliberately excluded**: the only family with no `game_script/` counterpart (0 of 31 sheets) and no speaker segment in its keys.
+  - `ScriptedSheetKey.IsNonSpeechToken` drops `SYSTEM`, menu/button captions, flow markers (`ENTER`/`LEAVE`/`LCUT`/`TALK`), and the player's own choice prompts (`Qn`) and answers (`An`) — 11,420 lines. **Uncertain tokens are deliberately NOT on that list**: odd names like `PLATOONINSTRUCTOR` or `MEMBERC01548` become alias candidates for review instead, because deciding to omit a line is a judgement call.
+- **Development-placeholder filter** (`Helper/Functional/HarvestTextFilter`, pure + tested): Square Enix keeps rows for cut lines and fills them with `（★未使用／削除予定★）` instead of deleting them. Applied in the quest, cutscene and scripted-sheet passes.
+  - ⚠ **Do not quote "12,673 junk lines" — that number was wrong** and is kept here as a warning. Counting rows that *contain* the marker (de 12,673 / fr 11,191 / en 970) is NOT the number of rows that reach the DB, because the pre-existing `nonEmpty.Count == 1` filter ("all four locales identical") already dropped most of them: the placeholder text is identical in de/fr/ja, so only rows where one locale still had real text survived. **Measured properly** by running the whole quest stage old-vs-new over all 5,532 sheets: **232,221 → 231,862 kept, i.e. ~359 lines**. The `allSame` counter falls 10,866 → 917 in the same run, which is where the rest always went. DefaultTalk/`FlattenTexts` is unaffected (13,621 → 13,621).
+  - The filter still earns its place: those ~359 quest lines plus ~1,032 in `custom/*` (a source that was never harvested before, so they are prevented rather than removed) are Japanese developer text that TTS would read out loud. It is also what makes the stub-SCD fix safe — most of the 69 cutscene lines that fix recovers are themselves `（★未使用／削除予定★）`.
+  - **Lesson for any future "how much does this fix buy" claim: measure the pipeline end to end, not the input.** Every filter downstream can already be catching what you think you are catching.
+  - ⚠ **A bare substring test on `未使用` is wrong** — it also matches a real Easter-event line ("また、未使用のを…", unused *eggs*). The rule requires the `★` decoration AND a marker; measured cost of that extra condition is one line game-wide. The inverse is equally wrong: `★` alone appears in legitimate stylized dialogue (Gigi, `quest/006/ClsGld500_00658`).
+  - The check is **scoped to the harvest language**. The old `PlaceholderTexts` set tested every locale and dropped the entry if any was a placeholder — with the broader rule that would delete lines that are fine in the user's language but were cut in another (de 10,660 vs fr 9,435, overlapping but not identical).
+  - `PlaceholderTexts` used to live in `DialogHarvestService` as an **exact-match** set used only by `FlattenTexts` — which is exactly why the decorated form slipped through. It now lives in `HarvestTextFilter` and both call sites share it.
 - `LuabParser` parses Lua 5.1 bytecode from FFXIV quest scripts to map text keys → ACTOR NPC IDs.
 - Key bytecode patterns: SELF (op=11) for method calls, GETTABLE (op=6) for text key loading, CLOSURE+SETGLOBAL for scene function registration, EQ blocks in dispatch functions for ACTOR→scene routing.
 - `ParseWithDispatch()` returns both Talk calls and dispatch-based scene→ACTOR mappings.
@@ -224,6 +236,45 @@ rewrites literal-name rows back to tokens and, when that makes a row identical t
 twin, moves the generation rows over and deletes the duplicate. Generation rows that would collide
 on `(voice_clip_id, player_content_id, alias_gender)` are dropped — they described the same file.
 Nothing on disk is touched. Covered by `RetokenizePlayerNamesTests` + `PlayerNameTokenizerTests`.
+
+## Audio packages (`IAudioPackageService`, `*.ekpack`)
+Hand a big batch of generated audio to another user so their install attributes every file to the
+right character, language and voice. UI: Game Data Tools → "Import / Export".
+
+- **A package is a plain zip**: `manifest.json` at the root, the WAVs under `audio/<speaker>/<file>.wav`.
+  Nothing is written *into* the audio files — no RIFF `LIST`/`INFO` tags, no custom chunk. That was
+  the deliberate choice over embedding metadata (evaluated 2026-08-09): the live generation path and
+  `RawPcmToWav` stay untouched (its size patching uses hard-coded offsets 4/40 that a chunk before
+  `data` would invalidate), and a package can be built from audio generated years ago. **If you ever
+  do embed a chunk, it is an addition to this, not a replacement** — the manifest stays the source of
+  truth because a receiver must be able to index 20 000 clips without opening 20 000 files.
+- **The manifest is versioned** (`AudioPackageFormat.CurrentVersion` / `MaxSupportedVersion`). A
+  package from a newer plugin is refused with a readable message rather than half-read.
+- **What never leaves the sender** (`Helper/Functional/AudioPackageRules`, pure + unit-tested):
+  - `IsShareable` — a placeholder clip's `alias_gender == 0` generation speaks the *exporter's own
+    character name*. Those are skipped and counted; their male/female alias variants
+    (`alias_gender` 1/2, "Adventurer"/"Abenteurer") are exactly the shareable form and go in.
+  - `RelativeEntryPath` keeps only `<speaker folder>/<file name>` — the sender's absolute
+    `LocalSaveLocation` (which contains a Windows user name) never reaches the manifest.
+  - No `player_content_id` and no player name are written; imports always store under
+    `playerContentId = 0` (`ImportPlayerContentId`).
+- **Import creates what's missing** — character → context → `voice_clips` → `voice_clip_generations`,
+  so a receiver who never harvested still gets working audio. `UpsertCharacter` is called with an
+  empty `VoiceKey` on purpose: which voice an NPC uses is the receiver's setting; the *generation*
+  row records what the audio was actually made with.
+- **Existing local audio is never overwritten.** The file is kept and counted under
+  `SkippedExistingFile`, but the DB row is still written so the clip counts as generated.
+- **Zip-slip guarded** via `ResolveImportTarget`; entries resolving outside `LocalSaveLocation` are
+  counted as failures.
+- **Idempotent**: a second import of the same package creates no characters, no clips and no
+  duplicate generation rows (`LogVoiceClipGeneration` upserts on the unique key).
+- **Bulk plumbing**: import sets `BulkMode` + `SuppressEvents` and restores both in `finally`,
+  followed by `FlushChanges` / `RefreshCaches` / `NotifyVoiceClipLogged`. A per-run `ImportCache`
+  memoizes character ids, ensured contexts and each character's existing clip keys — without it every
+  entry re-queried that character's whole clip list. New clips need a `FlushChanges` before their
+  generation row, because batch mode defers `SaveChanges` and the id would still be 0.
+- Covered by `AudioPackageRulesTests` (rules) and `AudioPackageServiceTests` (two in-memory installs
+  round-tripping a real zip through the temp folder).
 
 ## Live-path orphan WAV adoption
 - `VoiceMessageProcessor.TryLoadCachedAudio` (Step 8.5 in `ProcessSpeechAsync`) does a **two-stage cache lookup** before handing the message to the backend:

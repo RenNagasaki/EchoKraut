@@ -56,7 +56,7 @@
         {
           "title": "3D audio",
           "items": [
-            { "id": "3d-dir", "text": "The voice comes from the NPC's direction — turning the camera audibly moves it", "hint": "Test this with the camera TILTED as well, not just level: the old reading was only correct while the camera was horizontal.", "critical": true, "new": true },
+            { "id": "3d-dir", "text": "The voice comes from the NPC's direction — turning the camera audibly moves it", "hint": "Test this with the camera TILTED as well, not just level: the old reading was only correct while the camera was horizontal.", "new": true, "critical": true },
             { "id": "3d-dist", "text": "Distance matters: farther away is quieter" },
             { "id": "3d-range-start", "text": "The audible range setting survives a restart", "hint": "Set the range, restart the game, and compare how far away a voice is still audible — without touching the slider again. It used to fall back to the engine default on every start.", "new": true },
             { "id": "3d-no-doppler", "text": "A moving speaker does not change the voice's pitch", "hint": "Move the slider once, then listen to a walking NPC or move yourself while a line plays: the voice must not warble or detune.", "new": true },
@@ -111,6 +111,29 @@
             { "id": "pn-no-dupe", "text": "Talking to an NPC does not add a second entry for a line that was already harvested", "hint": "Harvest a quest whose dialogue addresses you by name, note the entry, then play that dialogue in game. The Voice Clip Manager must still show ONE entry for that line, still with the placeholder.", "new": true },
             { "id": "pn-cleanup", "text": "Game Data Tools -> Player Name Cleanup restores old entries and merges duplicates", "hint": "Dry Run reports what it would restore/merge with before/after samples and changes nothing. Apply then removes the duplicates while the surviving entry keeps its generated audio. A second run must report nothing left to do.", "new": true },
             { "id": "pn-cleanup-nologin", "text": "Player Name Cleanup refuses to run while your character name is unknown", "hint": "Trigger it before login: it must say the character name isn't known yet instead of doing anything.", "new": true }
+          ]
+        },
+        {
+          "title": "Audio package import / export",
+          "items": [
+            { "id": "pkg-export", "text": "Game Data Tools -> Import / Export writes a package file containing your generated audio", "hint": "Generate audio for a few clips, then press Export Package. The file appears at the path shown in the input, the progress bar runs, and the result line reports the number of files and the size.", "new": true, "critical": true },
+            { "id": "pkg-export-lang", "text": "The language dropdown limits the export to that game language", "hint": "With clips in two languages present, export once with \"All languages\" and once with a single language. The single-language package must contain fewer files.", "new": true },
+            { "id": "pkg-export-personal", "text": "Lines speaking your own character name are not exported", "hint": "Generate a line containing -PlayerFirstName- for your character and export. The result line must count it under \"Personal clips skipped\". Only its shareable Adventurer variants may be in the package.", "new": true, "critical": true },
+            { "id": "pkg-import", "text": "Importing a package on another installation assigns every file to the right NPC, language and voice", "hint": "Take the package to an installation that never harvested those NPCs. After Import Package the Voice Clip Manager lists the NPCs and their lines, the clips count as generated, and playing one plays the imported audio.", "new": true, "critical": true },
+            { "id": "pkg-import-keep", "text": "An import never overwrites audio you generated yourself", "hint": "Import a package whose lines you already generated locally. The result line counts them under \"Already present\" and your own audio file is unchanged.", "new": true },
+            { "id": "pkg-import-twice", "text": "Importing the same package twice changes nothing the second time", "hint": "Run the import again on the same package: no new characters, no new dialogues, no duplicated entries in the Voice Clip Manager.", "new": true },
+            { "id": "pkg-import-bad", "text": "A file that is not an Echokraut package is refused with a readable message", "hint": "Point the import at any other zip or a non-existent path. It must report the problem in the output area and leave the database untouched, not fail silently.", "new": true }
+          ]
+        },
+        {
+          "title": "Dialog harvest completeness",
+          "items": [
+            { "id": "harv-scripted", "text": "Game Data Tools harvest picks up scripted dialogue (custom/raid/warp/... sheets)", "hint": "Run a full harvest and check the log for \"Scripted sheet harvest: ... lines added\". Expect roughly 14,700 lines added. Then talk to a beast tribe or seasonal event NPC and confirm the line is now voiced.", "new": true, "critical": true },
+            { "id": "harv-no-devtext", "text": "No NPC ever reads out Japanese placeholder text", "hint": "On a German or French client especially. Search the Voice Clip Manager for a line containing an asterisk-star marker; there must be none - neither in quest dialogue nor in the newly harvested scripted dialogue.", "new": true, "critical": true },
+            { "id": "harv-no-menu-text", "text": "Harvested scripted dialogue contains no menu captions or your own answers", "hint": "Spot-check the newly harvested NPCs in the Voice Clip Manager: entries like \"Enter\", a menu title, or one of your own dialogue choices must not appear as NPC lines.", "new": true, "critical": false },
+            { "id": "harv-alias-candidates", "text": "Unattributable speakers are reported instead of guessed", "hint": "After the harvest, harvest/scripted_alias_candidates.json exists in your local save location and lists tokens with a sample line. It should NOT be empty (expect a few hundred distinct tokens).", "new": true, "critical": false },
+            { "id": "harv-voiced-still-skipped", "text": "Voice-acted cutscene lines are still skipped", "hint": "Regression check for the harvest changes: play a fully voiced MSQ cutscene. Echokraut must stay silent and let the game speak; it must not talk over the original voice acting.", "new": true, "critical": true },
+            { "id": "harv-clear-npcs", "text": "Clearing mapped NPCs after a harvest does not freeze the game", "hint": "Run a full harvest first, then Settings -> General -> Clear mapped NPCs and confirm. The button must show \"Clearing...\", the game must stay responsive, and the log must end with \"Cleared N mapped characters.\" Repeat for Clear mapped players and Clear mapped bubbles.", "new": true, "critical": true }
           ]
         },
         {

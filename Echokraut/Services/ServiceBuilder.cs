@@ -93,6 +93,11 @@ public static class ServiceBuilder
             configuration,
             c.GetService<IRemoteUrlService>()));
 
+        container.RegisterFactory<IAudioPackageService>(c => new AudioPackageService(
+            c.GetService<IDatabaseService>(),
+            configuration,
+            c.GetService<ILogService>()));
+
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),
             c.GetService<IVoicePackService>()));

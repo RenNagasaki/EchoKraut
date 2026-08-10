@@ -29,8 +29,15 @@ namespace Echokraut.Windows.Native;
 /// </summary>
 public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 {
+    // Terminal status texts shared by every section's completion handler. They are also the
+    // Loc keys — see Localization/Loc.cs.
+    private const string StatusCancelled = "Cancelled";
+    private const string StatusFailed = "Failed — see logs";
+    private const string StatusDone = "Done";
+
     private readonly IDialogHarvestService _dialogHarvest;
     private readonly IVoicePackService _voicePack;
+    private readonly IAudioPackageService _audioPackage;
     private readonly INpcAttributionRepairService _repair;
     private readonly IDatabaseService _db;
     private readonly IGameObjectService _gameObjects;
@@ -90,6 +97,24 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private string _retokenizeOutputText = string.Empty;
     private volatile bool _retokenizeOutputDirty;
 
+    // ── Import / Export section (audio packages, *.ekpack) ───────────────────
+    // Export writes every generated WAV plus a manifest into one zip; import reads such a
+    // package back, creating the characters / dialog lines it describes. Shares the window's
+    // progress bar and the busy/output plumbing shape of the two cleanup sections.
+    private TextInputNode? _packagePathInput;
+    private string[]? _packageLanguageLabels;
+    private int _selectedPackageLanguageIndex;
+    private int _pendingPackageLanguageSelection = -1;
+    private TextButtonNode? _packageExportButton;
+    private TextButtonNode? _packageImportButton;
+    private TextNode? _packageOutput;
+    private CancellationTokenSource? _packageCts;
+    private string _packageOutputText = string.Empty;
+    private volatile bool _packageOutputDirty;
+    private string _packageLabel = string.Empty;
+    private volatile int _packageCurrent;
+    private volatile int _packageTotal = 1;
+
     // ── Bottom row: shortcuts to other plugin windows ────────────────────────
     private DynamicIconButtonNode? _configButton;
     private DynamicIconButtonNode? _voiceClipManagerButton;
@@ -111,6 +136,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     public NativeGameDataToolsWindow(
         IDialogHarvestService dialogHarvest,
         IVoicePackService voicePack,
+        IAudioPackageService audioPackage,
         INpcAttributionRepairService repair,
         IDatabaseService db,
         IGameObjectService gameObjects,
@@ -122,6 +148,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     {
         _dialogHarvest = dialogHarvest;
         _voicePack = voicePack;
+        _audioPackage = audioPackage;
         _repair = repair;
         _db = db;
         _gameObjects = gameObjects;
@@ -132,6 +159,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         _toggleVoiceClipManager = toggleVoiceClipManager;
 
         _voicePack.ProgressChanged += OnVoicePackProgress;
+        _audioPackage.ProgressChanged += OnPackageProgress;
         _dialogHarvest.ProgressChanged += OnHarvestLabel;
         _dialogHarvest.ProgressCountChanged += OnHarvestCount;
     }
@@ -139,6 +167,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     public override void Dispose()
     {
         try { _voicePack.ProgressChanged -= OnVoicePackProgress; } catch { }
+        // Unsubscribing a handler that is already gone must never block teardown.
+        try { _audioPackage.ProgressChanged -= OnPackageProgress; } catch (Exception) { /* ignored */ }
         try { _dialogHarvest.ProgressChanged -= OnHarvestLabel; } catch { }
         try { _dialogHarvest.ProgressCountChanged -= OnHarvestCount; } catch { }
         _harvestCts?.Cancel();
@@ -149,6 +179,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         _repairCts?.Dispose();
         _retokenizeCts?.Cancel();
         _retokenizeCts?.Dispose();
+        _packageCts?.Cancel();
+        _packageCts?.Dispose();
         base.Dispose();
     }
 
@@ -290,12 +322,56 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         list.AddNode(Separator(w));
 
-        // ── Import / Export (placeholder) ────────────────────────────────────
+        // ── Import / Export ──────────────────────────────────────────────────
+        // Audio packages (*.ekpack): a zip holding every generated WAV plus a manifest that
+        // names the character, language and voice of each file, so a receiving install can
+        // attribute them without guessing from file names.
         var importDesc = WrappedLabel(
-            Loc.S("Coming soon: backup / restore of database + configuration, and import/export " +
-                  "of community voice sets."),
+            Loc.S("Pack all your generated audio into a single file you can pass on, or read such " +
+                  "a package from someone else. The package carries the NPC, language and voice of " +
+                  "every file, so the receiving installation assigns them correctly. Clips that " +
+                  "speak your own character's name are never exported — their shareable " +
+                  "\"Adventurer\" variants are."),
             w);
-        CreateCollapsibleSection(list, Loc.S("Import / Export"), w, true, [importDesc]);
+
+        _packagePathInput = Input(Loc.S("Package file"), w - 16, 260, DefaultPackagePath(), _ => { });
+
+        _packageLanguageLabels = new[]
+        {
+            Loc.S("All languages"), Loc.S("Japanese"), Loc.S("English"),
+            Loc.S("German"), Loc.S("French")
+        };
+        var packageLanguageDropDown = new StringDropDownNode
+        {
+            Size = new Vector2(180, 28),
+            MaxListOptions = 5,
+            Options = new System.Collections.Generic.List<string>(_packageLanguageLabels),
+        };
+        packageLanguageDropDown.SelectedOption = _packageLanguageLabels[0];
+        packageLanguageDropDown.LabelNode.String = _packageLanguageLabels[0];
+        packageLanguageDropDown.OnOptionSelected =
+            selected => _pendingPackageLanguageSelection = Array.IndexOf(_packageLanguageLabels, selected);
+
+        _packageExportButton = Button(Loc.S("Export Package"), 160, OnPackageExportClick);
+        _packageImportButton = Button(Loc.S("Import Package"), 160, OnPackageImportClick);
+
+        var packageRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
+        packageRow.AddNode(_packageExportButton);
+        packageRow.AddNode(_packageImportButton);
+        packageRow.AddNode(packageLanguageDropDown);
+
+        _packageOutput = new TextNode
+        {
+            Size = new Vector2(w, 60),
+            String = Loc.S("No package operation run yet."),
+            FontType = FontType.Axis,
+            FontSize = 12,
+            TextColor = LabelColor,
+        };
+        _packageOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+
+        CreateCollapsibleSection(list, Loc.S("Import / Export"), w, true,
+            [importDesc, _packagePathInput, packageRow, _packageOutput]);
 
         // ── Quest Lua Debug (subgroup under Import / Export) ─────────────────
         // Developer / power-user tool — emits the disassembled Lua script + bytecode trace
@@ -370,10 +446,39 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             _pendingQuestTypeSelection = -1;
         }
 
+        if (_pendingPackageLanguageSelection >= 0)
+        {
+            _selectedPackageLanguageIndex = _pendingPackageLanguageSelection;
+            _pendingPackageLanguageSelection = -1;
+        }
+
         UpdateProgressBar();
         UpdateRepairOutput();
         UpdateRetokenizeOutput();
+        UpdatePackageOutput();
         ClampToScreen(addon);
+    }
+
+    private void UpdatePackageOutput()
+    {
+        if (_packageOutputDirty && _packageOutput != null)
+        {
+            string text;
+            lock (_statusLock)
+            {
+                text = _packageOutputText;
+                _packageOutputDirty = false;
+            }
+            _packageOutput.String = text ?? string.Empty;
+            var measured = _packageOutput.GetTextDrawSize(false).Y;
+            if (measured > 0)
+                _packageOutput.Size = new Vector2(_packageOutput.Size.X, measured + 6);
+        }
+
+        // Both buttons drive the same service, so a run of either blocks both.
+        var idle = !_audioPackage.IsRunning;
+        if (_packageExportButton != null) Dim(_packageExportButton, idle);
+        if (_packageImportButton != null) Dim(_packageImportButton, idle);
     }
 
     private void UpdateRepairOutput()
@@ -441,29 +546,17 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     {
         if (_progressBar == null) return;
 
-        if (_dialogHarvest.IsRunning)
+        string harvestLabel, voicePackLabel, packageLabel;
+        lock (_statusLock)
         {
-            string label;
-            lock (_statusLock) label = _harvestLabel;
-            _progressBar.ActionText = label;
-            var hc = _harvestCurrent;
-            var ht = _harvestTotal;
-            var hf = ht > 0 ? (float)hc / ht : 0f;
-            _progressBar.SetProgress(hf, ht > 0 ? $"{hc}/{ht}" : string.Empty);
-            return;
+            harvestLabel = _harvestLabel;
+            voicePackLabel = _voicePackLabel;
+            packageLabel = _packageLabel;
         }
 
-        if (_voicePack.IsRunning)
-        {
-            string label;
-            lock (_statusLock) label = _voicePackLabel;
-            _progressBar.ActionText = label;
-            var vc = _voicePackCurrent;
-            var vt = _voicePackTotal;
-            var vf = vt > 0 ? (float)vc / vt : 0f;
-            _progressBar.SetProgress(vf, vt > 0 ? $"{vc}/{vt}" : string.Empty);
-            return;
-        }
+        if (ShowRunProgress(_dialogHarvest.IsRunning, harvestLabel, _harvestCurrent, _harvestTotal)) return;
+        if (ShowRunProgress(_voicePack.IsRunning, voicePackLabel, _voicePackCurrent, _voicePackTotal)) return;
+        if (ShowRunProgress(_audioPackage.IsRunning, packageLabel, _packageCurrent, _packageTotal)) return;
 
         // Idle: surface the most recent terminal status (or default Idle text) and freeze the
         // bar at its last value so the user sees what the last run accomplished.
@@ -477,6 +570,20 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             }
             _progressBar.ActionText = string.IsNullOrEmpty(text) ? Loc.S("Idle") : text;
         }
+    }
+
+    /// <summary>
+    /// Drives the bar for one run. Returns true when that run owns the bar, so the caller can stop
+    /// at the first running operation instead of repeating the same block per section.
+    /// </summary>
+    private bool ShowRunProgress(bool isRunning, string label, int current, int total)
+    {
+        if (!isRunning || _progressBar == null) return false;
+
+        _progressBar.ActionText = label;
+        var fraction = total > 0 ? (float)current / total : 0f;
+        _progressBar.SetProgress(fraction, total > 0 ? $"{current}/{total}" : string.Empty);
+        return true;
     }
 
     private static unsafe void ClampToScreen(AtkUnitBase* addon)
@@ -522,9 +629,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             {
                 if (_harvestButton != null)
                     _harvestButton.String = Loc.S("Start Harvest");
-                SetTerminalStatus(t.IsFaulted ? Loc.S("Failed — see logs")
-                    : t.IsCanceled ? Loc.S("Cancelled")
-                    : Loc.S("Done"));
+                SetTerminalStatus(t.IsFaulted ? Loc.S(StatusFailed)
+                    : t.IsCanceled ? Loc.S(StatusCancelled)
+                    : Loc.S(StatusDone));
             });
         }
     }
@@ -534,6 +641,126 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         var questIdStr = _debugQuestIdInput?.String ?? string.Empty;
         if (uint.TryParse(questIdStr, out var qid))
             _dialogHarvest.ExportQuestLuaDebug(qid);
+    }
+
+    // ── Audio package (Import / Export) handlers ─────────────────────────────
+
+    /// <summary>
+    /// Default target for a new package: next to the user's audio, so the file lands somewhere
+    /// they already know. Falls back to the plain file name when no save location is configured
+    /// (export then fails with a readable message instead of writing to the game folder).
+    /// </summary>
+    private string DefaultPackagePath()
+    {
+        var name = $"echokraut-audio{AudioPackageFormat.Extension}";
+        var root = _config.LocalSaveLocation;
+        return string.IsNullOrWhiteSpace(root) ? name : System.IO.Path.Combine(root, name);
+    }
+
+    /// <summary>Dropdown index → <c>ClientLanguage</c> value (0=JP, 1=EN, 2=DE, 3=FR), 0 = all.</summary>
+    private int? GetPackageLanguageFilter()
+        => _selectedPackageLanguageIndex <= 0 ? null : _selectedPackageLanguageIndex - 1;
+
+    private void OnPackageExportClick()
+    {
+        if (_audioPackage.IsRunning) return;
+
+        var path = (_packagePathInput?.String.ToString() ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            SetPackageOutput(Loc.S("Enter a target file for the package first."));
+            return;
+        }
+
+        _packageCts?.Dispose();
+        _packageCts = new CancellationTokenSource();
+        SetPackageProgress(Loc.S("Exporting audio package"), 0, 0);
+        SetPackageOutput(Loc.S("Export running..."));
+
+        var language = GetPackageLanguageFilter();
+        _ = _audioPackage.ExportAsync(path, language, _packageCts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled)
+            {
+                SetPackageOutput(Loc.S(StatusCancelled));
+                SetTerminalStatus(Loc.S(StatusCancelled));
+                return;
+            }
+            if (t.IsFaulted || t.Result.Error != null)
+            {
+                SetPackageOutput($"{Loc.S("Export failed")}: {t.Result?.Error ?? t.Exception?.GetBaseException().Message}");
+                SetTerminalStatus(Loc.S(StatusFailed));
+                return;
+            }
+
+            var r = t.Result;
+            SetPackageOutput(
+                $"{Loc.S("Package written")}: {r.PackagePath}\n" +
+                $"{Loc.S("Files")}: {r.Exported} · {Loc.S("Missing on disk")}: {r.SkippedMissingFile} · " +
+                $"{Loc.S("Personal clips skipped")}: {r.SkippedPersonal} · " +
+                $"{Loc.S("Size")}: {r.BytesWritten / (1024 * 1024)} MB");
+            SetTerminalStatus(Loc.S(StatusDone));
+        });
+    }
+
+    private void OnPackageImportClick()
+    {
+        if (_audioPackage.IsRunning) return;
+
+        var path = (_packagePathInput?.String.ToString() ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            SetPackageOutput(Loc.S("Enter the package file to import first."));
+            return;
+        }
+
+        _packageCts?.Dispose();
+        _packageCts = new CancellationTokenSource();
+        SetPackageProgress(Loc.S("Importing audio package"), 0, 0);
+        SetPackageOutput(Loc.S("Import running..."));
+
+        _ = _audioPackage.ImportAsync(path, _packageCts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled)
+            {
+                SetPackageOutput(Loc.S(StatusCancelled));
+                SetTerminalStatus(Loc.S(StatusCancelled));
+                return;
+            }
+            if (t.IsFaulted || t.Result.Error != null)
+            {
+                SetPackageOutput($"{Loc.S("Import failed")}: {t.Result?.Error ?? t.Exception?.GetBaseException().Message}");
+                SetTerminalStatus(Loc.S(StatusFailed));
+                return;
+            }
+
+            var r = t.Result;
+            SetPackageOutput(
+                $"{Loc.S("Package imported")}\n" +
+                $"{Loc.S("Clips")}: {r.Imported} · {Loc.S("New characters")}: {r.CreatedCharacters} · " +
+                $"{Loc.S("New dialogues")}: {r.CreatedClips} · " +
+                $"{Loc.S("Already present")}: {r.SkippedExistingFile} · {Loc.S("Failed")}: {r.Failed}");
+            SetTerminalStatus(Loc.S(StatusDone));
+        });
+    }
+
+    private void OnPackageProgress(string label, int current, int total)
+        => SetPackageProgress(label, current, total);
+
+    private void SetPackageProgress(string label, int current, int total)
+    {
+        lock (_statusLock) _packageLabel = label;
+        _packageCurrent = current;
+        _packageTotal = total > 0 ? total : 1;
+    }
+
+    private void SetPackageOutput(string text)
+    {
+        lock (_statusLock)
+        {
+            _packageOutputText = text;
+            _packageOutputDirty = true;
+        }
     }
 
     // ── Voice Pack handlers ──────────────────────────────────────────────────
@@ -567,9 +794,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         {
             if (_voicePackButton != null)
                 _voicePackButton.String = Loc.S("Download Voice Pack");
-            SetTerminalStatus(t.IsFaulted ? Loc.S("Failed — see logs")
-                : t.IsCanceled ? Loc.S("Cancelled")
-                : Loc.S("Done"));
+            SetTerminalStatus(t.IsFaulted ? Loc.S(StatusFailed)
+                : t.IsCanceled ? Loc.S(StatusCancelled)
+                : Loc.S(StatusDone));
         });
     }
 

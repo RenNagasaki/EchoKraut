@@ -20,11 +20,27 @@ public static class VoiceExtractKey
     /// token is a line number not a speaker, etc.) are intentionally rejected — Tools skips
     /// them too.
     /// </summary>
+    /// <summary>
+    /// FFXIV's explicit "this line is not voice acted" suffix. It is a marker, not part of the
+    /// speaker token, so it is stripped before the shape check — otherwise an attributable line
+    /// like <c>TEXT_VOICEMAN_06101_000040_ENDSINGER_NONE_VOICE</c> is rejected for having seven
+    /// tokens. Note that stripping it does NOT by itself rescue those lines: measured on game
+    /// data, the handful of affected speakers (ENDSINGER, SONGALAMHIGO) are absent from the
+    /// ENpcResident name index, so they surface as alias candidates rather than direct matches.
+    /// The vast majority of <c>_NONE_VOICE</c> keys are player choices (<c>_An_</c>), choice
+    /// prompts (<c>_Qn_</c>) and <c>SYSTEM</c> narration, which have no speaker at all and are
+    /// still rejected here by the token-count and name-resolution rules.
+    /// </summary>
+    public const string UnvoicedMarkerSuffix = "_NONE_VOICE";
+
     public static bool TryParse(string textKey, out string speakerShortName, out string audioFileBase)
     {
         speakerShortName = string.Empty;
         audioFileBase = string.Empty;
         if (string.IsNullOrEmpty(textKey)) return false;
+
+        if (textKey.EndsWith(UnvoicedMarkerSuffix, StringComparison.OrdinalIgnoreCase))
+            textKey = textKey[..^UnvoicedMarkerSuffix.Length];
 
         var parts = textKey.Split('_');
         if (parts.Length != 5) return false;

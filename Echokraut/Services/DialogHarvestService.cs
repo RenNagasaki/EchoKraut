@@ -53,12 +53,6 @@ public class DialogHarvestService : IDialogHarvestService
         { "FLAMEMARSHALROAILLE", 1010038 },
     };
 
-    private static readonly HashSet<string> PlaceholderTexts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "0", "leer", "未使用", "inutilisé", "unused", "dummy", "test",
-        "none", "null", "n/a", "-", "---", "...", "placeholder"
-    };
-
     public bool IsRunning { get; private set; }
     public event Action<string>? ProgressChanged;
     public event Action<int, int>? ProgressCountChanged;
@@ -1003,6 +997,16 @@ public class DialogHarvestService : IDialogHarvestService
             linkedDialogs.AddRange(cutsceneDialogs);
         }
 
+        // Step 5c: Harvest the scripted sheet families (custom/*, raid/*, warp/*, …). Same
+        // QuestType.None reasoning as the cutscene pass above, so it shares the harvestNonQuest
+        // gate. This is the largest single source of previously unharvested dialogue.
+        if (harvestNonQuest)
+        {
+            ct.ThrowIfCancellationRequested();
+            var scriptedDialogs = HarvestScriptedSheetDialogs(npcNames, npcBaseSheet, language, eventId, ct);
+            linkedDialogs.AddRange(scriptedDialogs);
+        }
+
         // Log unmapped ModelChara IDs before persist (so it's visible early)
         if (_unmappedModels.Count > 0)
         {
@@ -1429,8 +1433,8 @@ public class DialogHarvestService : IDialogHarvestService
             if (entry.Values.All(v => v.Length <= 1))
                 continue;
 
-            // Skip developer placeholders ("0", "Leer", "未使用", etc.)
-            if (entry.Values.Where(v => !string.IsNullOrEmpty(v)).Any(v => PlaceholderTexts.Contains(v.Trim())))
+            // Skip developer placeholders ("0", "Leer", "（★未使用／削除予定★）", etc.)
+            if (entry.Values.Any(HarvestTextFilter.IsDeveloperPlaceholder))
                 continue;
 
             // Skip entries where all languages have identical text (system strings, untranslated IDs)
@@ -2240,6 +2244,11 @@ public class DialogHarvestService : IDialogHarvestService
         // dropped because FFXIV already plays its own voice acting for that line — there's
         // nothing for Echokraut TTS to fill in. Only the silent residue gets harvested.
         var scdLangCode = VoiceScdPaths.LanguageCodeForScd(language);
+        // Locale code of the harvest language — the one whose text decides whether a row is a
+        // development placeholder (see HarvestTextFilter). Same "only the client language
+        // matters" rule the voiced filter above follows.
+        var harvestLangCode = LangToCode.GetValueOrDefault(language, "en");
+        var skippedPlaceholder = 0;
 
         BeginPhase(Loc.S("Scanning for quest dialogs..."), questTotal);
         _log.Info(nameof(HarvestQuestDialogs),
@@ -2285,6 +2294,11 @@ public class DialogHarvestService : IDialogHarvestService
 
             // Collect all text keys and their translations
             var keyTexts = new Dictionary<string, Dictionary<string, string>>(); // textKey → lang → text
+            // Keys whose text in the HARVEST language is a Square Enix development placeholder
+            // ("（★未使用／削除予定★）" and friends). Collected rather than removed inline because
+            // the harvest language is not necessarily the first one scanned — the key may already
+            // be in keyTexts by the time we see it. Dropped for all languages after the scan.
+            var placeholderKeys = new HashSet<string>(StringComparer.Ordinal);
 
             for (var langIdx = 0; langIdx < LangCodes.Length; langIdx++)
             {
@@ -2312,6 +2326,12 @@ public class DialogHarvestService : IDialogHarvestService
                         var text = ExtractTextWithPlayerName(row.ReadStringColumn(1), langCode);
                         if (string.IsNullOrEmpty(text)) continue;
 
+                        if (langCode == harvestLangCode && HarvestTextFilter.IsDeveloperPlaceholder(text))
+                        {
+                            placeholderKeys.Add(key);
+                            continue;
+                        }
+
                         if (!keyTexts.TryGetValue(key, out var langDict))
                         {
                             // First sighting of this textKey across the 4-language scan — apply
@@ -2336,6 +2356,10 @@ public class DialogHarvestService : IDialogHarvestService
                     }
                 }
             }
+
+            foreach (var placeholderKey in placeholderKeys)
+                keyTexts.Remove(placeholderKey);
+            skippedPlaceholder += placeholderKeys.Count;
 
             questsWithDialog += keyTexts.Count;
             // Cache the key ordering once per quest — used as a fallback ordering source in
@@ -2374,7 +2398,13 @@ public class DialogHarvestService : IDialogHarvestService
             {
                 // Apply same filters as DefaultTalk
                 if (texts.Values.All(v => v.Length <= 1)) continue;
-                if (texts.Values.Where(v => !string.IsNullOrEmpty(v)).Any(v => PlaceholderTexts.Contains(v.Trim()))) continue;
+                // Placeholder check is scoped to the harvest language on purpose. The old code
+                // tested every locale and dropped the entry if ANY of them was a placeholder —
+                // with the (correct, broader) decorated-marker rule that would also delete lines
+                // that are perfectly fine in the user's language but were cut in another one
+                // (measured: de 10,660 vs fr 9,435 placeholders — overlapping, not identical).
+                if (texts.TryGetValue(harvestLangCode, out var harvestText)
+                    && HarvestTextFilter.IsDeveloperPlaceholder(harvestText)) continue;
                 var nonEmpty = texts.Values.Where(v => !string.IsNullOrEmpty(v)).Distinct().ToList();
                 if (nonEmpty.Count == 1) continue;
                 var lengths = texts.Values.Where(v => !string.IsNullOrEmpty(v)).Select(v => v.Length).ToList();
@@ -2548,6 +2578,7 @@ public class DialogHarvestService : IDialogHarvestService
             $"Quest harvest: {linked.Count} linked, {unmatched.Count} unmatched, " +
             $"{questCount} quests scanned ({questsWithDialog} text entries), " +
             $"{skippedVoiced} voiced lines skipped (FFXIV ships dub for them), " +
+            $"{skippedPlaceholder} development placeholders skipped, " +
             $"{linked.Count(d => d.MatchSource == DialogMatchSource.SilentActorHeuristic.ToString())} via silent-actor heuristic, " +
             $"{parenCandidates.Count} multi-candidate paren-prefix entries needing manual mapping",
             eventId);
@@ -2614,6 +2645,7 @@ public class DialogHarvestService : IDialogHarvestService
         var voicedSkipped = 0;
         var unmatchedSkipped = 0;
         var unparsedSkipped = 0;
+        var placeholderSkipped = 0;
         var noneVoiceSkipped = 0;
         var added = 0;
         var multiNpcWarned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2654,16 +2686,18 @@ public class DialogHarvestService : IDialogHarvestService
 
                 if (!VoiceExtractKey.TryParse(textKey, out var shortName, out var audioBase))
                 {
-                    // Special case: TEXT_VOICEMAN_<scene>_..._NONE_VOICE is FFXIV's explicit
-                    // "unvoiced cutscene line, no speaker info in key" marker. The actual
-                    // speaker for these lines lives in the .cutb timeline file (which we
-                    // don't parse). They're real unvoiced lines that we'd want to harvest
-                    // — but without speaker attribution they'd land as orphan rows. Surface
-                    // them in the diagnostic separately so the user knows how much .cutb
-                    // parsing would unlock.
-                    // TODO: Implement .cutb timeline parsing so these get attributed and
-                    // persisted instead of dropped — see plans/cutb-parser.md (Havok packfile
-                    // reader; ~85% of unvoiced cutscene dialog gated behind this).
+                    // TEXT_VOICEMAN_<scene>_..._NONE_VOICE is FFXIV's "not voice acted" marker.
+                    // VoiceExtractKey.TryParse strips it, so anything still landing here has a
+                    // shape with no speaker segment at all.
+                    //
+                    // ⚠ Do NOT read this counter as "dialogue we are missing". Measured over the
+                    // live sheets (2026-08-09) the 1,194 _NONE_VOICE keys break down as 782
+                    // player answers (_An_), 330 choice prompts (_Qn_, "What will you say?"),
+                    // 77 SYSTEM narration and 5 with a real speaker token — i.e. there is no
+                    // hidden NPC dialogue here. plans/cutb-parser.md claims ~85% of unvoiced
+                    // cutscene dialogue is gated behind a Havok .cutb reader; that claim does not
+                    // survive the measurement, and the 5 attributable lines need no such parser
+                    // (they fail on name resolution, not on the key shape).
                     if (textKey.EndsWith("_NONE_VOICE", StringComparison.OrdinalIgnoreCase))
                     {
                         noneVoiceSkipped++;
@@ -2755,7 +2789,16 @@ public class DialogHarvestService : IDialogHarvestService
                         var langRow = sheet.GetRowOrDefault(primaryRow.RowId);
                         if (langRow == null) continue;
                         var t = ExtractTextWithPlayerName(langRow.Value.ReadStringColumn(1), lc);
-                        if (!string.IsNullOrEmpty(t)) texts[lc] = t;
+                        if (string.IsNullOrEmpty(t)) continue;
+                        // A placeholder in the harvest language means the line is dead for this
+                        // user — drop the whole entry rather than storing another locale's text.
+                        if (lc == harvestLangCode && HarvestTextFilter.IsDeveloperPlaceholder(t))
+                        {
+                            placeholderSkipped++;
+                            texts.Clear();
+                            break;
+                        }
+                        texts[lc] = t;
                     }
                     catch { /* per-locale failures are non-fatal */ }
                 }
@@ -2781,7 +2824,8 @@ public class DialogHarvestService : IDialogHarvestService
         EndPhase();
         _log.Info(nameof(HarvestCutsceneDialogs),
             $"Cutscene harvest: {processed} sheets scanned, {added} unvoiced lines added, " +
-            $"{voicedSkipped} voiced (skipped), {unmatchedSkipped} shortname unmatched, " +
+            $"{voicedSkipped} voiced (skipped), {placeholderSkipped} development placeholders, " +
+            $"{unmatchedSkipped} shortname unmatched, " +
             $"{noneVoiceSkipped} NONE_VOICE marker (no speaker in key — needs .cutb), " +
             $"{unparsedSkipped} other unparseable keys",
             eventId);
@@ -2817,6 +2861,467 @@ public class DialogHarvestService : IDialogHarvestService
         }
 
         return result;
+    }
+
+    // ── Scripted sheet families (custom/*, raid/*, warp/*, …) ────────────────
+
+    /// <summary>
+    /// Sheet families that follow the "<c>TEXT_&lt;sheet name&gt;_&lt;speaker&gt;_…</c>" convention
+    /// and are NOT already covered by the quest or cutscene harvest. Measured line counts
+    /// (2026-08-09): custom 29,106 · raid 391 · content 311 · warp 255 · transport 249 ·
+    /// leve 89 · opening 39 · guild_order 38.
+    ///
+    /// <para><c>dungeon/*</c> is deliberately absent: it is the only family with no
+    /// <c>game_script/</c> counterpart (0 of 31 sheets), and its 117 lines carry no speaker
+    /// segment.</para>
+    /// </summary>
+    /// <summary>Shared options for the harvest's JSON output files (one instance, not one per call).</summary>
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
+    private static readonly string[] ScriptedSheetFamilies =
+    {
+        "custom", "raid", "content", "warp", "transport", "opening", "guild_order", "leve",
+    };
+
+    /// <summary>
+    /// Harvests the scripted sheet families. These are ordinary NPC conversations reachable
+    /// through the Talk addon (beast tribes, seasonal events, side content, inn keepers,
+    /// aetheryte attendants) that no previous harvest pass looked at — measured, this is by far
+    /// the largest remaining gap: ~14,500 attributable lines against the 132 the cutscene pass
+    /// contributes.
+    ///
+    /// <para>Attribution has two steps, in this order:</para>
+    /// <list type="number">
+    /// <item>The speaker token in the key resolves against the NPC name index (11,617 lines).</item>
+    /// <item>The token is unknown but the sheet belongs to exactly one NPC via
+    /// <c>CustomTalk</c> → <c>ENpcBase</c>, so the owner is unambiguous (2,905 lines).</item>
+    /// </list>
+    ///
+    /// <para>Everything else is emitted to <c>scripted_alias_candidates.json</c> for review
+    /// instead of being guessed at. No audio check is needed: none of these families ships voice
+    /// acting — the entire voiced corpus under <c>cut/*/sound/</c> is the cutscene
+    /// (<c>vo_voiceman_*</c>) family, and <c>SoundHelper</c> only ever recognises <c>cut/</c>
+    /// paths as Talk voice lines.</para>
+    /// </summary>
+    /// <summary>Running counters for one scripted-sheet harvest, so the per-sheet worker can
+    /// report back without a fistful of <c>ref</c> parameters.</summary>
+    private sealed class ScriptedHarvestStats
+    {
+        public int Added;
+        public int ViaOwner;
+        public int NonSpeechSkipped;
+        public int PlaceholderSkipped;
+        public int NoPrefixSkipped;
+    }
+
+    private List<LinkedDialog> HarvestScriptedSheetDialogs(
+        Dictionary<uint, Dictionary<string, string>> npcNames,
+        ExcelSheet<ENpcBase> npcBaseSheet,
+        Dalamud.Game.ClientLanguage harvestLanguage,
+        EKEventId eventId,
+        CancellationToken ct)
+    {
+        var result = new List<LinkedDialog>();
+        var nameIndex = VoiceExtractKey.BuildNormalizedNameIndex(npcNames);
+        var harvestLangCode = LangToCode.GetValueOrDefault(harvestLanguage, "en");
+
+        IReadOnlyList<string>? sheetNames;
+        try { sheetNames = _dataManager.Excel.SheetNames; }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(HarvestScriptedSheetDialogs),
+                $"Could not enumerate Excel sheet names: {ex.Message}", eventId);
+            return result;
+        }
+
+        var targetSheets = sheetNames
+            .Where(n => ScriptedSheetFamilies.Any(f => n.StartsWith(f + "/", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (targetSheets.Count == 0)
+        {
+            _log.Info(nameof(HarvestScriptedSheetDialogs), "No scripted sheet families found.", eventId);
+            return result;
+        }
+
+        var sheetOwners = BuildCustomTalkOwnerMap(eventId);
+
+        BeginPhase(Loc.S("Harvesting scripted dialogs..."), Math.Max(1, targetSheets.Count));
+        _log.Info(nameof(HarvestScriptedSheetDialogs),
+            $"Scanning {targetSheets.Count} scripted sheets across {ScriptedSheetFamilies.Length} families", eventId);
+
+        var processed = 0;
+        var stats = new ScriptedHarvestStats();
+        var unresolved = new Dictionary<string, ScriptedAliasCandidate>(StringComparer.OrdinalIgnoreCase);
+        var ctx = new ScriptedHarvestContext
+        {
+            NpcNames = npcNames,
+            NpcBaseSheet = npcBaseSheet,
+            NameIndex = nameIndex,
+            SheetOwners = sheetOwners,
+            HarvestLangCode = harvestLangCode,
+            Result = result,
+            Stats = stats,
+            Unresolved = unresolved,
+        };
+
+        foreach (var sheetName in targetSheets)
+        {
+            ct.ThrowIfCancellationRequested();
+            processed++;
+            ReportPhaseProgress(processed);
+            HarvestOneScriptedSheet(sheetName, ctx, ct);
+        }
+
+        EndPhase();
+        _log.Info(nameof(HarvestScriptedSheetDialogs),
+            $"Scripted sheet harvest: {processed} sheets scanned, {stats.Added} lines added " +
+            $"({stats.ViaOwner} attributed via a sheet's single NPC owner), " +
+            $"{stats.NonSpeechSkipped} non-speech tokens, " +
+            $"{stats.PlaceholderSkipped} development placeholders, " +
+            $"{stats.NoPrefixSkipped} keys not belonging to their sheet, " +
+            $"{unresolved.Values.Sum(c => c.Count)} lines with an unresolved speaker " +
+            $"({unresolved.Count} distinct tokens)",
+            eventId);
+
+        EmitScriptedAliasCandidates(unresolved, eventId);
+        return result;
+    }
+
+    /// <summary>
+    /// Harvests a single scripted sheet. Split out of
+    /// <see cref="HarvestScriptedSheetDialogs"/> to keep both at a readable size — the combined
+    /// version nested sheet iteration, row iteration, attribution and the four-locale text pass in
+    /// one body.
+    /// </summary>
+    /// <summary>Everything a scripted-sheet run needs that does not change between sheets.</summary>
+    private sealed class ScriptedHarvestContext
+    {
+        public required Dictionary<uint, Dictionary<string, string>> NpcNames { get; init; }
+        public required ExcelSheet<ENpcBase> NpcBaseSheet { get; init; }
+        public required Dictionary<string, List<uint>> NameIndex { get; init; }
+        public required Dictionary<string, List<uint>> SheetOwners { get; init; }
+        public required string HarvestLangCode { get; init; }
+        public required List<LinkedDialog> Result { get; init; }
+        public required ScriptedHarvestStats Stats { get; init; }
+        public required Dictionary<string, ScriptedAliasCandidate> Unresolved { get; init; }
+    }
+
+    /// <summary>The per-sheet constants: its full name, its leaf name and its owning NPCs.</summary>
+    private sealed record ScriptedSheetScope(string SheetName, string Leaf, List<uint>? Owners);
+
+    /// <summary>Who a row was attributed to, and by which route.</summary>
+    private readonly record struct ScriptedAttribution(uint NpcId, string MatchSource);
+
+    private void HarvestOneScriptedSheet(string sheetName, ScriptedHarvestContext ctx, CancellationToken ct)
+    {
+        var leaf = sheetName[(sheetName.LastIndexOf('/') + 1)..];
+        ctx.SheetOwners.TryGetValue(leaf, out var owners);
+        var scope = new ScriptedSheetScope(sheetName, leaf, owners);
+
+        var byLang = OpenSheetInAllLanguages(sheetName);
+        var primary = byLang.GetValueOrDefault(ctx.HarvestLangCode);
+        if (primary == null) return;
+
+        foreach (var primaryRow in primary)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            string textKey;
+            try { textKey = primaryRow.ReadStringColumn(0).ExtractText(); } catch { continue; }
+            if (string.IsNullOrEmpty(textKey)) continue;
+
+            if (TryAttributeScriptedRow(ctx, scope, textKey, primaryRow) is not { } attribution) continue;
+            if (BuildScriptedDialog(ctx, scope, byLang, primaryRow, attribution) is not { } dialog) continue;
+
+            ctx.Result.Add(dialog);
+            ctx.Stats.Added++;
+        }
+    }
+
+    /// <summary>
+    /// Turns an attributed row into a <see cref="LinkedDialog"/>, or null when the NPC has no
+    /// usable identity or the line has no text worth keeping in the harvest language.
+    /// </summary>
+    private LinkedDialog? BuildScriptedDialog(
+        ScriptedHarvestContext ctx,
+        ScriptedSheetScope scope,
+        Dictionary<string, ExcelSheet<RawRow>?> byLang,
+        RawRow row,
+        ScriptedAttribution attribution)
+    {
+        if (!ctx.NpcNames.TryGetValue(attribution.NpcId, out var names)) return null;
+        if (!TryGetNpcIdentity(ctx.NpcBaseSheet, attribution.NpcId, out var raceStr, out var gender)) return null;
+
+        var texts = CollectScriptedTexts(byLang, row.RowId, ctx.HarvestLangCode, out var isPlaceholder);
+        if (isPlaceholder) { ctx.Stats.PlaceholderSkipped++; return null; }
+        if (texts.Count == 0) return null;
+
+        return new LinkedDialog
+        {
+            NpcId = attribution.NpcId,
+            NpcName = names,
+            Race = raceStr,
+            Gender = gender.ToString(),
+            Sheet = scope.SheetName,
+            DialogId = row.RowId,
+            MatchSource = attribution.MatchSource,
+            QuestType = QuestType.None,
+            Texts = texts,
+        };
+    }
+
+    /// <summary>Opens one sheet in all four client languages; a locale that fails maps to null.</summary>
+    private Dictionary<string, ExcelSheet<RawRow>?> OpenSheetInAllLanguages(string sheetName)
+    {
+        var byLang = new Dictionary<string, ExcelSheet<RawRow>?>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < LangCodes.Length; i++)
+        {
+            try { byLang[LangCodes[i]] = _dataManager.GetExcelSheet<RawRow>(LangValues[i], sheetName); }
+            catch { byLang[LangCodes[i]] = null; }
+        }
+        return byLang;
+    }
+
+    /// <summary>
+    /// Decides who speaks one scripted-sheet row. False means the row must be skipped — either it
+    /// carries no speaker (counted in the stats) or the speaker is unknown, in which case it is
+    /// recorded as an alias candidate rather than attributed to a guess.
+    /// </summary>
+    private static ScriptedAttribution? TryAttributeScriptedRow(
+        ScriptedHarvestContext ctx,
+        ScriptedSheetScope scope,
+        string textKey,
+        RawRow row)
+    {
+        if (!ScriptedSheetKey.TryGetSpeakerToken(scope.Leaf, textKey, out var token))
+        {
+            ctx.Stats.NoPrefixSkipped++;
+            return null;
+        }
+        if (ScriptedSheetKey.IsNonSpeechToken(token))
+        {
+            ctx.Stats.NonSpeechSkipped++;
+            return null;
+        }
+
+        var resolvedIds = VoiceExtractKey.Resolve(token, ctx.NameIndex);
+        if (resolvedIds is { Count: > 0 })
+            return new ScriptedAttribution(resolvedIds[0], DialogMatchSource.NameExact.ToString());
+
+        if (scope.Owners is { Count: 1 } owners)
+        {
+            ctx.Stats.ViaOwner++;
+            return new ScriptedAttribution(owners[0], DialogMatchSource.Direct.ToString());
+        }
+
+        RecordAliasCandidate(ctx.Unresolved, token, scope.SheetName, textKey, row, scope.Owners);
+        return null;
+    }
+
+    /// <summary>
+    /// Race + gender for an NPC. Returns false when the ENpcBase row is missing — the caller must
+    /// then skip the line rather than persist it, because Unknown/None silently misses the
+    /// bestIdentity merging in <c>PersistLinkedDialogs</c>.
+    /// </summary>
+    private bool TryGetNpcIdentity(ExcelSheet<ENpcBase> npcBaseSheet, uint npcId, out string raceStr, out Genders gender)
+    {
+        raceStr = string.Empty;
+        gender = Genders.None;
+        try
+        {
+            var npcBase = npcBaseSheet.GetRow(npcId);
+            raceStr = GetRaceString(npcBase);
+            var race = ParseNpcRace(raceStr);
+            gender = NpcIdentityHelper.DetermineGender(npcBase, race, _jsonData.ModelGenderMap);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Reads one row's text in all four locales. Sets <paramref name="isPlaceholder"/> when the
+    /// HARVEST language holds a development placeholder — in that case the line is dead for this
+    /// user and must not fall back to another locale's text.
+    /// </summary>
+    private static Dictionary<string, string> CollectScriptedTexts(
+        Dictionary<string, ExcelSheet<RawRow>?> byLang,
+        uint rowId,
+        string harvestLangCode,
+        out bool isPlaceholder)
+    {
+        var texts = new Dictionary<string, string>();
+        isPlaceholder = false;
+
+        foreach (var lc in LangCodes)
+        {
+            var sheet = byLang.GetValueOrDefault(lc);
+            if (sheet == null) continue;
+            try
+            {
+                var langRow = sheet.GetRowOrDefault(rowId);
+                if (langRow == null) continue;
+                var t = ExtractTextWithPlayerName(langRow.Value.ReadStringColumn(1), lc);
+                if (string.IsNullOrEmpty(t)) continue;
+                if (lc == harvestLangCode && HarvestTextFilter.IsDeveloperPlaceholder(t))
+                {
+                    isPlaceholder = true;
+                    return new Dictionary<string, string>();
+                }
+                texts[lc] = t;
+            }
+            catch { /* per-locale failures are non-fatal */ }
+        }
+        return texts;
+    }
+
+    /// <summary>
+    /// Maps a <c>custom/*</c> sheet's leaf name onto the ENpcBase rows that own it, via the
+    /// <c>CustomTalk</c> sheet (column 2 holds the script/sheet name, and <c>ENpcData</c> entries
+    /// on <c>ENpcBase</c> reference the CustomTalk row).
+    ///
+    /// <para>Only <c>custom/*</c> has this link — the other scripted families have no CustomTalk
+    /// row, which is why their attribution rests entirely on the speaker token.</para>
+    /// </summary>
+    private Dictionary<string, List<uint>> BuildCustomTalkOwnerMap(EKEventId eventId)
+    {
+        var byLeaf = new Dictionary<string, List<uint>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var npcBaseRaw = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "ENpcBase");
+            if (npcBaseRaw == null) return byLeaf;
+
+            var rowToLeaf = ReadCustomTalkScriptNames();
+            if (rowToLeaf.Count == 0) return byLeaf;
+
+            // ENpcBase's ENpcData is a fixed-width UInt32 array whose column offset shifts between
+            // patches. Rather than hard-coding an index (the trap documented for the shop/warp
+            // probes), scan every UInt32 column and keep the values that ARE CustomTalk rows.
+            ScanENpcBaseForCustomTalkRefs(npcBaseRaw, rowToLeaf, byLeaf);
+
+            _log.Debug(nameof(BuildCustomTalkOwnerMap),
+                $"CustomTalk owner map: {byLeaf.Count} sheets linked to at least one ENpcBase " +
+                $"(of {rowToLeaf.Count} named CustomTalk rows)", eventId);
+        }
+        catch (Exception ex)
+        {
+            // Non-fatal: without the map we simply fall back to token-only attribution.
+            _log.Warning(nameof(BuildCustomTalkOwnerMap),
+                $"Could not build the CustomTalk owner map: {ex.Message}", eventId);
+        }
+        return byLeaf;
+    }
+
+    /// <summary>
+    /// Walks every ENpcBase row and records which CustomTalk rows it references, accumulating
+    /// sheet leaf name → owning ENpcBase ids.
+    /// </summary>
+    private static void ScanENpcBaseForCustomTalkRefs(
+        ExcelSheet<RawRow> npcBaseRaw,
+        Dictionary<uint, string> rowToLeaf,
+        Dictionary<string, List<uint>> byLeaf)
+    {
+        // Only the UInt32 columns can hold a CustomTalk reference — resolve them once instead of
+        // re-testing the column type for all ~59,800 rows.
+        var uintColumns = Enumerable.Range(0, npcBaseRaw.Columns.Count)
+            .Where(c => npcBaseRaw.Columns[c].Type == Lumina.Data.Structs.Excel.ExcelColumnDataType.UInt32)
+            .ToArray();
+
+        foreach (var raw in npcBaseRaw)
+            RecordCustomTalkRefsForRow(raw, uintColumns, rowToLeaf, byLeaf);
+    }
+
+    private static void RecordCustomTalkRefsForRow(
+        RawRow raw,
+        int[] uintColumns,
+        Dictionary<uint, string> rowToLeaf,
+        Dictionary<string, List<uint>> byLeaf)
+    {
+        foreach (var c in uintColumns)
+        {
+            uint value;
+            try { value = raw.ReadUInt32Column(c); } catch { continue; }
+            if (value == 0 || !rowToLeaf.TryGetValue(value, out var leaf)) continue;
+
+            if (!byLeaf.TryGetValue(leaf, out var owners))
+                byLeaf[leaf] = owners = new List<uint>();
+            if (!owners.Contains(raw.RowId)) owners.Add(raw.RowId);
+        }
+    }
+
+    /// <summary>CustomTalk row id → the script/sheet leaf name in column 2.</summary>
+    private Dictionary<uint, string> ReadCustomTalkScriptNames()
+    {
+        var rowToLeaf = new Dictionary<uint, string>();
+        var customTalk = _dataManager.GetExcelSheet<RawRow>(Dalamud.Game.ClientLanguage.English, "CustomTalk");
+        if (customTalk == null) return rowToLeaf;
+
+        foreach (var row in customTalk)
+        {
+            string name;
+            try { name = row.ReadStringColumn(2).ExtractText(); } catch { continue; }
+            if (!string.IsNullOrEmpty(name)) rowToLeaf[row.RowId] = name;
+        }
+        return rowToLeaf;
+    }
+
+    private static void RecordAliasCandidate(
+        Dictionary<string, ScriptedAliasCandidate> unresolved,
+        string token,
+        string sheetName,
+        string textKey,
+        RawRow row,
+        List<uint>? owners)
+    {
+        if (!unresolved.TryGetValue(token, out var candidate))
+        {
+            string sample = string.Empty;
+            try { sample = row.ReadStringColumn(1).ExtractText() ?? ""; } catch { /* best effort */ }
+            if (sample.Length > 120) sample = sample[..120] + "…";
+            unresolved[token] = new ScriptedAliasCandidate
+            {
+                Token = token,
+                Sheet = sheetName,
+                SampleKey = textKey,
+                SampleText = sample,
+                OwnerNpcIds = owners?.ToList() ?? new List<uint>(),
+                Count = 1,
+            };
+            return;
+        }
+        candidate.Count++;
+    }
+
+    /// <summary>
+    /// Writes the unresolved speaker tokens to
+    /// <c>&lt;localSaveLocation&gt;/harvest/scripted_alias_candidates.json</c> so the user (or a
+    /// community PR) can map them, exactly like the quest harvest's
+    /// <c>quest_alias_candidates.json</c>. Emitting them is the point: these are lines we KNOW are
+    /// dialogue but cannot attribute, and silently dropping them would make the harvest look
+    /// complete when it is not.
+    /// </summary>
+    private void EmitScriptedAliasCandidates(
+        Dictionary<string, ScriptedAliasCandidate> unresolved, EKEventId eventId)
+    {
+        if (unresolved.Count == 0) return;
+        try
+        {
+            var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+            var dir = Path.Combine(baseDir, "harvest");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "scripted_alias_candidates.json");
+            var ordered = unresolved.Values.OrderByDescending(c => c.Count).ToList();
+            File.WriteAllText(path, JsonSerializer.Serialize(ordered, IndentedJson));
+            _log.Info(nameof(EmitScriptedAliasCandidates),
+                $"Wrote {ordered.Count} unresolved scripted-sheet speaker tokens to {path}", eventId);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(EmitScriptedAliasCandidates),
+                $"Could not write scripted alias candidates: {ex.Message}", eventId);
+        }
     }
 
     // ── Voice-name suggestion emit ───────────────────────────────────────────

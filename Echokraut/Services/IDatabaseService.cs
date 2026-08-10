@@ -149,6 +149,15 @@ public interface IDatabaseService : IDisposable
     (int totalClips, int generatedClips) GetClipTotalsForLanguage(
         int language, string contextType, long playerContentId, int? questTypeFilter = null);
 
+    /// <summary>
+    /// Flat join of every <c>voice_clip_generation</c> with its clip and character, optionally
+    /// restricted to one game language. One round-trip, no change tracking — the audio package
+    /// exporter needs the whole set at once and never writes any of it back.
+    /// Personal rows are NOT filtered here; that judgement lives in
+    /// <c>Helper.Functional.AudioPackageRules.IsShareable</c>.
+    /// </summary>
+    List<AudioPackageExportRow> GetAudioPackageExportRows(int? language = null);
+
     // Lodestone lookup cache
     LodestoneLookupEntity? GetLodestoneLookup(string name, string world);
     void UpsertLodestoneLookup(string name, string world, NpcRaces race, Genders gender, bool found);
