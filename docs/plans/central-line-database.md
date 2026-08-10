@@ -155,11 +155,72 @@ deshalb in der Liste weit oben stehen und den Schalter benennen, nicht nur das F
 
 | | |
 |---|---|
-| Meldung | `POST https://echolines.echotools.cloud/v1/lines` |
+| Live-Pfad | `POST https://echolines.echotools.cloud/v1/lines` |
+| Harvest-Pfad | `POST https://echolines.echotools.cloud/v1/lines/import` |
+| Statusprobe | `GET https://echolines.echotools.cloud/healthz` |
 | Admin-Oberfläche | `https://echolines.echotools.cloud/admin` |
 
-**Gemessen (2026-08-10):** der Host löst auf, TLS terminiert, `GET /` antwortet **HTTP 404 in 52 ms**.
-DNS und Reverse Proxy stehen also bereits; es fehlt nur die Anwendung dahinter.
+### Die API ist bereits live (gemessen 2026-08-10)
+
+Der Dienst läuft. Vom User genannt und von mir nachgeprüft:
+
+| Endpunkt | Zweck | GET | POST |
+|---|---|---|---|
+| `/healthz` | Statusprobe | **200** `{"status":"ok"}` | 405 |
+| `/v1/lines` | **Live-Pfad** — was der Spieler gerade hört | 405 | **200** |
+| `/v1/lines/import` | **Harvest-Pfad** — der aus den Spieldateien extrahierte Bestand | 405 | **200** |
+
+`POST /v1/lines` mit leerem Objekt antwortet `{}` bei 200 — die „immer 200, keine Rückmeldung"-Semantik
+aus Punkt 2 ist also bereits umgesetzt. Davor steht Cloudflare, HSTS ist gesetzt.
+
+⚠ **Nicht geprüft und bewusst nicht geprüft:** das genaue Anfrage-Schema. Ein POST mit echten
+Beispielzeilen würde in die **Produktivdatenbank** schreiben. Das unten skizzierte Schema ist
+weiterhin mein Entwurf und muss gegen die tatsächliche Implementierung abgeglichen werden, bevor der
+Client gebaut wird.
+
+⇒ `/healthz` ersetzt das von mir vorgeschlagene `/v1/health`: **das ist die Adresse, die der
+Reachability-Test verwenden soll** — sie prüft die Erreichbarkeit, ohne Zeilen zu schreiben.
+
+## Zwei Schreibpfade, zwei Bedeutungen — das ist der eigentliche Gewinn
+
+Der `import`-Pfad kam später dazu und verändert den Nutzen des Ganzen erheblich. Die beiden Pfade
+tragen **unterschiedliche Aussagen**, und der Server sollte sie deshalb unterscheiden (Spalte
+`origin`, Werte `live` / `harvest`):
+
+| Pfad | Aussage | Gewonnen aus |
+|---|---|---|
+| `/v1/lines` | „diese Zeile ist im Spiel tatsächlich vorgekommen" | Dialog beim Spieler |
+| `/v1/lines/import` | „diese Zeile steht in den Spieldateien" | lokaler Harvest |
+
+Erst zusammen beantworten sie die Vollständigkeitsfrage **in beide Richtungen**:
+
+- **live gesehen, aber nicht im Harvest** ⇒ Extraktionslücke. Genau die Frage, um die sich diese
+  ganze Session gedreht hat — ab dann beantwortet sie sich laufend von selbst.
+- **im Harvest, aber nie live gesehen** ⇒ Inhalt, den die Extraktion findet, den aber niemand
+  erreicht. Entweder sehr selten oder tot. Bisher gar nicht feststellbar.
+
+### ⚠ Der Harvest-Pfad braucht andere Mengenregeln als der Live-Pfad
+
+Ein vollständiger Harvest sind **~290.000 Zeilen** (232.000 Quest + 26.790 Cutscene + ~29.000
+Skript, gemessen). Das ist eine andere Größenordnung als die paar hundert Zeilen einer Spielstunde:
+
+- **Zerlegen ist Pflicht**, nicht Optimierung. Vorschlag: Blöcke von 1.000–5.000 Zeilen,
+  fortsetzbar, mit Pause dazwischen — kein Versand während des Spielens.
+- **Der Client muss sich merken, dass er es schon getan hat**, samt Spielversion. Ohne das schickt
+  jede Installation bei jedem Start 290.000 Zeilen. Vorschlag: gesendeter Stand = (Spiel-Patch,
+  Harvest-Version, Sprache); erneut senden nur nach einem Spiel-Patch oder einer geänderten
+  Harvest-Logik.
+- **Auslösen nur bewusst**: nach einem abgeschlossenen Harvest, nicht automatisch beim Start.
+- **Konsens funktioniert hier besonders gut**: Harvest-Ergebnisse sind deterministisch aus den
+  Spieldateien abgeleitet — drei Installationen auf demselben Patch erzeugen exakt dieselben Hashes.
+  X=3 ist damit schnell erreicht und trotzdem aussagekräftig.
+
+### Cloudflare davor
+
+- Ratenbegrenzung und Bot-Schutz können teilweise dort liegen statt in der Anwendung.
+- Der Client muss **429 und 5xx still schlucken** und später erneut versuchen — niemals eine Meldung
+  im Spiel (Punkt 3). Bei einem Import-Block heißt das: Block wiederholen, nicht den ganzen Import
+  verwerfen.
 
 ### Die URL gehört in `RemoteUrls.json`, nicht in den Code
 
@@ -179,9 +240,9 @@ zieht der Dienst um, sind alle installierten Plugins bis zum nächsten Release b
 2. Oder den Test für dieses Feld tolerant machen, so wie er es beim GitHub-Releases-Abruf mit
    403/429 schon tut (Ratenbegrenzung sagt nichts über die Richtigkeit der URL aus).
 
-Für einen reinen Schreibendpunkt bietet sich zusätzlich ein `GET /v1/health` an — dann kann der
-Reachability-Test etwas prüfen, ohne beim Testlauf Zeilen in die Produktivdatenbank zu schreiben.
-**Ein Test, der `POST /v1/lines` aufruft, würde genau das tun** — also nicht machen.
+**`GET /healthz` ist die Adresse für den Reachability-Test** — sie existiert bereits und antwortet
+`{"status":"ok"}`. **Ein Test, der `POST /v1/lines` aufruft, würde in die Produktivdatenbank
+schreiben** — also nicht machen.
 
 ## Schnittstelle
 
@@ -493,7 +554,8 @@ have reported them, so a single source cannot inject anything.
 - **Repo-Name `echolines`.**
 - **Web-UI** mit manueller Freigabe, Massenimport der Drive-Dateien und Phase-4-Ansicht.
 - **Docker-Image über GitHub Action**, GitLab-CI mit GitHub-Spiegel analog Echokraut.
-- **Adresse: `https://echolines.echotools.cloud`** (`/v1/lines` melden, `/admin` verwalten). URL über
+- **Adresse: `https://echolines.echotools.cloud`** — `/v1/lines` (live), `/v1/lines/import` (Harvest),
+  `/healthz` (Status), `/admin` (Verwaltung). **API ist live.** URL über
   `RemoteUrls.json` beziehen, nicht hart einkompilieren — aber erst eintragen, wenn der Endpunkt
   antwortet, sonst färbt `RemoteUrlsReachabilityTests` rot.
 - **Umfang: JEDE unvertonte Zeile wird gemeldet**, nicht nur die lokal fehlenden. Aufrufpunkt
