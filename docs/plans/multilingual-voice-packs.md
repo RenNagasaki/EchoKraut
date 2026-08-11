@@ -217,3 +217,76 @@ waren). `score_children.py` und `audiokit.py` sind dafür wiederverwendbar.
 **Die entscheidende Zahl bleibt ungemessen:** wie viele der ~117 Sprecher nach `SNR ≥ 30 dB`,
 `≥ 2 s`, `Clipping ≤ 0,1 %` und **je Geschlecht** übrig bleiben. Erst der Probelauf auf dem
 entpackten Archiv sagt, ob 100/100 erreichbar sind oder ob aus Common Voice aufgefüllt werden muss.
+
+## PROBELAUF GEMESSEN (2026-08-11) — die entscheidende Zahl liegt vor
+
+Download vollstaendig (14,8 GB, Byte-genau). **Ohne Entpacken** gemessen: das Zip-Inhaltsverzeichnis
+gibt die Sprecherliste her, und einzelne Mitglieder lassen sich direkt aus dem Archiv lesen. Skript:
+`VoicePack/probe_de.py`, Rohdaten `VoicePack/probe_de.json`. Gemessen wurde mit **derselben**
+`audiokit.quality()`-Funktion, die auch das englische Paket benutzt — die Zahlen sind also
+vergleichbar und nicht neu erfunden.
+
+**Archivstruktur:** `<Vorleser>/<Buch>/wavs/*.wav` + `metadata.csv`, 24.244 WAVs, 117 Ordner auf
+oberster Ebene, davon **113 mit Audio**. Die Ordnernamen sind **echte LibriVox-Vorlesernamen**
+(`Alexandra_Bogensperger`, `Ramona_Deininger-Schnabel`, `Julia_Niedermaier`, …) — genau das, was der
+Attributionsweg über LibriVox braucht.
+
+### Ergebnis
+
+| | |
+|---|---|
+| Sprecher mit Audio | **113** |
+| davon Geschlecht (aus gemessener F0) | **63 weiblich / 50 männlich** |
+| **bestehen das Qualitätstor** | **96** (53 w / 43 m) |
+| Ziel des englischen Pakets | 100 **je** Geschlecht |
+
+### ⚠ Die Qualität ist NICHT das Problem — die Sprecherzahl ist es
+
+Das hatte ich anders erwartet. Die SNR-Schwelle bindet **überhaupt nicht**:
+
+| Schwelle | gesamt | weiblich | männlich |
+|---|---|---|---|
+| SNR ≥ 30 | 96 | 53 | 43 |
+| SNR ≥ 20 | **96** | **53** | **43** |
+
+Von 30 auf 20 dB gelockert ändert sich **nichts**. Nur 2 Sprecher scheitern überhaupt am Rauschabstand
+(knappste Ausfälle: 29,5 dB). **Alle übrigen 17 Ausfälle scheitern an „weniger als 6 Clips"** — die
+Sprecher sind schlicht mit zu wenig Material vertreten.
+
+⇒ HUI ist audio-seitig hervorragend (es ist ein kuratierter TTS-Korpus, kein Crowd-Material). Der
+Engpass ist **die Zahl verschiedener Vorleser**, und daran ändert kein Filter etwas.
+
+### Was das für Deutsch bedeutet
+
+**96 nutzbare Stimmen statt 200.** Vier Wege, aufsteigend nach Aufwand:
+
+1. **Ziel für Deutsch senken.** `WANT_PER_GENDER = 100` ist ein **Parameter des Bauskripts, keine
+   Anforderung des Plugins** — `BackendService.MapVoices` nimmt, was da ist. 96 verschiedene deutsche
+   Stimmen sind viel Vielfalt; NPCs wiederholen sich nur etwas häufiger. **Billigster Weg, sofort
+   machbar.**
+2. **Die fünf grossen Einzelsprecher dazunehmen** (Bernd Ungerer, Friedrich, Karlsson = m;
+   Eva K, Hokuspokus = w) ⇒ etwa **46 m / 55 w**. Kostet weitere 5–22 GB Download je Sprecher für
+   **+5 Stimmen** — schlechtes Verhältnis, aber es sind die saubersten Aufnahmen des Korpus.
+3. **Common Voice de** zum Auffüllen. Dort würde der SNR-Filter dann tatsächlich binden (Crowd-Material),
+   und es ist ein grosser separater Download.
+4. **MLS German** (176 Sprecher) — aber 16 kHz **und** hohe Überschneidungsgefahr: MLS ist ebenfalls
+   LibriVox-basiert, die Vorleser dürften sich stark mit HUI decken. Der reale Zugewinn ist deutlich
+   kleiner als 176 nahelegt.
+
+### ⚠ Zusätzlicher Engpass: die Kinderstimmen
+
+Die 60 Kinder des englischen Pakets stammen aus **Frauenstimmen, die NICHT als Erwachsene verwendet
+wurden** (deshalb war dort die Beschaffung so mühsam). Deutsch hat insgesamt **63 Frauen**. Entweder
+- die Kinder werden aus denselben Frauen erzeugt, die schon als Erwachsene im Paket sind (Stimmen
+  klingen dann verwandt), oder
+- der Frauenpool wird geteilt (z. B. 40 erwachsene Frauen + 23 Kinder), oder
+- es gibt weniger als 60 Kinder.
+
+**Das ist eine Gestaltungsentscheidung, keine technische Grenze** — aber sie muss getroffen werden.
+
+### Nächster Schritt
+
+Entpacken ist weiterhin **nicht** passiert (57 GB frei, 35–40 GB nötig). Für den eigentlichen Bau
+reicht es, die ausgewählten ~96 Sprecher **gezielt aus dem Zip** zu lesen, statt alles zu entpacken —
+genau so, wie der Probelauf es schon macht. Damit bleibt der Plattenbedarf im niedrigen einstelligen
+GB-Bereich.
