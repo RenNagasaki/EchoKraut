@@ -129,8 +129,8 @@ public class LodestoneService : ILodestoneService
 
         foreach (var entry in entries)
         {
-            // HtmlAgilityPack's InnerText does NOT decode entities — names with apostrophes ("G'juhrih Ami")
-            // come back as "G&#39;juhrih Ami". HttpUtility.HtmlDecode normalizes them.
+            // HtmlAgilityPack's InnerText does NOT decode entities — names with apostrophes (common in
+            // Miqo'te names) come back as "X&#39;name". HttpUtility.HtmlDecode normalizes them.
             var entryName = HttpUtility.HtmlDecode(
                 entry.SelectSingleNode(".//p[contains(@class,'entry__name')]")?.InnerText ?? "").Trim();
             var entryWorld = HttpUtility.HtmlDecode(

@@ -56,7 +56,40 @@ All business logic lives here as interface + implementation pairs, registered in
   - `WrapperUpdateState` (`Enums/`) drives one button with two jobs: `NotChecked`/`CheckFailed` → "Check for updates" (clickable), `Checking` → disabled, `UpdateAvailable` → "Update" (clickable), `UpToDate` → "Update" disabled. A failed check deliberately returns to "Check for updates" — showing a disabled "Update" would read as "you are current", which a failed lookup does not establish. HTTP 403 is reported with a rate-limit hint.
   - **The state must be reset after an install/update, not only after a check.** `MarkInstalled`/`MarkUpdated` write the new `InstalledWrapperVersion`; without `RefreshUpdateStateAfterInstall()` (→ `WrapperUpdatePolicy.StateAfterInstall`) the state stayed `UpdateAvailable` and the button kept offering an update that had already run. It goes back to `NotChecked` ("Check for updates") rather than `UpToDate`, because `UpToDate` is a dead state and **dimming a KamiToolKit node does not block its clicks** (`Windows/CLAUDE.md` → "Dim() is not a click guard") — the first attempt at this fix greyed the button out and it stayed clickable. `_foundRelease` is kept so a later reinstall still pulls that release's zip.
   - `RemoteUrlsReachabilityTests` calls the real API and asserts the parser accepts the live release; 403/429 (rate limit) is tolerated because it says nothing about the URL being correct.  - `Helper/Functional/WrapperUpdatePolicy` is the pure comparison (`IsUpdateAvailable` + label building; ordinal string compare, never version parsing — a rollback published upstream is also "update available"). Empty remote tag ⇒ never offered. An empty *installed* tag on a local install never reaches the policy: `Configuration.MigrateWrapperVersionForExistingInstalls` backfills it once with `WrapperUpdatePolicy.AssumedLegacyVersion` (pre-handshake installs can only run the one published release, so "?" + a pointless re-download would be wrong). Should it reach the policy anyway (Remote/None, or a hand-edited config), it counts as a mismatch.
-  - `IEchokrauTtsInstanceService.UpdateWrapper()` reuses `Launch`/`RunInstance` with an `update` flag: same download-then-serve shape as `Install()`, but installer mode `updateechokrautts` instead of `echokrautts`, **`DownloadVoicePack` is skipped** (it wipes `samples/` first and would take the user's voices with it) and `MarkUpdated()` records the tag without touching `LocalInstall`/`FirstTime`.
+  - `IEchokrauTtsInstanceService.UpdateWrapper()` reuses `Launch`/`RunInstance`: same download-then-serve shape as `Install()`, but installer mode `updateechokrautts` instead of `echokrautts`, **`DownloadVoicePack` is skipped** (it wipes `samples/` first and would take the user's voices with it) and `MarkUpdated()` records the tag without touching `LocalInstall`/`FirstTime`.
+  - **`Launch`/`RunInstance` take a `WrapperLaunchMode`** (`Enums/`), not the former `(bool download, bool update)` pair. The pair could express four combinations of which only three meant anything, and it could not say "install, but without downloading" at all — which is exactly what the test install needs. Three questions are derived from the mode: `NeedsDownload` (is the installer handed a URL), `IsInstallPhase` (progress bar + post-ready bookkeeping) and the installer's argv mode.
+- **Test install of an untagged wrapper (developer-only, `WrapperLaunchMode.TestInstall`).**
+  `Helper/Functional/TestWrapperInstall` gates a second install button on exactly one condition: a
+  locally built zip lies at the hard-coded `ZipPath` (`…/Echokrautts/wrapper/EchokrauTTS.zip`).
+  `EchokrauTtsInstanceService.ExtractTestZip` unpacks it
+  over `echokrautts/` (wholesale, `overwriteFiles: true`, no preserve list — the same unpack a real
+  Install does), the installer is then handed an **empty URL** so it skips its download and bootstraps
+  what is on disk, and the post-ready phase runs the Install branch (voice pack + `MarkInstalled`).
+  - **Why it exists:** before this, the install path could not be exercised until release day. The
+    download URL comes from `RemoteUrls.json` fetched from the plugin's `main` branch, and the remote
+    value **beats** the embedded copy (`MergeWithFallback`/`StringOrFallback` only fall back on
+    *empty* fields) — so editing the local file changes nothing at runtime. And the update check asks
+    GitHub for `/releases/latest`, which **ignores drafts and pre-releases**, so a pre-release is not
+    a workaround either. Copying the wrapper into place and pressing Start tests the *wrapper*, but
+    never the *install*.
+  - `MarkInstalled` takes the tag to record; the test install passes `TestWrapperInstall.VersionMarker`
+    (`"test (local zip)"`) instead of `LatestWrapperVersion`. Because `WrapperUpdatePolicy` compares
+    tags as opaque strings, that marker keeps the Backend tab honest **and** leaves every real release
+    reading as "update available", so a test build is always replaceable.
+  - **Hard-coded on purpose, no config value:** the button unpacks and executes an unreviewed archive,
+    so the path must not be steerable — a user-settable path would turn a developer convenience into
+    a way to talk someone into running a foreign zip. Being an absolute path inside a source checkout
+    is what makes it invisible on an installed copy.
+  - **No player identity in the gate.** An earlier draft also required a specific character name. It
+    was removed: an identifying value committed to a public repo ties the author to a game account,
+    and it bought nothing — the path already restricts this to one machine, and a freely chosen name
+    was never a boundary. Consequence: `TestInstallAvailable` is now a bare disk probe, asked every
+    frame by the UI, so `EchokrauTtsInstanceService` caches it behind a 5 s re-probe interval (a
+    failing lookup per frame for every user otherwise; without the re-probe the developer would have
+    to restart the game after building a zip).
+  - The button is built into `NativeEchokrauTtsBuilder.BuildLocalInstance`'s install row, so it appears
+    in **both** the Backend tab and the first-time wizard without either window knowing about it.
+    `Launch` re-checks `TestInstallAvailable` because dimming a KamiToolKit node does not block clicks.
   - Installer side: `updateechokrautts` takes the SAME args as `echokrautts` and only changes unpacking — `ExtractPreservingUserData` walks the zip entry-by-entry and skips anything whose **first** path segment is in `Constants.PRESERVEDECHOKRAUTTSFOLDERS` (`samples`, `models`). First segment only, so a python package named `models` deeper in the tree still updates. Zip-slip guarded, nothing is ever deleted (a file dropped by the new release stays behind — the safe direction for a mode that promises data survival).
   - `LatestWrapperVersion` is exposed on `IEchokrauTtsInstanceService` rather than injecting `IRemoteUrlService` into the windows — that service already owns the wrapper lifecycle and holds the URL config.
   - ⚠ **Needs the installer re-release**: an installer that predates the mode falls through the arg switch and exits immediately, which the plugin reports as "Installer exited before EchokrauTTS became ready". Publish `ELI-1.3.0.0` (csproj is already at `1.3.0.0`), then bump `installerUrl` + `installerVersion` in `RemoteUrls.json` — `RemoteUrlsReachabilityTests` fails on a tag that isn't published yet, which is why the repo still points at `ELI-1.2.0.0`.

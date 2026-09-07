@@ -14,7 +14,10 @@
             { "id": "inst-noerr", "text": "No \"Echokraut is creating errors\" popup from Dalamud after startup", "critical": true },
             { "id": "inst-cmd", "text": "Both /echokraut and /ek open the window", "hint": "Both commands must be registered." },
             { "id": "inst-changelog", "text": "Changelog popup appears after the update and lists this version's entries" },
-            { "id": "inst-version", "text": "Window title shows the correct version number" }
+            { "id": "inst-version", "text": "Window title shows the correct version number" },
+            { "id": "inst-default-path", "text": "A fresh installation suggests C:\\LocalTTS as the install folder", "hint": "Remove the plugin config (or use a clean profile) so the setup wizard runs, and read the install path it proposes. It must be C:\\LocalTTS, not C:\\alltalk_tts.", "new": true },
+            { "id": "inst-existing-path-kept", "text": "An existing installation keeps its install folder after the update", "hint": "Update from an older version whose install sits under C:\\alltalk_tts (or a custom folder). The path in Settings must be unchanged and the engine must still start - nothing is moved.", "new": true, "critical": true },
+            { "id": "inst-path-validation-lang", "text": "Install-path error messages appear in the selected language", "hint": "Switch the client to German/French/Japanese and enter an invalid install path (a relative one, and a bare drive root like C:\\). Both messages must be translated, not English.", "new": true }
           ]
         },
         {

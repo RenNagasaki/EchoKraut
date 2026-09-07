@@ -60,6 +60,13 @@ VERBESSERUNGEN
     Was genau an jedem Clip veraendert wurde, steht in der ATTRIBUTION.csv des
     Pakets, so wie es die Lizenz der Originalaufnahmen verlangt.
 
+[Einrichtung] Neuinstallationen schlagen C:\LocalTTS vor
+  Der vorgeschlagene Installationsordner im Einrichtungsassistenten ist jetzt
+  C:\LocalTTS statt C:\alltalk_tts - letzteres benannte eine Engine fuer einen
+  Ordner, der beide enthaelt. Geaendert hat sich nur der Vorschlag: eine
+  bestehende Installation behaelt ihren Ordner und wird nicht verschoben, und
+  die Unterordner je Engine darin bleiben ebenfalls unveraendert.
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================

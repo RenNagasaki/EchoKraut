@@ -34,7 +34,24 @@ public class Configuration : IPluginConfiguration
     /// </summary>
     public string TtsInstallRoot { get; set; } = DefaultTtsInstallRoot;
 
-    internal const string DefaultTtsInstallRoot = "C:\\alltalk_tts";
+    internal const string DefaultTtsInstallRoot = "C:\\LocalTTS";
+
+    /// <summary>
+    /// The default install root shipped before <see cref="DefaultTtsInstallRoot"/> moved to
+    /// <c>C:\LocalTTS</c>. Kept because "is this value still the untouched default?" is the
+    /// question <see cref="MigrateTtsInstallRoot"/> asks, and after the move there are TWO answers:
+    /// a config written by an older version carries the old string and must not be mistaken for a
+    /// deliberate choice. Dropping this constant would also break fresh installs outright —
+    /// <see cref="AlltalkData.LocalInstallPath"/> still initialises to the old path, so the
+    /// migration would read it as a "custom" legacy root and silently pull every NEW user back to
+    /// <c>C:\alltalk_tts</c>.
+    /// <para>Not for building paths — only for recognising defaults.</para>
+    /// </summary>
+    internal const string LegacyDefaultTtsInstallRoot = "C:\\alltalk_tts";
+
+    /// <summary>True for any value that is a shipped default rather than a user's own choice.</summary>
+    internal static bool IsDefaultTtsInstallRoot(string? path)
+        => path == DefaultTtsInstallRoot || path == LegacyDefaultTtsInstallRoot;
 
     /// <summary>The EchokrautLocalInstaller release tag currently extracted on disk. Compared
     /// against <c>RemoteUrlsData.InstallerVersion</c> to force a re-download when a newer installer
@@ -99,7 +116,7 @@ public class Configuration : IPluginConfiguration
     public Dictionary<TextSource, LogSourceConfig> LogSources { get; set; } = new();
     public bool SaveToLocal { get; set; } = true;
     public bool LoadFromLocalFirst { get; set; } = true;
-    public string LocalSaveLocation { get; set; } = @"C:\alltalk_tts\LocalSaves";
+    public string LocalSaveLocation { get; set; } = DefaultTtsInstallRoot + @"\LocalSaves";
     public bool CreateMissingLocalSaveLocation { get; set; } = true;
     /// <summary>
     /// When true, every time a voice clip with player-name placeholders is generated for the
@@ -219,17 +236,22 @@ public class Configuration : IPluginConfiguration
     /// <summary>
     /// One-shot migration of the legacy AllTalk-specific <see cref="AlltalkData.LocalInstallPath"/>
     /// into the engine-agnostic <see cref="TtsInstallRoot"/>. Runs only while <see cref="TtsInstallRoot"/>
-    /// is still at its default and the legacy path holds a meaningful custom value. Idempotent — once
-    /// a user has a non-default root it is never overwritten, and an empty/blank legacy path is
+    /// is still at a shipped default and the legacy path holds a meaningful custom value. Idempotent —
+    /// once a user has a non-default root it is never overwritten, and an empty/blank legacy path is
     /// ignored (the default root stands, which also fixes old configs that saved an empty path).
+    /// <para><b>"Default" means either shipped default</b> (<see cref="IsDefaultTtsInstallRoot"/>),
+    /// not just the current one. Comparing against the current default alone would treat an existing
+    /// install sitting on the old path as a deliberate custom root on one side, and the untouched
+    /// <see cref="AlltalkData.LocalInstallPath"/> initialiser as a custom legacy root on the other —
+    /// the latter would move every fresh install back onto the old path.</para>
     /// </summary>
     public void MigrateTtsInstallRoot()
     {
-        if (!string.IsNullOrWhiteSpace(TtsInstallRoot) && TtsInstallRoot != DefaultTtsInstallRoot)
+        if (!string.IsNullOrWhiteSpace(TtsInstallRoot) && !IsDefaultTtsInstallRoot(TtsInstallRoot))
             return; // user already on a custom root — leave it.
 
         var legacy = Alltalk?.LocalInstallPath;
-        if (!string.IsNullOrWhiteSpace(legacy) && legacy != DefaultTtsInstallRoot)
+        if (!string.IsNullOrWhiteSpace(legacy) && !IsDefaultTtsInstallRoot(legacy))
             TtsInstallRoot = legacy;
         else if (string.IsNullOrWhiteSpace(TtsInstallRoot))
             TtsInstallRoot = DefaultTtsInstallRoot;

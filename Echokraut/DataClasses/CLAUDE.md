@@ -83,3 +83,25 @@ EF Core entities for the SQLite database (`echokraut.db`). Managed by `IDatabase
 - Lives in `DataClasses/EKEventId.cs`, NOT in the Echotools submodule.
 - `_log.Start()` returns base `EchoEventId` — wrap it: `new EKEventId(baseId.Id, baseId.TextSource)`.
 - Never cast the return of `_log.Start()` to `EKEventId` — it will crash at runtime.
+
+## Install root default (`C:\LocalTTS`, moved 2026-09-07)
+
+`Configuration.DefaultTtsInstallRoot` is `C:\LocalTTS`; the previous default `C:lltalk_tts`
+survives as `LegacyDefaultTtsInstallRoot`. Only the **root** moved — the per-engine subfolders
+(`alltalk_tts\`, `echokrautts\`, see `TtsPaths`) are unchanged.
+
+- **Never compare against `DefaultTtsInstallRoot` alone** to answer "is this still the shipped
+  default?" — use `IsDefaultTtsInstallRoot`, which accepts both. `MigrateTtsInstallRoot` asks that
+  question twice, and getting it wrong breaks in both directions: an existing install sitting on the
+  old root reads as a deliberate custom root, and — the sharp edge — `AlltalkData.LocalInstallPath`
+  **still initialises to the old path**, so on a fresh install the untouched initialiser reads as a
+  "custom" legacy root and drags every new user back onto `C:lltalk_tts`.
+  `Migrate_FreshInstall_IsNotDraggedOntoTheLegacyRoot` guards exactly that (verified to fail when the
+  legacy arm is removed).
+- `LocalSaveLocation` is derived from `DefaultTtsInstallRoot` now; it used to hard-code the old root
+  a second time and would have been left pointing at an unused folder.
+- `DialogHarvestService.HarvestBaseDir` replaced five copies of
+  `SaveToLocal ? LocalSaveLocation : @"C:lltalk_tts"` and follows `TtsInstallRoot` instead — right
+  for an existing install, a fresh one, and a user who moved their root.
+- Existing users are never relocated: their root is persisted, so the new default only reaches fresh
+  configs.

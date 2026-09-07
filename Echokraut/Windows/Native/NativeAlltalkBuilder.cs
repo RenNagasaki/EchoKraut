@@ -243,7 +243,7 @@ public static class NativeAlltalkBuilder
 
         // Must be an absolute/rooted path (e.g. C:\... or /home/...)
         if (!System.IO.Path.IsPathRooted(path))
-            return (false, Loc.S("Please enter an absolute path (e.g. C:\\alltalk_tts)."));
+            return (false, Loc.S("Please enter an absolute path (e.g. C:\\LocalTTS)."));
 
         // Check for invalid path characters
         var invalidChars = System.IO.Path.GetInvalidPathChars();
@@ -264,7 +264,7 @@ public static class NativeAlltalkBuilder
         var trimmed = path.TrimEnd('\\', '/').Trim();
         var parent = System.IO.Path.GetDirectoryName(trimmed);
         if (string.IsNullOrEmpty(parent))
-            return (false, Loc.S("The path must point to a subfolder, not the root of a drive (e.g. C:\\alltalk_tts)."));
+            return (false, Loc.S("The path must point to a subfolder, not the root of a drive (e.g. C:\\LocalTTS)."));
 
         return (true, string.Empty);
     }

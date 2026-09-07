@@ -26,6 +26,16 @@ namespace Echokraut.Services;
 
 public class DialogHarvestService : IDialogHarvestService
 {
+
+    /// <summary>
+    /// Where harvest output (and the alias file it reads back) lives. With "save to local" off this
+    /// used to be the literal <c>C:lltalk_tts</c>, repeated at five call sites — which broke the
+    /// moment the default install root moved to <c>C:\LocalTTS</c>: a fresh install would have
+    /// written its harvest into a folder nothing else uses. It follows the configured install root
+    /// now, so it is right for an existing install (still on the old root), a fresh one, and a user
+    /// who moved their root — the last of which the hard-coded path never was.
+    /// </summary>
+    private string HarvestBaseDir => _config.SaveToLocal ? _config.LocalSaveLocation : _config.TtsInstallRoot;
     private readonly IDataManager _dataManager;
     private readonly IJsonDataService _jsonData;
     private readonly ILogService _log;
@@ -1057,7 +1067,7 @@ public class DialogHarvestService : IDialogHarvestService
         ct.ThrowIfCancellationRequested();
         if (unmatchedDialogs.Count > 0 || unmatchedQuests.Count > 0)
         {
-            var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+            var baseDir = HarvestBaseDir;
             var outputDir = Path.Combine(baseDir, "harvest");
             Directory.CreateDirectory(outputDir);
             var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
@@ -1928,7 +1938,7 @@ public class DialogHarvestService : IDialogHarvestService
 
     private QuestNpcAliasFile? LoadAliasFileFromLocal(EKEventId eventId, out string path)
     {
-        var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+        var baseDir = HarvestBaseDir;
         path = Path.Combine(baseDir, "harvest", "quest_npc_aliases.json");
         if (!File.Exists(path)) return null;
         try
@@ -3308,7 +3318,7 @@ public class DialogHarvestService : IDialogHarvestService
         if (unresolved.Count == 0) return;
         try
         {
-            var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+            var baseDir = HarvestBaseDir;
             var dir = Path.Combine(baseDir, "harvest");
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, "scripted_alias_candidates.json");
@@ -3480,7 +3490,7 @@ public class DialogHarvestService : IDialogHarvestService
         // Always write the suggestion + collision files (even if empty) so the user has a
         // stable set of paths to look for; an empty file is a clear "no findings this run"
         // signal.
-        var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+        var baseDir = HarvestBaseDir;
         var outputDir = Path.Combine(baseDir, "harvest");
         try { Directory.CreateDirectory(outputDir); }
         catch (Exception ex)
@@ -3988,7 +3998,7 @@ public class DialogHarvestService : IDialogHarvestService
             sb.AppendLine("  (empty — no mappings produced)");
 
         // Write to file
-        var baseDir = _config.SaveToLocal ? _config.LocalSaveLocation : @"C:\alltalk_tts";
+        var baseDir = HarvestBaseDir;
         var outputDir = Path.Combine(baseDir, "harvest");
         Directory.CreateDirectory(outputDir);
         var outputPath = Path.Combine(outputDir, $"debug_quest_{questRowId}.txt");

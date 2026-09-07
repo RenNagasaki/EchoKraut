@@ -7,6 +7,7 @@ using Echotools.Logging.Enums;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -150,13 +151,37 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     }
 
     /// <summary>Download the wrapper + bootstrap (install) + serve. Marks LocalInstall on ready.</summary>
-    public void Install() => Launch(download: true, update: false);
+    public void Install() => Launch(WrapperLaunchMode.Install);
 
     /// <summary>Run the wrapper bootstrap (install-if-needed) + serve, without re-downloading.</summary>
-    public void StartInstance() => Launch(download: false, update: false);
+    public void StartInstance() => Launch(WrapperLaunchMode.Start);
 
     /// <inheritdoc/>
-    public void UpdateWrapper() => Launch(download: true, update: true);
+    public void UpdateWrapper() => Launch(WrapperLaunchMode.Update);
+
+    // The UI asks TestInstallAvailable every frame, and the answer is a disk probe of an absolute
+    // path that does not exist on any user's machine — so it is cached, and re-probed only every few
+    // seconds. Without the cache every user would pay a failing file lookup per frame; without the
+    // re-probe the developer would have to restart the game after building a wrapper zip.
+    private static readonly TimeSpan TestInstallProbeInterval = TimeSpan.FromSeconds(5);
+    private DateTime _testInstallProbedAt = DateTime.MinValue;
+    private bool _testInstallAvailable;
+
+    /// <inheritdoc/>
+    public bool TestInstallAvailable
+    {
+        get
+        {
+            var now = DateTime.UtcNow;
+            if (now - _testInstallProbedAt < TestInstallProbeInterval) return _testInstallAvailable;
+            _testInstallProbedAt = now;
+            _testInstallAvailable = TestWrapperInstall.IsAvailable();
+            return _testInstallAvailable;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void InstallTestWrapper() => Launch(WrapperLaunchMode.TestInstall);
 
     /// <inheritdoc/>
     public void InstallCustomData(EKEventId eventId, bool installProcess = false)
@@ -250,7 +275,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         catch { return DefaultPort; }
     }
 
-    private void Launch(bool download, bool update)
+    private void Launch(WrapperLaunchMode mode)
     {
         var eventId = new EKEventId(0, TextSource.Backend);
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
@@ -259,7 +284,15 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _log.Warning(nameof(Launch), "Install path is invalid, aborting.", eventId);
             return;
         }
-        if (download && string.IsNullOrWhiteSpace(WrapperDownloadUrl))
+        // Re-checked here and not only in the UI: the button is drawn from the same predicate, but a
+        // dimmed KamiToolKit node still delivers its click, and the zip can vanish between frames.
+        if (mode == WrapperLaunchMode.TestInstall && !TestInstallAvailable)
+        {
+            _log.Warning(nameof(Launch),
+                $"Test install requested but {TestWrapperInstall.ZipPath} is not there — aborting.", eventId);
+            return;
+        }
+        if (NeedsDownload(mode) && string.IsNullOrWhiteSpace(WrapperDownloadUrl))
         {
             _log.Warning(nameof(Launch),
                 "EchokrauTTS wrapper URL is not configured (RemoteUrls.echokrauTtsUrl) — local install " +
@@ -272,7 +305,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = Task.Run(() => RunInstance(download, update, eventId));
+            _instanceThread = Task.Run(() => RunInstance(mode, eventId));
         }
         catch (Exception ex)
         {
@@ -284,15 +317,17 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
-    private ProcessStartInfo BuildProcessInfo(bool download, bool update, string installerExe) => new(installerExe)
+    private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
     {
         UseShellExecute = true,
         CreateNoWindow = false,
         ArgumentList =
         {
-            update ? "updateechokrautts" : "echokrautts",
+            mode == WrapperLaunchMode.Update ? "updateechokrautts" : "echokrautts",
             _config.TtsInstallRoot,
-            download ? WrapperDownloadUrl : string.Empty,
+            // Empty means "do not download" — the installer then bootstraps whatever is on disk.
+            // TestInstall relies on that: ExtractTestZip has already put the build there.
+            NeedsDownload(mode) ? WrapperDownloadUrl : string.Empty,
             IsWindows.ToString(),
             Port().ToString(),
             LanguageCode(_clientState.ClientLanguage),
@@ -301,6 +336,35 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.XttsFp16Arg,
         }
     };
+
+    private static string InstallStatusText(WrapperLaunchMode mode) => mode switch
+    {
+        WrapperLaunchMode.Update => "Updating the EchokrauTTS wrapper (voices and models are kept)...",
+        WrapperLaunchMode.TestInstall => "Test-installing EchokrauTTS from a local zip...",
+        _ => "Installing EchokrauTTS (downloads model + deps, may take a while)...",
+    };
+
+    /// <summary>
+    /// Unpack the developer's locally built wrapper zip over <c>echokrautts/</c>, standing in for the
+    /// installer's download step. Overwrites without preserving <c>samples/</c> or <c>models/</c> —
+    /// the same wholesale unpack a real Install does, so the path being exercised is the real one
+    /// (the voice pack is re-seeded afterwards by <see cref="CompleteDownloadPhase"/>).
+    /// <para>Throws on failure rather than continuing: carrying on would bootstrap the PREVIOUS
+    /// wrapper and report success for a build that was never installed, which is the one outcome a
+    /// test install must not produce. <see cref="RunInstance"/> turns it into a failed status.</para>
+    /// </summary>
+    private void ExtractTestZip(EKEventId eventId)
+    {
+        var wrapperFolder = TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot);
+        _log.Info(nameof(ExtractTestZip),
+            $"Extracting test wrapper {TestWrapperInstall.ZipPath} into {wrapperFolder}", eventId);
+        CurrentInstallStatus = "Unpacking the local test zip...";
+        CurrentInstallProgress = 0.20f;
+
+        Directory.CreateDirectory(wrapperFolder);
+        ZipFile.ExtractToDirectory(TestWrapperInstall.ZipPath, wrapperFolder, overwriteFiles: true);
+        _log.Info(nameof(ExtractTestZip), "Test wrapper extracted", eventId);
+    }
 
     /// <summary>
     /// Seed the EchokrauTTS voices on a fresh local install — the same curated, freely-licensed
@@ -442,12 +506,17 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    private void MarkInstalled()
+    /// <param name="installedVersion">Tag to record as installed. Normally
+    /// <see cref="LatestWrapperVersion"/>; a test install passes
+    /// <see cref="TestWrapperInstall.VersionMarker"/> instead, because what is on disk then is not
+    /// any published release and claiming a real tag would both mislabel the Backend tab and
+    /// suppress the update that would replace the test build.</param>
+    private void MarkInstalled(string installedVersion)
     {
         _config.EchokrauTts.LocalInstall = true;
         // LatestWrapperVersion, not the RemoteUrls baseline: after a successful update check this is
         // the tag of the release we actually downloaded, and tag + zip must stay paired.
-        _config.EchokrauTts.InstalledWrapperVersion = LatestWrapperVersion;
+        _config.EchokrauTts.InstalledWrapperVersion = installedVersion;
         _config.FirstTime = false;
         _config.Save();
         RefreshUpdateStateAfterInstall();
@@ -486,19 +555,32 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         UpdateCheckError = string.Empty;
     }
 
-    private string LaunchDescription(bool download, bool update)
+    /// <summary>Whether the installer is handed a release URL to fetch. The test install is the one
+    /// mode that installs without downloading — its zip already lies on disk.</summary>
+    private static bool NeedsDownload(WrapperLaunchMode mode)
+        => mode is WrapperLaunchMode.Install or WrapperLaunchMode.Update;
+
+    /// <summary>Whether this launch is an install (progress bar, status text, post-ready bookkeeping)
+    /// rather than a plain start.</summary>
+    private static bool IsInstallPhase(WrapperLaunchMode mode) => mode != WrapperLaunchMode.Start;
+
+    private string LaunchDescription(WrapperLaunchMode mode) => mode switch
     {
-        if (update) return $"Updating EchokrauTTS wrapper to {_remoteUrls.Urls.EchokrauTtsVersion}";
-        return download ? "Installing + starting EchokrauTTS" : "Starting EchokrauTTS instance";
-    }
+        WrapperLaunchMode.Update => $"Updating EchokrauTTS wrapper to {_remoteUrls.Urls.EchokrauTtsVersion}",
+        WrapperLaunchMode.Install => "Installing + starting EchokrauTTS",
+        WrapperLaunchMode.TestInstall => $"Test-installing EchokrauTTS from {TestWrapperInstall.ZipPath}",
+        _ => "Starting EchokrauTTS instance",
+    };
 
     /// <summary>Status text when the installer exited before the ready file appeared. A plain start
-    /// (no download) shows nothing — there was no install phase to fail.</summary>
-    private static string FailureStatus(bool download, bool update)
+    /// shows nothing — there was no install phase to fail.</summary>
+    private static string FailureStatus(WrapperLaunchMode mode) => mode switch
     {
-        if (update) return "Failed: update did not complete";
-        return download ? "Failed: install did not complete" : string.Empty;
-    }
+        WrapperLaunchMode.Update => "Failed: update did not complete",
+        WrapperLaunchMode.Install => "Failed: install did not complete",
+        WrapperLaunchMode.TestInstall => "Failed: test install did not complete",
+        _ => string.Empty,
+    };
 
     /// <summary>
     /// Post-ready bookkeeping for the two download flavours. <b>An update must never reach
@@ -506,16 +588,16 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// and the pack service wipes that folder before unpacking — it would take the user's voices
     /// with it, which is exactly what the update promises not to do.
     /// </summary>
-    private void CompleteDownloadPhase(bool download, bool update, EKEventId eventId)
+    private void CompleteDownloadPhase(WrapperLaunchMode mode, EKEventId eventId)
     {
-        if (update)
+        if (mode == WrapperLaunchMode.Update)
         {
             MarkUpdated();
             _log.Info(nameof(CompleteDownloadPhase),
                 $"EchokrauTTS wrapper updated to {_config.EchokrauTts.InstalledWrapperVersion}", eventId);
             return;
         }
-        if (!download) return;
+        if (!IsInstallPhase(mode)) return;
 
         // Fresh install: seed the curated voice pack into echokrautts/samples (mirror of AllTalk's
         // install-time download) before marking complete — UNLESS the user supplied their own custom
@@ -526,29 +608,34 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         else
             _log.Info(nameof(CompleteDownloadPhase),
                 "Custom voices provided — skipping voice pack download.", eventId);
-        MarkInstalled();
+        MarkInstalled(mode == WrapperLaunchMode.TestInstall
+            ? TestWrapperInstall.VersionMarker
+            : LatestWrapperVersion);
     }
 
-    private void RunInstance(bool download, bool update, EKEventId eventId)
+    private void RunInstance(WrapperLaunchMode mode, EKEventId eventId)
     {
         try
         {
-            if (download)
+            if (IsInstallPhase(mode))
             {
                 Installing = true;
-                CurrentInstallStatus = update
-                    ? "Updating the EchokrauTTS wrapper (voices and models are kept)..."
-                    : "Installing EchokrauTTS (downloads model + deps, may take a while)...";
+                CurrentInstallStatus = InstallStatusText(mode);
                 CurrentInstallProgress = 0.10f;
             }
             InstanceStarting = true;
-            _log.Info(nameof(RunInstance), LaunchDescription(download, update), eventId);
+            _log.Info(nameof(RunInstance), LaunchDescription(mode), eventId);
+
+            // Must happen before the installer starts: it is handed an empty URL for this mode, so
+            // the zip on disk is the only thing it will ever bootstrap.
+            if (mode == WrapperLaunchMode.TestInstall)
+                ExtractTestZip(eventId);
 
             var installerExe = EnsureInstaller(eventId);
             var readyFile = Path.Join(Path.GetDirectoryName(installerExe), ReadyFileName);
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
 
-            _instanceProcess = new Process { StartInfo = BuildProcessInfo(download, update, installerExe) };
+            _instanceProcess = new Process { StartInfo = BuildProcessInfo(mode, installerExe) };
             _instanceProcess.Start();
             _instanceProcessIsRunning = true;
 
@@ -562,13 +649,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             {
                 _log.Warning(nameof(RunInstance), "Installer exited before EchokrauTTS became ready", eventId);
                 Installing = false;
-                CurrentInstallStatus = FailureStatus(download, update);
+                CurrentInstallStatus = FailureStatus(mode);
                 InstanceRunning = false;
                 _instanceProcessIsRunning = false;
                 return;
             }
 
-            CompleteDownloadPhase(download, update, eventId);
+            CompleteDownloadPhase(mode, eventId);
 
             InstanceRunning = true;
             _log.Info(nameof(RunInstance), "EchokrauTTS instance ready", eventId);

@@ -214,6 +214,8 @@ public static class Loc
         ["Install only custom data"] = new() { { DE, "Nur benutzerdefinierte Daten installieren" }, { FR, "Installer uniquement les données personnalisées" }, { JP, "カスタムデータのみインストール" } },
         ["Install"] = new() { { DE, "Installieren" }, { FR, "Installer" }, { JP, "インストール" } },
         ["Reinstall"] = new() { { DE, "Neuinstallieren" }, { FR, "Réinstaller" }, { JP, "再インストール" } },
+        ["Install Test"] = new() { { DE, "Test installieren" }, { FR, "Installer le test" }, { JP, "テスト版インストール" } },
+        ["Test-installing..."] = new() { { DE, "Testinstallation läuft..." }, { FR, "Installation de test..." }, { JP, "テスト版インストール中..." } },
         ["Installing..."] = new() { { DE, "Installiere..." }, { FR, "Installation..." }, { JP, "インストール中..." } },
         ["Update"] = new() { { DE, "Aktualisieren" }, { FR, "Mettre à jour" }, { JP, "更新" } },
         ["Check for updates"] = new() { { DE, "Nach Updates suchen" }, { FR, "Rechercher des mises à jour" }, { JP, "更新を確認" } },
@@ -253,11 +255,20 @@ public static class Loc
             { FR, "Le chemin Alltalk ne doit pas être vide.\r\nVeuillez entrer un chemin valide." },
             { JP, "Alltalkのパスを空にすることはできません。\r\n有効なパスを入力してください。" },
         },
-        ["Please enter an absolute path (e.g. C:\\Alltalk)."] = new()
+        // Key must match the call site in NativeAlltalkBuilder VERBATIM. It did not: the dictionary
+        // said "C:\\Alltalk" while the call passed the install-root example, so the lookup missed and
+        // every language silently got the English text. Both now carry the current default root.
+        ["Please enter an absolute path (e.g. C:\\LocalTTS)."] = new()
         {
-            { DE, "Bitte geben Sie einen absoluten Pfad ein (z.B. C:\\Alltalk)." },
-            { FR, "Veuillez entrer un chemin absolu (ex. C:\\Alltalk)." },
-            { JP, "絶対パスを入力してください（例: C:\\Alltalk）。" },
+            { DE, "Bitte geben Sie einen absoluten Pfad ein (z.B. C:\\LocalTTS)." },
+            { FR, "Veuillez entrer un chemin absolu (ex. C:\\LocalTTS)." },
+            { JP, "絶対パスを入力してください（例: C:\\LocalTTS）。" },
+        },
+        ["The path must point to a subfolder, not the root of a drive (e.g. C:\\LocalTTS)."] = new()
+        {
+            { DE, "Der Pfad muss auf einen Unterordner zeigen, nicht auf das Wurzelverzeichnis eines Laufwerks (z.B. C:\\LocalTTS)." },
+            { FR, "Le chemin doit pointer vers un sous-dossier, pas vers la racine d'un lecteur (ex. C:\\LocalTTS)." },
+            { JP, "パスはドライブのルートではなくサブフォルダを指定してください（例: C:\\LocalTTS）。" },
         },
         ["The path contains invalid characters."] = new()
         {

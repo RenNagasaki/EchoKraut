@@ -59,6 +59,12 @@ IMPROVEMENTS
     exact change made to every clip is recorded in the pack's ATTRIBUTION.csv,
     as the license of the source recordings requires.
 
+[Setup] New installations default to C:\LocalTTS
+  The suggested install folder in the setup wizard is now C:\LocalTTS instead of
+  C:\alltalk_tts, which named one engine for a folder that holds both. Only the
+  suggestion changed - an existing installation keeps its folder and is never
+  moved, and the per-engine subfolders inside it are unchanged.
+
 ==============================================================================
 BUG FIXES
 ==============================================================================

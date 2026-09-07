@@ -67,6 +67,25 @@ public interface IEchokrauTtsInstanceService
     void UpdateWrapper();
 
     /// <summary>
+    /// Developer-only: whether the test-install button may be shown, i.e. a locally built wrapper zip
+    /// lies at <c>TestWrapperInstall.ZipPath</c> — an absolute path inside a source checkout, so this
+    /// is false on every installed copy of the plugin. Asked per frame by the UI and therefore cached
+    /// behind a short re-probe interval; see <see cref="InstallTestWrapper"/> for why this exists.
+    /// </summary>
+    bool TestInstallAvailable { get; }
+
+    /// <summary>
+    /// Developer-only: install the wrapper from that local zip instead of a published release, then
+    /// behave exactly like <see cref="Install"/> (wholesale unpack, voice pack seeded, marked
+    /// installed). Exists because the real install path is otherwise untestable before a release:
+    /// the download URL is read from <c>RemoteUrls.json</c> on the plugin's <c>main</c> branch, which
+    /// overrides the embedded copy, and the update check uses GitHub's <c>/releases/latest</c>, which
+    /// ignores drafts and pre-releases. Records <c>TestWrapperInstall.VersionMarker</c> as the
+    /// installed tag rather than pretending to be a release. Runs off the UI thread.
+    /// </summary>
+    void InstallTestWrapper();
+
+    /// <summary>
     /// Install ONLY the user-supplied custom data (a model zip into
     /// <c>echokrautts/models/echokraut_custom</c> and/or a voice-samples zip into
     /// <c>echokrautts/samples</c>), without a full reinstall. Mirrors

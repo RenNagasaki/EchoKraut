@@ -40,8 +40,26 @@ public static class NativeEchokrauTtsBuilder
         public HorizontalListNode InstallCustomDataRow = null!;
         public TextButtonNode InstallButton = null!;
         public TextButtonNode UpdateButton = null!;
+        // Developer-only, and normally absent: see TestWrapperInstall. Lives in the install row so
+        // it appears in BOTH places this section is used (Backend tab and first-time wizard) without
+        // either of them knowing about it.
+        public TextButtonNode TestInstallButton = null!;
         public TextNode VersionLabel = null!;
         public HorizontalListNode InstallRow = null!;
+        // Width the version label may claim while the test button is hidden, and while it is shown.
+        // Kept so the button costs label space only on the one machine that ever sees it.
+        private float _versionLabelWidthPlain;
+        private float _versionLabelWidthWithTestButton;
+        private bool? _prevTestButtonShown;
+
+        internal void SetVersionLabelWidths(float plain, float withTestButton)
+        {
+            _versionLabelWidthPlain = plain;
+            _versionLabelWidthWithTestButton = withTestButton;
+        }
+
+        internal float VersionLabelWidth(bool testButtonShown)
+            => testButtonShown ? _versionLabelWidthWithTestButton : _versionLabelWidthPlain;
         // The button's visibility follows the local install, and HorizontalListNode only skips hidden
         // nodes when its layout is recalculated — so track the last state and re-flow on flip instead
         // of leaving a gap (or recalculating every frame).
@@ -66,6 +84,8 @@ public static class NativeEchokrauTtsBuilder
             Dim(InstallButton, pathValid && !instance.Installing && !batchActive);
 
             UpdateVersionRow(config, instance, pathValid && !instance.Installing && !batchActive);
+
+            UpdateTestInstallButton(instance, pathValid && !instance.Installing && !batchActive);
 
             // Install-custom-data only makes sense once a local install exists, and never mid-install.
             Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
@@ -104,6 +124,28 @@ public static class NativeEchokrauTtsBuilder
                 InstallRow.RecalculateLayout();
                 _prevUpdateButtonShown = showRow;
             }
+        }
+
+        /// <summary>
+        /// Shows or hides the developer-only test-install button. Same re-flow discipline as the
+        /// update button: <c>HorizontalListNode</c> only drops a hidden node from the layout when it
+        /// is recalculated, so the row is re-flowed on the flip rather than every frame — and the
+        /// version label is resized in the same step, since the button takes its space.
+        /// </summary>
+        private void UpdateTestInstallButton(IEchokrauTtsInstanceService instance, bool enabled)
+        {
+            var show = instance.TestInstallAvailable;
+            if (_prevTestButtonShown != show)
+            {
+                TestInstallButton.IsVisible = show;
+                VersionLabel.Width = VersionLabelWidth(show);
+                InstallRow.RecalculateLayout();
+                _prevTestButtonShown = show;
+            }
+            if (!show) return;
+
+            TestInstallButton.String = instance.Installing ? Loc.S("Test-installing...") : Loc.S("Install Test");
+            Dim(TestInstallButton, enabled);
         }
 
         private static string UpdateButtonLabel(WrapperUpdateState state) => state switch
@@ -260,10 +302,12 @@ public static class NativeEchokrauTtsBuilder
         if (installMaxW > nodes.InstallButton.Width)
             nodes.InstallButton.Size = new Vector2(installMaxW, 24);
 
+        BuildTestInstallButton(nodes, instance);
         BuildUpdateControls(nodes, instance, width);
 
         nodes.InstallRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.InstallRow.AddNode(nodes.InstallButton);
+        nodes.InstallRow.AddNode(nodes.TestInstallButton);
         nodes.InstallRow.AddNode(nodes.UpdateButton);
         nodes.InstallRow.AddNode(nodes.VersionLabel);
 
@@ -278,6 +322,33 @@ public static class NativeEchokrauTtsBuilder
         nodes.StartStopRow.AddNode(nodes.StopButton);
 
         return nodes;
+    }
+
+    /// <summary>
+    /// Developer-only "Install Test" button: installs the wrapper from a locally built zip instead of
+    /// a published release. Starts hidden and is shown per frame only while
+    /// <see cref="IEchokrauTtsInstanceService.TestInstallAvailable"/> holds, so on every other
+    /// machine this is an invisible, never-flowed node.
+    /// </summary>
+    private static void BuildTestInstallButton(LocalInstanceNodes nodes, IEchokrauTtsInstanceService instance)
+    {
+        // Same off-thread treatment as Install: this stops the instance, unpacks a zip and kicks off
+        // the bootstrap, all of it blocking.
+        nodes.TestInstallButton = Button(Loc.S("Install Test"), 120, () =>
+            Task.Run(() =>
+            {
+                // Dim() only lowers alpha — ATK still delivers the click, so the dead states are
+                // rejected here as well.
+                if (instance.Installing || !instance.TestInstallAvailable) return;
+                if (instance.InstanceRunning || instance.InstanceStarting)
+                    instance.StopInstance(new EKEventId(0, TextSource.Backend));
+                instance.InstallTestWrapper();
+            }));
+        nodes.TestInstallButton.IsVisible = false;
+        var maxW = new[] { Loc.S("Install Test"), Loc.S("Test-installing...") }
+            .Max(str => nodes.TestInstallButton.LabelNode.GetTextDrawSize(str).X) + 36;
+        if (maxW > nodes.TestInstallButton.Width)
+            nodes.TestInstallButton.Size = new Vector2(maxW, 24);
     }
 
     /// <summary>
@@ -315,10 +386,15 @@ public static class NativeEchokrauTtsBuilder
         if (updateMaxW > nodes.UpdateButton.Width)
             nodes.UpdateButton.Size = new Vector2(updateMaxW, 24);
 
-        // Whatever the two buttons don't claim, down to a floor that keeps the label readable.
-        var labelWidth = Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width - 12);
-        nodes.VersionLabel = Label(string.Empty, labelWidth);
-        nodes.VersionLabel.Size = new Vector2(labelWidth, 24);
+        // Whatever the buttons don't claim, down to a floor that keeps the label readable. Two
+        // widths, because the test button is hidden on every machine but the developer's: charging
+        // its width to the label unconditionally would shorten the version text for everyone.
+        nodes.SetVersionLabelWidths(
+            Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width - 12),
+            Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width
+                          - nodes.TestInstallButton.Width - 16));
+        nodes.VersionLabel = Label(string.Empty, nodes.VersionLabelWidth(false));
+        nodes.VersionLabel.Size = new Vector2(nodes.VersionLabelWidth(false), 24);
         nodes.VersionLabel.AddTextFlags(TextFlags.Ellipsis);
     }
 

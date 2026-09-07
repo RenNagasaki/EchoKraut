@@ -175,4 +175,71 @@ public class ConfigurationActiveEngineTests
         cfg.MigrateTtsInstallRoot(); // second run must not change anything
         Assert.Equal(@"D:\my-tts", cfg.TtsInstallRoot);
     }
+
+    // ── the default root moved to C:\LocalTTS ───────────────────────────────────
+
+    [Fact]
+    public void DefaultInstallRoot_IsTheCurrentDefault()
+    {
+        Assert.Equal(Configuration.DefaultTtsInstallRoot, new Configuration().TtsInstallRoot);
+        Assert.NotEqual(Configuration.LegacyDefaultTtsInstallRoot, Configuration.DefaultTtsInstallRoot);
+    }
+
+    [Fact]
+    public void IsDefaultInstallRoot_AcceptsBothShippedDefaults()
+    {
+        // The migration asks "untouched default?", and after the move there are two right answers.
+        Assert.True(Configuration.IsDefaultTtsInstallRoot(Configuration.DefaultTtsInstallRoot));
+        Assert.True(Configuration.IsDefaultTtsInstallRoot(Configuration.LegacyDefaultTtsInstallRoot));
+        Assert.False(Configuration.IsDefaultTtsInstallRoot(@"D:\my-tts"));
+        Assert.False(Configuration.IsDefaultTtsInstallRoot(null));
+    }
+
+    [Fact]
+    public void Migrate_FreshInstall_IsNotDraggedOntoTheLegacyRoot()
+    {
+        // The regression this guards: AlltalkData.LocalInstallPath still initialises to the OLD
+        // default. Compared against the CURRENT default only, that untouched initialiser reads as a
+        // "custom" legacy root — and every new user would silently land on C:\alltalk_tts.
+        var cfg = new Configuration();
+        Assert.Equal(Configuration.LegacyDefaultTtsInstallRoot, cfg.Alltalk.LocalInstallPath);
+
+        cfg.MigrateTtsInstallRoot();
+
+        Assert.Equal(Configuration.DefaultTtsInstallRoot, cfg.TtsInstallRoot);
+    }
+
+    [Fact]
+    public void Migrate_ExistingInstallOnLegacyRoot_KeepsIt()
+    {
+        // An install made before the move: its files really are under the old root, so the move must
+        // not relocate it.
+        var cfg = new Configuration { TtsInstallRoot = Configuration.LegacyDefaultTtsInstallRoot };
+        cfg.Alltalk.LocalInstallPath = Configuration.LegacyDefaultTtsInstallRoot;
+
+        cfg.MigrateTtsInstallRoot();
+
+        Assert.Equal(Configuration.LegacyDefaultTtsInstallRoot, cfg.TtsInstallRoot);
+    }
+
+    [Fact]
+    public void Migrate_LegacyRootWithCustomLegacyPath_StillAdoptsTheCustomPath()
+    {
+        // Sitting on the old default is not a deliberate choice, so a real custom legacy path still
+        // wins — the original point of the migration, preserved across the move.
+        var cfg = new Configuration { TtsInstallRoot = Configuration.LegacyDefaultTtsInstallRoot };
+        cfg.Alltalk.LocalInstallPath = @"D:\my-tts";
+
+        cfg.MigrateTtsInstallRoot();
+
+        Assert.Equal(@"D:\my-tts", cfg.TtsInstallRoot);
+    }
+
+    [Fact]
+    public void DefaultLocalSaveLocation_FollowsTheDefaultRoot()
+    {
+        // It used to hard-code the old root separately, so moving the default would have left it
+        // pointing into a folder nothing else uses.
+        Assert.StartsWith(Configuration.DefaultTtsInstallRoot, new Configuration().LocalSaveLocation);
+    }
 }
