@@ -7,7 +7,13 @@ namespace Echokraut.DataClasses.Database;
 
 /// <summary>
 /// Core character identity. One row per unique (Name, Gender, Race).
-/// Voice is shared across all contexts (dialogue, bubbles, chat).
+///
+/// <para><b>Gender and Race are what the GAME reports</b>, not what the user thinks. They are part
+/// of the lookup key and are re-derived from the game object on every line, so they can never be
+/// edited: a row saved under a changed gender is one the lookup can no longer reach, and the next
+/// line simply recreates the original row. That is what
+/// <see cref="GenderOverride"/>/<see cref="RaceOverride"/> are for — they leave the key alone and
+/// only steer voice selection.</para>
 /// </summary>
 [Table("characters")]
 public class CharacterEntity
@@ -40,6 +46,17 @@ public class CharacterEntity
 
     [Column("object_kind")]
     public int ObjectKind { get; set; } // Dalamud ObjectKind enum
+
+    /// <summary>
+    /// User's correction of <see cref="Gender"/> for voice purposes, or <c>null</c> when the game's
+    /// value stands. Never part of any lookup key — see the class remarks.
+    /// </summary>
+    [Column("gender_override")]
+    public int? GenderOverride { get; set; }
+
+    /// <summary>User's correction of <see cref="Race"/>. Same rules as <see cref="GenderOverride"/>.</summary>
+    [Column("race_override")]
+    public int? RaceOverride { get; set; }
 
     /// <summary>FFXIV world (server) name in English (resolved via World sheet). Empty for non-Player characters.</summary>
     [Column("world")]

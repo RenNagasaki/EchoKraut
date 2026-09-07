@@ -70,8 +70,10 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
 
-        _pendingRace = _npc.Race;
-        _pendingGender = _npc.Gender;
+        // Effective*, so reopening the window shows the correction the user made last time rather
+        // than snapping back to what the game reports.
+        _pendingRace = _npc.EffectiveRace;
+        _pendingGender = _npc.EffectiveGender;
         _pendingVoiceKey = _npc.voice ?? "";
         _pendingVolume = _npc.Volume;
         _pendingEnabled = _npc.IsEnabled;
@@ -105,7 +107,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
             Options = [],
         };
         _raceDropDown.Options = new List<string>(Constants.RACENAMESLIST);
-        var currentRaceName = _npc.Race.ToString();
+        var currentRaceName = _npc.EffectiveRace.ToString();
         _raceDropDown.SelectedOption = currentRaceName;
         if (_raceDropDown.LabelNode.Node != null)
             _raceDropDown.LabelNode.String = currentRaceName;
@@ -136,7 +138,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
             Options = [],
         };
         _genderDropDown.Options = new List<string>(Constants.GENDERNAMESLIST);
-        var currentGenderName = _npc.Gender.ToString();
+        var currentGenderName = _npc.EffectiveGender.ToString();
         _genderDropDown.SelectedOption = currentGenderName;
         if (_genderDropDown.LabelNode.Node != null)
             _genderDropDown.LabelNode.String = currentGenderName;
@@ -166,7 +168,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
         // the stale cache used to leave the assigned voice missing from the dropdown.
         var allVoices = _npcData.GetEchokrautVoices();
         _selectableVoices = allVoices
-            .FindAll(v => v.IsSelectable(_npc.Name, _npc.Gender, _npc.Race, _npc.BodyType));
+            .FindAll(v => v.IsSelectable(_npc.Name, _npc.EffectiveGender, _npc.EffectiveRace, _npc.BodyType));
 
         // Always include the currently-assigned voice even if it's no longer "selectable" by filter,
         // so the user can see what's set without losing it on accidental save.
@@ -319,12 +321,21 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
     }
 
 
+    /// <summary>Log form of an optional override: "none" reads better than an empty string.</summary>
+    private static string Describe<T>(T? value) where T : struct => value.HasValue ? value.Value.ToString()! : "none";
+
     private void SaveClicked()
     {
         try
         {
-            var identityChanged = _pendingRace != _npc.Race || _pendingGender != _npc.Gender;
-            var anyChange = identityChanged
+            // A correction is stored only where it actually differs from what the GAME reports;
+            // picking the game's own value back means "no correction", not "correction to the same
+            // thing", so the override is dropped and the entry stops being marked as edited.
+            var genderOverride = _pendingGender != _npc.Gender ? _pendingGender : (Genders?)null;
+            var raceOverride = _pendingRace != _npc.Race ? _pendingRace : (NpcRaces?)null;
+
+            var overrideChanged = genderOverride != _npc.GenderOverride || raceOverride != _npc.RaceOverride;
+            var anyChange = overrideChanged
                 || _pendingVoiceKey != (_npc.voice ?? "")
                 || Math.Abs(_pendingVolume - _npc.Volume) > 0.001f
                 || _pendingEnabled != _npc.IsEnabled;
@@ -335,26 +346,19 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
                 return;
             }
 
-            var oldName = _npc.Name;
-            var oldGender = _npc.Gender;
-            var oldRace = _npc.Race;
-
-            _npc.Race = _pendingRace;
-            _npc.RaceStr = _pendingRace.ToString();
-            _npc.Gender = _pendingGender;
+            // Name, Gender and Race are NOT touched: they are the lookup key and are re-derived from
+            // the game on every line. Writing the user's opinion into them orphans the row and the
+            // next spoken line recreates the original — the duplicate this window used to produce.
             _npc.voice = _pendingVoiceKey;
             _npc.Volume = _pendingVolume;
             _npc.IsEnabled = _pendingEnabled;
 
-            if (identityChanged)
-                _npcData.SaveCharacterWithOldIdentity(_npc, oldName, oldGender, oldRace);
-            else
-                _npcData.SaveCharacter(_npc);
+            _npcData.SaveCharacterWithIdentityOverride(_npc, genderOverride, raceOverride);
 
             _log.Info(nameof(NativeNpcEditWindow),
-                $"Updated character {oldName}: Race={oldRace}→{_pendingRace}, " +
-                $"Gender={oldGender}→{_pendingGender}, Voice='{_pendingVoiceKey}', " +
-                $"Volume={_pendingVolume:0.00}, Enabled={_pendingEnabled}",
+                $"Updated character {_npc.Name} (game: {_npc.Gender}/{_npc.Race}): " +
+                $"GenderOverride={Describe(genderOverride)}, RaceOverride={Describe(raceOverride)}, " +
+                $"Voice='{_pendingVoiceKey}', Volume={_pendingVolume:0.00}, Enabled={_pendingEnabled}",
                 new EKEventId(0, TextSource.None));
 
             _onSaved();

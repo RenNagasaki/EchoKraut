@@ -96,7 +96,7 @@ public class DatabaseService : IDatabaseService
         RefreshAllCaches();
     }
 
-    internal const int CurrentSchemaVersion = 4;
+    internal const int CurrentSchemaVersion = 5;
 
     private void InitializeDatabase(Configuration config)
     {
@@ -129,6 +129,7 @@ public class DatabaseService : IDatabaseService
         EnsureSpeakerAliasTable();              // v1 → v2
         EnsureVoiceClipGenerationVoiceKey();    // v2 → v3
         EnsureVoiceClipWavFileName();           // v3 → v4
+        EnsureCharacterGenderRaceOverride();     // v4 → v5
         RecordSchemaVersion();
     }
 
@@ -209,6 +210,23 @@ public class DatabaseService : IDatabaseService
         _context.Database.ExecuteSqlRaw(@"
             CREATE INDEX IF NOT EXISTS IX_voice_clips_character_wav_file_name
                 ON voice_clips (character_id, wav_file_name)");
+    }
+
+    /// <summary>
+    /// v5 migration: the two user-override columns on <c>characters</c>. Nullable with no default,
+    /// because "the user said nothing" and "the user picked the same value the game reports" have to
+    /// stay distinguishable — a sentinel like 0 would collide with a real enum value. Existing rows
+    /// get NULL, i.e. unchanged behaviour.
+    /// Internal so migration tests can exercise this single step in isolation.
+    /// </summary>
+    internal void EnsureCharacterGenderRaceOverride()
+    {
+        if (!TableHasColumn("characters", "gender_override"))
+            _context.Database.ExecuteSqlRaw(
+                "ALTER TABLE characters ADD COLUMN gender_override INTEGER NULL");
+        if (!TableHasColumn("characters", "race_override"))
+            _context.Database.ExecuteSqlRaw(
+                "ALTER TABLE characters ADD COLUMN race_override INTEGER NULL");
     }
 
     /// <summary>
@@ -662,6 +680,10 @@ public class DatabaseService : IDatabaseService
                 if (!string.IsNullOrEmpty(character.VoiceKey))
                     existing.VoiceKey = character.VoiceKey;
                 existing.ObjectKind = character.ObjectKind;
+                // gender_override / race_override are deliberately NOT written here. This runs on
+                // every dialogue line with an entity rebuilt from the GAME, which knows nothing
+                // about the user's correction — copying the incoming (null) value across would
+                // silently erase it on the very next line. SetIdentityOverride is the only writer.
             }
             else
             {
@@ -672,6 +694,28 @@ public class DatabaseService : IDatabaseService
 
             if (!BulkMode) RefreshCharacterCaches();
             return existing ?? character;
+        }
+    }
+
+    /// <summary>
+    /// The one and only writer of <c>gender_override</c>/<c>race_override</c>. Passing <c>null</c>
+    /// clears a correction, which is why the columns are nullable rather than sentinel-valued.
+    /// Returns false when the row is gone (deleted underneath an open edit window).
+    /// </summary>
+    public bool SetIdentityOverride(int characterId, int? genderOverride, int? raceOverride)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return false;
+            var existing = _context.Characters.FirstOrDefault(c => c.Id == characterId);
+            if (existing == null) return false;
+
+            existing.GenderOverride = genderOverride;
+            existing.RaceOverride = raceOverride;
+            _context.SaveChanges();
+
+            if (!BulkMode) RefreshCharacterCaches();
+            return true;
         }
     }
 

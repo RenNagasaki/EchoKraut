@@ -177,3 +177,30 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
 - `DialogTalkController.SetWindowHitTest()` registers a hit-test function.
 - `NativeWindowManager` tests all windows: config, first-time, voice clip manager, voice clip detail.
 - Prevents dialog advance and speech cancellation when clicking inside plugin windows.
+
+## KamiToolKit version + which shared workarounds still apply (checked 2026-09-07)
+
+Pinned at `6b7b191` ("Fix empty slots being interactable"), updated from `f5f2970` (42 commits).
+The parent `../../CLAUDE.md` lists KTK workarounds shared by all plugins; those were written against
+the older pin, so this is what re-checking them against `6b7b191` found. **Re-check this list on the
+next KTK bump** — a workaround kept past its cause is worse than none, because it hides the real API.
+
+- **`TextDropDownNode` crash workaround — DEAD.** The type no longer exists in KTK; the plugin has
+  been on `StringDropDownNode` for a while. Nothing to work around.
+- **`TabBarNode.SelectTab` only highlights — STILL TRUE.** It now routes through `ClickHandler`
+  (`Nodes/TabBarNode.cs:47-52`), but that only flips `IsChecked`/`IsSelected` on the radio buttons
+  (`:183-191`). No per-tab callback runs, so still call the show method yourself.
+- **`DropDownNode` always opens scrolled to the top — CONFIRMED IN SOURCE, and NOT fixable from a
+  plugin.** `Uncollapse()` sets `scrollPosition = 0` and `PopupScrollbarNode.ScrollPosition = 0`
+  (`Nodes/ComponentNode/DropDownNode.cs:199-201`) regardless of `SelectedOption`. Both the field and
+  `PopupScrollbarNode` (`:501`) are `private`, as is `PopulatePopupList` — there is no public seam to
+  scroll to the selection afterwards. This is the reported "voice list always starts from the top".
+  A plugin-side mitigation is to order the current selection first; the real fix belongs upstream.
+- **`TreeListCategoryNode` collision inside `ScrollingListNode` — NOT re-checked.** Runtime
+  behaviour, not decidable by reading; still assume the documented workaround holds.
+
+### Init / dispose contract (changed in this bump)
+`KamiToolKitLibrary.Initialize`/`Cleanup` are gone: `InitializeAsync` and `Dispose`/`DisposeAsync`.
+See `Plugin.cs` for why init is awaited synchronously (everything built afterwards assumes KTK is
+ready, and the ctor is off the framework thread) and why dispose uses the **sync** overload (it
+requires the framework thread and refuses otherwise, which is exactly where Dalamud disposes plugins).

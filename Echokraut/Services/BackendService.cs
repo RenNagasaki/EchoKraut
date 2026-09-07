@@ -460,10 +460,13 @@ public class BackendService : IBackendService, IDisposable
             voice.VoiceName.Contains(npc.Name, StringComparison.OrdinalIgnoreCase))
             return true;
 
-        var isGenderedRace = _npcData.IsGenderedRace(npc.Race);
-        if (isGenderedRace && voice.AllowedGenders.Count > 0 && !voice.AllowedGenders.Contains(npc.Gender))
+        // Effective*, not the raw values: gender/race are the lookup key and come from the game,
+        // but the user may have corrected how this character should SOUND. Voice filtering is
+        // exactly where that correction is meant to take effect.
+        var isGenderedRace = _npcData.IsGenderedRace(npc.EffectiveRace);
+        if (isGenderedRace && voice.AllowedGenders.Count > 0 && !voice.AllowedGenders.Contains(npc.EffectiveGender))
             return false;
-        if (voice.AllowedRaces.Count > 0 && !voice.AllowedRaces.Contains(npc.Race))
+        if (voice.AllowedRaces.Count > 0 && !voice.AllowedRaces.Contains(npc.EffectiveRace))
             return false;
 
         return npc.BodyType switch
@@ -497,7 +500,9 @@ public class BackendService : IBackendService, IDisposable
         npcData.Voice = picked;
         _npcData.SaveCharacter(npcData);
         _log.Info(nameof(EnsureFittingVoice),
-            $"Auto-assigned voice '{picked.BackendVoice}' for {npcData.Name} ({npcData.Gender} {npcData.Race}, {npcData.BodyType})" +
+            $"Auto-assigned voice '{picked.BackendVoice}' for {npcData.Name} " +
+            $"({npcData.EffectiveGender} {npcData.EffectiveRace}, {npcData.BodyType}" +
+            $"{(npcData.HasIdentityOverride ? ", user-corrected" : string.Empty)})" +
             (string.IsNullOrEmpty(oldVoiceKey) ? "" : $" — replaced unfitting '{oldVoiceKey}'"),
             eventId);
         return true;
@@ -538,11 +543,13 @@ public class BackendService : IBackendService, IDisposable
         }
 
         // Find by race/gender
-        var isGenderedRace = _npcData.IsGenderedRace(npcData.Race);
+        var isGenderedRace = _npcData.IsGenderedRace(npcData.EffectiveRace);
         List<EchokrautVoice>? matches = null;
         for (var i = 0; i < voices.Count; i++)
         {
-            if (voices[i].FitsNpcData(npcData.Gender, npcData.Race, bodyType, isGenderedRace))
+            // Effective*: see IsSelectable — a user correction must steer the auto-pick too,
+            // otherwise "this NPC sounds wrong" is only fixable by hand-picking a voice.
+            if (voices[i].FitsNpcData(npcData.EffectiveGender, npcData.EffectiveRace, bodyType, isGenderedRace))
                 (matches ??= new List<EchokrautVoice>()).Add(voices[i]);
         }
 

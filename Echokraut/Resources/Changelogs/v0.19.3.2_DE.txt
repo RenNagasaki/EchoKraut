@@ -1,0 +1,26 @@
+================================================================================
+ECHOKRAUT CHANGELOG
+v0.19.3.2
+================================================================================
+
+
+==============================================================================
+FEHLERBEHEBUNGEN
+==============================================================================
+
+[NPCs] Geschlecht oder Rasse eines NPCs zu korrigieren wirkt jetzt wirklich
+  Wer bei einem gespeicherten Charakter Geschlecht oder Rasse geaendert hat,
+  bekam einen zweiten Eintrag statt einer Aenderung - und der neue Eintrag
+  wurde nie benutzt, der NPC klang weiter genau wie vorher. Ursache war, dass
+  Geschlecht und Rasse Teil der Identitaet eines Charakters waren, das Spiel sie
+  aber bei jeder Zeile neu meldet: ein korrigierter Eintrag war damit nicht mehr
+  auffindbar, und die naechste Zeile legte den urspruenglichen einfach neu an.
+
+  - Die Korrektur wird jetzt neben dem Charakter gespeichert, statt das zu
+    ersetzen was das Spiel meldet - dadurch wird sie jedes Mal gefunden und
+    angewendet.
+  - Sie steuert auch die automatische Stimmenwahl, nicht nur die Stimmen, die
+    in der Liste angeboten werden.
+  - Korrigierte Charaktere sind mit einem Sternchen markiert, damit sichtbar
+    bleibt, warum ein Eintrag von der Angabe des Spiels abweicht.
+  - Waehlt man wieder den Wert des Spiels, verschwindet die Korrektur.

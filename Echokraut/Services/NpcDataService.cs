@@ -230,29 +230,18 @@ public class NpcDataService : INpcDataService
             {
                 _log.Info(nameof(MigrateOldData), $"Migrating old npcdata", new EKEventId(0, TextSource.None));
 
-                foreach (var player in oldPlayerMapData)
+                bool AdoptLegacyVoiceItem(NpcMapData entry)
                 {
-                    var matchedVoice = voices.FirstOrDefault(v => v.BackendVoice == player.voiceItem?.Voice);
-                    if (matchedVoice != null)
-                    {
-                        player.voice = matchedVoice.BackendVoice;
-                        player.voiceItem = null;
-                        SaveCharacter(player);
-                    }
-                    _log.Debug(nameof(MigrateOldData), $"Migrated player {player.Name}", new EKEventId(0, TextSource.None));
+                    var matchedVoice = voices.FirstOrDefault(v => v.BackendVoice == entry.voiceItem?.Voice);
+                    if (matchedVoice == null) return false;
+
+                    entry.voice = matchedVoice.BackendVoice;
+                    entry.voiceItem = null;
+                    return true;
                 }
 
-                foreach (var npc in oldNpcMapData)
-                {
-                    var matchedVoice = voices.FirstOrDefault(v => v.BackendVoice == npc.voiceItem?.Voice);
-                    if (matchedVoice != null)
-                    {
-                        npc.voice = matchedVoice.BackendVoice;
-                        npc.voiceItem = null;
-                        SaveCharacter(npc);
-                    }
-                    _log.Debug(nameof(MigrateOldData), $"Migrated npc {npc.Name}", new EKEventId(0, TextSource.None));
-                }
+                MigrateEntries(oldPlayerMapData, "player", AdoptLegacyVoiceItem);
+                MigrateEntries(oldNpcMapData, "npc", AdoptLegacyVoiceItem);
             }
         }
         else
@@ -266,19 +255,34 @@ public class NpcDataService : INpcDataService
                 var label = newEkVoice != null ? newEkVoice.ToString() : "NO VOICE";
                 _log.Info(nameof(MigrateOldData), $"Migrating old npcdata from {oldVoice} to {label}", new EKEventId(0, TextSource.None));
 
-                foreach (var player in oldPlayerMapData)
+                bool AssignNewVoice(NpcMapData entry)
                 {
-                    player.voice = newVoiceKey;
-                    SaveCharacter(player);
-                    _log.Debug(nameof(MigrateOldData), $"Migrated player {player.Name}", new EKEventId(0, TextSource.None));
+                    entry.voice = newVoiceKey;
+                    return true;
                 }
-                foreach (var npc in oldNpcMapData)
-                {
-                    npc.voice = newVoiceKey;
-                    SaveCharacter(npc);
-                    _log.Debug(nameof(MigrateOldData), $"Migrated npc {npc.Name}", new EKEventId(0, TextSource.None));
-                }
+
+                MigrateEntries(oldPlayerMapData, "player", AssignNewVoice);
+                MigrateEntries(oldNpcMapData, "npc", AssignNewVoice);
             }
+        }
+    }
+
+    /// <summary>
+    /// Applies one migration step to a list of characters. Both branches of
+    /// <see cref="MigrateOldData"/> ran this same loop four times over, differing only in the list,
+    /// the word in the log line, and what the step does to the entry.
+    /// <para><paramref name="apply"/> returns whether the entry actually changed and needs saving;
+    /// the log line is written either way, matching the original behaviour (an unmatched legacy
+    /// voice was still reported as "migrated").</para>
+    /// </summary>
+    private void MigrateEntries(List<NpcMapData> entries, string kind, Func<NpcMapData, bool> apply)
+    {
+        foreach (var entry in entries)
+        {
+            if (apply(entry))
+                SaveCharacter(entry);
+
+            _log.Debug(nameof(MigrateOldData), $"Migrated {kind} {entry.Name}", new EKEventId(0, TextSource.None));
         }
     }
 
@@ -422,6 +426,34 @@ public class NpcDataService : INpcDataService
         SaveCharacter(data);
     }
 
+    /// <summary>
+    /// Saves an edit in which the user corrected the character's gender/race. Those two are the
+    /// lookup key and are re-read from the game on every line, so they are stored as OVERRIDES and
+    /// the key is left exactly as the game reports it — otherwise the edited row becomes unreachable
+    /// and the next spoken line simply recreates the original one (the reported duplicate).
+    /// Pass <c>null</c> for either to drop that correction.
+    /// </summary>
+    public void SaveCharacterWithIdentityOverride(NpcMapData data, Genders? genderOverride, NpcRaces? raceOverride)
+    {
+        data.GenderOverride = genderOverride;
+        data.RaceOverride = raceOverride;
+
+        // Order matters: the upsert guarantees the row exists (and is keyed on the GAME identity)
+        // before the override writer looks it up by that same identity.
+        SaveCharacter(data);
+
+        var entity = _db.FindCharacter(data.Name, data.Gender, data.Race, (int)data.Language);
+        if (entity == null)
+        {
+            _log.Warning(nameof(SaveCharacterWithIdentityOverride),
+                $"Character '{data.Name}' vanished between save and override write — correction not stored.",
+                new EKEventId(0, TextSource.None));
+            return;
+        }
+
+        _db.SetIdentityOverride(entity.Id, (int?)genderOverride, (int?)raceOverride);
+    }
+
     public void SaveCharacter(NpcMapData data)
     {
         var entity = NpcMapDataToEntity(data);
@@ -456,6 +488,8 @@ public class NpcDataService : INpcDataService
             canonical.HasBubbles = data.HasBubbles;
             canonical.BodyType = data.BodyType;
             canonical.RaceStr = data.RaceStr;
+            canonical.GenderOverride = data.GenderOverride;
+            canonical.RaceOverride = data.RaceOverride;
             canonical.World = data.World;
         }
     }
@@ -517,6 +551,8 @@ public class NpcDataService : INpcDataService
             Language = (ClientLanguage)entity.Language,
             voice = entity.VoiceKey,
             World = entity.World,
+            GenderOverride = entity.GenderOverride.HasValue ? (Genders)entity.GenderOverride.Value : null,
+            RaceOverride = entity.RaceOverride.HasValue ? (NpcRaces)entity.RaceOverride.Value : null,
         };
 
         // Load context-specific settings
@@ -551,6 +587,8 @@ public class NpcDataService : INpcDataService
             VoiceKey = data.voice ?? "",
             ObjectKind = (int)data.ObjectKind,
             World = data.World ?? "",
+            GenderOverride = data.GenderOverride.HasValue ? (int)data.GenderOverride.Value : null,
+            RaceOverride = data.RaceOverride.HasValue ? (int)data.RaceOverride.Value : null,
         };
     }
 

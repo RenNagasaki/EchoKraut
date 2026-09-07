@@ -39,6 +39,13 @@ public interface IDatabaseService : IDisposable
     CharacterEntity? FindCharacterById(int characterId);
 
     CharacterEntity? FindCharacter(string name, Genders gender, NpcRaces race, int language);
+
+    /// <summary>
+    /// Sets (or with <c>null</c>, clears) the user's gender/race correction for one character. The
+    /// ONLY writer of those two columns: everything else runs off game-reported data and would erase
+    /// the correction. Returns false when the row no longer exists.
+    /// </summary>
+    bool SetIdentityOverride(int characterId, int? genderOverride, int? raceOverride);
     CharacterEntity UpsertCharacter(CharacterEntity character);
     void DeleteCharacter(int characterId);
 

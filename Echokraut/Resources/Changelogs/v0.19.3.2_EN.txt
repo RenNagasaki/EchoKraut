@@ -1,0 +1,25 @@
+================================================================================
+ECHOKRAUT CHANGELOG
+v0.19.3.2
+================================================================================
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[NPCs] Correcting an NPC's gender or race now actually takes effect
+  Changing the gender or race of a saved character created a second entry
+  instead of changing the existing one, and the new entry was never used - the
+  NPC kept sounding exactly as before. The reason was that gender and race were
+  part of how a character is identified, while the game reports them fresh for
+  every line: a corrected entry could no longer be found, and the next line
+  simply recreated the original one.
+
+  - Your correction is now stored alongside the character instead of replacing
+    what the game reports, so it is found and applied every time.
+  - It steers the automatic voice choice as well, not only the voices offered
+    in the list.
+  - Corrected characters are marked with an asterisk, so it stays visible why
+    an entry differs from what the game says.
+  - Picking the game's own value again removes the correction.

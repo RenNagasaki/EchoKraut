@@ -20,6 +20,25 @@ namespace Echokraut.DataClasses
 
         public BodyType BodyType { get; set; } = BodyType.Adult;
 
+        /// <summary>
+        /// User's correction of <see cref="Gender"/>, or <c>null</c> when the game's value stands.
+        /// <b>Never part of identity</b> — <c>Gender</c> and <c>Race</c> are the lookup key and are
+        /// re-read from the game on every line, so editing them would only orphan the row.
+        /// </summary>
+        public Genders? GenderOverride { get; set; }
+
+        /// <summary>User's correction of <see cref="Race"/>. Same rules as <see cref="GenderOverride"/>.</summary>
+        public NpcRaces? RaceOverride { get; set; }
+
+        /// <summary>Gender that voice selection must use: the user's correction, else the game's.</summary>
+        public Genders EffectiveGender => GenderOverride ?? Gender;
+
+        /// <summary>Race that voice selection must use: the user's correction, else the game's.</summary>
+        public NpcRaces EffectiveRace => RaceOverride ?? Race;
+
+        /// <summary>True when the user corrected anything about how this character is classified.</summary>
+        public bool HasIdentityOverride => GenderOverride.HasValue || RaceOverride.HasValue;
+
         public string voice = "";
         internal EchokrautVoice? Voice
         {
@@ -48,8 +67,11 @@ namespace Echokraut.DataClasses
 
         public override string ToString()
         {
-            var raceString = Race == NpcRaces.Unknown ? RaceStr : Race.ToString();
-            return $"{Gender} - {raceString} - {Name}";
+            // Shows what voice selection actually uses, and marks a corrected entry so a user
+            // comparing the list against the game can see why the two differ.
+            var raceString = EffectiveRace == NpcRaces.Unknown ? RaceStr : EffectiveRace.ToString();
+            var mark = HasIdentityOverride ? "*" : string.Empty;
+            return $"{EffectiveGender}{mark} - {raceString} - {Name}";
         }
 
     }

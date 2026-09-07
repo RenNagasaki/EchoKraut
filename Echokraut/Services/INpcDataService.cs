@@ -28,6 +28,14 @@ public interface INpcDataService
     NpcMapData GetAddCharacterMapData(NpcMapData data, EKEventId eventId, IBackendService backend);
     void SaveCharacter(NpcMapData data);
     void SaveCharacterWithOldIdentity(NpcMapData data, string oldName, Genders oldGender, NpcRaces oldRace);
+
+    /// <summary>
+    /// Saves a USER edit of gender/race as an override, leaving the game-reported identity (and thus
+    /// the lookup key) untouched. Use this and never <see cref="SaveCharacterWithOldIdentity"/> for
+    /// edits made in the UI — re-keying on a user's opinion orphans the row, and the next line
+    /// recreates the original. <c>null</c> clears a correction.
+    /// </summary>
+    void SaveCharacterWithIdentityOverride(NpcMapData data, Genders? genderOverride, NpcRaces? raceOverride);
     void RemoveCharacter(NpcMapData data);
 
     /// <summary>

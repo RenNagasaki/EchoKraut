@@ -129,7 +129,14 @@ public partial class Plugin : IDalamudPlugin
 
         if (!_kamiToolKitInitialized)
         {
-            KamiToolKit.KamiToolKitLibrary.Initialize(_pluginInterface, $"Echokraut {PluginVersion}");
+            // KTK's Initialize became InitializeAsync (it now loads its addon config file and
+            // hops to the framework thread). We block on it deliberately: everything constructed
+            // below — NativeWindowManager and every native window — assumes KTK is ready, and
+            // fire-and-forget would race that. Blocking is safe ONLY because the plugin ctor runs
+            // off the main thread (see the note further down about HandleStartup); on the framework
+            // thread this would deadlock against the IFramework.Run inside InitializeAsync.
+            KamiToolKit.KamiToolKitLibrary.InitializeAsync(_pluginInterface, $"Echokraut {PluginVersion}")
+                .GetAwaiter().GetResult();
             _kamiToolKitInitialized = true;
         }
         _windowManager = new NativeWindowManager(_services, _configuration, _addonLifecycle, _commandManager, _clientState, _framework);
@@ -418,7 +425,11 @@ public partial class Plugin : IDalamudPlugin
 
         if (_kamiToolKitInitialized)
         {
-            try { KamiToolKit.KamiToolKitLibrary.Cleanup(); } catch { }
+            // Cleanup was renamed to Dispose. The sync overload is the right one here: Dalamud
+            // disposes plugins on the framework thread, which is what it requires — it refuses (and
+            // leaks the nodes) when called from anywhere else. DisposeAsync is for callers that are
+            // NOT on that thread, which a plugin Dispose is not.
+            try { KamiToolKit.KamiToolKitLibrary.Dispose(); } catch { }
             _kamiToolKitInitialized = false;
         }
     }
