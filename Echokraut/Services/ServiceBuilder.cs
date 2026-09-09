@@ -86,7 +86,8 @@ public static class ServiceBuilder
             c.GetService<IDatabaseService>(),
             c.GetService<IBackendService>(),
             c.GetService<INpcDataService>(),
-            c.GetService<IRemoteUrlService>()));
+            c.GetService<IRemoteUrlService>(),
+            c.GetService<ILineSubmissionService>()));
 
         container.RegisterFactory<IVoicePackService>(c => new VoicePackService(
             c.GetService<ILogService>(),
@@ -138,6 +139,15 @@ public static class ServiceBuilder
             c.GetService<IRemoteUrlService>(),
             clientState,
             c.GetService<IVoicePackService>()));
+
+        container.RegisterFactory<ILineSubmissionService>(c => new LineSubmissionService(
+            c.GetService<ILogService>(),
+            configuration,
+            c.GetService<IRemoteUrlService>(),
+            c.GetService<IGameObjectService>(),
+            c.GetService<IAudioFileService>(),
+            c.GetService<IDatabaseService>(),
+            pluginInterface.GetPluginConfigDirectory()));
 
         container.RegisterFactory<IEchokrauTtsInstanceService>(c => new EchokrauTtsInstanceService(
             c.GetService<ILogService>(),
@@ -230,7 +240,8 @@ public static class ServiceBuilder
             c.GetService<ILodestoneService>(),
             c.GetService<IAudioFileService>(),
             c.GetService<Queue.IVoiceMessageQueue>(),
-            c.GetService<IDialogStateService>()));
+            c.GetService<IDialogStateService>(),
+            c.GetService<ILineSubmissionService>()));
 
         container.RegisterFactory<IAddonCancelService>(c => new AddonCancelService(
             c.GetService<IAudioPlaybackService>(),

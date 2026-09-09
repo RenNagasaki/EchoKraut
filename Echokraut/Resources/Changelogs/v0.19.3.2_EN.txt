@@ -5,6 +5,26 @@ v0.19.3.2
 
 
 ==============================================================================
+MAJOR NEW FEATURES
+==============================================================================
+
+[Community] Echokraut helps complete the dialogue database - and you can turn it off
+  When you talk to an NPC, Echokraut now reports that dialogue line to a central
+  database, so lines missing from the plugin's own data can be found and added.
+  This is ON by default and runs quietly in the background.
+
+  - Only three things are sent: the dialogue line, its language, and which NPC
+    says it. Your character name is replaced by a placeholder before sending.
+  - Nothing about you is sent - no character name, no world, no account, no
+    play time, no file paths.
+  - Only NPC speech is reported: dialogue boxes, battle dialogue and speech
+    bubbles. Nothing you write or choose yourself is ever sent, chat included.
+  - Running a dialogue harvest also contributes its result. That upload is spread
+    over about an hour in the background, continues where it stopped if you log
+    out, and follows the same switch.
+  - You can switch it off any time under Settings -> General.
+
+==============================================================================
 BUG FIXES
 ==============================================================================
 

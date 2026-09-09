@@ -21,6 +21,22 @@
           ]
         },
         {
+          "title": "Community dialogue database (Echolines)",
+          "items": [
+            { "id": "cdb-switch-wizard", "text": "The setup wizard offers the sharing switch, on by default", "hint": "Run the first-time wizard to its last page. The checkbox must be there, ticked, with the sentence explaining what is sent.", "new": true },
+            { "id": "cdb-switch-settings", "text": "Settings -> General has the same switch, and it is the same value", "hint": "Toggle it in Settings, reopen the window: the state must persist. It is one setting shown in two places, not two settings.", "new": true, "critical": true },
+            { "id": "cdb-off-sends-nothing", "text": "With the switch off, nothing is sent at all", "hint": "Turn it off, talk to several NPCs, and check the log: there must be no Echolines traffic whatsoever.", "new": true, "critical": true },
+            { "id": "cdb-no-chat", "text": "Chat is never reported", "hint": "With sharing ON, write in say/party/tell and have others write too. Nothing you or anyone typed may appear in the reported lines - only NPC dialogue, battle dialogue and bubbles.", "new": true, "critical": true },
+            { "id": "cdb-no-player-name", "text": "Lines addressing you by name are sent with a placeholder", "hint": "Find dialogue that uses your character name. The reported text must contain <PLAYERNAME>/<PLAYERFIRSTNAME>, never the real name.", "new": true, "critical": true },
+            { "id": "cdb-quiet", "text": "Reporting is invisible in game", "hint": "No message, no progress bar, no error - even with the network unplugged or a wrong address configured. The game must not stutter when a batch is sent.", "new": true, "critical": true },
+            { "id": "cdb-none-mode", "text": "Reporting also works in None mode", "hint": "Set the backend to None (no audio generated at all) and talk to NPCs. Lines must still be reported - those installations are the most valuable contributors.", "new": true },
+            { "id": "cdb-no-repeat", "text": "The same line is not reported twice", "hint": "Talk to the same NPC repeatedly, then restart the game and repeat. Each line should be sent once, not on every encounter.", "new": true },
+            { "id": "cdb-harvest-import", "text": "A finished harvest submits its result in the background", "hint": "Run a full harvest (no quest-type filter). Afterwards the log must show the import starting and working through chunks, slowly - roughly one request every 11 seconds. The game must stay responsive throughout.", "new": true },
+            { "id": "cdb-harvest-resume", "text": "An interrupted harvest import continues where it stopped", "hint": "Start a harvest import, note the chunk number in the log, then unload the plugin or log out. On the next harvest the import must resume near that chunk instead of starting at 1.", "new": true, "critical": true },
+            { "id": "cdb-harvest-filtered", "text": "A filtered harvest does NOT submit", "hint": "Run a harvest restricted to one quest type. No import may start - a partial harvest must not be shipped as if it were complete.", "new": true }
+          ]
+        },
+        {
           "title": "Backend connection",
           "items": [
             { "id": "be-alltalk", "text": "AllTalk backend: connection is detected and voices are loaded" },

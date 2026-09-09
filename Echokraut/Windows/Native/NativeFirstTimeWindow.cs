@@ -98,6 +98,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
     private TextNode? _finishDetails;
     private TextNode? _finishHelp;
     private TextButtonNode? _finishButton;
+    private CheckboxNode? _shareLinesCheck;
+    private TextNode? _shareLinesHint;
 
     // ── Links (always visible) ───────────────────────────────────────────
     private HorizontalListNode? _linksRow;
@@ -306,6 +308,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
             TextColor = LabelColor,
         };
         _finishDetails.AddTextFlags(TextFlags.MultiLine);
+        // Offered on the last page, where the user is not busy deciding anything else. Default on,
+        // and said plainly rather than buried: the sentence below the box is the consent, so it names
+        // what is sent and what is not instead of only praising the feature.
+        _shareLinesCheck = Chk(Loc.S("Help complete the community dialogue database"), w,
+            _config.ShareLinesWithCommunityDb,
+            v => { _config.ShareLinesWithCommunityDb = v; _config.Save(); });
+        _shareLinesHint = Lbl(
+            Loc.S("Sends the dialogue line, its language and the NPC. Never your character name."), w);
+
         _finishHelp = Lbl(Loc.S("Use /ek in chat to open the full configuration window."), w);
         _finishButton = Btn(Loc.S("I Understand"), 200, () =>
         {
@@ -318,6 +329,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         list.AddNode(_backButton2);
         list.AddNode(_finishTitle);
         list.AddNode(_finishDetails);
+        list.AddNode(_shareLinesCheck);
+        list.AddNode(_shareLinesHint);
         list.AddNode(_finishHelp);
         list.AddNode(_finishButton);
         list.AddNode(Sep(w));
@@ -461,6 +474,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         SetVisible(_backButton2, s2);
         SetVisible(_finishTitle, s2);
         SetVisible(_finishDetails, s2);
+        SetVisible(_shareLinesCheck, s2);
+        SetVisible(_shareLinesHint, s2);
         SetVisible(_finishHelp, s2);
         SetVisible(_finishButton, s2);
 

@@ -1346,6 +1346,40 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    /// <summary>
+    /// One page of harvested lines for a language, for the community-database bulk import.
+    ///
+    /// <para><b>Ordered by Id, not by timestamp.</b> The import walks ~288 pages and must survive
+    /// being interrupted and resumed, so the order has to be stable across calls; a timestamp order
+    /// would reshuffle as new lines arrive during the run and silently skip or repeat pages.</para>
+    /// </summary>
+    public List<VoiceClipEntity> GetVoiceClipsForLanguage(int language, int offset, int limit)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<VoiceClipEntity>();
+
+            return _context.VoiceClips
+                .AsNoTracking()
+                .Include(e => e.Character)
+                .Where(e => e.Language == language)
+                .OrderBy(e => e.Id)
+                .Skip(offset)
+                .Take(limit)
+                .ToList();
+        }
+    }
+
+    /// <summary>How many lines the import will have to walk for a language.</summary>
+    public int GetVoiceClipCountForLanguage(int language)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return 0;
+            return _context.VoiceClips.AsNoTracking().Count(e => e.Language == language);
+        }
+    }
+
     public List<VoiceClipEntity> GetVoiceClips(int limit = 1000, int offset = 0,
         string? npcNameFilter = null, string? textFilter = null,
         int? textSourceFilter = null, bool? savedFilter = null)

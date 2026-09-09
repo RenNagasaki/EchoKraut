@@ -53,6 +53,31 @@ public class Configuration : IPluginConfiguration
     internal static bool IsDefaultTtsInstallRoot(string? path)
         => path == DefaultTtsInstallRoot || path == LegacyDefaultTtsInstallRoot;
 
+    /// <summary>
+    /// Report every unvoiced dialogue line to the Echolines community database. <b>Default on</b>,
+    /// and deliberately so: the database only becomes useful once enough installations contribute.
+    /// <para>Offered in the first-time wizard AND under Settings → General — one value, two places,
+    /// because existing users never see the wizard again. For them the changelog entry is the
+    /// disclosure, not documentation.</para>
+    /// <para>What is sent: the dialogue line (with the character name already replaced by a
+    /// placeholder), its language, and which NPC speaks it. Nothing about the player.</para>
+    /// </summary>
+    public bool ShareLinesWithCommunityDb { get; set; } = true;
+
+    /// <summary>
+    /// Random per-installation GUID, derived from nothing. Sole purpose: the server counts distinct
+    /// installations for its consensus rule and partitions its rate limit. It is NOT an account, not
+    /// derived from the character or the machine, and never leaves this config except as this value.
+    /// <para>Generated on first use rather than in the initialiser so an existing config does not
+    /// silently gain one before the user has seen the switch.</para>
+    /// </summary>
+    public string EcholinesInstallId { get; set; } = "";
+
+    /// <summary>Per-language resume state for the harvest bulk import: language code → next chunk
+    /// index to send. A harvest runs per language and is ~288 chunks, so an aborted run has to
+    /// continue where it stopped rather than start over.</summary>
+    public Dictionary<string, int> EcholinesImportProgress { get; set; } = new();
+
     /// <summary>The EchokrautLocalInstaller release tag currently extracted on disk. Compared
     /// against <c>RemoteUrlsData.InstallerVersion</c> to force a re-download when a newer installer
     /// (with new arg modes) is expected, even if the exe already exists (BLK-5).</summary>

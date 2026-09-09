@@ -214,6 +214,18 @@ public static class Loc
         ["Install only custom data"] = new() { { DE, "Nur benutzerdefinierte Daten installieren" }, { FR, "Installer uniquement les données personnalisées" }, { JP, "カスタムデータのみインストール" } },
         ["Install"] = new() { { DE, "Installieren" }, { FR, "Installer" }, { JP, "インストール" } },
         ["Reinstall"] = new() { { DE, "Neuinstallieren" }, { FR, "Réinstaller" }, { JP, "再インストール" } },
+        ["Help complete the community dialogue database"] = new()
+        {
+            { DE, "Hilf mit, die Gemeinschafts-Dialogdatenbank zu vervollständigen" },
+            { FR, "Aidez à compléter la base de dialogues communautaire" },
+            { JP, "コミュニティの台詞データベース作成に協力する" },
+        },
+        ["Sends the dialogue line, its language and the NPC. Never your character name."] = new()
+        {
+            { DE, "Sendet die Dialogzeile, ihre Sprache und den NPC. Niemals deinen Charakternamen." },
+            { FR, "Envoie la ligne de dialogue, sa langue et le PNJ. Jamais le nom de votre personnage." },
+            { JP, "台詞・言語・NPC名のみを送信します。あなたのキャラクター名は送信されません。" },
+        },
         ["Install Test"] = new() { { DE, "Test installieren" }, { FR, "Installer le test" }, { JP, "テスト版インストール" } },
         ["Test-installing..."] = new() { { DE, "Testinstallation läuft..." }, { FR, "Installation de test..." }, { JP, "テスト版インストール中..." } },
         ["Installing..."] = new() { { DE, "Installiere..." }, { FR, "Installation..." }, { JP, "インストール中..." } },

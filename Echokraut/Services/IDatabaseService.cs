@@ -124,6 +124,13 @@ public interface IDatabaseService : IDisposable
     /// </summary>
     PlayerNameRetokenizeResult RetokenizePlayerNames(string playerName, bool dryRun,
         System.Threading.CancellationToken ct = default);
+    /// <summary>One stable page of a language's harvested lines, ordered by id, for the bulk
+    /// import. See the implementation for why the order is by id and not by time.</summary>
+    List<VoiceClipEntity> GetVoiceClipsForLanguage(int language, int offset, int limit);
+
+    /// <summary>How many lines the bulk import has to walk for a language.</summary>
+    int GetVoiceClipCountForLanguage(int language);
+
     List<VoiceClipEntity> GetVoiceClips(int limit = 1000, int offset = 0,
         string? npcNameFilter = null, string? textFilter = null,
         int? textSourceFilter = null, bool? savedFilter = null);

@@ -31,45 +31,6 @@ internal sealed class DriveUploadService
         _auth = auth;
     }
 
-    public async Task<bool> UploadVoiceLine(string driveLink, VoiceLine voiceLine, EKEventId eventId)
-    {
-        try
-        {
-            _log.Info("UploadVoiceLine", $"Uploading to VoiceLine GoogleDrive", eventId);
-            _log.Debug("UploadVoiceLine", $"Drive Link -> {driveLink}", eventId);
-            _log.Debug("UploadVoiceLine", $"Voice Line -> {voiceLine.GetDebugInfo()}", eventId);
-            var service = await _auth.CreateDriveServiceAsync();
-
-            var parentId = DriveLinkHelper.ExtractDriveFolderId(driveLink);
-            _log.Debug("UploadVoiceLine", $"ParentId for Upload: {parentId}", eventId);
-            var existing = await FindFile(service, $"{voiceLine.GetFileName()}", parentId);
-
-            var jsonData = JsonSerializer.Serialize(voiceLine);
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(jsonData));
-            if (existing == null)
-            {
-                var fileMetadata = new Google.Apis.Drive.v3.Data.File
-                {
-                    Name = voiceLine.GetFileName(),
-                    Parents = new List<string> { parentId }
-                };
-                var request = service.Files.Create(fileMetadata, stream, "text/plain");
-                request.Fields = "id";
-                var progress = await request.UploadAsync();
-                var uploadedFile = request.ResponseBody;
-            }
-            else
-                _log.Info("UploadVoiceLine", $"Voice Line already known", eventId);
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _log.Error("UploadVoiceLine", $"Error while uploading to VoiceLine GoogleDrive: {ex}", eventId);
-            return false;
-        }
-    }
-
     public async Task<bool> UploadFile(string drivePath, string fileName, string filePath, EKEventId eventId)
     {
         try

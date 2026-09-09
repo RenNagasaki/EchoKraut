@@ -5,6 +5,27 @@ v0.19.3.2
 
 
 ==============================================================================
+GROSSE NEUERUNGEN
+==============================================================================
+
+[Gemeinschaft] Echokraut vervollstaendigt die Dialog-Datenbank - abschaltbar
+  Wenn du mit einem NPC sprichst, meldet Echokraut diese Dialogzeile jetzt an eine
+  zentrale Datenbank, damit Zeilen gefunden werden koennen, die in den Daten des
+  Plugins fehlen. Das ist standardmaessig AN und laeuft still im Hintergrund.
+
+  - Gesendet werden nur drei Dinge: die Dialogzeile, ihre Sprache und welcher NPC
+    sie spricht. Dein Charaktername wird vorher durch einen Platzhalter ersetzt.
+  - Ueber dich wird nichts gesendet - kein Charaktername, keine Welt, kein Account,
+    keine Spielzeit, keine Dateipfade.
+  - Gemeldet wird ausschliesslich NPC-Sprache: Dialogfenster, Kampfdialoge und
+    Sprechblasen. Was du selbst schreibst oder auswaehlst, wird nie gesendet,
+    der Chat eingeschlossen.
+  - Ein Dialog-Harvest steuert sein Ergebnis ebenfalls bei. Das laeuft ueber etwa
+    eine Stunde im Hintergrund, macht nach einem Abbruch dort weiter wo es
+    aufgehoert hat, und haengt am selben Schalter.
+  - Du kannst es jederzeit unter Einstellungen -> Allgemein abschalten.
+
+==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================
 

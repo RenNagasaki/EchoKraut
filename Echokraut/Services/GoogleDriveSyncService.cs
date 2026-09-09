@@ -91,9 +91,6 @@ public sealed class GoogleDriveSyncService : IGoogleDriveSyncService
     public Task<bool> UploadFile(string drivePath, string fileName, string filePath, EKEventId eventId)
         => _upload.UploadFile(drivePath, fileName, filePath, eventId);
 
-    public Task<bool> UploadVoiceLine(string driveLink, VoiceLine voiceLine, EKEventId eventId)
-        => _upload.UploadVoiceLine(driveLink, voiceLine, eventId);
-
     public string CheckForGoogleAndConvertToDirectDownloadLink(string link, out bool isGoogle)
         => DriveLinkHelper.CheckForGoogleAndConvertToDirectDownloadLink(link, out isGoogle);
 

@@ -44,6 +44,7 @@ public class DialogHarvestService : IDialogHarvestService
     private readonly IBackendService _backend;
     private readonly INpcDataService _npcData;
     private readonly IRemoteUrlService _remoteUrls;
+    private readonly ILineSubmissionService _lineSubmission;
 
     private static readonly string[] LangCodes = { "en", "de", "ja", "fr" };
     private static readonly Dalamud.Game.ClientLanguage[] LangValues =
@@ -83,7 +84,8 @@ public class DialogHarvestService : IDialogHarvestService
         IDatabaseService db,
         IBackendService backend,
         INpcDataService npcData,
-        IRemoteUrlService remoteUrls)
+        IRemoteUrlService remoteUrls,
+        ILineSubmissionService lineSubmission)
     {
         _dataManager = dataManager ?? throw new ArgumentNullException(nameof(dataManager));
         _jsonData = jsonData ?? throw new ArgumentNullException(nameof(jsonData));
@@ -93,6 +95,7 @@ public class DialogHarvestService : IDialogHarvestService
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _npcData = npcData ?? throw new ArgumentNullException(nameof(npcData));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
+        _lineSubmission = lineSubmission ?? throw new ArgumentNullException(nameof(lineSubmission));
     }
 
     public async Task RunAsync(Dalamud.Game.ClientLanguage language, CancellationToken ct, int? questTypeFilter = null)
@@ -117,6 +120,15 @@ public class DialogHarvestService : IDialogHarvestService
             Task task;
             lock (_runLock) { _runningTask = Task.Run(() => DoHarvest(language, linkedCt, eventId, questTypeFilter), linkedCt); task = _runningTask; }
             await task;
+
+            // A finished harvest is the best picture of the game's dialogue this installation will
+            // ever have, so it is offered to the community database. Fire-and-forget on purpose:
+            // the submission is paced over roughly an hour and must not hold up the harvest UI, and
+            // it cancels itself when the plugin unloads. Not started for a filtered run — that is a
+            // partial harvest, and shipping a partial picture as if it were complete would be worse
+            // than shipping nothing.
+            if (questTypeFilter == null)
+                _ = _lineSubmission.SubmitHarvestAsync(language, CancellationToken.None);
         }
         catch (OperationCanceledException)
         {

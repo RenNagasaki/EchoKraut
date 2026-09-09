@@ -956,6 +956,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _config.StreamingGeneration,
             v => { _config.StreamingGeneration = v; _config.Save(); });
 
+        // Same value as the first-time wizard offers. It lives here too because existing users
+        // never see that wizard again, and a setting nobody can find is not a choice.
+        var shareLinesCheck = Check(
+            Loc.S("Help complete the community dialogue database"), w,
+            _config.ShareLinesWithCommunityDb,
+            v => { _config.ShareLinesWithCommunityDb = v; _config.Save(); });
+        var shareLinesHint = Label(
+            Loc.S("Sends the dialogue line, its language and the NPC. Never your character name."), w);
+
         var removeStuttersCheck = Check(Loc.S("Remove stutters"), w, _config.RemoveStutters,
             v => { _config.RemoveStutters = v; _config.Save(); });
 
@@ -1108,6 +1117,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         list.AddNode(enabledRow);
         list.AddNode(_generateBySentenceCheck);
         list.AddNode(_atStreamingCheck);
+        list.AddNode(shareLinesCheck);
+        list.AddNode(shareLinesHint);
         list.AddNode(removeStuttersCheck);
         list.AddNode(_removePunctuationCheck);
         list.AddNode(_hideUiCheck);

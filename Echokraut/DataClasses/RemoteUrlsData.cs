@@ -42,6 +42,16 @@ public class RemoteUrlsData
     [JsonPropertyName("echokrauTtsVersion")]
     public string EchokrauTtsVersion { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Base address of the Echolines community line database (no trailing slash); the client appends
+    /// <c>/v1/lines</c> and <c>/v1/lines/import</c>. Lives here rather than as a constant so the
+    /// service can move without a plugin release — every existing install would otherwise report
+    /// into the void until it updates. <b>Empty disables reporting entirely</b>, which is also the
+    /// kill switch if the service has to be taken down.
+    /// </summary>
+    [JsonPropertyName("echolinesUrl")]
+    public string EcholinesUrl { get; set; } = string.Empty;
+
     [JsonPropertyName("voicesUrl")]
     public string VoicesUrl { get; set; } = string.Empty;
 

@@ -37,6 +37,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly IAudioFileService _audioFiles;
     private readonly Queue.IVoiceMessageQueue _queue;
     private readonly IDialogStateService _dialogState;
+    private readonly ILineSubmissionService _lineSubmission;
 
     public VoiceMessageProcessor(
         ILogService log,
@@ -55,7 +56,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         ILodestoneService lodestone,
         IAudioFileService audioFiles,
         Queue.IVoiceMessageQueue queue,
-        IDialogStateService dialogState)
+        IDialogStateService dialogState,
+        ILineSubmissionService lineSubmission)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
@@ -74,6 +76,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+        _lineSubmission = lineSubmission ?? throw new ArgumentNullException(nameof(lineSubmission));
     }
 
     /// <summary>
@@ -185,6 +188,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
             if (isDialogue)
                 _dialogState.CurrentVoiceMessage = voiceMessage;
+
+            // Step 3.5b: offer the line to the community database. Deliberately HERE and not at
+            // LogVoiceClip: that sits behind four early returns, two of which fire in None mode —
+            // exactly the installations whose reports are most valuable, because they never generate
+            // audio and so never learn which lines exist. The call is a cheap enqueue that applies
+            // the opt-out, the source whitelist and the local suppression set itself; everything
+            // else happens on a timer thread.
+            _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, originalText, source, language);
 
             // Step 4: Check if NPC/voice is muted
             if (IsNpcMuted(npcData, source, speaker, eventId))
