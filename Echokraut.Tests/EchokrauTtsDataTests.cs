@@ -39,11 +39,11 @@ public class EchokrauTtsDataTests
     }
 
     [Theory]
-    [InlineData(EchokrauTtsEngine.XTTS, "xtts")]
-    [InlineData(EchokrauTtsEngine.F5, "f5")]
-    public void TtsBackendArg_IsLowerCased(EchokrauTtsEngine engine, string expected)
+    [InlineData("XTTS", "xtts")]
+    [InlineData("f5", "f5")]
+    public void TtsBackendArg_IsLowerCased(string engine, string expected)
     {
-        var data = new EchokrauTtsData { TtsBackend = engine };
+        var data = new EchokrauTtsData { TtsEngine = engine };
         Assert.Equal(expected, data.TtsBackendArg);
     }
 

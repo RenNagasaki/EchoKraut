@@ -75,6 +75,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\RemoteUrls.json" />
+    <EmbeddedResource Include="Resources\Engines.json" />
     <EmbeddedResource Include="Resources\NpcRaces.json" />
     <EmbeddedResource Include="Resources\QuestNpcAliases.json" />
     <!--

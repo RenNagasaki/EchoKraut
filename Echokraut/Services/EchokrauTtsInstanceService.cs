@@ -5,6 +5,7 @@ using Echotools.Logging.DataClasses;
 using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -36,6 +37,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private readonly IClientState _clientState;
     private readonly IVoicePackService _voicePack;
 
+    private readonly ITtsEngineCatalogService _engineCatalog;
     public event Action? OnInstanceReady;
 
     public bool Installing { get; private set; }
@@ -140,13 +142,14 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private volatile bool _instanceProcessIsRunning;
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
-        IClientState clientState, IVoicePackService voicePack)
+        IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
         _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
         _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
+        _engineCatalog = engineCatalog ?? throw new ArgumentNullException(nameof(engineCatalog));
         IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
     }
 
@@ -218,13 +221,19 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     }
 
     /// <inheritdoc/>
-    public void SwitchTtsBackend(Echokraut.Enums.EchokrauTtsEngine engine)
-    {
-        if (_config.EchokrauTts.TtsBackend == engine) return;
+    public IReadOnlyList<TtsEngineInfo> AvailableEngines => _engineCatalog.Engines;
 
-        _config.EchokrauTts.TtsBackend = engine;
+    /// <inheritdoc/>
+    public void SwitchTtsBackend(string engineId)
+    {
+        if (string.IsNullOrWhiteSpace(engineId)) return;
+
+        var id = engineId.Trim().ToLowerInvariant();
+        if (string.Equals(_config.EchokrauTts.TtsBackendArg, id, StringComparison.Ordinal)) return;
+
+        _config.EchokrauTts.TtsEngine = id;
         _config.Save();
-        RestartLocalIfRunning($"engine set to {engine}");
+        RestartLocalIfRunning($"engine set to {id}");
     }
 
     /// <inheritdoc/>

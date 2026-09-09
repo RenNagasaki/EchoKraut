@@ -129,6 +129,30 @@ public class RemoteUrlServiceTests
     }
 
     [Fact]
+    public void FetchUrls_Success_PreservesTheEngineCatalogUrl()
+    {
+        // Same class of regression as above: a field missing from MergeWithFallback silently loses
+        // the remote engine list and pins every user to the engines embedded in this plugin build.
+        var json = MakeValidJson(d => d.EchokrauTtsEnginesUrl = "https://example.com/{version}/engines.json");
+        using var http = MakeHttpClient(HttpStatusCode.OK, json);
+
+        var service = new RemoteUrlService(_logMock.Object, http);
+
+        Assert.Equal("https://example.com/{version}/engines.json", service.Urls.EchokrauTtsEnginesUrl);
+    }
+
+    [Fact]
+    public void FetchUrls_EmptyEngineCatalogUrl_FallsBackToTheShippedOne()
+    {
+        var json = MakeValidJson(d => d.EchokrauTtsEnginesUrl = "");
+        using var http = MakeHttpClient(HttpStatusCode.OK, json);
+
+        var service = new RemoteUrlService(_logMock.Object, http);
+
+        Assert.Equal(MakeFallback().EchokrauTtsEnginesUrl, service.Urls.EchokrauTtsEnginesUrl);
+    }
+
+    [Fact]
     public void FetchUrls_EmptyInstallerVersionAndEchokrauTtsUrl_FallBackForThoseFields()
     {
         var json = MakeValidJson(d =>

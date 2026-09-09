@@ -42,6 +42,10 @@ public static class ServiceBuilder
         container.RegisterFactory<IRemoteUrlService>(c => new RemoteUrlService(
             c.GetService<ILogService>()));
 
+        container.RegisterFactory<ITtsEngineCatalogService>(c => new TtsEngineCatalogService(
+            c.GetService<ILogService>(),
+            c.GetService<IRemoteUrlService>()));
+
         container.RegisterFactory<IJsonDataService>(c => new JsonDataService(
             c.GetService<ILogService>(),
             c.GetService<IRemoteUrlService>(),
@@ -154,7 +158,8 @@ public static class ServiceBuilder
             configuration,
             c.GetService<IRemoteUrlService>(),
             clientState,
-            c.GetService<IVoicePackService>()));
+            c.GetService<IVoicePackService>(),
+            c.GetService<ITtsEngineCatalogService>()));
 
         container.RegisterFactory<IBackendService>(c => new BackendService(
             c.GetService<IVoiceMessageQueue>(),

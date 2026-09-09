@@ -24,6 +24,17 @@ MAJOR NEW FEATURES
     out, and follows the same switch.
   - You can switch it off any time under Settings -> General.
 
+
+[TTS] New EchokrauTTS engines show up without a plugin update
+  The engine list under the local EchokrauTTS instance is no longer built into the
+  plugin - it is read from the wrapper's own release, so an engine added by a new
+  EchokrauTTS version appears here on its own.
+
+  - An engine your installed wrapper is too old for is still listed, marked
+    "(from wrapper version X)", and cannot be picked until you update the wrapper
+    with the Update button right next to it.
+  - Your current engine choice is kept.
+
 ==============================================================================
 BUG FIXES
 ==============================================================================
@@ -43,3 +54,8 @@ BUG FIXES
   - Corrected characters are marked with an asterisk, so it stays visible why
     an entry differs from what the game says.
   - Picking the game's own value again removes the correction.
+
+[TTS] Fresh installs no longer get an outdated EchokrauTTS wrapper
+  New installations pulled wrapper 0.0.0.2 while 0.0.0.7 had long been released -
+  the shipped download link had not been updated. Existing installations are
+  unaffected and keep being offered the update through "Check for updates".

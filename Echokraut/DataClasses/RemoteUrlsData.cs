@@ -35,6 +35,18 @@ public class RemoteUrlsData
     [JsonPropertyName("echokrauTtsReleasesUrl")]
     public string EchokrauTtsReleasesUrl { get; set; } = string.Empty;
 
+    /// <summary>
+    /// URL template for the wrapper's published engine list (<c>engines.json</c> in the wrapper repo
+    /// root). The literal <c>{version}</c> is replaced with <see cref="EchokrauTtsVersion"/> so the
+    /// list is read at the release tag users can actually install; the plugin then retries the
+    /// wrapper's default branch and finally falls back to its own embedded copy. Empty disables the
+    /// remote lookup (the embedded list is then the only source).
+    /// <para>This exists so a wrapper release can add a sub-engine without a plugin release — see
+    /// <see cref="TtsEngineCatalog"/>.</para>
+    /// </summary>
+    [JsonPropertyName("echokrauTtsEnginesUrl")]
+    public string EchokrauTtsEnginesUrl { get; set; } = string.Empty;
+
     /// <summary>Git release tag of the wrapper zip behind <see cref="EchokrauTtsUrl"/>. Compared
     /// against <c>EchokrauTtsData.InstalledWrapperVersion</c> to offer the in-UI Update button.
     /// Bump this together with the URL on every wrapper release — empty disables the update offer

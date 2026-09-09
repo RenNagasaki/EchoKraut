@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using System;
@@ -96,12 +97,20 @@ public interface IEchokrauTtsInstanceService
     void InstallCustomData(EKEventId eventId, bool installProcess = false);
 
     /// <summary>
-    /// Change the local sub-engine (F5/XTTS). Persists the choice; if a local instance is currently
-    /// running or starting, restarts it so the wrapper reloads with the new <c>--tts-backend</c>
-    /// (both engines are already installed, so this is a restart, not a reinstall). No-op when the
-    /// engine is unchanged.
+    /// Sub-engines the wrapper knows about, as published by the wrapper repo — the source the engine
+    /// dropdown is built from. Exposed here (rather than injecting the catalog service into every
+    /// window) because the same service owns the installed wrapper version this list is judged
+    /// against. Never empty: it falls back to the list embedded in the plugin.
     /// </summary>
-    void SwitchTtsBackend(EchokrauTtsEngine engine);
+    IReadOnlyList<TtsEngineInfo> AvailableEngines { get; }
+
+    /// <summary>
+    /// Change the local sub-engine by its wrapper id (<c>xtts</c>/<c>f5</c>/<c>moss</c>/…). Persists
+    /// the choice; if a local instance is currently running or starting, restarts it so the wrapper
+    /// reloads with the new <c>--tts-backend</c> (the bootstrap installs all engines, so this is a
+    /// restart, not a reinstall). No-op when the engine is unchanged or the id is blank.
+    /// </summary>
+    void SwitchTtsBackend(string engineId);
 
     /// <summary>
     /// Toggle XTTS fp16 (half-precision) on the local wrapper. Persists the choice; restarts a

@@ -75,6 +75,17 @@ public class RemoteUrlsJsonTests
     }
 
     [Fact]
+    public void JsonFile_HasAnEngineCatalogUrlWithAVersionPlaceholder()
+    {
+        // The placeholder is what pins the engine list to the wrapper release users can install.
+        // Without it every user reads whatever the wrapper's default branch happens to hold.
+        var data = LoadFromFile();
+
+        Assert.False(string.IsNullOrWhiteSpace(data.EchokrauTtsEnginesUrl), "echokrauTtsEnginesUrl is missing");
+        Assert.Contains("{version}", data.EchokrauTtsEnginesUrl);
+    }
+
+    [Fact]
     public void JsonFile_AllUrlsAreWellFormed()
     {
         var data = LoadFromFile();

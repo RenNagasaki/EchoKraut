@@ -205,6 +205,7 @@ public static class Loc
         ["Auto-start local instance on plugin load"] = new() { { DE, "Lokale Instanz beim Laden des Plugins automatisch starten" }, { FR, "Démarrer l'instance locale au chargement du plugin" }, { JP, "プラグイン読み込み時にローカルインスタンスを自動起動" } },
         ["CPU mode (no GPU required, slower)"] = new() { { DE, "CPU-Modus (keine GPU erforderlich, langsamer)" }, { FR, "Mode CPU (pas de GPU requis, plus lent)" }, { JP, "CPUモード（GPU不要、低速）" } },
         ["TTS engine (restarts local instance on change)"] = new() { { DE, "TTS-Engine (startet lokale Instanz bei Änderung neu)" }, { FR, "Moteur TTS (redémarre l'instance locale en cas de changement)" }, { JP, "TTSエンジン（変更時にローカルインスタンスを再起動）" } },
+        ["{0} (from wrapper version {1})"] = new() { { DE, "{0} (erst ab Wrapper-Version {1})" }, { FR, "{0} (à partir de la version {1} du wrapper)" }, { JP, "{0}（ラッパーのバージョン{1}以降）" } },
         ["Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)"] = new() { { DE, "Schnellere XTTS-Generierung mit FP16 (NVIDIA-GPU nötig, ~1,3-1,8x)" }, { FR, "Génération XTTS plus rapide avec FP16 (GPU NVIDIA requis, ~1,3-1,8x)" }, { JP, "FP16でXTTS生成を高速化（NVIDIA GPU必須、約1.3～1.8倍）" } },
         ["Is Windows 11"] = new() { { DE, "Windows 11" }, { FR, "Windows 11" }, { JP, "Windows 11" } },
         ["Local install path (no spaces or dashes)"] = new() { { DE, "Lokaler Installationspfad (keine Leerzeichen oder Bindestriche)" }, { FR, "Chemin d'installation local (sans espaces ni tirets)" }, { JP, "ローカルインストールパス（スペースやダッシュなし）" } },

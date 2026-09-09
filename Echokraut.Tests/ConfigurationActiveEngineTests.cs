@@ -59,19 +59,45 @@ public class ConfigurationActiveEngineTests
         Assert.False(d.LocalInstall);
         Assert.True(d.AutoStartLocalInstance);
         Assert.False(d.HasLiveGeneration);
-        Assert.Equal(EchokrauTtsEngine.XTTS, d.TtsBackend); // default: better quality
+        Assert.Null(d.TtsBackend); // legacy enum field: only ever set by an old config
+        Assert.Equal("xtts", d.TtsEngine); // default: better quality
         Assert.Equal("xtts", d.TtsBackendArg);
         Assert.False(d.XttsFp16); // default off
         Assert.Equal("false", d.XttsFp16Arg);
     }
 
     [Theory]
+    [InlineData("xtts", "xtts")]
+    [InlineData("F5", "f5")]
+    [InlineData("  moss  ", "moss")] // an engine the plugin has never heard of still round-trips
+    [InlineData("", "xtts")]         // blank falls back to the default rather than an empty arg
+    public void TtsBackendArg_IsTheNormalizedEngineId(string engine, string expectedArg)
+    {
+        var d = new EchokrauTtsData { TtsEngine = engine };
+        Assert.Equal(expectedArg, d.TtsBackendArg);
+    }
+
+    [Theory]
     [InlineData(EchokrauTtsEngine.XTTS, "xtts")]
     [InlineData(EchokrauTtsEngine.F5, "f5")]
-    public void TtsBackendArg_IsLowerCasedEngineName(EchokrauTtsEngine engine, string expectedArg)
+    public void MigrateTtsEngineId_MovesTheLegacyEnumToTheEngineId(EchokrauTtsEngine legacy, string expectedId)
     {
-        var d = new EchokrauTtsData { TtsBackend = engine };
-        Assert.Equal(expectedArg, d.TtsBackendArg);
+        var config = new Configuration { EchokrauTts = new EchokrauTtsData { TtsBackend = legacy } };
+
+        config.MigrateTtsEngineId();
+
+        Assert.Equal(expectedId, config.EchokrauTts.TtsEngine);
+        Assert.Null(config.EchokrauTts.TtsBackend); // cleared, so the migration cannot run twice
+    }
+
+    [Fact]
+    public void MigrateTtsEngineId_LeavesAnAlreadyMigratedChoiceAlone()
+    {
+        var config = new Configuration { EchokrauTts = new EchokrauTtsData { TtsEngine = "moss" } };
+
+        config.MigrateTtsEngineId();
+
+        Assert.Equal("moss", config.EchokrauTts.TtsEngine);
     }
 
     [Theory]

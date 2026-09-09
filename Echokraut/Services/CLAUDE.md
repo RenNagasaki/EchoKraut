@@ -94,6 +94,21 @@ All business logic lives here as interface + implementation pairs, registered in
   - `LatestWrapperVersion` is exposed on `IEchokrauTtsInstanceService` rather than injecting `IRemoteUrlService` into the windows — that service already owns the wrapper lifecycle and holds the URL config.
   - ⚠ **Needs the installer re-release**: an installer that predates the mode falls through the arg switch and exits immediately, which the plugin reports as "Installer exited before EchokrauTTS became ready". Publish `ELI-1.3.0.0` (csproj is already at `1.3.0.0`), then bump `installerUrl` + `installerVersion` in `RemoteUrls.json` — `RemoteUrlsReachabilityTests` fails on a tag that isn't published yet, which is why the repo still points at `ELI-1.2.0.0`.
 - **Custom data (own model + samples)** — analog to AllTalk's "Install only custom data". `EchokrauTtsData.CustomModelUrl`/`CustomVoicesUrl` (direct or Google Drive zip URLs) → `IEchokrauTtsInstanceService.InstallCustomData(eventId, installProcess:false)` runs the installer's **`installcustomdataek`** mode off-thread: model zip → `echokrautts/models/echokraut_custom` (replaces prior custom model; installer flattens a single wrapping folder), voice samples zip → `echokrautts/samples` (**additive** — existing voices preserved). Then restarts the wrapper (when running or auto-start on) so the model reloads. **Voice-pack skip:** when `CustomVoicesUrl` is set, the fresh-install voice pack download is skipped in BOTH `AlltalkInstanceService.Install` and `EchokrauTtsInstanceService.RunInstance` — the pack service wipes the voices/samples folder before unpacking, so running it would clobber the user's custom voices (AllTalk installs them during the install step; EchokrauTTS gets them via a separate custom-data install). The **wrapper auto-detects** `models/echokraut_custom` for the ACTIVE engine: F5 picks the first `*.safetensors`/`*.pt`/`*.ckpt` (+ optional `vocab.txt`/`arch.txt`) via `models.resolve_custom_model`; XTTS uses the dir when it holds `config.json` + a weight file via `xtts_backend._resolve_custom_model_dir`. No config passing — presence of the folder is the signal. UI = 2 URL inputs + button in the shared `NativeEchokrauTtsBuilder`. **Needs the installer re-release** (new mode lives in the installer binary).
+- **Engine catalog (`ITtsEngineCatalogService` / `TtsEngineCatalogService`).** The sub-engine list is read from the
+  wrapper repo's `engines.json`, not hard-coded in the plugin — a wrapper release that adds an engine shows up without a
+  plugin release. URL template `RemoteUrlsData.EchokrauTtsEnginesUrl`, `{version}` → `EchokrauTtsVersion`; on failure the
+  wrapper's default branch, then the embedded `Resources/Engines.json`. **The tag is tried first on purpose:** reading the
+  branch would advertise engines no published wrapper ships yet; the branch exists only for the case where a release
+  predates the file (`0.0.0.2` does).
+  - **The fetch runs off the constructor** (`Task.Run`) and the embedded list is live immediately: the catalog is
+    UI-only, and blocking startup — let alone a UI frame — on two HTTP round trips to fill a dropdown is not worth it. A
+    window built in the seconds before the answer arrives shows the shipped list, one restart behind at worst.
+  - Exposed to the UI as `IEchokrauTtsInstanceService.AvailableEngines` rather than injecting the catalog into both
+    windows: that service already owns the installed wrapper version the list is judged against (same reasoning as
+    `LatestWrapperVersion` above). `SwitchTtsBackend(string engineId)` persists the id and restarts a running instance.
+  - A dropdown cannot grey out a single entry, so an engine the installed wrapper is too old for is refused **in the
+    click handler** (`OnOptionSelected` puts the label back); the `"(from wrapper version X)"` suffix is only the
+    explanation. Same rule as the Update button: the look never guards, the code does.
 - **⚠ Deploy coupling:** Local EchokrauTTS only works once the user publishes the installer (`ELI-1.1.0.0`) + wrapper releases AND points `RemoteUrls.json` `installerUrl`/`installerVersion`/`echokrauTtsUrl` at them. Remote EchokrauTTS works today. `RemoteUrlsData` must copy `InstallerVersion` + `EchokrauTtsUrl` in `MergeWithFallback` (else BLK-5 is off).
 
 ## Dialog lifecycle & `DialogState.CurrentVoiceMessage`

@@ -25,6 +25,17 @@ GROSSE NEUERUNGEN
     aufgehoert hat, und haengt am selben Schalter.
   - Du kannst es jederzeit unter Einstellungen -> Allgemein abschalten.
 
+
+[TTS] Neue EchokrauTTS-Engines erscheinen ohne Plugin-Update
+  Die Engine-Liste bei der lokalen EchokrauTTS-Instanz steckt nicht mehr im Plugin -
+  sie wird aus dem Release des Wrappers gelesen. Eine Engine, die eine neue
+  EchokrauTTS-Version mitbringt, taucht hier also von selbst auf.
+
+  - Eine Engine, fuer die dein installierter Wrapper zu alt ist, steht trotzdem in
+    der Liste, markiert mit "(erst ab Wrapper-Version X)", und ist erst waehlbar,
+    wenn du den Wrapper mit dem Update-Knopf daneben aktualisierst.
+  - Deine bisherige Engine-Auswahl bleibt erhalten.
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================
@@ -45,3 +56,9 @@ FEHLERBEHEBUNGEN
   - Korrigierte Charaktere sind mit einem Sternchen markiert, damit sichtbar
     bleibt, warum ein Eintrag von der Angabe des Spiels abweicht.
   - Waehlt man wieder den Wert des Spiels, verschwindet die Korrektur.
+
+[TTS] Neuinstallationen bekommen nicht mehr einen veralteten EchokrauTTS-Wrapper
+  Neuinstallationen zogen Wrapper 0.0.0.2, obwohl 0.0.0.7 laengst veroeffentlicht
+  war - der mitgelieferte Download-Link war nicht nachgezogen worden. Bestehende
+  Installationen sind nicht betroffen und bekommen das Update weiterhin ueber
+  "Nach Updates suchen" angeboten.

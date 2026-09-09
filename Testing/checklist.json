@@ -44,6 +44,10 @@
             { "id": "be-switch", "text": "Switching backends at runtime works without restarting the game" },
             { "id": "be-offline", "text": "Backend down or unreachable: a clear message instead of a crash or a freeze", "critical": true },
             { "id": "be-stream", "text": "Streaming generation: playback starts before the clip has finished generating", "hint": "Not only at the very end — audio should audibly start well before generation completes." },
+            { "id": "be-engine-list", "text": "EchokrauTTS engine dropdown lists the engines the wrapper publishes", "hint": "Backend tab -> EchokrauTTS local instance -> TTS engine. The list is read from the wrapper repo, not from the plugin: it must show every engine of the current EchokrauTTS release, not only XTTS and F5.", "new": true },
+            { "id": "be-engine-too-old", "text": "An engine the installed wrapper is too old for is shown but cannot be selected", "hint": "With an older wrapper installed the newer engine appears as \"NAME (from wrapper version X)\". Clicking it must leave the selection unchanged; after updating the wrapper and reopening the window it becomes selectable.", "new": true },
+            { "id": "be-engine-kept", "text": "The engine selected before the plugin update is still selected afterwards", "hint": "Set the engine to F5, update the plugin, reopen the settings: it must still say F5 and the wrapper must still start with that engine.", "new": true },
+            { "id": "be-engine-offline", "text": "Engine dropdown still works without internet", "hint": "Block network access and open the settings: the dropdown must still list the engines the plugin ships with instead of being empty.", "new": true },
             { "id": "be-stream-log", "text": "Streaming playback does not flood dalamud.log", "hint": "Play a few streamed lines, then search dalamud.log for \"Stream underrun\": a handful of lines is fine, hundreds of identical lines with the same timestamp are not. Watch for stutter while a line plays." }
           ]
         },

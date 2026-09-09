@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Echokraut.Helper.Functional;
 using System.Numerics;
@@ -31,6 +32,9 @@ public static class NativeEchokrauTtsBuilder
         public CheckboxNode AutoStartCheck = null!;
         public TextNode EngineCaption = null!;
         public StringDropDownNode EngineDropDown = null!;
+        /// <summary>Catalog entries behind <see cref="EngineDropDown"/>, label ↔ engine id + whether
+        /// the installed wrapper can run it. Kept so the click handler can map a label back.</summary>
+        public IReadOnlyList<TtsEngineOption> EngineOptions = [];
         // Only created + shown when a CUDA/ROCm GPU is available (fp16 is a no-op otherwise).
         public CheckboxNode? Fp16Check;
         public bool CudaAvailable;
@@ -235,8 +239,10 @@ public static class NativeEchokrauTtsBuilder
                     instance.StartInstance();
             });
 
-        // Sub-engine (F5 / XTTS) chosen at wrapper startup. Both are installed, so a change just
-        // restarts the local instance (handled in SwitchTtsBackend). Only meaningful for Local.
+        // Sub-engine chosen at wrapper startup. The list comes from the wrapper repo (not from a
+        // hard-coded enum), so a wrapper release can add one without a plugin release. The bootstrap
+        // installs every engine the wrapper has, so a change is just a restart of the local instance
+        // (handled in SwitchTtsBackend). Only meaningful for Local.
         nodes.EngineCaption = new TextNode
         {
             Size = new Vector2(width, 18),
@@ -245,19 +251,43 @@ public static class NativeEchokrauTtsBuilder
             FontSize = 12,
             TextColor = LabelColor,
         };
-        var engines = Enum.GetNames<EchokrauTtsEngine>().ToList();
-        var currentEngine = config.EchokrauTts.TtsBackend.ToString();
-        nodes.EngineDropDown = new StringDropDownNode { Size = new Vector2(width, 24), Options = engines };
+        // Engines the installed wrapper is too old for are listed but not selectable — that is how the
+        // user learns an update brings a new engine. Built once here: the catalog only changes on a
+        // wrapper update, and reopening the window rebuilds these nodes anyway.
+        nodes.EngineOptions = TtsEngineAvailability.Build(
+            instance.AvailableEngines,
+            config.EchokrauTts.InstalledWrapperVersion,
+            config.EchokrauTts.LocalInstall,
+            Loc.S("{0} (from wrapper version {1})"),
+            config.EchokrauTts.TtsBackendArg);
+        var currentEngine = TtsEngineAvailability.LabelFor(nodes.EngineOptions, config.EchokrauTts.TtsBackendArg);
+        nodes.EngineDropDown = new StringDropDownNode
+        {
+            Size = new Vector2(width, 24),
+            Options = nodes.EngineOptions.Select(o => o.Label).ToList(),
+        };
         nodes.EngineDropDown.SelectedOption = currentEngine;
         nodes.EngineDropDown.LabelNode.String = currentEngine;
         nodes.EngineDropDown.OnOptionSelected = option =>
         {
-            if (!Enum.TryParse<EchokrauTtsEngine>(option, out var engine)
-                || engine == config.EchokrauTts.TtsBackend)
+            var picked = TtsEngineAvailability.FromLabel(nodes.EngineOptions, option);
+            // Unknown label, or an engine this wrapper cannot run yet: put the label back to what is
+            // actually configured. A dropdown cannot grey out a single entry, so refusing the pick is
+            // the guard — the "(from wrapper version X)" suffix is only the explanation.
+            if (picked is not { Available: true })
+            {
+                var current = TtsEngineAvailability.LabelFor(nodes.EngineOptions, config.EchokrauTts.TtsBackendArg);
+                nodes.EngineDropDown.SelectedOption = current;
+                nodes.EngineDropDown.LabelNode.String = current;
                 return;
+            }
+
+            if (string.Equals(picked.Id, config.EchokrauTts.TtsBackendArg, StringComparison.OrdinalIgnoreCase))
+                return;
+
             nodes.EngineDropDown.SelectedOption = option;
             nodes.EngineDropDown.LabelNode.String = option;
-            instance.SwitchTtsBackend(engine); // persists + restarts if running
+            instance.SwitchTtsBackend(picked.Id); // persists + restarts if running
         };
 
         // FP16 half-precision — only meaningful for XTTS on a CUDA/ROCm GPU, so only offered when a

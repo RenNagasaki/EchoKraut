@@ -216,6 +216,7 @@ public class Configuration : IPluginConfiguration
         MigrateTtsInstallRoot();
         MigrateBackendSelectionForExistingInstalls();
         MigrateWrapperVersionForExistingInstalls();
+        MigrateTtsEngineId();
         MigrateLegacyLogConfig();
     }
 
@@ -235,6 +236,21 @@ public class Configuration : IPluginConfiguration
         if (!string.IsNullOrWhiteSpace(ek.InstalledWrapperVersion)) return;
 
         ek.InstalledWrapperVersion = WrapperUpdatePolicy.AssumedLegacyVersion;
+    }
+
+    /// <summary>
+    /// One-shot move of the EchokrauTTS sub-engine from the old <c>EchokrauTtsEngine</c> enum to the
+    /// wrapper's own engine id. The enum could only ever hold the two engines the plugin was compiled
+    /// with; the id comes from the wrapper's published catalog and survives engines the plugin does
+    /// not know. Idempotent: the legacy field is cleared, so a config written after the migration has
+    /// nothing left to migrate.
+    /// </summary>
+    public void MigrateTtsEngineId()
+    {
+        if (EchokrauTts?.TtsBackend is not { } legacy) return;
+
+        EchokrauTts.TtsEngine = legacy.ToString().ToLowerInvariant();
+        EchokrauTts.TtsBackend = null;
     }
 
     /// <summary>

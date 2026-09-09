@@ -66,15 +66,30 @@ namespace Echokraut.DataClasses
         public AlltalkInstanceType InstanceType { get; set; } = AlltalkInstanceType.None;
 
         /// <summary>
-        /// Sub-engine the LOCAL wrapper loads at startup (passed as <c>--tts-backend</c>). Default
-        /// <see cref="EchokrauTtsEngine.XTTS"/> (better quality). Only meaningful for Local — a Remote
-        /// server's engine is fixed by whoever started it. Both engines are installed by the
-        /// bootstrap, so changing this restarts the local instance rather than reinstalling.
+        /// Sub-engine the LOCAL wrapper loads at startup (passed as <c>--tts-backend</c>), stored as the
+        /// wrapper's own id (<c>xtts</c> / <c>f5</c> / <c>moss</c> / whatever a future wrapper adds).
+        /// Default <see cref="DefaultTtsEngine"/> (better quality). Only meaningful for Local — a
+        /// Remote server's engine is fixed by whoever started it. The bootstrap installs ALL engines,
+        /// so changing this restarts the local instance rather than reinstalling.
+        /// <para>A free-form string rather than an enum on purpose: the list of engines comes from the
+        /// wrapper repo (<see cref="TtsEngineCatalog"/>), so the plugin must be able to persist an
+        /// engine it has never heard of.</para>
         /// </summary>
-        public EchokrauTtsEngine TtsBackend { get; set; } = EchokrauTtsEngine.XTTS;
+        public string TtsEngine { get; set; } = DefaultTtsEngine;
 
-        /// <summary>The lower-cased wrapper arg value for <see cref="TtsBackend"/> (<c>xtts</c>/<c>f5</c>).</summary>
-        public string TtsBackendArg => TtsBackend.ToString().ToLowerInvariant();
+        /// <summary>Engine assumed when nothing is configured — the higher-quality one.</summary>
+        public const string DefaultTtsEngine = "xtts";
+
+        /// <summary>
+        /// Legacy home of <see cref="TtsEngine"/>, back when the engine list was a hard-coded enum.
+        /// Only ever read: <c>Configuration.MigrateTtsEngineId</c> folds a saved value into
+        /// <see cref="TtsEngine"/> and clears it. Nullable so an untouched config stays untouched.
+        /// </summary>
+        public EchokrauTtsEngine? TtsBackend { get; set; }
+
+        /// <summary>The wrapper arg value for <see cref="TtsEngine"/> (<c>xtts</c>/<c>f5</c>/…).</summary>
+        public string TtsBackendArg =>
+            string.IsNullOrWhiteSpace(TtsEngine) ? DefaultTtsEngine : TtsEngine.Trim().ToLowerInvariant();
 
         /// <summary>
         /// Load the XTTS model in half precision (fp16) on the LOCAL wrapper for a ~1.3–1.8x inference

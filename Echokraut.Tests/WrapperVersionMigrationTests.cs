@@ -91,14 +91,16 @@ public class WrapperVersionMigrationTests
     }
 
     [Fact]
-    public void AssumedLegacyVersion_MatchesTheWrapperReleaseWeShip()
+    public void AssumedLegacyVersion_StaysBehindTheShippedRelease()
     {
-        // The assumption is only sound while RemoteUrls still points at that release. Once a newer
-        // wrapper is published this test flips to red — which is the reminder NOT to bump the
-        // constant (existing installs are then genuinely behind and must be offered the update),
-        // but to delete this assertion along with it.
+        // Until 2026-09-09 this asserted equality with RemoteUrls' tag, as the reminder for the day a
+        // newer wrapper ships. That day has come (shipped: 0.0.0.7): the constant must NOT follow —
+        // pre-handshake installs can only be running the release that was current back then, and
+        // raising it would tell them they are up to date while they are two releases behind.
         var shipped = Services.RemoteUrlService.LoadEmbeddedFallback().EchokrauTtsVersion;
 
-        Assert.Equal(shipped, WrapperUpdatePolicy.AssumedLegacyVersion);
+        Assert.NotEqual(shipped, WrapperUpdatePolicy.AssumedLegacyVersion);
+        Assert.True(WrapperUpdatePolicy.IsAtLeast(shipped, WrapperUpdatePolicy.AssumedLegacyVersion),
+            "the shipped release must not be older than the version assumed for legacy installs");
     }
 }

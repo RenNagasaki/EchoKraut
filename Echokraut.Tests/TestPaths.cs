@@ -14,6 +14,12 @@ internal static class TestPaths
     /// </summary>
     public static string RemoteUrlsJsonPath { get; } = ResolveRepoFile("Echokraut/Resources/RemoteUrls.json");
 
+    /// <summary>
+    /// Path to <c>Echokraut/Resources/Engines.json</c> in the source tree — the offline fallback for
+    /// the wrapper's engine catalog.
+    /// </summary>
+    public static string EnginesJsonPath { get; } = ResolveRepoFile("Echokraut/Resources/Engines.json");
+
     private static string ResolveRepoFile(string relative)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

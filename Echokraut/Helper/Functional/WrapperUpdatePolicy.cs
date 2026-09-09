@@ -26,7 +26,9 @@ public static class WrapperUpdatePolicy
     /// <c>Configuration.MigrateWrapperVersionForExistingInstalls</c>) is better than showing "?" and
     /// offering an update that would re-download the very build the user already runs.
     /// <para>When a newer wrapper is published, do NOT bump this constant: existing installs are
-    /// then genuinely behind and the normal handshake must offer them the update.</para>
+    /// then genuinely behind and the normal handshake must offer them the update. That case is now
+    /// live — <c>RemoteUrls.json</c> ships <c>0.0.0.7</c> while this stays at the release those
+    /// installs actually ran.</para>
     /// </summary>
     public const string AssumedLegacyVersion = "0.0.0.2";
 
@@ -82,5 +84,52 @@ public static class WrapperUpdatePolicy
     {
         var head = $"{installedCaption}: {Display(installed)}";
         return string.IsNullOrWhiteSpace(latest) ? head : $"{head} ({latestCaption}: {latest})";
+    }
+
+    /// <summary>
+    /// Ordered comparison of two wrapper tags, used ONLY to gate engines behind their
+    /// <c>minVersion</c> (see <see cref="TtsEngineAvailability"/>). The update offer above keeps its
+    /// opaque string comparison on purpose — "different from what we ship" is the signal there, and a
+    /// downgrade must still read as "update available". Here the question is genuinely ordered ("can
+    /// the installed wrapper already run this engine?"), so the tag is parsed.
+    /// <para>Tags are <c>X.Y.Z.W</c> with any number of segments; a missing segment counts as 0, so
+    /// <c>0.1</c> equals <c>0.1.0.0</c>. Anything unparseable answers <b>true</b>: a tag scheme we do
+    /// not understand must not hide engines the user may well be able to run — a wrong "not yet
+    /// available" is the more expensive mistake, since it silently removes a working choice.</para>
+    /// </summary>
+    public static bool IsAtLeast(string? installed, string? required)
+    {
+        if (string.IsNullOrWhiteSpace(required)) return true;
+        if (!TryParseVersion(required, out var req)) return true;
+        if (!TryParseVersion(installed, out var have)) return true;
+
+        var length = Math.Max(have.Length, req.Length);
+        for (var i = 0; i < length; i++)
+        {
+            var a = i < have.Length ? have[i] : 0;
+            var b = i < req.Length ? req[i] : 0;
+            if (a != b) return a > b;
+        }
+
+        return true; // equal — the release that introduced the engine does have it.
+    }
+
+    /// <summary>Parses a dot-separated numeric tag. Any non-numeric segment fails the whole parse.</summary>
+    private static bool TryParseVersion(string? version, out int[] segments)
+    {
+        segments = [];
+        if (string.IsNullOrWhiteSpace(version)) return false;
+
+        var parts = version.Trim().Split('.');
+        var parsed = new int[parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!int.TryParse(parts[i], System.Globalization.NumberStyles.None,
+                              System.Globalization.CultureInfo.InvariantCulture, out parsed[i]))
+                return false;
+        }
+
+        segments = parsed;
+        return true;
     }
 }
