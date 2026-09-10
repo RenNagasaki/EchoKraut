@@ -6,11 +6,12 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 
 > ### 📖 New here? Read the **[Full User Guide → GUIDE.md](GUIDE.md)**
 > Step-by-step first-time setup, everyday use, and how to switch between TTS engines
-> (AllTalk ↔ EchokrauTTS, and XTTS ↔ F5 inside EchokrauTTS).
+> (AllTalk ↔ EchokrauTTS, and between the sub-engines inside EchokrauTTS).
 
 ## Disclaimer
 
-- Echokraut supports **two TTS engines** — **EchokrauTTS** (the default) and **AllTalk_TTS** — each usable in **Local** (runs on your own machine), **Remote** (connect to a server), or **Audio Files Only** (no generation) mode. Local generation is GPU-based: it currently requires an Nvidia GPU on Windows (AMD GPUs are supported on Linux), with a dedicated GPU of at least 6 GB VRAM (e.g. RTX 3060 or AMD equivalent on Linux) recommended for local inference. Remote mode offloads generation to another machine, so no local GPU is needed.
+- Echokraut supports **two TTS engines** — **EchokrauTTS** (the default) and **AllTalk_TTS** — each usable in **Local** (runs on your own machine), **Remote** (connect to a server), or **Audio Files Only** (no generation) mode.
+- **Hardware:** most local sub-engines are GPU-based and want an Nvidia GPU on Windows (AMD is supported on Linux), 6 GB+ VRAM recommended — but **a GPU is no longer a hard requirement**: EchokrauTTS ships a small CPU sub-engine (MOSS) that leaves your graphics card to the game. It is quicker to start speaking and a much smaller download, at noticeably lower audio quality. Remote mode offloads generation to another machine entirely.
 - The plugin supports English, German, French, and Japanese clients.
 - This plugin is still in active development. Please report issues on [GitHub](https://github.com/RenNagasaki/Echokraut/issues) or on [![Discord](https://img.shields.io/badge/Discord-blue)](https://discord.gg/5gesjDfDBr) (preferred).
 
@@ -37,6 +38,12 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 - **Auto voice matching** — The plugin matches NPCs by name to existing voices in your TTS engine. If no match is found, it falls back to race/gender-specific NPC voices, and finally to a narrator voice.
 - **NPC voice selection** — Change the voice of any NPC you've met via the Voice Selection tab.
 - **Phonetic corrections** — Add custom pronunciation rules for names and terms the TTS engine mispronounces.
+- **Voice Clip Manager** (`/ek`) — Browse every line you have collected per NPC, replay it, regenerate it or delete it.
+
+### Community & Voices
+
+- **Voice pack** — A curated pack of freely-licensed reference voices is downloaded on install. **Echokraut never reads, decodes or redistributes audio from your game installation.** Packs can be published per game language; a language without its own pack gets the English one.
+- **Community dialogue database** — While you talk to NPCs, Echokraut reports the dialogue line, its language and which NPC says it, so lines missing from the plugin's data can be found and added. Your character name is replaced by a placeholder, nothing about you is sent, and chat is never included. On by default, switchable off under Settings → General.
 
 ### Storage
 
@@ -45,7 +52,7 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 
 ### UI
 
-- **Native UI mode** — Switch between traditional ImGui windows and native FFXIV-styled addon windows (powered by KamiToolKit).
+- **Native FFXIV UI** — Every window is a native FFXIV-styled addon (powered by KamiToolKit), not an overlay.
 - **In-game dialog controls** — Play/Pause/Stop/Mute and voice selection controls attached directly to the dialogue window.
 - **Localization** — Full UI localization for English, German, French, and Japanese.
 
@@ -130,7 +137,7 @@ The configuration window (`/ekconfig`) has four main tabs:
 
 Echokraut supports two interchangeable TTS engines — switch between them anytime in the Backend settings tab:
 
-- **EchokrauTTS** (default) — [EchokrauTTS](https://github.com/RenNagasaki/Echokrautts), the purpose-built engine for Echokraut. Available in Local and Remote modes.
+- **EchokrauTTS** (default) — [EchokrauTTS](https://github.com/RenNagasaki/Echokrautts), the purpose-built engine for Echokraut. Available in Local and Remote modes. A local install ships **several sub-engines** (XTTS, F5 and the CPU-friendly MOSS at the time of writing) and installs all of them, so switching is a restart, never a reinstall. **The plugin reads the list of sub-engines from the EchokrauTTS release itself**, so an engine added by a new EchokrauTTS version shows up without a plugin update — listed with the version it needs if your installed wrapper is older.
 - **AllTalk_TTS** — [AllTalk_TTS](https://github.com/erew123/alltalk_tts) (v2 beta recommended), which provides XTTS, Piper, VITS and more engines for streaming inference.
 
 ## Thanks

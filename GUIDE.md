@@ -15,7 +15,7 @@ If you already have it running and want to change how audio is generated, jump t
 2. [Understanding engines and modes](#2-understanding-engines-and-modes)
 3. [Everyday use](#3-everyday-use)
 4. [Switching TTS engines (AllTalk ↔ EchokrauTTS)](#4-switching-tts-engines-alltalk--echokrautts)
-5. [Switching sub-engines inside EchokrauTTS (XTTS ↔ F5)](#5-switching-sub-engines-inside-echokrautts-xtts--f5)
+5. [Switching sub-engines inside EchokrauTTS](#5-switching-sub-engines-inside-echokrautts)
 6. [Managing voices](#6-managing-voices)
 7. [Settings reference](#7-settings-reference)
 8. [Commands reference](#8-commands-reference)
@@ -52,13 +52,18 @@ Then pick how that engine **runs**:
 
 | Mode | What it does | Needs a GPU? |
 |------|--------------|--------------|
-| **Local** | Downloads and installs the engine on your PC. Best quality and privacy. Fully automated install on Windows. | Yes — an Nvidia GPU on Windows (AMD on Linux), 6 GB+ VRAM recommended. |
+| **Local** | Downloads and installs the engine on your PC. Best quality and privacy. Fully automated install on Windows. | For most sub-engines yes — an Nvidia GPU on Windows (AMD on Linux), 6 GB+ VRAM recommended. EchokrauTTS also ships **MOSS**, which runs on the processor. |
 | **Remote** | Connects to an engine already running on your network or another machine. Enter its URL and you're done. | No — the remote machine does the work. |
 | **Audio Files Only** | No generation at all. Plays pre-made audio files from a folder or shared voice packs. | No. |
 
 > **Not sure what to pick?** If you have a decent Nvidia GPU, choose **EchokrauTTS + Local**
 > — it's the default and needs no external setup. If your GPU is weak or you're on a
-> laptop, run the engine on another PC and use **Remote**, or use **Audio Files Only**.
+> laptop, you have three ways out, in this order: pick the **MOSS** sub-engine, which runs
+> on the processor and leaves the graphics card to the game; run the engine on another PC
+> and use **Remote**; or use **Audio Files Only**.
+
+The wizard lists the sub-engines the release it is about to install actually contains, with
+one line each saying what they are for — so you can decide there without knowing the names.
 
 **Step 2 — Configure the chosen engine.**
 
@@ -82,9 +87,11 @@ choices are independent and both can be changed later.
 
 ### Engines
 
-- **EchokrauTTS** *(default)* — tuned for Echokraut. Its local install bundles **two
-  sub-engines**, XTTS and F5, which you can swap between without reinstalling (see
-  [section 5](#5-switching-sub-engines-inside-echokrautts-xtts--f5)).
+- **EchokrauTTS** *(default)* — tuned for Echokraut. Its local install bundles **all of its
+  sub-engines** (XTTS, F5 and MOSS at the time of writing), which you can swap between
+  without reinstalling (see [section 5](#5-switching-sub-engines-inside-echokrautts)).
+  Echokraut reads that list from the EchokrauTTS release itself, so a sub-engine added by a
+  newer EchokrauTTS version appears on its own — no plugin update needed.
 - **AllTalk_TTS** — a general-purpose TTS server (v2 beta recommended) offering XTTS,
   Piper, VITS and more.
 
@@ -175,16 +182,21 @@ Notes:
 
 ---
 
-## 5. Switching sub-engines inside EchokrauTTS (XTTS ↔ F5)
+## 5. Switching sub-engines inside EchokrauTTS
 
-This applies only to **EchokrauTTS in Local mode**. Its local install ships **both**
-sub-engines and all their models, so switching between them is just a restart of the
+This applies only to **EchokrauTTS in Local mode**. Its local install ships **every**
+sub-engine and all their models, so switching between them is just a restart of the
 local instance — **never a reinstall**.
+
+The list is not built into the plugin: it comes from the EchokrauTTS release you have
+installed, so a sub-engine added by a newer EchokrauTTS version simply appears. At the
+time of writing there are three.
 
 | Sub-engine | Character | When to use |
 |------------|-----------|-------------|
-| **XTTS** *(default)* | Coqui XTTS-v2. Clones a voice from audio alone (no reference text needed), multilingual. | The best all-round default — start here. |
-| **F5** | F5-TTS. Per-language fine-tunes; each voice sample needs an accompanying reference text. | When you have F5-style samples with reference text and want its output for your language. |
+| **XTTS** *(default)* | Coqui XTTS-v2. Clones a voice from audio alone (no reference text needed), multilingual. Needs a GPU, and takes roughly two seconds before the first word. | The best all-round default — start here if your graphics card has room to spare. |
+| **F5** | F5-TTS. Per-language fine-tunes; each voice sample needs an accompanying reference text. Fastest once it is running, slowest to begin, largest download. | When you have F5-style samples with reference text and want its output for your language. |
+| **MOSS** | MOSS-TTS-Nano. Clones from audio alone, runs **on the processor** so the graphics card stays with the game, starts speaking almost instantly and is a small download. | Weak or busy GPU, or a laptop. It sounds noticeably rougher than XTTS and long sentences can fall behind — it is the option that makes voicing possible at all, not the quality winner. |
 
 ### How to switch
 
@@ -192,10 +204,17 @@ local instance — **never a reinstall**.
 2. Make sure **EchokrauTTS** is the selected engine and its mode is **Local**.
 3. Find the **TTS engine** dropdown (labelled *"TTS engine (restarts local instance on
    change)"*).
-4. Pick **XTTS** or **F5**.
+4. Pick a sub-engine.
 
 Echokraut saves the choice and, if the local instance is running, restarts it
 automatically with the new sub-engine. There's no download and no reinstall.
+
+### An entry you cannot pick
+
+A sub-engine that your installed EchokrauTTS is too old for is still listed, marked
+*"(from wrapper version X)"*, and refuses to be selected. That is deliberate: it tells you
+an update brings something new. Use the **Update** button in the same section — the
+dropdown unlocks the entry as soon as the update finishes, without restarting the plugin.
 
 ### FP16 (XTTS only)
 
@@ -205,17 +224,28 @@ If a supported GPU is detected, an extra checkbox appears:
 
 Enabling it makes XTTS generation faster at half precision. It only affects XTTS, and
 toggling it also restarts the local instance (precision is fixed when the model loads).
-It has no effect on F5 and won't appear if no compatible GPU is present.
+It has no effect on the other sub-engines and won't appear if no compatible GPU is present.
 
 ### A note on F5 reference text
 
-F5 needs a reference text for each voice sample. XTTS does not. If you switch to F5 and a
-voice has no reference text, its cloning quality will suffer — so XTTS is the safer
+F5 needs a reference text for each voice sample. XTTS and MOSS do not. If you switch to F5
+and a voice has no reference text, its cloning quality will suffer — so XTTS is the safer
 default unless you specifically prepared F5 samples.
 
 ---
 
 ## 6. Managing voices
+
+### Where the voices come from
+
+On a local install Echokraut downloads a curated pack of **freely-licensed** reference
+voices, together with the licence and attribution files naming every speaker. It **never
+reads, decodes or redistributes audio from your FFXIV installation** — that is a hard rule,
+not a default.
+
+Packs can be published per game language: Echokraut picks the pack matching your client
+language and falls back to the English one while none has been published for it. You can
+also point it at your own samples (Backend → *Custom voices URL*).
 
 ### Automatic voice matching
 
@@ -266,14 +296,17 @@ Five sub-tabs:
 
 **General**
 - **Enabled** — master on/off switch for the whole plugin.
-- **Generate per sentence** — splits long lines into sentences for shorter latency
-  (recommended for CPU inference).
 - **Streaming generation** — play audio while it's still generating; off = wait for the
   full clip (see [Everyday use](#3-everyday-use)). Applies to both engines.
 - **Remove stutters** / **Remove punctuation** — clean up the text before TTS (removing
   punctuation may reduce speech hallucinations).
 - **Hide UI in cutscenes**.
 - **Show Play/Pause, Stop and Mute buttons in dialogue** — toggles the in-dialogue controls.
+- **Share dialogue lines with the community database** — reports the NPC line, its language
+  and who says it, so lines missing from Echokraut's data can be found and added. Your
+  character name is replaced by a placeholder before sending, nothing about you is sent,
+  and nothing you write or choose yourself — chat included — is ever reported. On by
+  default; switch it off here.
 - **In-Game Controls** and **Reset Data** sections (Clear mapped NPCs / players / bubbles,
   Wipe database & local audio, Reload remote mappings, Reload voices), plus an **Available
   commands** list.
