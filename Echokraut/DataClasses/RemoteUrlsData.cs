@@ -105,4 +105,14 @@ public class RemoteUrlsData
     /// </summary>
     [JsonPropertyName("voicePackUrl")]
     public string VoicePackUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Per-language voice packs, keyed like <see cref="VoiceNameUrls"/> (<c>German</c>,
+    /// <c>English</c>, <c>French</c>, <c>Japanese</c>). The client's language decides which one is
+    /// downloaded; a language with no entry falls back to English and then to
+    /// <see cref="VoicePackUrl"/> — see <c>Helper/Functional/VoicePackUrlResolver</c>. Publishing a
+    /// new language pack is one line here, no plugin release.
+    /// </summary>
+    [JsonPropertyName("voicePackUrls")]
+    public Dictionary<string, string> VoicePackUrls { get; set; } = new();
 }

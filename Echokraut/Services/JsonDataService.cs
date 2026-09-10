@@ -1,6 +1,7 @@
 using Echotools.Logging.Services;
 using Dalamud.Game;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.DataClasses;
 using System;
 using Echokraut.Enums;
@@ -21,14 +22,6 @@ public class JsonDataService : IJsonDataService, IDisposable
     private readonly ILogService _log;
     private readonly IRemoteUrlService _remoteUrls;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
-
-    private static readonly Dictionary<ClientLanguage, string> LanguageKeys = new()
-    {
-        [ClientLanguage.German]   = "German",
-        [ClientLanguage.English]  = "English",
-        [ClientLanguage.French]   = "French",
-        [ClientLanguage.Japanese] = "Japanese",
-    };
 
     public Dictionary<int, NpcRaces> ModelsToRaceMap { get; private set; } = new();
     public List<NpcGenderRaceMap> ModelGenderMap { get; private set; } = new();
@@ -146,7 +139,7 @@ public class JsonDataService : IJsonDataService, IDisposable
 
     private void LoadVoiceNames(ClientLanguage language, EKEventId eventId)
     {
-        var langKey = LanguageKeys.GetValueOrDefault(language, "English");
+        var langKey = ClientLanguageKeys.KeyFor(language);
         if (!_remoteUrls.Urls.VoiceNameUrls.TryGetValue(langKey, out var url))
             url = _remoteUrls.Urls.VoiceNameUrls["English"];
 

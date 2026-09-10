@@ -94,6 +94,19 @@ All business logic lives here as interface + implementation pairs, registered in
   - `LatestWrapperVersion` is exposed on `IEchokrauTtsInstanceService` rather than injecting `IRemoteUrlService` into the windows — that service already owns the wrapper lifecycle and holds the URL config.
   - ⚠ **Needs the installer re-release**: an installer that predates the mode falls through the arg switch and exits immediately, which the plugin reports as "Installer exited before EchokrauTTS became ready". Publish `ELI-1.3.0.0` (csproj is already at `1.3.0.0`), then bump `installerUrl` + `installerVersion` in `RemoteUrls.json` — `RemoteUrlsReachabilityTests` fails on a tag that isn't published yet, which is why the repo still points at `ELI-1.2.0.0`.
 - **Custom data (own model + samples)** — analog to AllTalk's "Install only custom data". `EchokrauTtsData.CustomModelUrl`/`CustomVoicesUrl` (direct or Google Drive zip URLs) → `IEchokrauTtsInstanceService.InstallCustomData(eventId, installProcess:false)` runs the installer's **`installcustomdataek`** mode off-thread: model zip → `echokrautts/models/echokraut_custom` (replaces prior custom model; installer flattens a single wrapping folder), voice samples zip → `echokrautts/samples` (**additive** — existing voices preserved). Then restarts the wrapper (when running or auto-start on) so the model reloads. **Voice-pack skip:** when `CustomVoicesUrl` is set, the fresh-install voice pack download is skipped in BOTH `AlltalkInstanceService.Install` and `EchokrauTtsInstanceService.RunInstance` — the pack service wipes the voices/samples folder before unpacking, so running it would clobber the user's custom voices (AllTalk installs them during the install step; EchokrauTTS gets them via a separate custom-data install). The **wrapper auto-detects** `models/echokraut_custom` for the ACTIVE engine: F5 picks the first `*.safetensors`/`*.pt`/`*.ckpt` (+ optional `vocab.txt`/`arch.txt`) via `models.resolve_custom_model`; XTTS uses the dir when it holds `config.json` + a weight file via `xtts_backend._resolve_custom_model_dir`. No config passing — presence of the folder is the signal. UI = 2 URL inputs + button in the shared `NativeEchokrauTtsBuilder`. **Needs the installer re-release** (new mode lives in the installer binary).
+- **Voice pack per client language.** `VoicePackService` no longer takes one fixed URL: it resolves
+  `RemoteUrlsData.VoicePackUrls` (language key → URL, same keys as `VoiceNameUrls`) against the
+  client language via `Helper/Functional/VoicePackUrlResolver` — the language's own pack, else
+  English, else the legacy single `VoicePackUrl` so an older `RemoteUrls.json` keeps working.
+  Publishing a pack for a new language is one line in `RemoteUrls.json`, no plugin release.
+  - The language is injected as `Func<ClientLanguage>`, not captured once: a manual re-download from
+    the Game Data Tools window may happen long after startup, and the user can switch client language
+    in between.
+  - The service logs which case applied. In a non-English client without its own pack the voices
+    *will* sound English, and that is worth saying rather than leaving the user to guess.
+  - `ClientLanguageKeys` (`Helper/Functional/`) holds the one spelling of those keys, shared with
+    `JsonDataService` — a key spelled differently in one place does not fail loudly, it silently
+    falls back to English.
 - **Engine catalog (`ITtsEngineCatalogService` / `TtsEngineCatalogService`).** The sub-engine list is read from the
   wrapper repo's `engines.json`, not hard-coded in the plugin — a wrapper release that adds an engine shows up without a
   plugin release. URL template `RemoteUrlsData.EchokrauTtsEnginesUrl`, `{version}` → `EchokrauTtsVersion`; on failure the

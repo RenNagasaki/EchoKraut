@@ -3,8 +3,8 @@
   "alltalkUrl": "https://github.com/RenNagasaki/alltalk_tts/releases/download/alltalk_tts-alltalkbeta/alltalk_tts-alltalkbeta.zip",
   "installerUrl": "https://github.com/RenNagasaki/Echokraut/releases/download/ELI-1.3.0.0/EchokrautLocalInstaller.zip",
   "installerVersion": "ELI-1.3.0.0",
-  "echokrauTtsUrl": "https://github.com/RenNagasaki/Echokrautts/releases/download/0.0.0.7/EchokrauTTS.zip",
-  "echokrauTtsVersion": "0.0.0.7",
+  "echokrauTtsUrl": "https://github.com/RenNagasaki/Echokrautts/releases/download/0.0.1.6/EchokrauTTS.zip",
+  "echokrauTtsVersion": "0.0.1.6",
   "echokrauTtsReleasesUrl": "https://api.github.com/repos/RenNagasaki/Echokrautts/releases/latest",
   "echokrauTtsEnginesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokrautts/{version}/engines.json",
   "echolinesUrl": "https://echolines.echotools.cloud",
@@ -31,5 +31,8 @@
     "Japanese": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/VoiceNamesJA.json"
   },
   "questNpcAliasesUrl": "https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/QuestNpcAliases.json",
-  "voicePackUrl": "https://github.com/RenNagasaki/Echokraut/releases/download/EK-VoicePack-1.1.0/EchokrautVoicePack-1.1.0.zip"
+  "voicePackUrl": "https://github.com/RenNagasaki/Echokraut/releases/download/EK-VoicePack-1.1.0/EchokrautVoicePack-1.1.0.zip",
+  "voicePackUrls": {
+    "English": "https://github.com/RenNagasaki/Echokraut/releases/download/EK-VoicePack-1.1.0/EchokrautVoicePack-1.1.0.zip"
+  }
 }

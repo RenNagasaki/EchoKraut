@@ -1,11 +1,13 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
 using Echokraut.DataClasses;
 using Echokraut.Services;
 using Echotools.Logging.Services;
@@ -46,10 +48,15 @@ public class VoicePackServiceTests : IDisposable
     {
         public int Calls { get; private set; }
 
+        /// <summary>The URL of the last request — this is how the per-language pack choice is
+        /// asserted, since the choice is only visible in what gets fetched.</summary>
+        public string? LastUrl { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             Calls++;
+            LastUrl = request.RequestUri?.ToString();
             return Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new ByteArrayContent(payload),
@@ -73,10 +80,15 @@ public class VoicePackServiceTests : IDisposable
         return ms.ToArray();
     }
 
-    private static Mock<IRemoteUrlService> MakeUrls(string voicePackUrl)
+    private static Mock<IRemoteUrlService> MakeUrls(string voicePackUrl,
+        Dictionary<string, string>? perLanguage = null)
     {
         var mock = new Mock<IRemoteUrlService>();
-        mock.SetupGet(u => u.Urls).Returns(new RemoteUrlsData { VoicePackUrl = voicePackUrl });
+        mock.SetupGet(u => u.Urls).Returns(new RemoteUrlsData
+        {
+            VoicePackUrl = voicePackUrl,
+            VoicePackUrls = perLanguage ?? new Dictionary<string, string>(),
+        });
         return mock;
     }
 
@@ -85,7 +97,8 @@ public class VoicePackServiceTests : IDisposable
     {
         var config = new Configuration { LocalSaveLocation = _tempRoot };
         var http = new HttpClient(new StubHandler(payload, status));
-        return new VoicePackService(_log.Object, config, MakeUrls(url).Object, http);
+        return new VoicePackService(_log.Object, config, MakeUrls(url).Object,
+            () => ClientLanguage.English, http);
     }
 
     // ── Tests ────────────────────────────────────────────────────────────────
@@ -167,7 +180,7 @@ public class VoicePackServiceTests : IDisposable
         var handler = new StubHandler(MakeZip(("Male_01.wav", "wav")));
         var config = new Configuration { LocalSaveLocation = _tempRoot };
         var sut = new VoicePackService(_log.Object, config, MakeUrls(string.Empty).Object,
-            new HttpClient(handler));
+            () => ClientLanguage.English, new HttpClient(handler));
 
         await sut.DownloadAsync(CancellationToken.None);
 
@@ -278,5 +291,40 @@ public class VoicePackServiceTests : IDisposable
                 It.Is<string>(m => m.Contains("UseAsRandom", StringComparison.Ordinal)),
                 It.IsAny<Echotools.Logging.DataClasses.EchoEventId>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task DownloadAsync_GermanClient_FetchesTheGermanPack()
+    {
+        var handler = new StubHandler(MakeZip(("Male_All_NPC001.wav", "wav")));
+        var config = new Configuration { LocalSaveLocation = _tempRoot };
+        var urls = MakeUrls("https://example.invalid/english.zip", new Dictionary<string, string>
+        {
+            ["English"] = "https://example.invalid/english.zip",
+            ["German"] = "https://example.invalid/german.zip",
+        });
+        var sut = new VoicePackService(_log.Object, config, urls.Object,
+            () => ClientLanguage.German, new HttpClient(handler));
+
+        await sut.DownloadAsync(CancellationToken.None);
+
+        Assert.Equal("https://example.invalid/german.zip", handler.LastUrl);
+    }
+
+    [Fact]
+    public async Task DownloadAsync_LanguageWithoutItsOwnPack_FallsBackToEnglish()
+    {
+        var handler = new StubHandler(MakeZip(("Male_All_NPC001.wav", "wav")));
+        var config = new Configuration { LocalSaveLocation = _tempRoot };
+        var urls = MakeUrls(string.Empty, new Dictionary<string, string>
+        {
+            ["English"] = "https://example.invalid/english.zip",
+        });
+        var sut = new VoicePackService(_log.Object, config, urls.Object,
+            () => ClientLanguage.French, new HttpClient(handler));
+
+        await sut.DownloadAsync(CancellationToken.None);
+
+        Assert.Equal("https://example.invalid/english.zip", handler.LastUrl);
     }
 }

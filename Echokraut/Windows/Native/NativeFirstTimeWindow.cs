@@ -267,7 +267,10 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         foreach (var n in _remoteAllNodes) list.AddNode(n);
 
         // EchokrauTTS local + remote instance (shown when BackendSelection == EchokrauTTS)
-        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled);
+        // Wizard: only the engines the release being installed actually contains. Nothing here can
+        // unlock a newer one, so a blocked entry would be dead weight (Backend tab shows them).
+        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance,
+            _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false);
         _ekLocalAllNodes = _ekLocalNodes.AllNodes;
         foreach (var n in _ekLocalAllNodes) list.AddNode(n);
 

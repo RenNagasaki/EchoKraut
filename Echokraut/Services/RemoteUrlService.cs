@@ -91,6 +91,7 @@ public class RemoteUrlService : IRemoteUrlService, IDisposable
             VoiceNameUrls = remote.VoiceNameUrls.Count > 0 ? remote.VoiceNameUrls : fallback.VoiceNameUrls,
             QuestNpcAliasesUrl = StringOrFallback(remote.QuestNpcAliasesUrl, fallback.QuestNpcAliasesUrl),
             VoicePackUrl = StringOrFallback(remote.VoicePackUrl, fallback.VoicePackUrl),
+            VoicePackUrls = remote.VoicePackUrls.Count > 0 ? remote.VoicePackUrls : fallback.VoicePackUrls,
         };
     }
 

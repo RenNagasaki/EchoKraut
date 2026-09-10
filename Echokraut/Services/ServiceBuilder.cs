@@ -96,7 +96,8 @@ public static class ServiceBuilder
         container.RegisterFactory<IVoicePackService>(c => new VoicePackService(
             c.GetService<ILogService>(),
             configuration,
-            c.GetService<IRemoteUrlService>()));
+            c.GetService<IRemoteUrlService>(),
+            () => clientState.ClientLanguage));
 
         container.RegisterFactory<IAudioPackageService>(c => new AudioPackageService(
             c.GetService<IDatabaseService>(),

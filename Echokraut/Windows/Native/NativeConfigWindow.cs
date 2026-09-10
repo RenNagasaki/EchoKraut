@@ -114,7 +114,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     // General
     private SliderNode? _globalVolumeSlider;
-    private CheckboxNode? _generateBySentenceCheck;
     private CheckboxNode? _hideUiCheck;
     private CheckboxNode? _showExtraOptionsCheck;
     private CheckboxNode? _removePunctuationCheck;
@@ -629,7 +628,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         var enabled = _config.Enabled;
         Dim(_globalVolumeSlider, enabled);
-        Dim(_generateBySentenceCheck, enabled);
         Dim(_hideUiCheck,             enabled);
         Dim(_showExtraOptionsCheck,   enabled);
         Dim(_removePunctuationCheck,  enabled);
@@ -942,11 +940,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         enabledRow.AddNode(enabledCheck);
         enabledRow.AddNode(_globalVolumeSlider);
 
-        _generateBySentenceCheck = Check(
-            Loc.S("Generate per sentence (shorter latency, recommended for CPU inference)"), w,
-            _config.GenerateBySentence,
-            v => { _config.GenerateBySentence = v; _config.Save(); });
-
         // Streaming generation moved here from the Backend tab's old Service-options
         // section. Shared across engines (both AllTalk and EchokrauTTS honor it via
         // Configuration.StreamingGeneration): when off, playback waits for the full clip.
@@ -1115,7 +1108,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         row3.AddNode(_atReloadVoicesButton);
 
         list.AddNode(enabledRow);
-        list.AddNode(_generateBySentenceCheck);
         list.AddNode(_atStreamingCheck);
         list.AddNode(shareLinesCheck);
         list.AddNode(shareLinesHint);

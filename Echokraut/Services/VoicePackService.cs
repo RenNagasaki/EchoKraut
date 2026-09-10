@@ -6,8 +6,10 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
@@ -26,19 +28,25 @@ public sealed class VoicePackService : IVoicePackService, IDisposable
     private readonly ILogService _log;
     private readonly Configuration _config;
     private readonly IRemoteUrlService _remoteUrls;
+    // Read per download, not captured once: the user can switch the client language between the
+    // first-time install and a later manual re-download from the Game Data Tools window.
+    private readonly Func<ClientLanguage> _language;
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
 
     private int _running;
 
-    public VoicePackService(ILogService log, Configuration config, IRemoteUrlService remoteUrls)
-        : this(log, config, remoteUrls, new HttpClient { Timeout = TimeSpan.FromMinutes(30) }, ownsHttp: true)
+    public VoicePackService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
+        Func<ClientLanguage> language)
+        : this(log, config, remoteUrls, language,
+               new HttpClient { Timeout = TimeSpan.FromMinutes(30) }, ownsHttp: true)
     {
     }
 
     public VoicePackService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
-        HttpClient http, bool ownsHttp = false)
+        Func<ClientLanguage> language, HttpClient http, bool ownsHttp = false)
     {
+        _language = language ?? throw new ArgumentNullException(nameof(language));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
@@ -75,7 +83,11 @@ public sealed class VoicePackService : IVoicePackService, IDisposable
     private async Task RunInternalAsync(EKEventId eventId, CancellationToken ct,
         string? outputRootOverride, string outputSubfolder)
     {
-        var url = _remoteUrls.Urls.VoicePackUrl;
+        // Which pack: the one published for the client's language, else English, else the single
+        // pack from before per-language packs existed.
+        var languageKey = ClientLanguageKeys.KeyFor(_language());
+        var packUrls = _remoteUrls.Urls.VoicePackUrls;
+        var url = VoicePackUrlResolver.Resolve(packUrls, languageKey, _remoteUrls.Urls.VoicePackUrl);
         if (string.IsNullOrWhiteSpace(url))
         {
             // Recoverable: the pack URL is remote config, so an empty value just means "not
@@ -89,6 +101,14 @@ public sealed class VoicePackService : IVoicePackService, IDisposable
         var root = string.IsNullOrWhiteSpace(outputRootOverride) ? _config.LocalSaveLocation : outputRootOverride!;
         var targetDir = Path.Join(root, outputSubfolder);
         var tempZip = Path.Combine(Path.GetTempPath(), $"echokraut-voicepack-{Guid.NewGuid():N}.zip");
+
+        // Said out loud: in a non-English client without its own pack the voices will sound English,
+        // and without this line the user is left guessing why.
+        if (VoicePackUrlResolver.IsLanguageSpecific(packUrls, languageKey))
+            _log.Info(nameof(RunInternalAsync), $"Using the {languageKey} voice pack.", eventId);
+        else
+            _log.Info(nameof(RunInternalAsync),
+                $"No {languageKey} voice pack published — falling back to the English one.", eventId);
 
         try
         {

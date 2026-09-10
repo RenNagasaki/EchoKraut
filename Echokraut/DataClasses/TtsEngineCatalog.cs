@@ -34,6 +34,16 @@ public class TtsEngineInfo
     [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Optional one-line "what is this engine for" in ENGLISH. Optional because the plugin carries a
+    /// built-in text for every engine it knows (<see cref="Echokraut.Helper.Functional.TtsEngineDescriptions"/>);
+    /// a wrapper that adds a new engine can describe it here without a plugin release. The English
+    /// string doubles as the localization key, so a text the plugin knows is shown translated and an
+    /// unknown one is shown as written.
+    /// </summary>
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
     /// <summary>First wrapper release tag (<c>X.Y.Z.W</c>) that ships this engine. An installed wrapper
     /// older than this can't run it, so it is listed but not selectable.</summary>
     [JsonPropertyName("minVersion")]
@@ -43,7 +53,10 @@ public class TtsEngineInfo
 /// <summary>A catalog entry resolved against the locally installed wrapper: what the dropdown shows
 /// and whether picking it is allowed. Built by <see cref="Echokraut.Helper.Functional.TtsEngineAvailability"/>.</summary>
 /// <param name="Id">Wrapper arg value (<see cref="TtsEngineInfo.Id"/>).</param>
+/// <param name="Name">Plain display name, without the "from wrapper version X" suffix.</param>
 /// <param name="Label">Dropdown text — the plain name when available, name + required version when not.</param>
+/// <param name="Description">English description from the catalog, empty when it carries none.</param>
 /// <param name="Available">False when the installed wrapper predates <see cref="TtsEngineInfo.MinVersion"/>.</param>
 /// <param name="MinVersion">The version that would unlock it (empty when already available).</param>
-public record TtsEngineOption(string Id, string Label, bool Available, string MinVersion);
+public record TtsEngineOption(string Id, string Name, string Label, bool Available, string MinVersion,
+                              string Description);

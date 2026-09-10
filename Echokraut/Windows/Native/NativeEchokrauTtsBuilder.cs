@@ -30,6 +30,9 @@ public static class NativeEchokrauTtsBuilder
         public TextInputNode InstallPathInput = null!;
         public TextNode ValidationLabel = null!;
         public CheckboxNode AutoStartCheck = null!;
+        /// <summary>Only in the first-time wizard: what the offered engines are for. Absent (not just
+        /// hidden) on the Backend tab, so it costs no layout slot there.</summary>
+        public TextNode? EngineDescription;
         public TextNode EngineCaption = null!;
         public StringDropDownNode EngineDropDown = null!;
         /// <summary>Catalog entries behind <see cref="EngineDropDown"/>, label ↔ engine id + whether
@@ -38,6 +41,10 @@ public static class NativeEchokrauTtsBuilder
         // Only created + shown when a CUDA/ROCm GPU is available (fp16 is a no-op otherwise).
         public CheckboxNode? Fp16Check;
         public bool CudaAvailable;
+        /// <summary>Whether the engine dropdown also lists engines the wrapper in question cannot run
+        /// (Backend tab: yes, first-time wizard: no). Kept so the per-frame refresh stays consistent
+        /// with how the list was first built.</summary>
+        public bool ListUnavailableEngines = true;
         public TextInputNode CustomModelUrlInput = null!;
         public TextInputNode CustomVoicesUrlInput = null!;
         public TextButtonNode InstallCustomDataButton = null!;
@@ -55,6 +62,17 @@ public static class NativeEchokrauTtsBuilder
         private float _versionLabelWidthPlain;
         private float _versionLabelWidthWithTestButton;
         private bool? _prevTestButtonShown;
+        // Identity of the engine options currently rendered, so the per-frame check is a string
+        // compare instead of a node rebuild.
+        private string _engineSignature = string.Empty;
+
+        /// <summary>Records the options the dropdown was built with, so the first per-frame check
+        /// does not immediately rebuild what was just created.</summary>
+        internal void SetEngineOptions(IReadOnlyList<TtsEngineOption> options)
+        {
+            EngineOptions = options;
+            _engineSignature = TtsEngineAvailability.Signature(options);
+        }
 
         internal void SetVersionLabelWidths(float plain, float withTestButton)
         {
@@ -75,8 +93,10 @@ public static class NativeEchokrauTtsBuilder
         // Fp16 checkbox is included only when CUDA is available — omitting it from AllNodes (rather
         // than hiding it) keeps it from reserving an empty layout slot in the collapsible section.
         public NodeBase[] AllNodes => CudaAvailable && Fp16Check != null
-            ? [InstallPathInput, ValidationLabel, AutoStartCheck, EngineCaption, EngineDropDown, Fp16Check, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow]
-            : [InstallPathInput, ValidationLabel, AutoStartCheck, EngineCaption, EngineDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+            ? [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, Fp16Check, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow]
+            : [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+
+        private NodeBase[] Described => EngineDescription is null ? [] : [EngineDescription];
 
         public void Update(Configuration config, IEchokrauTtsInstanceService instance, bool batchActive = false)
         {
@@ -94,11 +114,46 @@ public static class NativeEchokrauTtsBuilder
             // Install-custom-data only makes sense once a local install exists, and never mid-install.
             Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
 
+            RefreshEngineOptions(config, instance);
+
             StartButton.String = StartLabel(instance);
-            Dim(StartButton, pathValid
+            // Nothing to start before an install: the wrapper lives under the install root and Start
+            // only launches what is there. It used to be clickable in the first-time wizard, where
+            // that is the one state guaranteed to be wrong.
+            Dim(StartButton, pathValid && config.EchokrauTts.LocalInstall
                 && !instance.InstanceRunning && !instance.InstanceStarting
                 && !instance.Installing && !batchActive);
             Dim(StopButton, (instance.InstanceRunning || instance.InstanceStarting) && !instance.InstanceStopping);
+        }
+
+        /// <summary>
+        /// Re-derives the engine dropdown when the wrapper it is judged against changed — a finished
+        /// update is exactly that, and before this the freshly installed engine stayed greyed out
+        /// until the plugin was reloaded (reopening the window is not enough: the nodes are created
+        /// once in OnSetup and outlive it).
+        /// <para>Only touched on an actual change, and never while the popup is open: assigning
+        /// <c>Options</c> rebuilds the popup's button nodes, which must not happen under the user's
+        /// cursor.</para>
+        /// </summary>
+        private void RefreshEngineOptions(Configuration config, IEchokrauTtsInstanceService instance)
+        {
+            if (!EngineDropDown.IsCollapsed) return;
+
+            var options = BuildEngineOptions(config, instance, ListUnavailableEngines);
+            var signature = TtsEngineAvailability.Signature(options);
+            if (signature == _engineSignature) return;
+
+            _engineSignature = signature;
+            EngineOptions = options;
+            EngineDropDown.Options = options.Select(o => o.Label).ToList();
+
+            var current = TtsEngineAvailability.LabelFor(options, config.EchokrauTts.TtsBackendArg);
+            EngineDropDown.SelectedOption = current;
+            EngineDropDown.LabelNode.String = current;
+
+            // The description lists exactly the engines above it, so it follows the same rebuild.
+            if (EngineDescription != null)
+                EngineDescription.String = TtsEngineDescriptions.Compose(options, Loc.S);
         }
 
         /// <summary>
@@ -204,10 +259,33 @@ public static class NativeEchokrauTtsBuilder
         public NodeBase[] AllNodes => [BaseUrlInput, TestConnectionButton, ConnectionResultLabel];
     }
 
+    /// <summary>
+    /// The engine entries for the current state: catalog from the wrapper repo, judged against the
+    /// wrapper that would run them. Shared by the initial build and the per-frame refresh so both
+    /// can never answer differently.
+    /// </summary>
+    private static IReadOnlyList<TtsEngineOption> BuildEngineOptions(Configuration config,
+        IEchokrauTtsInstanceService instance, bool listUnavailableEngines)
+        => TtsEngineAvailability.Build(
+            instance.AvailableEngines,
+            TtsEngineAvailability.GatingVersion(config.EchokrauTts.LocalInstall,
+                config.EchokrauTts.InstalledWrapperVersion, instance.LatestWrapperVersion),
+            Loc.S("{0} (from wrapper version {1})"),
+            config.EchokrauTts.TtsBackendArg,
+            listUnavailableEngines);
+
+    /// <param name="listUnavailableEngines">
+    /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper
+    /// would bring (the update button is next to them), the first-time wizard does not.
+    /// </param>
     public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
-        IEchokrauTtsInstanceService instance, bool cudaAvailable)
+        IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true)
     {
-        var nodes = new LocalInstanceNodes { CudaAvailable = cudaAvailable };
+        var nodes = new LocalInstanceNodes
+        {
+            CudaAvailable = cudaAvailable,
+            ListUnavailableEngines = listUnavailableEngines,
+        };
 
         if (string.IsNullOrWhiteSpace(config.TtsInstallRoot))
         {
@@ -251,15 +329,34 @@ public static class NativeEchokrauTtsBuilder
             FontSize = 12,
             TextColor = LabelColor,
         };
-        // Engines the installed wrapper is too old for are listed but not selectable — that is how the
-        // user learns an update brings a new engine. Built once here: the catalog only changes on a
-        // wrapper update, and reopening the window rebuilds these nodes anyway.
-        nodes.EngineOptions = TtsEngineAvailability.Build(
-            instance.AvailableEngines,
-            config.EchokrauTts.InstalledWrapperVersion,
-            config.EchokrauTts.LocalInstall,
-            Loc.S("{0} (from wrapper version {1})"),
-            config.EchokrauTts.TtsBackendArg);
+        // In the wizard the engine is chosen by someone seeing these names for the first time, so the
+        // list is preceded by what each one is for. On the Backend tab the node is not created at all
+        // — the choice has been made there, and the space is better spent on the settings.
+        if (!listUnavailableEngines)
+        {
+            nodes.EngineDescription = new TextNode
+            {
+                Size = new Vector2(width, 1),
+                FontType = FontType.Axis,
+                FontSize = 12,
+                TextColor = LabelColor,
+            };
+            nodes.EngineDescription.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+        }
+
+        // Engines the wrapper in question is too old for are listed but not selectable — that is how
+        // the user learns an update brings a new engine. "In question" is the installed wrapper once
+        // there is one, otherwise the release a fresh install would fetch. Rebuilt per frame by
+        // RefreshEngineOptions when that answer changes (a wrapper update does change it).
+        nodes.SetEngineOptions(BuildEngineOptions(config, instance, listUnavailableEngines));
+        if (nodes.EngineDescription != null)
+        {
+            nodes.EngineDescription.String = TtsEngineDescriptions.Compose(nodes.EngineOptions, Loc.S);
+            // Wrapped text has no height of its own: measure what it will actually occupy, or the
+            // node claims one line and the rest is drawn over whatever follows.
+            var measured = nodes.EngineDescription.GetTextDrawSize(false).Y;
+            nodes.EngineDescription.Size = new Vector2(width, Math.Max(18f, measured + 6f));
+        }
         var currentEngine = TtsEngineAvailability.LabelFor(nodes.EngineOptions, config.EchokrauTts.TtsBackendArg);
         nodes.EngineDropDown = new StringDropDownNode
         {
@@ -341,7 +438,13 @@ public static class NativeEchokrauTtsBuilder
         nodes.InstallRow.AddNode(nodes.UpdateButton);
         nodes.InstallRow.AddNode(nodes.VersionLabel);
 
-        nodes.StartButton = Button(Loc.S("Start"), 80, () => Task.Run(() => instance.StartInstance()));
+        // The guard is in the handler, not only in the dimming: a dimmed KamiToolKit node still
+        // receives its click (same rule as the update button).
+        nodes.StartButton = Button(Loc.S("Start"), 80, () =>
+        {
+            if (!config.EchokrauTts.LocalInstall || instance.Installing) return;
+            Task.Run(() => instance.StartInstance());
+        });
         var startMaxW = new[] { Loc.S("Start"), Loc.S("Starting..."), Loc.S("Running") }
             .Max(s => nodes.StartButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (startMaxW > nodes.StartButton.Width)

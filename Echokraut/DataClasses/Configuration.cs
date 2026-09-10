@@ -129,7 +129,6 @@ public class Configuration : IPluginConfiguration
     public bool RemovePunctuation { get; set; } = false;
     public bool ShowExtraOptionsInDialogue { get; set; } = true;
     public bool CancelSpeechOnTextAdvance { get; set; } = true;
-    public bool GenerateBySentence { get; set; } = false;
     public bool AutoAdvanceTextAfterSpeechCompleted { get; set; } = true;
     public bool RemoveStutters { get; set; } = true;
     public bool HideUiInCutscenes { get; set; } = true;

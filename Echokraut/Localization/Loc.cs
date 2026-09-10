@@ -79,12 +79,6 @@ public static class Loc
         // ── General settings ──────────────────────────────────────────────
         ["Enabled"] = new() { { DE, "Aktiviert" }, { FR, "Activé" }, { JP, "有効" } },
         ["Use native FFXIV UI"] = new() { { DE, "Native FFXIV-Oberfläche verwenden" }, { FR, "Utiliser l'interface native FFXIV" }, { JP, "ネイティブFFXIV UIを使用" } },
-        ["Generate per sentence (shorter latency, recommended for CPU inference)"] = new()
-        {
-            { DE, "Pro Satz generieren (kürzere Latenz, empfohlen für CPU-Inferenz)" },
-            { FR, "Générer par phrase (latence réduite, recommandé pour l'inférence CPU)" },
-            { JP, "文ごとに生成（低遅延、CPU推論向け）" },
-        },
         ["Remove stutters"] = new() { { DE, "Stottern entfernen" }, { FR, "Supprimer les bégaiements" }, { JP, "吃音を除去" } },
         ["Hide UI in cutscenes"] = new() { { DE, "UI in Zwischensequenzen ausblenden" }, { FR, "Masquer l'interface en cinématique" }, { JP, "カットシーン中にUIを非表示" } },
         ["Remove punctuation (may reduce speech hallucinations)"] = new()
@@ -205,6 +199,9 @@ public static class Loc
         ["Auto-start local instance on plugin load"] = new() { { DE, "Lokale Instanz beim Laden des Plugins automatisch starten" }, { FR, "Démarrer l'instance locale au chargement du plugin" }, { JP, "プラグイン読み込み時にローカルインスタンスを自動起動" } },
         ["CPU mode (no GPU required, slower)"] = new() { { DE, "CPU-Modus (keine GPU erforderlich, langsamer)" }, { FR, "Mode CPU (pas de GPU requis, plus lent)" }, { JP, "CPUモード（GPU不要、低速）" } },
         ["TTS engine (restarts local instance on change)"] = new() { { DE, "TTS-Engine (startet lokale Instanz bei Änderung neu)" }, { FR, "Moteur TTS (redémarre l'instance locale en cas de changement)" }, { JP, "TTSエンジン（変更時にローカルインスタンスを再起動）" } },
+        ["Best quality. Needs a graphics card and takes about two seconds before the first word is heard. Pick this if your GPU has room to spare."] = new() { { DE, "Beste Qualität. Braucht eine Grafikkarte und lässt etwa zwei Sekunden bis zum ersten Wort verstreichen. Nimm sie, wenn deine GPU Luft hat." }, { FR, "Meilleure qualité. Nécessite une carte graphique et met environ deux secondes avant le premier mot. À choisir si votre GPU a de la marge." }, { JP, "最高品質。グラフィックカードが必要で、最初の一語まで約2秒かかります。GPUに余裕があるならこちら。" } },
+        ["Fastest overall once it starts, but the slowest to begin, and it needs a written transcript for every voice sample. Largest download."] = new() { { DE, "Insgesamt am schnellsten, sobald sie läuft, aber am langsamsten beim Anfangen — und sie braucht zu jeder Stimmprobe einen geschriebenen Text. Größter Download." }, { FR, "La plus rapide dans l'ensemble une fois lancée, mais la plus lente à démarrer, et elle exige une transcription écrite pour chaque échantillon de voix. Téléchargement le plus lourd." }, { JP, "動き出せば総合的に最速ですが、開始は最も遅く、音声サンプルごとに書き起こしが必要です。ダウンロードは最大。" } },
+        ["For weaker machines: runs on the processor, so your graphics card stays with the game, starts speaking almost instantly and is a small download. Sounds noticeably rougher, and long sentences can fall behind."] = new() { { DE, "Für schwache Rechner: läuft auf dem Prozessor, die Grafikkarte bleibt also beim Spiel, sie fängt fast sofort an zu sprechen und ist ein kleiner Download. Klingt merklich rauer, und lange Sätze können hinterherhinken." }, { FR, "Pour les machines modestes : tourne sur le processeur, la carte graphique reste au jeu, commence à parler presque instantanément et se télécharge vite. Le rendu est nettement plus rugueux et les longues phrases peuvent prendre du retard." }, { JP, "非力なPC向け：CPUで動作するためグラフィックカードはゲームに残り、ほぼ即座に話し始め、ダウンロードも小さめ。音質は明らかに粗く、長い文では処理が追いつかないことがあります。" } },
         ["{0} (from wrapper version {1})"] = new() { { DE, "{0} (erst ab Wrapper-Version {1})" }, { FR, "{0} (à partir de la version {1} du wrapper)" }, { JP, "{0}（ラッパーのバージョン{1}以降）" } },
         ["Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)"] = new() { { DE, "Schnellere XTTS-Generierung mit FP16 (NVIDIA-GPU nötig, ~1,3-1,8x)" }, { FR, "Génération XTTS plus rapide avec FP16 (GPU NVIDIA requis, ~1,3-1,8x)" }, { JP, "FP16でXTTS生成を高速化（NVIDIA GPU必須、約1.3～1.8倍）" } },
         ["Is Windows 11"] = new() { { DE, "Windows 11" }, { FR, "Windows 11" }, { JP, "Windows 11" } },
