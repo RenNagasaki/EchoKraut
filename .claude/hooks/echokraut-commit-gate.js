@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse(Bash) — ECHOKRAUT project tier (committed, repo-local).
+// PreToolUse(Bash|PowerShell) — ECHOKRAUT project tier (committed, repo-local).
 // Enforces the per-commit changelog workflow from Echokraut/CLAUDE.md:
 //   * every non-merge commit must stage a changelog file
 //   * EN/DE changelog files must be staged together
