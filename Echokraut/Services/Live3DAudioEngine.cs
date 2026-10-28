@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using System.Numerics;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
@@ -637,16 +637,43 @@ public sealed class Live3DAudioEngine : IDisposable
             var sw = Stopwatch.StartNew();
             var bytesPerSecond = Math.Max(1, _sr * frameOut);
 
+            // What was already buffered when this wait started. A mid-clip refill begins with a
+            // partly filled buffer, and crediting that to the source would read as fast delivery.
+            var bufferedAtStart = BufferedOutBytes();
+
+            // Once the source is measured as too slow to stream, the cushion stops being the release
+            // condition: the only sensible outcomes are "the whole clip arrived" or the long timeout.
+            // See StreamBufferPolicy.ShouldWaitForFullClip — a cushion cannot beat a source that
+            // produces slower than playback consumes, it only decides where the glitches land.
+            var waitingForFullClip = false;
+            var effectiveTimeout = timeoutMs;
+
             while (!_cts.IsCancellationRequested && _h != 0)
             {
                 // Our own counter, NOT BASS_DATA_AVAILABLE: the latter reports the playback buffer,
                 // which a push stream only fills once it plays — so before the first ChannelPlay it
                 // never reaches the cushion and playback ended up waiting for the whole clip.
                 int buffered = BufferedOutBytes();
-                if (StreamBufferPolicy.ShouldStartPlayback(buffered, targetByte, _readerDone,
-                                                           sw.ElapsedMilliseconds, timeoutMs))
+                var delivered = buffered - bufferedAtStart;
+
+                if (!waitingForFullClip
+                    && StreamBufferPolicy.ShouldWaitForFullClip(sw.ElapsedMilliseconds, delivered,
+                                                               bytesPerSecond, _readerDone))
                 {
-                    LogCushionWait(sw.ElapsedMilliseconds, cushionMs, buffered, targetByte, bytesPerSecond, timeoutMs);
+                    waitingForFullClip = true;
+                    effectiveTimeout = StreamBufferPolicy.FullClipWaitTimeoutMs;
+                    var rate = StreamBufferPolicy.DeliveryRate(delivered, sw.ElapsedMilliseconds, bytesPerSecond);
+                    _engine._log.Info(nameof(WaitForCushion),
+                        $"Source delivers {rate:F2}x real-time (below {StreamBufferPolicy.MinStreamableRate:F2}x) — " +
+                        "waiting for the whole clip instead of streaming it, so the line plays in one piece",
+                        new EKEventId(0, TextSource.None));
+                }
+
+                var releaseTarget = waitingForFullClip ? long.MaxValue : targetByte;
+                if (StreamBufferPolicy.ShouldStartPlayback(buffered, releaseTarget, _readerDone,
+                                                           sw.ElapsedMilliseconds, effectiveTimeout))
+                {
+                    LogCushionWait(sw.ElapsedMilliseconds, cushionMs, buffered, targetByte, bytesPerSecond, effectiveTimeout);
                     return;
                 }
                 Thread.Sleep(5);

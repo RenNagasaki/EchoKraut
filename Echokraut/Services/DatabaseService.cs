@@ -32,6 +32,8 @@ public class DatabaseService : IDatabaseService
     private volatile List<CharacterEntity> _cachedNpcs = new();
     private volatile List<CharacterEntity> _cachedPlayers = new();
     private volatile List<VoiceEntity> _cachedVoices = new();
+    // Bumped with every replacement of _cachedVoices — see IDatabaseService.VoicesRevision.
+    private volatile int _voicesRevision;
     private volatile List<PhoneticCorrectionEntity> _cachedPhonetics = new();
 
     /// <summary>
@@ -903,6 +905,9 @@ public class DatabaseService : IDatabaseService
 
     public List<VoiceEntity> GetVoices() => _cachedVoices;
 
+    /// <inheritdoc />
+    public int VoicesRevision => _voicesRevision;
+
     public VoiceEntity? GetVoiceByKey(string backendVoice)
     {
         lock (_writeLock)
@@ -1560,6 +1565,7 @@ public class DatabaseService : IDatabaseService
             _cachedNpcs = new List<CharacterEntity>();
             _cachedPlayers = new List<CharacterEntity>();
             _cachedVoices = new List<VoiceEntity>();
+            _voicesRevision++;
             _cachedPhonetics = new List<PhoneticCorrectionEntity>();
             _cachedPhoneticModels = new List<PhoneticCorrection>();
             _cachedMutedBaseIds = new HashSet<uint>();
@@ -1730,6 +1736,7 @@ public class DatabaseService : IDatabaseService
             .Include(v => v.AllowedRaces)
             .AsNoTracking()
             .ToList();
+        _voicesRevision++;
     }
 
     private void RefreshPhoneticCache()

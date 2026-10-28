@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
@@ -77,6 +77,17 @@ public interface IDatabaseService : IDisposable
 
     // Voices
     List<VoiceEntity> GetVoices();
+
+    /// <summary>
+    /// Counter bumped every time the cached voice list is replaced (voice added, edited, removed,
+    /// re-synced from the backend, database wiped). Long-lived UI that caches a derived voice list
+    /// compares this against the value it built from and rebuilds when it differs.
+    ///
+    /// <para>Exists because <see cref="GetVoices"/> hands out a cache: a caller cannot tell a
+    /// reloaded list from the one it already has, so the dialogue toolbar's voice dropdown kept
+    /// showing voices that were gone and missed ones that were added.</para>
+    /// </summary>
+    int VoicesRevision { get; }
     VoiceEntity? GetVoiceByKey(string backendVoice);
     VoiceEntity UpsertVoice(VoiceEntity voice);
     void DeleteVoice(string backendVoice);

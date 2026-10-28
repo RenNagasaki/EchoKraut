@@ -3,7 +3,7 @@
 FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 
 ## Build
-`dotnet build` — run tests with `dotnet test Echokraut.Tests/Echokraut.Tests.csproj`.
+`node .claude/verify.js` — builds (x64, user-local SDK) and runs all tests in the solution.
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`
@@ -48,11 +48,16 @@ Echokraut/
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
+    NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
+                           else the IsDefault-flagged Narrator.wav) — see Services/CLAUDE.md
   Localization/          — Loc.cs with DE/FR/JP translations
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients
 Echokraut.Tests/         — xUnit + Moq tests
 EchokrautLocalInstaller/ — Standalone local installer for AllTalk + EchokrauTTS (separate project, ELI-* tags)
+                           Linux: runs inside Wine, starts the wrapper natively via launch_linux.sh
+                           → see EchokrautLocalInstaller/CLAUDE.md
+EchokrautLocalInstaller.Tests/ — xUnit tests for the installer
 KamiToolKit/             — Git submodule (DO NOT EDIT)
 Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI components
   Logging/               — ILogService, EchoEventId, TextSource

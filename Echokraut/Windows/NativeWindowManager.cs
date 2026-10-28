@@ -1,7 +1,10 @@
-﻿using System.Numerics;
+﻿using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.Services;
@@ -167,24 +170,43 @@ public class NativeWindowManager : IWindowManager
         // (the config-window button + the VC Manager button + the public method itself).
         _configWindow.OnToggleGameDataTools = ToggleGameDataTools;
 
-        // Suppress Talk advance when clicking inside our native windows
-        _dialogController.SetWindowHitTest(pos => IsInsideWindow(_configWindow, pos)
-            || IsInsideWindow(_firstTimeWindow, pos)
-            || IsInsideWindow(_voiceClipManagerWindow, pos)
-            || IsInsideWindow(_voiceClipDetailWindow, pos)
-            || IsInsideWindow(_gameDataToolsWindow, pos)
-            || IsInsideWindow(_changelogWindow, pos));
+        // Suppress Talk advance when clicking inside our native windows.
+        // EVERY owned window has to be listed: a window missing here lets its clicks reach the
+        // Talk addon, which advances the dialogue underneath. The two popups are created on
+        // demand by their parent window, so they are reached through the parent's accessor.
+        _dialogController.SetWindowHitTest(pos => OwnedWindows().Any(w => IsInsideWindow(w, pos)));
     }
 
-    private static unsafe bool IsInsideWindow(NativeAddon window, Vector2 pos)
+    /// <summary>
+    /// Every native window Echokraut owns, including the two popups their parent windows create on
+    /// demand. Single source of truth for the dialogue-advance hit-test.
+    /// </summary>
+    private IEnumerable<KamiToolKit.BaseTypes.NativeAddon?> OwnedWindows()
     {
-        if (!window.IsOpen) return false;
+        yield return _configWindow;
+        yield return _firstTimeWindow;
+        yield return _voiceClipManagerWindow;
+        yield return _voiceClipDetailWindow;
+        yield return _gameDataToolsWindow;
+        yield return _changelogWindow;
+        yield return _configWindow.VoiceConfigWindow;
+        yield return _voiceClipManagerWindow.NpcEditWindow;
+    }
+
+    private static unsafe bool IsInsideWindow(KamiToolKit.BaseTypes.NativeAddon? window, Vector2 pos)
+    {
+        if (window is null || !window.IsOpen) return false;
         var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
         if (addon == null) return false;
-        var x = addon->GetX();
-        var y = addon->GetY();
-        return pos.X >= x && pos.X <= x + window.Size.X
-            && pos.Y >= y && pos.Y <= y + window.Size.Y;
+
+        // The game draws the addon at Size * Scale. Comparing against the configured Size alone
+        // made the rectangle too small at any HUD scale above 100%, and clicks in the missing strip
+        // advanced the dialogue. GetScaledWidth/Height is the addon's own measurement and wins;
+        // Size * Scale covers the frames before it has measured itself.
+        var origin = new Vector2(addon->GetX(), addon->GetY());
+        var extent = WindowHitTest.ScreenExtent(
+            window.Size, addon->Scale, addon->GetScaledWidth(true), addon->GetScaledHeight(true));
+        return WindowHitTest.Contains(pos, origin, extent);
     }
 
     public void ToggleConfig() => _configWindow.Toggle();

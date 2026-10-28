@@ -1,4 +1,4 @@
-using Echokraut.Enums;
+﻿using Echokraut.Enums;
 
 namespace Echokraut.Services
 {
@@ -19,7 +19,12 @@ namespace Echokraut.Services
         /// <summary>
         /// Switch the active engine to <paramref name="newEngine"/>: if it actually changed, flush
         /// the generation queue, copy the previous engine's voices into the new engine's folder,
-        /// persist the new selection, and rebuild the backend. No-op when already on that engine.
+        /// <b>stop the previous engine's local process</b>, persist the new selection, and rebuild the
+        /// backend. No-op when already on that engine.
+        ///
+        /// <para>The old engine is stopped because both engines serve on their own port and hold a
+        /// model in VRAM: a process left behind keeps that memory and keeps answering health probes,
+        /// so the Backend tab shows an engine as running that the plugin no longer talks to.</para>
         /// </summary>
         void SwitchEngine(TTSBackends newEngine);
     }

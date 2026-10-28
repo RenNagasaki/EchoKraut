@@ -12,6 +12,31 @@ gestartet und installiert bzw. betreibt das lokale TTS-Backend — entweder den 
 | `Constants.cs` | Ordnernamen, URLs, Build-Tools-Komponenten, uv-Pinning |
 | `EchokrauTtsServeArgs.cs` | Getippte Sicht auf die Kommandozeilenargumente des `serve`/`update`-Modus |
 | `GoogleDriveHelper.cs` | Umgeht die Bestätigungsseite bei großen Google-Drive-Downloads |
+| `WineLaunch.cs` | Linux: Datei-Protokoll zum nativen Wrapper, Pfadübersetzung über Wines `wine_get_unix_file_name` |
+| `launch_linux.sh` | Linux: native Startrampe (EmbeddedResource, wird zur Laufzeit in `echokrautts/.linux-run/` geschrieben) |
+
+Tests: `EchokrautLocalInstaller.Tests/` (xUnit, `InternalsVisibleTo`), läuft mit `node .claude/verify.js`.
+
+## Linux = der Installer läuft in Wine
+
+Unter Linux laufen Spiel, Plugin **und diese exe** in Wine (XIVLauncher); `isWindows=False` heißt
+also „Windows-exe in Wine", nie „natives .NET". Wine startet ein Linux-Programm nur über
+`start.exe /unix` und gibt **kein Prozess-Handle** zurück — `Process.Start("/bin/bash")` endet in
+„No process is associated with this object" (so sah jeder Linux-Lauf bis ELI-1.3.0.0 aus).
+
+Darum (seit ELI-1.3.1.0) der EchokrauTTS-Weg unter Linux:
+- Download/Entpacken wie unter Windows (Datei-IO funktioniert in Wine).
+- `RunEchokrauTtsUnderWine` schreibt `launch_linux.sh` + `args` nach `echokrautts/.linux-run/`
+  und startet `start.exe /unix /bin/bash <script> <runFolder>` (Pfade per `WineLaunch.ToUnixPath`).
+- Danach nur noch Dateien: `out.log` (wird mitgelesen → `HandleEchokrauTtsNdjson` → Ready-Datei),
+  `pid`, `heartbeat` (exe berührt sie alle 2 s, solange das Spiel lebt; > 30 s alt → Skript beendet
+  den Server), `stop` (Stopp-Wunsch), `exit` (Exit-Code, zuletzt geschrieben).
+- **Kein `--parent-pid`** an den Wrapper: das wäre eine Wine-PID, sein Watchdog fände sie nicht
+  und beendete sofort. Der Heartbeat ersetzt ihn (`BootstrapArguments(includeParentPid: false)`).
+- Das Skript entfernt CRLF aus `install_linux.sh` (der Wrapper-Zip wird unter Windows gebaut).
+- **AllTalk unter Linux ist bewusst gesperrt** (`AllTalkLinuxUnsupported`): Legacy, die alten
+  `/bin/bash`-Zweige in `Install`/`StartInstance` sind dadurch unerreichbar.
+- Ungetestet auf echter Linux-Hardware bis zum ersten Testerlauf (Checkliste `eli-linux-*`).
 
 ## Antivirus: dieses Binary steht unter Beobachtung
 
@@ -46,7 +71,8 @@ Reputation sammelt sich pro Zertifikat, unsigniert startet jeder Build wieder be
 ## Fallstricke
 
 - Der Prozess wird vom Plugin gestartet **und beendet**; `ProcessExit` räumt Kind-Prozesse ab
-  (`StopInstall`/`StopInstance`). Neue Kind-Prozesse dort mit abmelden.
+  (`StopInstall`/`StopInstance`). Neue Kind-Prozesse dort mit abmelden. `Process.HasExited` wirft
+  bei nie gestarteten Prozessen — immer über `IsRunning(process)` prüfen.
 - `updateechokrautts` erhält Nutzerdaten: `PRESERVEDECHOKRAUTTSFOLDERS` (`samples/`, `models/`)
   überleben ein Wrapper-Update, eine Neuinstallation nicht.
 - `bootstrap.py` besitzt `.venv` allein. `uv run` deshalb **immer** mit `--no-project`, sonst

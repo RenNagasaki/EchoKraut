@@ -176,7 +176,9 @@ public static class ServiceBuilder
         container.RegisterFactory<ITtsVoiceSyncService>(c => new TtsVoiceSyncService(
             configuration,
             c.GetService<ILogService>(),
-            c.GetService<IBackendService>()));
+            c.GetService<IBackendService>(),
+            c.GetService<IAlltalkInstanceService>(),
+            c.GetService<IEchokrauTtsInstanceService>()));
 
         container.RegisterFactory<IVoiceClipManagerService>(c => new VoiceClipManagerService(
             c.GetService<IDatabaseService>(),

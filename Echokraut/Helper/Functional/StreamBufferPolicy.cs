@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace Echokraut.Helper.Functional;
 
@@ -35,6 +35,25 @@ public static class StreamBufferPolicy
     public const int PrebufferTimeoutMs = 6000;
 
     /// <summary>
+    /// How long delivery is watched before its rate is trusted. Below this the measurement is
+    /// dominated by the first block's latency and says nothing about throughput.
+    /// </summary>
+    public const int RateMeasureWindowMs = 750;
+
+    /// <summary>
+    /// Delivery rate, relative to real time, at or below which streaming cannot end well. At exactly
+    /// 1.0x the source produces one second of audio per second of playback, so playback catches up
+    /// with it and starves at every jitter; the margin above 1.0 is what makes a cushion hold.
+    /// </summary>
+    public const double MinStreamableRate = 1.15;
+
+    /// <summary>
+    /// Cap for the "wait for the whole clip" fallback. Generous, because the alternative it replaces
+    /// is a garbled line — but finite, so a source that stalls forever still produces something.
+    /// </summary>
+    public const int FullClipWaitTimeoutMs = 30000;
+
+    /// <summary>
     /// Shortest time allowed between two rebuffers of the same stream. A rebuffer is a pause, a
     /// refill and a resume — it can never sensibly happen more than a couple of times a second, so
     /// anything faster is the watchdog reacting to its own resume rather than to the source. The
@@ -67,6 +86,39 @@ public static class StreamBufferPolicy
     /// </summary>
     public static int BufferedAhead(long pushedBytes, long playedBytes)
         => (int)Math.Clamp(pushedBytes - playedBytes, 0, int.MaxValue);
+
+    /// <summary>
+    /// Delivery rate relative to real time: seconds of audio that arrived per second of waiting.
+    /// <paramref name="deliveredBytes"/> is what arrived <i>during</i> the measurement, so a wait
+    /// that starts with a partly filled buffer (a mid-clip refill) is not credited with it.
+    /// </summary>
+    public static double DeliveryRate(long deliveredBytes, long elapsedMs, int bytesPerSecond)
+    {
+        if (elapsedMs <= 0 || bytesPerSecond <= 0 || deliveredBytes <= 0) return 0;
+        return deliveredBytes / (double)bytesPerSecond / (elapsedMs / 1000.0);
+    }
+
+    /// <summary>
+    /// True when this source is too slow to stream and playback should simply wait for the whole
+    /// clip instead.
+    ///
+    /// <para><b>Why give up on streaming rather than buffer harder.</b> A cushion only buys time
+    /// against <i>jitter</i>. Against a source that produces audio slower than it is consumed the
+    /// deficit grows for the whole clip, so any finite cushion is eventually eaten and the line
+    /// glitches — and growing it by rebuffering converts that into a pause every few seconds. Once
+    /// the measured rate says the source is in that regime, one wait up front is strictly better
+    /// than a series of pauses, and it is what the user asked for: rather wait than stutter.</para>
+    ///
+    /// <para>Deliberately not decided before <see cref="RateMeasureWindowMs"/> has passed, and never
+    /// when the clip has already arrived in full.</para>
+    /// </summary>
+    public static bool ShouldWaitForFullClip(long elapsedMs, long deliveredBytes, int bytesPerSecond,
+                                             bool readerDone)
+    {
+        if (readerDone) return false;
+        if (elapsedMs < RateMeasureWindowMs) return false;
+        return DeliveryRate(deliveredBytes, elapsedMs, bytesPerSecond) < MinStreamableRate;
+    }
 
     /// <summary>Doubled cushion, capped at <see cref="MaxCushionMs"/>.</summary>
     public static int NextCushionMs(int currentMs)

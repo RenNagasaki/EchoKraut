@@ -1,4 +1,4 @@
-using Echokraut.DataClasses;
+﻿using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
@@ -48,6 +48,11 @@ public interface INpcDataService
     /// </summary>
     void RemoveCharacterFromDatabase(NpcMapData data);
     List<EchokrautVoice> GetEchokrautVoices();
+
+    /// <summary>
+    /// <inheritdoc cref="IDatabaseService.VoicesRevision" path="/summary/node()" />
+    /// </summary>
+    int VoicesRevision { get; }
     void SaveVoice(EchokrautVoice voice);
     List<PhoneticCorrection> GetPhoneticCorrections();
     void UpsertPhoneticCorrection(string originalText, string correctedText);

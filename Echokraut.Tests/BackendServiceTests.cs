@@ -6,6 +6,7 @@ using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
 using Echokraut.Services;
 using Echokraut.Services.Queue;
+using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using Moq;
 using Xunit;
@@ -66,11 +67,13 @@ public class BackendServiceTests
     private static BackendService Build(
         out Mock<IDatabaseService> db,
         out Mock<INpcDataService> npcData,
-        IList<EchokrautVoice>? voicesInDb = null)
+        IList<EchokrautVoice>? voicesInDb = null,
+        string narratorVoice = "")
     {
         var config = new Configuration();
         config.BackendSelection = TTSBackends.EchokrauTTS;
         config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        config.NarratorVoice = narratorVoice;
 
         db = new Mock<IDatabaseService>();
         npcData = new Mock<INpcDataService>();
@@ -192,6 +195,115 @@ public class BackendServiceTests
         npc.voice = "A.wav";
 
         Assert.Same(assigned, svc.PickVoice(npc, voices));
+    }
+
+
+    // ── Narrator voice: the user's pick overrules the flagged Narrator.wav ─────
+
+    [Fact]
+    public void PickVoice_UserNarratorPick_IsUsedAsFallbackInsteadOfFlaggedDefault()
+    {
+        using var svc = Build(out _, out _, narratorVoice: "MyNarrator.wav");
+
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var picked = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+
+        var result = svc.PickVoice(Npc("Nobody", Genders.Female, NpcRaces.AuRa),
+                                   new List<EchokrautVoice> { flagged, picked });
+
+        Assert.Same(picked, result);
+    }
+
+    [Fact]
+    public void PickVoice_StaleNarratorPick_FallsBackToFlaggedDefault()
+    {
+        using var svc = Build(out _, out _, narratorVoice: "GoneWithTheVoicePack.wav");
+
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+
+        var result = svc.PickVoice(Npc("Nobody", Genders.Female, NpcRaces.AuRa),
+                                   new List<EchokrautVoice> { flagged });
+
+        Assert.Same(flagged, result);
+    }
+
+    [Fact]
+    public void PickVoice_DisabledNarratorPick_FallsBackToFlaggedDefault()
+    {
+        using var svc = Build(out _, out _, narratorVoice: "MyNarrator.wav");
+
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var picked = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        picked.IsEnabled = false;
+
+        var result = svc.PickVoice(Npc("Nobody", Genders.Female, NpcRaces.AuRa),
+                                   new List<EchokrautVoice> { flagged, picked });
+
+        Assert.Same(flagged, result);
+    }
+
+    [Fact]
+    public void IsVoiceFittingForNpc_NarratorPick_FitsEveryNpc()
+    {
+        using var svc = Build(out _, out _, narratorVoice: "MyNarrator.wav");
+
+        // Gender and race that match nothing about the NPC — the narrator still fits.
+        var picked = Voice("MyNarrator.wav", "Male_Lalafell_Chosen", [Genders.Male], [NpcRaces.Lalafell]);
+
+        Assert.True(svc.IsVoiceFittingForNpc(picked, Npc("Anyone", Genders.Female, NpcRaces.AuRa)));
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_UnnamedNarratorRow_FollowsTheCurrentPick()
+    {
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var picked = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        var voices = new List<EchokrautVoice> { flagged, picked };
+
+        using var svc = Build(out _, out var npcData, voices, narratorVoice: "MyNarrator.wav");
+
+        // A narrator row as it sits in the DB: no name, assigned the voice that WAS narrator.
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "Narrator.wav";
+
+        Assert.True(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("MyNarrator.wav", narratorRow.voice);
+        npcData.Verify(n => n.SaveCharacter(narratorRow), Times.Once);
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_UnnamedNarratorRow_AlreadyOnTheNarrator_WritesNothing()
+    {
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var voices = new List<EchokrautVoice> { flagged };
+
+        using var svc = Build(out _, out var npcData, voices);
+
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "Narrator.wav";
+
+        Assert.False(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        npcData.Verify(n => n.SaveCharacter(It.IsAny<NpcMapData>()), Times.Never);
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_ClearedNarratorPick_ReturnsTheRowToTheFlaggedDefault()
+    {
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var formerPick = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        var voices = new List<EchokrautVoice> { flagged, formerPick };
+
+        // narratorVoice left empty = back to automatic.
+        using var svc = Build(out _, out _, voices);
+
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "MyNarrator.wav";
+
+        Assert.True(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("Narrator.wav", narratorRow.voice);
     }
 
     // ── IsVoiceFittingForNpc ──────────────────────────────────────────────────

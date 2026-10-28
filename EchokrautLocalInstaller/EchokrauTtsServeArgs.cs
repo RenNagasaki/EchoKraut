@@ -59,6 +59,29 @@ sealed record EchokrauTtsServeArgs(
     private static string Optional(string[] args, int index, string fallback)
         => args.Length > index && !string.IsNullOrWhiteSpace(args[index]) ? args[index] : fallback;
 
+    /// <summary>
+    /// Arguments forwarded to bootstrap.py (on Linux through install_linux.sh, which passes them on).
+    /// <paramref name="includeParentPid"/> is false under Wine: <see cref="ParentPid"/> is then a Wine
+    /// process id, meaningless to the native wrapper — its watchdog would find no such process and shut
+    /// the server down at once. There the launch script's heartbeat check takes over that job.
+    /// </summary>
+    public IReadOnlyList<string> BootstrapArguments(bool includeParentPid)
+    {
+        var list = new List<string> { "--host", "127.0.0.1", "--port", Port, "--language", Language };
+        if (includeParentPid)
+        {
+            list.Add("--parent-pid");
+            list.Add(ParentPid);
+        }
+        // Sub-engine (f5/xtts). Both are installed by the bootstrap; this picks which one serves.
+        list.Add("--tts-backend");
+        list.Add(TtsBackend);
+        // XTTS half-precision (true/false). No-op for f5 / non-CUDA — the wrapper gates it.
+        list.Add("--xtts-fp16");
+        list.Add(XttsFp16);
+        return list;
+    }
+
     /// <summary>Single-line form for the installer log.</summary>
     public string Describe()
         => $"installRoot={InstallRoot} | url={(string.IsNullOrEmpty(EchokrauTtsUrl) ? "(none)" : EchokrauTtsUrl)} " +

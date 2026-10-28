@@ -113,6 +113,13 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
     // NPC edit popup reference (Race/Gender override)
     private NativeNpcEditWindow? _npcEditWindow;
 
+    /// <summary>
+    /// The character-edit popup, exposed so <c>NativeWindowManager</c> can include it in the
+    /// click hit-test that keeps NPC dialogue from advancing (see <c>WindowHitTest</c>).
+    /// It is created on demand, so the manager cannot hold a reference of its own.
+    /// </summary>
+    internal KamiToolKit.BaseTypes.NativeAddon? NpcEditWindow => _npcEditWindow;
+
     private bool _countsNeedRefresh;
 
     private readonly Configuration _config;

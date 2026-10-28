@@ -1,6 +1,6 @@
 {
   "plugin": "Echokraut",
-  "version": "0.19.3.2",
+  "version": "0.19.3.3",
   "intro": "Items marked NEW were added or changed in this version — please test those first. CRITICAL means: if it fails, the version must not ship.",
   "components": [
     {
@@ -23,17 +23,17 @@
         {
           "title": "Community dialogue database (Echolines)",
           "items": [
-            { "id": "cdb-switch-wizard", "text": "The setup wizard offers the sharing switch, on by default", "hint": "Run the first-time wizard to its last page. The checkbox must be there, ticked, with the sentence explaining what is sent.", "new": true },
-            { "id": "cdb-switch-settings", "text": "Settings -> General has the same switch, and it is the same value", "hint": "Toggle it in Settings, reopen the window: the state must persist. It is one setting shown in two places, not two settings.", "new": true, "critical": true },
-            { "id": "cdb-off-sends-nothing", "text": "With the switch off, nothing is sent at all", "hint": "Turn it off, talk to several NPCs, and check the log: there must be no Echolines traffic whatsoever.", "new": true, "critical": true },
-            { "id": "cdb-no-chat", "text": "Chat is never reported", "hint": "With sharing ON, write in say/party/tell and have others write too. Nothing you or anyone typed may appear in the reported lines - only NPC dialogue, battle dialogue and bubbles.", "new": true, "critical": true },
-            { "id": "cdb-no-player-name", "text": "Lines addressing you by name are sent with a placeholder", "hint": "Find dialogue that uses your character name. The reported text must contain <PLAYERNAME>/<PLAYERFIRSTNAME>, never the real name.", "new": true, "critical": true },
-            { "id": "cdb-quiet", "text": "Reporting is invisible in game", "hint": "No message, no progress bar, no error - even with the network unplugged or a wrong address configured. The game must not stutter when a batch is sent.", "new": true, "critical": true },
-            { "id": "cdb-none-mode", "text": "Reporting also works in None mode", "hint": "Set the backend to None (no audio generated at all) and talk to NPCs. Lines must still be reported - those installations are the most valuable contributors.", "new": true },
-            { "id": "cdb-no-repeat", "text": "The same line is not reported twice", "hint": "Talk to the same NPC repeatedly, then restart the game and repeat. Each line should be sent once, not on every encounter.", "new": true },
-            { "id": "cdb-harvest-import", "text": "A finished harvest submits its result in the background", "hint": "Run a full harvest (no quest-type filter). Afterwards the log must show the import starting and working through chunks, slowly - roughly one request every 11 seconds. The game must stay responsive throughout.", "new": true },
-            { "id": "cdb-harvest-resume", "text": "An interrupted harvest import continues where it stopped", "hint": "Start a harvest import, note the chunk number in the log, then unload the plugin or log out. On the next harvest the import must resume near that chunk instead of starting at 1.", "new": true, "critical": true },
-            { "id": "cdb-harvest-filtered", "text": "A filtered harvest does NOT submit", "hint": "Run a harvest restricted to one quest type. No import may start - a partial harvest must not be shipped as if it were complete.", "new": true }
+            { "id": "cdb-switch-wizard", "text": "The setup wizard offers the sharing switch, on by default", "hint": "Run the first-time wizard to its last page. The checkbox must be there, ticked, with the sentence explaining what is sent." },
+            { "id": "cdb-switch-settings", "text": "Settings -> General has the same switch, and it is the same value", "hint": "Toggle it in Settings, reopen the window: the state must persist. It is one setting shown in two places, not two settings.", "critical": true },
+            { "id": "cdb-off-sends-nothing", "text": "With the switch off, nothing is sent at all", "hint": "Turn it off, talk to several NPCs, and check the log: there must be no Echolines traffic whatsoever.", "critical": true },
+            { "id": "cdb-no-chat", "text": "Chat is never reported", "hint": "With sharing ON, write in say/party/tell and have others write too. Nothing you or anyone typed may appear in the reported lines - only NPC dialogue, battle dialogue and bubbles.", "critical": true },
+            { "id": "cdb-no-player-name", "text": "Lines addressing you by name are sent with a placeholder", "hint": "Find dialogue that uses your character name. The reported text must contain <PLAYERNAME>/<PLAYERFIRSTNAME>, never the real name.", "critical": true },
+            { "id": "cdb-quiet", "text": "Reporting is invisible in game", "hint": "No message, no progress bar, no error - even with the network unplugged or a wrong address configured. The game must not stutter when a batch is sent.", "critical": true },
+            { "id": "cdb-none-mode", "text": "Reporting also works in None mode", "hint": "Set the backend to None (no audio generated at all) and talk to NPCs. Lines must still be reported - those installations are the most valuable contributors." },
+            { "id": "cdb-no-repeat", "text": "The same line is not reported twice", "hint": "Talk to the same NPC repeatedly, then restart the game and repeat. Each line should be sent once, not on every encounter." },
+            { "id": "cdb-harvest-import", "text": "A finished harvest submits its result in the background", "hint": "Run a full harvest (no quest-type filter). Afterwards the log must show the import starting and working through chunks, slowly - roughly one request every 11 seconds. The game must stay responsive throughout." },
+            { "id": "cdb-harvest-resume", "text": "An interrupted harvest import continues where it stopped", "hint": "Start a harvest import, note the chunk number in the log, then unload the plugin or log out. On the next harvest the import must resume near that chunk instead of starting at 1.", "critical": true },
+            { "id": "cdb-harvest-filtered", "text": "A filtered harvest does NOT submit", "hint": "Run a harvest restricted to one quest type. No import may start - a partial harvest must not be shipped as if it were complete." }
           ]
         },
         {
@@ -44,13 +44,14 @@
             { "id": "be-switch", "text": "Switching backends at runtime works without restarting the game" },
             { "id": "be-offline", "text": "Backend down or unreachable: a clear message instead of a crash or a freeze", "critical": true },
             { "id": "be-stream", "text": "Streaming generation: playback starts before the clip has finished generating", "hint": "Not only at the very end — audio should audibly start well before generation completes." },
-            { "id": "be-engine-list", "text": "EchokrauTTS engine dropdown lists the engines the wrapper publishes", "hint": "Backend tab -> EchokrauTTS local instance -> TTS engine. The list is read from the wrapper repo, not from the plugin: it must show every engine of the current EchokrauTTS release, not only XTTS and F5.", "new": true },
-            { "id": "vp-language-pack", "text": "Voice pack download follows the client language", "hint": "Trigger a voice pack download (fresh install or Game Data Tools). dalamud.log must state which language pack was used: the client's own when one is published, otherwise \"falling back to the English one\". With only the English pack published, every client language must still get a working pack.", "new": true },
-            { "id": "be-engine-descriptions", "text": "First-time setup explains what each engine is for", "hint": "Run the setup wizard: above the engine dropdown there must be one line per offered engine saying who it is for. In German/French/Japanese clients the lines must be translated.", "new": true },
-            { "id": "be-engine-too-old", "text": "An engine the installed wrapper is too old for is shown but cannot be selected", "hint": "With an older wrapper installed the newer engine appears as \"NAME (from wrapper version X)\". Clicking it must leave the selection unchanged; after updating the wrapper and reopening the window it becomes selectable.", "new": true },
-            { "id": "be-engine-kept", "text": "The engine selected before the plugin update is still selected afterwards", "hint": "Set the engine to F5, update the plugin, reopen the settings: it must still say F5 and the wrapper must still start with that engine.", "new": true },
-            { "id": "be-engine-offline", "text": "Engine dropdown still works without internet", "hint": "Block network access and open the settings: the dropdown must still list the engines the plugin ships with instead of being empty.", "new": true },
-            { "id": "be-stream-log", "text": "Streaming playback does not flood dalamud.log", "hint": "Play a few streamed lines, then search dalamud.log for \"Stream underrun\": a handful of lines is fine, hundreds of identical lines with the same timestamp are not. Watch for stutter while a line plays." }
+            { "id": "be-engine-list", "text": "EchokrauTTS engine dropdown lists the engines the wrapper publishes", "hint": "Backend tab -> EchokrauTTS local instance -> TTS engine. The list is read from the wrapper repo, not from the plugin: it must show every engine of the current EchokrauTTS release, not only XTTS and F5." },
+            { "id": "vp-language-pack", "text": "Voice pack download follows the client language", "hint": "Trigger a voice pack download (fresh install or Game Data Tools). dalamud.log must state which language pack was used: the client's own when one is published, otherwise \"falling back to the English one\". With only the English pack published, every client language must still get a working pack." },
+            { "id": "be-engine-descriptions", "text": "First-time setup explains what each engine is for", "hint": "Run the setup wizard: above the engine dropdown there must be one line per offered engine saying who it is for. In German/French/Japanese clients the lines must be translated." },
+            { "id": "be-engine-too-old", "text": "An engine the installed wrapper is too old for is shown but cannot be selected", "hint": "With an older wrapper installed the newer engine appears as \"NAME (from wrapper version X)\". Clicking it must leave the selection unchanged; after updating the wrapper and reopening the window it becomes selectable." },
+            { "id": "be-engine-kept", "text": "The engine selected before the plugin update is still selected afterwards", "hint": "Set the engine to F5, update the plugin, reopen the settings: it must still say F5 and the wrapper must still start with that engine." },
+            { "id": "be-engine-offline", "text": "Engine dropdown still works without internet", "hint": "Block network access and open the settings: the dropdown must still list the engines the plugin ships with instead of being empty." },
+            { "id": "be-stream-log", "text": "Streaming playback does not flood dalamud.log", "hint": "Play a few streamed lines, then search dalamud.log for \"Stream underrun\": a handful of lines is fine, hundreds of identical lines with the same timestamp are not. Watch for stutter while a line plays." },
+            { "id": "be-switch-stops-old", "text": "Switching the engine stops the engine you switched away from", "hint": "Start AllTalk locally, then switch to EchokrauTTS (and back). The previous engine's process must be gone - check the Backend tab status and the graphics memory in the task manager. Nothing may still answer on the old port.", "new": true, "critical": true }
           ]
         },
         {
@@ -62,7 +63,10 @@
             { "id": "eli-failed", "text": "A failed check returns the button to \"Check for updates\" (it does not claim you are up to date)" },
             { "id": "eli-after-update", "text": "After the update finished, the button reads \"Check for updates\" again", "hint": "It must not still say \"Update\" — clicking it a second time must not reinstall the same release." },
             { "id": "eli-uptodate-inert", "text": "A greyed-out \"Update\" (after a check that found nothing) does nothing when clicked" },
-            { "id": "eli-keep", "text": "Updating the wrapper leaves voices and models untouched", "critical": true }
+            { "id": "eli-keep", "text": "Updating the wrapper leaves voices and models untouched", "critical": true },
+            { "id": "eli-linux-install", "text": "Linux (XIVLauncher/Wine): the local EchokrauTTS install runs through and the server becomes ready", "hint": "EchokrautLocalInstaller.log next to the installer must show 'EchokrauTTS bootstrap started natively' followed by the bootstrap's progress lines - not 'No process is associated with this object'. The wrapper's own output is in <install folder>/echokrautts/.linux-run/out.log.", "new": true },
+            { "id": "eli-linux-stop", "text": "Linux: stopping the instance, and closing the game, ends the native server", "hint": "Afterwards no python process of the wrapper may be left (ps aux | grep bootstrap). After closing the game it may take up to about 30 seconds.", "new": true },
+            { "id": "eli-linux-alltalk", "text": "Linux: a local AllTalk install stops with a clear message pointing to EchokrauTTS instead of failing silently", "new": true }
           ]
         },
         {
@@ -75,7 +79,10 @@
             { "id": "play-stop", "text": "Dismissing a dialogue stops playback immediately" },
             { "id": "play-queue", "text": "Clicking rapidly through dialogue never overlaps or leaves playback stuck", "critical": true },
             { "id": "play-voiced", "text": "Lines already voiced by the game are not spoken a second time" },
-            { "id": "play-volume", "text": "The volume slider takes effect immediately" }
+            { "id": "play-volume", "text": "The volume slider takes effect immediately" },
+            { "id": "play-dialog-voice-dropdown-refresh", "text": "In-dialogue options: the voice dropdown shows newly added and removed voices", "hint": "While a dialogue is open, add or remove voices in the voice folder and reload the voices in the Backend tab. Open the dropdown in the in-dialogue options again - added voices must be listed, removed ones must be gone, without restarting the game.", "new": true },
+            { "id": "play-dialog-voice-dropdown-external", "text": "In-dialogue options: a voice changed elsewhere is shown there too", "hint": "While the NPC is talking, change that NPC's voice in the Voice Clip Manager (Edit Character). The dropdown in the in-dialogue options must show the new voice, not the old one.", "new": true },
+            { "id": "play-slow-gpu-no-glitch", "text": "Slow generation plays the line in one piece instead of stuttering", "hint": "EchokrauTTS with XTTS on a GPU that generates slower than real time: long lines start later but must play through cleanly - no crackle, no chopped syllables, no repeated stutter. The log records the measured delivery rate and says when it waits for the whole line.", "new": true }
           ]
         },
         {
@@ -91,9 +98,9 @@
         {
           "title": "Voices & assignment",
           "items": [
-            { "id": "voice-npc-correction", "text": "Correcting an NPC's gender or race changes the existing entry and takes effect", "hint": "Pick an NPC the game classifies wrongly, change gender (or race) and save. There must be NO second entry, the entry must stay findable, and the NPC must sound different on the next line. Reopening the editor must still show your correction.", "new": true, "critical": true },
-            { "id": "voice-npc-correction-survives", "text": "The correction survives the NPC speaking again", "hint": "After correcting, let the same NPC speak several more lines, then reopen the list. The correction must still be there - it is written on every line from game data, which is what used to erase it.", "new": true, "critical": true },
-            { "id": "voice-npc-correction-clear", "text": "Selecting the game's own value again removes the correction", "hint": "Set gender back to what the game reports and save. The asterisk marking a corrected entry must disappear.", "new": true },
+            { "id": "voice-npc-correction", "text": "Correcting an NPC's gender or race changes the existing entry and takes effect", "hint": "Pick an NPC the game classifies wrongly, change gender (or race) and save. There must be NO second entry, the entry must stay findable, and the NPC must sound different on the next line. Reopening the editor must still show your correction.", "critical": true },
+            { "id": "voice-npc-correction-survives", "text": "The correction survives the NPC speaking again", "hint": "After correcting, let the same NPC speak several more lines, then reopen the list. The correction must still be there - it is written on every line from game data, which is what used to erase it.", "critical": true },
+            { "id": "voice-npc-correction-clear", "text": "Selecting the game's own value again removes the correction", "hint": "Set gender back to what the game reports and save. The asterisk marking a corrected entry must disappear." },
             { "id": "voice-auto", "text": "New NPCs automatically get a fitting voice (gender / race)" },
             { "id": "voice-manual", "text": "A manually assigned voice survives a restart", "critical": true },
             { "id": "voice-test", "text": "Previewing a voice in the voice selection works" },
@@ -107,7 +114,12 @@
             { "id": "voice-pack-custom", "text": "A configured custom voices URL still wins: the pack download is skipped", "hint": "With a custom voices URL set, installing an engine must not pull the pack over your own voices." },
             { "id": "voice-pack-license", "text": "LICENSE.txt and ATTRIBUTION.csv end up in the voice folder", "hint": "Both ship inside the pack and must be present after the download - they carry the CC BY 4.0 attribution for every voice." },
             { "id": "voice-phonetic", "text": "Phonetic corrections are applied to pronunciation" },
-            { "id": "voice-mute", "text": "A muted dialogue stays silent" }
+            { "id": "voice-mute", "text": "A muted dialogue stays silent" },
+            { "id": "narrator-default", "text": "Narration and system text are spoken by Narrator.wav out of the box", "hint": "With nothing picked as narrator, a line without a speaker (quest system text, a POP message) must use the shipped Narrator.wav.", "new": true },
+            { "id": "narrator-pick", "text": "A voice picked as narrator is used for narration instead of Narrator.wav", "hint": "Voices tab -> Configure on any voice -> tick 'Use as narrator voice'. The next narrated line must use that voice; the list marks it '(Narrator)'.", "new": true, "critical": true },
+            { "id": "narrator-pick-survives", "text": "The narrator pick survives a restart", "hint": "Pick a narrator, restart the game, let a narrated line play and check the '(Narrator)' marker is still on the same voice.", "new": true },
+            { "id": "narrator-pick-clear", "text": "Unticking it returns narration to Narrator.wav", "hint": "Untick 'Use as narrator voice' and let a narrated line play again - it must fall back to the shipped Narrator.wav, not stay on the old pick.", "new": true },
+            { "id": "narrator-pick-disabled", "text": "Disabling the picked narrator voice falls back to Narrator.wav instead of going silent", "hint": "Pick a narrator, then untick 'Enabled' on that same voice. Narration must keep working with the shipped Narrator.wav.", "new": true }
           ]
         },
         {
@@ -120,7 +132,8 @@
             { "id": "ui-clamp", "text": "The window cannot be dragged fully off screen" },
             { "id": "ui-lang", "text": "Language switching (EN/DE/FR/JA): no empty or truncated labels" },
             { "id": "ui-disabled-inert", "text": "Greyed-out controls do nothing when clicked (buttons, checkboxes, sliders, dropdowns)", "hint": "In \"Audio files only\" mode the dimmed generate buttons and the dimmed chat/voice options must not react at all." },
-            { "id": "ui-mode-switch", "text": "Settings -> Backend: the SELECTED mode is the greyed-out one, the other two are clickable and switch modes", "hint": "Same in the setup wizard for AllTalk / EchokrauTTS. You must never end up unable to switch back.", "critical": true }
+            { "id": "ui-mode-switch", "text": "Settings -> Backend: the SELECTED mode is the greyed-out one, the other two are clickable and switch modes", "hint": "Same in the setup wizard for AllTalk / EchokrauTTS. You must never end up unable to switch back.", "critical": true },
+            { "id": "ui-click-no-advance", "text": "Clicking inside an Echokraut window during a dialogue does not advance the dialogue", "hint": "Start an NPC conversation, then open Configuration, Game Data Tools, the Voice Clip Manager, 'Configure' on a voice and 'Edit Character'. Click around in each of them - scroll, switch tabs, press buttons. The dialogue box behind must not skip a single line. Test this at a HUD scale other than 100% too (System Configuration -> Display Settings), which is where it used to fail.", "new": true, "critical": true }
           ]
         },
         {

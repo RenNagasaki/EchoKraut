@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Echokraut.DataClasses;
@@ -68,13 +68,25 @@ public static class VoiceOptionList
 
     /// <summary>Label for a voice as it appears in a freshly built list (used to preselect).</summary>
     public static string LabelFor(IReadOnlyList<EchokrautVoice>? voices, EchokrautVoice? voice)
+        => LabelForKey(voices, voice?.BackendVoice);
+
+    /// <summary>
+    /// Label for the voice with this backend key, as it appears in a freshly built list.
+    ///
+    /// <para>Prefer this over <see cref="LabelFor"/> wherever the caller holds the persisted key
+    /// (<c>NpcMapData.voice</c>): resolving the key to an <see cref="EchokrautVoice"/> first goes
+    /// through that character's own selectable list, which is a snapshot and answers <c>null</c> for
+    /// a voice that only arrived with the latest reload — the selection then reads as empty although
+    /// the voice is right there in the list.</para>
+    /// </summary>
+    public static string LabelForKey(IReadOnlyList<EchokrautVoice>? voices, string? backendVoice)
     {
-        if (voices == null || voice == null) return string.Empty;
+        if (voices == null || string.IsNullOrEmpty(backendVoice)) return string.Empty;
 
         var labels = BuildLabels(voices);
         for (var i = 0; i < labels.Count; i++)
         {
-            if (string.Equals(voices[i].BackendVoice, voice.BackendVoice, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(voices[i].BackendVoice, backendVoice, StringComparison.OrdinalIgnoreCase))
                 return labels[i];
         }
 

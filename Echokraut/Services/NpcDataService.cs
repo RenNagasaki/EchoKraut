@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echotools.Logging.DataClasses;
@@ -618,6 +618,9 @@ public class NpcDataService : INpcDataService
     {
         return _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
     }
+
+    /// <inheritdoc />
+    public int VoicesRevision => _db.VoicesRevision;
 
     public List<PhoneticCorrection> GetPhoneticCorrections()
     {

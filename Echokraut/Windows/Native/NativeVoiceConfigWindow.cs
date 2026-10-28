@@ -77,6 +77,21 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             OnClick = v => { _voice.UseAsRandom = v; Save(); },
         });
 
+        // The narrator is a single voice, so this is stored as one config key rather than a flag per
+        // voice: ticking it here overrules the shipped Narrator.wav default, unticking returns to it.
+        var narratorCheck = WithLabelColor(new CheckboxNode
+        {
+            Size = new Vector2(w, 24),
+            String = Loc.S("Use as narrator voice"),
+            IsChecked = string.Equals(_config.NarratorVoice, _voice.BackendVoice, StringComparison.OrdinalIgnoreCase),
+            OnClick = v =>
+            {
+                _config.NarratorVoice = v ? _voice.BackendVoice : string.Empty;
+                Save();
+                _onChanged();
+            },
+        });
+
         var adultCheck = WithLabelColor(new CheckboxNode
         {
             Size = new Vector2(w, 24),
@@ -142,6 +157,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
 
         list.AddNode(enabledCheck);
         list.AddNode(randomCheck);
+        list.AddNode(narratorCheck);
         list.AddNode(adultCheck);
         list.AddNode(childCheck);
         list.AddNode(elderCheck);

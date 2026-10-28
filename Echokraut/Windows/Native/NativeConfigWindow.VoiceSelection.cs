@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.UI.Nodes;
@@ -48,6 +49,10 @@ public sealed unsafe partial class NativeConfigWindow
     private int _vsProgressiveIndex; // how many rows of the current page have been added
     private int _vsProgressiveTab = -1; // which tab is being progressively built (-1 = idle)
     private bool _vsProgressiveIsVoices; // true when building voices tab
+
+    // Backend key of the voice that currently acts as narrator (user pick, else the flagged
+    // Narrator.wav). Resolved once per page build so each row can mark itself without re-resolving.
+    private string _vsNarratorKey = "";
 
     // Pagination bar for Voices tab
     private PaginationBar? _vsPaginationBar;
@@ -549,6 +554,13 @@ public sealed unsafe partial class NativeConfigWindow
 
     private NativeVoiceConfigWindow? _voiceConfigWindow;
 
+    /// <summary>
+    /// The voice-edit popup, exposed so <c>NativeWindowManager</c> can include it in the
+    /// click hit-test that keeps NPC dialogue from advancing (see <c>WindowHitTest</c>).
+    /// It is created on demand, so the manager cannot hold a reference of its own.
+    /// </summary>
+    internal KamiToolKit.BaseTypes.NativeAddon? VoiceConfigWindow => _voiceConfigWindow;
+
     private void StartVoicesBuild()
     {
         IEnumerable<EchokrautVoice> voiceData = _npcData.GetEchokrautVoices();
@@ -572,6 +584,9 @@ public sealed unsafe partial class NativeConfigWindow
 
         var w = _contentWidth;
         panel.Clear();
+
+        _vsNarratorKey = NarratorVoicePolicy
+            .Resolve(_npcData.GetEchokrautVoices(), _config.NarratorVoice)?.BackendVoice ?? "";
 
         // Header
         var hw = w - ScrollbarWidth;
@@ -628,7 +643,8 @@ public sealed unsafe partial class NativeConfigWindow
 
             row.AddNode(Check("   ", 30, voice.IsEnabled, v =>
             { voice.IsEnabled = v; _config.Save(); }));
-            row.AddNode(Label(voice.VoiceName, 200));
+            var isNarrator = voice.BackendVoice == _vsNarratorKey;
+            row.AddNode(Label(isNarrator ? $"{voice.VoiceName} ({Loc.S("Narrator")})" : voice.VoiceName, 200));
             // Note shown read-only here; edited via the per-row Configure window. An inline editable
             // TextInputNode gets disposed by panel.Clear() on rebuild and KamiToolKit's
             // TextInputNode.Dispose crashes the game natively (C0000005).

@@ -25,7 +25,7 @@ All business logic lives here as interface + implementation pairs, registered in
 | `ILiveGenerationLogger` | `LiveGenerationLogger` | Records a `voice_clip_generations` row for audio produced by the live playback path. Called from `AudioPlaybackService.OnSourceEnded` after `WriteStreamToFile` succeeds. No-ops when `VoiceMessage.VoiceClipId == 0` (e.g. VoiceTest). |
 | `IAlltalkInstanceService` | `AlltalkInstanceService` | Local AllTalk install/uninstall, health checks. |
 | `IEchokrauTtsInstanceService` | `EchokrauTtsInstanceService` | Local EchokrauTTS lifecycle. **Install ≈ Start**: the wrapper bootstrap installs + serves in one long-running process, so `Install()` polls for `Ready.EchokrauTTS.txt` instead of `WaitForExit`. Fires `OnInstanceReady`. Exposes `Installing`/`InstanceRunning`/`CurrentInstallStatus`/`CurrentInstallProgress` (same shape as `IAlltalkInstanceService`). Guarded against an empty installer URL. `InstallCustomData()` installs a user-supplied model/samples via the installer's `installcustomdataek` mode (see EchokrauTTS engine section). |
-| `ITtsVoiceSyncService` | `TtsVoiceSyncService` | Engine switching. `CopyVoicesForSwitch` (DirectoryMerge old→new) + `SwitchEngine(backend)` = CancelAll → copy voices → save `BackendSelection` → `SetBackendType` (GAP-6: flush queue/playback BEFORE swapping `_backend`). |
+| `ITtsVoiceSyncService` | `TtsVoiceSyncService` | Engine switching. `CopyVoicesForSwitch` (DirectoryMerge old→new) + `SwitchEngine(backend)` = CancelAll → copy voices → **stop the OLD engine's local instance** → save `BackendSelection` → `SetBackendType` (GAP-6: flush queue/playback BEFORE swapping `_backend`). The stop was missing until 2026-09-26: both engines serve on their own port and each holds a model in VRAM, so the abandoned process kept that memory and kept answering health probes — the Backend tab showed an engine as running that the plugin no longer talked to. `StopInstance` is a no-op when nothing local is running, so it needs no condition; a throwing stop is caught and logged at Warning, because failing there must not leave the user on neither engine. |
 | `IChangelogService` | `ChangelogService` | Reads embedded changelog resources, returns the entries newer than `Configuration.LastSeenChangelogVersion`. Drives `NativeChangelogWindow`. |
 | `IRemoteUrlService` | `RemoteUrlService` | Download URLs from `Resources/RemoteUrls.json` with GitHub fallback. |
 | `INpcAttributionRepairService` | `NpcAttributionRepairService` | One-shot DB cleanup. Walks every `character_instance`, asks Lumina who the canonical NPC is for that `NpcBaseId`, and reassigns mis-attributed instances + voice_clips to the right character. Dry-run produces a `NpcAttributionRepairReport`; Apply consumes it. UI lives in `NativeGameDataToolsWindow`. |
@@ -43,6 +43,19 @@ All business logic lives here as interface + implementation pairs, registered in
     - The BASS channel buffer is sized `MaxCushionMs + 500` so the grown cushion can actually fit.
     - ⚠ **The watchdog measures the fill with `BufferedOutBytes()`, never with `BASS_DATA_AVAILABLE`** — the same trap as the prebuffer, one step later. BASS refills the playback buffer only gradually after a resume, so a watchdog reading it there reacts to *its own resume*: pause → refill → resume → "underrun" → … thousands of iterations per second, each one an Info line (observed: the identical `cushion now 6000ms` line repeated for a whole millisecond block in `dalamud.log`). Two further guards keep that shape impossible: a rebuffer is only counted (cushion doubled, line logged) when `Bass.ChannelPause` actually **succeeded** — the old code logged first and `continue`d without sleeping when the pause failed, which is a hot loop — and `StreamBufferPolicy.MayRebufferAgain` caps rebuffers at one per `MinRebufferIntervalMs` (500 ms, deliberately below `InitialCushionMs` so a genuine rebuffer can never be suppressed).
     - The watchdog only resumes what **it** paused (`_rebuffering` + `State == Playing`), so a user pause/stop always wins. Draining while `_readerDone` is the end of the clip, not an underrun.
+    - **A source that is simply too slow is not buffered against — it is waited out** (2026-09-26).
+      `WaitForCushion` measures the delivery rate over the first `RateMeasureWindowMs` (750 ms) of a
+      wait, counting only what arrives *during* that wait (a mid-clip refill starts with a partly
+      filled buffer and must not be credited with it). Below `MinStreamableRate` (**1.15x** real
+      time) the cushion stops being the release condition altogether: the only remaining releases
+      are `_readerDone` and `FullClipWaitTimeoutMs` (30 s), i.e. that line plays like
+      Streaming-off. Reasoning, and the reason the threshold sits above 1.0: a cushion only buys
+      time against *jitter*; against a sub-real-time producer the deficit grows for the whole clip,
+      so every finite cushion is eventually eaten and the rebuffer watchdog can only choose **where**
+      the interruptions land. At exactly 1.0x playback catches up with the source and starves on any
+      jitter. One wait up front beats a pause every few seconds — and it is what the user asked for
+      ("lieber Wartezeit als Fehltöne", 2026-09-26, XTTS). Fast sources measure 2.4x and are
+      untouched. Pure rules in `StreamBufferPolicy.DeliveryRate` / `ShouldWaitForFullClip`.
     - Guaranteed-glitch-free path remains Streaming off (full clip buffered before playback).
   - **⚠ Never measure the buffer fill with `BASS_ChannelGetData(BASS_DATA_AVAILABLE)` before playback has started.** That reports the **playback buffer**, which BASS fills from a push stream's queue only while the channel is actually *playing*. Before the first `ChannelPlay` it sits at a small constant however much you push, so a prebuffer cushion measured that way is unreachable and `WaitForCushion` falls through to its only other release condition — `_readerDone`, i.e. *the whole clip has been generated*. That is a chicken-and-egg: playback waits for the buffer, the buffer only fills through playback. It made streaming look completely broken while every layer beneath was healthy, which is why both the wrapper analysis and the plugin code review kept clearing themselves.
     - Fix: count it ourselves. `_pushedOutBytes` (`Interlocked.Add` in `PushSilence`/`PushAll`) minus `Bass.ChannelGetPosition(Bytes)` → `Source.BufferedOutBytes()`, with the pure arithmetic in `StreamBufferPolicy.BufferedAhead` (clamped at 0 — the two counters are sampled independently, so the position can briefly read past the pushed total, and a negative fill would look like a permanent underrun to the rebuffer watchdog). Valid while stopped, playing AND paused, so the watchdog — which pauses the channel to refill and would have hit the same trap — uses it too.
@@ -392,12 +405,39 @@ right character, language and voice. UI: Game Data Tools → "Import / Export".
   - **Numeric segments are a trap**: `Enum.TryParse` accepts `"01"` as the enum value 1, so
     `Male_01_Foo.wav` is silently filed as race Hyur. Never use bare numbers as a segment.
   - Optional `Narrator.wav` (exact spelling, top level) replaces the default narrator fallback —
-    the `IsDefault` compare uses the full backend string, so it must not sit in a subfolder.
+    the `IsDefault` compare uses the full backend string, so it must not sit in a subfolder. It is
+    the **shipped** narrator only — the user can override it, see below.
   - Renaming a sample after release = old voice deleted + new voice added + NPC migration. Fix the
     names before publishing the pack.
   - `VoicePackService.WarnAboutUnparsableNames` logs a warning for both failure modes after
     unpacking (malformed grammar / missing `NPC` marker). Good: `Male_All_NPC001.wav`,
     `Female_All-Child_NPC091.wav`. Bad: `voice_m_07.wav`, `Male_01.wav`, `Male_All_M01.wav`.
+
+### Who is the narrator (`NarratorVoicePolicy`, 2026-09-26)
+The narrator is the voice for every line **without a resolvable speaker** (quest system text,
+`POPMESSAGE`, `QIB`) and the last-resort fallback in `BackendService.PickVoice`. Two inputs, in this
+order:
+1. `Configuration.NarratorVoice` — the user's pick, stored as the **backend voice key**. Set from
+   the per-voice Configure window ("Use as narrator voice"); one config key, so it is exclusive by
+   construction.
+2. otherwise the `IsDefault` flag, which `MapVoices` puts on `Constants.NARRATORVOICE`
+   (`Narrator.wav`) when that voice first appears.
+
+`NarratorVoicePolicy.Resolve(voices, pick)` answers "which voice"; `IsFilterExempt(voice, pick)`
+answers "may the race/gender filter reject it" and is what `IsVoiceFittingForNpc` calls.
+Three decisions worth knowing before touching this:
+- **A pick that names a missing or disabled voice falls back to the flagged default.** A stale key
+  (voice pack replaced, voice switched off) must not leave narration mute.
+- **`IsFilterExempt` exempts BOTH the pick and the flagged `Narrator.wav`,** even while overridden:
+  the flagged one is still the fallback if the pick goes away, and revoking its pass would re-roll
+  every NPC already sitting on it. Overriding changes what `Resolve` hands out, not who is exempt.
+- **`EnsureFittingVoice` re-points nameless rows every line.** Narrator lines are persisted as a
+  character row with an empty name, so their stored voice is not a choice about a character — it is
+  whichever voice was narrator when that row was created. Without the re-point, changing the pick
+  would never be heard on an installation that has already narrated once. `_db.GetVoices()` serves a
+  cached list, and the steady state writes nothing.
+- The pick is kept in the JSON config, **not** as a second `IsDefault` row: `MapVoices` re-flags
+  `Narrator.wav` whenever it reappears as a new voice, which would fight the user's choice.
   - Subfolders inside the voice folder are **unverified** for both engines — keep the pack flat.
 - **Pack content + licensing (must hold for anything published at `VoicePackUrl`)**:
   - Never include CC BY-NC / -ND / -SA material (EARS, Expresso, Emilia, MyST, People's Speech SA
@@ -496,7 +536,7 @@ Cross-cutting dialogue state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedW
 - **It only works because container factories are lazy singletons.** `ServiceContainer.GetService` caches what a factory returns, so every consumer shares one instance. A per-resolve instance would split the state between the addon hooks, the pipeline and the toolbar without any visible error — that caching is pinned by `ServiceContainerTests.GetService_FactoryRegistration_RunsOnceAndCachesTheInstance`.
 - **Speaker tracking is a `ConcurrentDictionary` behind methods.** It used to be a public `HashSet<int>`, written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. `CurrentVoiceMessage`/`IsVoiced` are `volatile` for the same reason.
 - Covered by `DialogStateTests` (per-test instances now — no shared process state, unlike the static version).
-- `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks.
+- `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks. Built by `NativeWindowManager` over **every** owned window; see `Windows/CLAUDE.md` → "Clicks in our own windows must not advance the dialogue" for the two ways it silently under-reports.
 
 ## Key Patterns
 - New features → create interface + implementation here

@@ -443,7 +443,7 @@ public class BackendService : IBackendService, IDisposable
     }
 
     /// <summary>
-    /// True if the voice is enabled, default-marked, name-matched to the NPC, OR matches the
+    /// True if the voice is enabled, the narrator, name-matched to the NPC, OR matches the
     /// NPC's race/gender/body-type constraints. Mirrors <see cref="EchokrautVoice.IsSelectable"/>
     /// so the dropdown's offerings are honoured by the backend — without the name-match clause,
     /// a user pick like "Male_Elezen_Alphinaud" for an "Alphinaud" NPC whose formal race/gender
@@ -452,7 +452,9 @@ public class BackendService : IBackendService, IDisposable
     public bool IsVoiceFittingForNpc(EchokrautVoice? voice, NpcMapData npc)
     {
         if (voice == null || !voice.IsEnabled) return false;
-        if (voice.IsDefault) return true;
+        // The narrator (the user's pick, or the flagged Narrator.wav) is the fallback for every
+        // speaker — it must never be rejected as unfitting. See NarratorVoicePolicy.
+        if (NarratorVoicePolicy.IsFilterExempt(voice, _config.NarratorVoice)) return true;
 
         // Name-substring match — accept any voice whose name contains the NPC's name regardless
         // of the formal race/gender/body-type filter, matching IsSelectable.
@@ -484,6 +486,27 @@ public class BackendService : IBackendService, IDisposable
     /// </summary>
     public bool EnsureFittingVoice(NpcMapData npcData, EKEventId eventId)
     {
+        // Narrator / system lines have no speaker and no name, so their saved assignment is not a
+        // choice about a character — it is just whatever the narrator voice was the first time such
+        // a line was spoken. Re-point it at the CURRENT narrator every time, otherwise switching the
+        // narrator voice (or clearing the pick again) would never be heard on this installation.
+        // Cheap: _db.GetVoices() serves a cached list, and the common case writes nothing.
+        if (string.IsNullOrWhiteSpace(npcData.Name))
+        {
+            var narrator = NarratorVoicePolicy.Resolve(
+                _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList(), _config.NarratorVoice);
+            if (narrator == null || narrator.BackendVoice == npcData.voice)
+                return false;
+
+            var previous = npcData.voice ?? "";
+            npcData.Voice = narrator;
+            _npcData.SaveCharacter(npcData);
+            _log.Info(nameof(EnsureFittingVoice),
+                $"Narrator voice set to '{narrator.BackendVoice}'" +
+                (string.IsNullOrEmpty(previous) ? "" : $" — replaced '{previous}'"), eventId);
+            return true;
+        }
+
         if (IsVoiceFittingForNpc(npcData.Voice, npcData)) return false;
 
         var oldVoiceKey = npcData.voice ?? "";
@@ -513,11 +536,9 @@ public class BackendService : IBackendService, IDisposable
         var voiceItem = npcData.Voice;
         var bodyType = npcData.BodyType;
 
-        EchokrautVoice? defaultVoice = null;
-        for (var i = 0; i < voices.Count; i++)
-        {
-            if (voices[i].IsDefault) { defaultVoice = voices[i]; break; }
-        }
+        // The user's narrator pick overrules the flagged default; an empty or stale pick falls
+        // back to it (NarratorVoicePolicy).
+        var defaultVoice = NarratorVoicePolicy.Resolve(voices, _config.NarratorVoice);
 
         // Short-circuit only if the existing voice still fits the NPC. After a Race/Gender
         // edit (e.g. via NPC edit window) the previously assigned voice may no longer match;

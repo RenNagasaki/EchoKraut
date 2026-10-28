@@ -1,4 +1,4 @@
-using Dalamud.Configuration;
+﻿using Dalamud.Configuration;
 using Dalamud.Plugin;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
@@ -113,6 +113,21 @@ public class Configuration : IPluginConfiguration
         get => Alltalk.StreamingGeneration;
         set => Alltalk.StreamingGeneration = value;
     }
+
+    /// <summary>
+    /// The user's chosen narrator voice, stored as the backend voice key (e.g. <c>Narrator.wav</c>).
+    /// Empty means "automatic": the voice flagged <see cref="EchokrautVoice.IsDefault"/> is used,
+    /// which <c>BackendService.MapVoices</c> sets on the shipped <c>Narrator.wav</c>.
+    /// <para>A non-empty value OVERRULES that flag — it is the fallback voice for every line without
+    /// a resolvable speaker (narrator / system text) and for NPCs no other voice fits. Resolution and
+    /// the "is this the narrator" test live in <c>NarratorVoicePolicy</c>; a key that no longer
+    /// matches an enabled voice (voice pack replaced, voice disabled) silently falls back to the
+    /// flagged default rather than leaving the narrator mute.</para>
+    /// <para>Kept in the JSON config, not on the voice row, so it survives a voice-table rebuild
+    /// (<c>MapVoices</c> re-flags <c>Narrator.wav</c> whenever it reappears as a new voice — a second
+    /// <c>IsDefault</c> row would otherwise fight the user's pick).</para>
+    /// </summary>
+    public string NarratorVoice { get; set; } = string.Empty;
 
     public List<NpcMapData> MappedNpcs { get; set; } = new List<NpcMapData>();
     public List<NpcMapData> MappedPlayers { get; set; } = new List<NpcMapData>();

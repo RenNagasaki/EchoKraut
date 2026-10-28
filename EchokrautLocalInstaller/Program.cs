@@ -19,6 +19,12 @@ public class Program
         return false;
     }
 
+    // The AllTalk Linux branches below start /bin/bash as a child process, which cannot work: on Linux
+    // this exe runs inside Wine, and Wine hands out no process handle for a native program (see
+    // WineLaunch). AllTalk is legacy, so it is refused there instead of being ported.
+    const string AllTalkLinuxUnsupported =
+        "The local AllTalk install is not supported on Linux. Use EchokrauTTS, which runs natively on Linux.";
+
     static Process? InstallProcess = null;
     static Process? InstanceProcess = null;
     static bool IsWindows;
@@ -281,6 +287,12 @@ public class Program
         string alltalkUrl, string voicesUrl, string voices2Url, string msBuildToolsUrl, string[] xttsModelUrls,
         bool cpuMode)
     {
+        if (!IsWindows)
+        {
+            Log(AllTalkLinuxUnsupported, ConsoleColor.Red);
+            return;
+        }
+
         try
         {
             Log($"Installing into {installFolder}");
@@ -489,7 +501,7 @@ public class Program
         try
         {
                 Log($"Stopping alltalk install process");
-                if (InstallProcessStarted && InstallProcess is { HasExited: false })
+                if (InstallProcessStarted && IsRunning(InstallProcess))
                 {
                     InstallProcess.Kill(true);
                 }
@@ -505,6 +517,12 @@ public class Program
 
     static void StartInstance(string installFolder)
     {
+        if (!IsWindows)
+        {
+            Log(AllTalkLinuxUnsupported, ConsoleColor.Red);
+            return;
+        }
+
         try
         {
             if (!(!InstanceProcessIsRunning && InstanceProcess == null))
@@ -637,6 +655,12 @@ public class Program
                 Log("EchokrauTTS wrapper extracted");
             }
 
+            if (!IsWindows)
+            {
+                await RunEchokrauTtsUnderWine(wrapperFolder, serve);
+                return;
+            }
+
             InstanceProcess = new Process();
             var bootstrapDir = Path.Join(wrapperFolder, "bootstrap");
             // Windows: start uv — and through it bootstrap.py — DIRECTLY instead of going through
@@ -648,8 +672,7 @@ public class Program
             // but one that deletes the auto-downloaded release on the user's machine). EnsureUvAsync
             // does in C# exactly what the .ps1 did before running bootstrap.py; the .ps1 stays in the
             // wrapper repo for standalone use, we just no longer invoke it.
-            var fileName = IsWindows ? await EnsureUvAsync(wrapperFolder) : "/bin/bash";
-            var processInfo = new ProcessStartInfo(fileName)
+            var processInfo = new ProcessStartInfo(await EnsureUvAsync(wrapperFolder))
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -660,46 +683,27 @@ public class Program
                 CreateNoWindow = true,
                 WorkingDirectory = wrapperFolder,
             };
-            if (IsWindows)
-            {
-                // Mirrors the last line of install_win.ps1. --no-project is REQUIRED: the working
-                // directory (wrapperFolder) contains a pyproject.toml, and without it `uv run` treats
-                // that as a project and auto-creates AND syncs .venv from it (f5-tts → torch 2.12+cpu
-                // + torchcodec from PyPI) *before* bootstrap.py runs — clobbering the pinned torch
-                // (2.7.0+cu128, no torchcodec) that step_deps installs. bootstrap.py owns .venv.
-                processInfo.ArgumentList.Add("run");
-                processInfo.ArgumentList.Add("--no-project");
-                processInfo.ArgumentList.Add("--python");
-                processInfo.ArgumentList.Add(Constants.UVPYTHONVERSION);
-                processInfo.ArgumentList.Add("python");
-                processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "bootstrap.py"));
-            }
-            else
-            {
-                processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "install_linux.sh"));
-            }
-            // Forwarded to bootstrap.py (on Linux the .sh passes @args through to it).
-            processInfo.ArgumentList.Add("--host");
-            processInfo.ArgumentList.Add("127.0.0.1");
-            processInfo.ArgumentList.Add("--port");
-            processInfo.ArgumentList.Add(serve.Port);
-            processInfo.ArgumentList.Add("--language");
-            processInfo.ArgumentList.Add(serve.Language);
-            processInfo.ArgumentList.Add("--parent-pid");
-            processInfo.ArgumentList.Add(serve.ParentPid);
-            // Sub-engine (f5/xtts). Both are installed by the bootstrap; this picks which one serves.
-            processInfo.ArgumentList.Add("--tts-backend");
-            processInfo.ArgumentList.Add(serve.TtsBackend);
-            // XTTS half-precision (true/false). No-op for f5 / non-CUDA — the wrapper gates it.
-            processInfo.ArgumentList.Add("--xtts-fp16");
-            processInfo.ArgumentList.Add(serve.XttsFp16);
+            // Mirrors the last line of install_win.ps1. --no-project is REQUIRED: the working
+            // directory (wrapperFolder) contains a pyproject.toml, and without it `uv run` treats
+            // that as a project and auto-creates AND syncs .venv from it (f5-tts → torch 2.12+cpu
+            // + torchcodec from PyPI) *before* bootstrap.py runs — clobbering the pinned torch
+            // (2.7.0+cu128, no torchcodec) that step_deps installs. bootstrap.py owns .venv.
+            processInfo.ArgumentList.Add("run");
+            processInfo.ArgumentList.Add("--no-project");
+            processInfo.ArgumentList.Add("--python");
+            processInfo.ArgumentList.Add(Constants.UVPYTHONVERSION);
+            processInfo.ArgumentList.Add("python");
+            processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "bootstrap.py"));
+            foreach (var arg in serve.BootstrapArguments(includeParentPid: true))
+                processInfo.ArgumentList.Add(arg);
 
             InstanceProcess.StartInfo = processInfo;
             InstanceProcess.OutputDataReceived += (_, e) => HandleEchokrauTtsNdjson(e.Data);
             // tqdm/pip write progress + info to stderr — that's not an error, so log it neutrally
             // (not red). Real failures surface via the NDJSON 'error' event on stdout, logged red there.
             InstanceProcess.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Log(CleanAnsi(e.Data)); };
-            InstanceProcess.Start();
+            if (!InstanceProcess.Start())
+                throw new InvalidOperationException($"{processInfo.FileName} did not start");
             InstanceProcessIsRunning = true;
             InstanceProcess.BeginOutputReadLine();
             InstanceProcess.BeginErrorReadLine();
@@ -714,6 +718,172 @@ public class Program
             Log($"Error while running EchokrauTTS: {ex}", ConsoleColor.Red);
             StopInstance();
         }
+    }
+
+    /// <summary>Run folder of the native Linux wrapper while one is running (Wine only), else null.</summary>
+    static string? WineRunFolder;
+
+    /// <summary>
+    /// Linux: run the wrapper natively through <c>launch_linux.sh</c> and relay its output, the same
+    /// job <see cref="StartEchokrauTts"/> does with a process handle on Windows. See
+    /// <see cref="WineLaunch"/> for why it cannot be a normal child process.
+    /// </summary>
+    static async Task RunEchokrauTtsUnderWine(string wrapperFolder, EchokrauTtsServeArgs serve)
+    {
+        var runFolder = Path.Join(wrapperFolder, WineLaunch.RunFolderName);
+        Directory.CreateDirectory(runFolder);
+        // A server from an earlier installer run would still hold the port.
+        StopWineRun(runFolder);
+        foreach (var file in WineLaunch.RunFiles)
+            TryDelete(Path.Join(runFolder, file));
+
+        string ToUnix(string path) => WineLaunch.ToUnixPath(path)
+            ?? throw new InvalidOperationException(
+                $"Cannot translate {path} into a Linux path — the Linux mode needs to run under Wine.");
+
+        var script = Path.Join(runFolder, WineLaunch.ScriptResourceName);
+        using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(WineLaunch.ScriptResourceName)
+                              ?? throw new InvalidOperationException($"Embedded {WineLaunch.ScriptResourceName} missing"))
+        using (var reader = new StreamReader(resource))
+            File.WriteAllText(script, WineLaunch.ToLf(reader.ReadToEnd()));
+
+        var installScript = Path.Join(wrapperFolder, "bootstrap", "install_linux.sh");
+        File.WriteAllText(Path.Join(runFolder, WineLaunch.ArgsFileName),
+            WineLaunch.BuildArgsFile(ToUnix(installScript), serve.BootstrapArguments(includeParentPid: false)));
+        TouchHeartbeat(runFolder);
+
+        var startInfo = new ProcessStartInfo("start.exe") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var arg in WineLaunch.StartArguments(ToUnix(script), ToUnix(runFolder)))
+            startInfo.ArgumentList.Add(arg);
+        Log($"Starting the wrapper natively: start.exe {string.Join(' ', startInfo.ArgumentList)}");
+        // start.exe itself is a Wine builtin and returns as soon as the native process is launched.
+        using (var starter = Process.Start(startInfo))
+            starter?.WaitForExit(10_000);
+
+        WineRunFolder = runFolder;
+        InstanceProcessIsRunning = true;
+        Log("EchokrauTTS bootstrap started natively (install + serve)");
+
+        var exitCode = await RelayWineRun(runFolder, int.TryParse(serve.ParentPid, out var pid) ? pid : null);
+        InstanceProcessIsRunning = false;
+        WineRunFolder = null;
+        Log(exitCode is null
+                ? "EchokrauTTS bootstrap never started — see the lines above"
+                : $"EchokrauTTS bootstrap exited (code {exitCode})",
+            exitCode == 0 ? ConsoleColor.Yellow : ConsoleColor.Red);
+    }
+
+    /// <summary>
+    /// Tails <c>out.log</c> into <see cref="HandleEchokrauTtsNdjson"/> (which writes the ready file the
+    /// plugin polls) and keeps the heartbeat fresh while the game lives. Returns the bootstrap's exit
+    /// code, or null when the launch script never came up.
+    /// </summary>
+    static async Task<int?> RelayWineRun(string runFolder, int? gamePid)
+    {
+        var outputFile = Path.Join(runFolder, WineLaunch.OutputFileName);
+        var exitFile = Path.Join(runFolder, WineLaunch.ExitFileName);
+        var started = DateTime.UtcNow;
+        var lastBeat = DateTime.UtcNow;
+        long position = 0;
+        var unreadableExit = 0;
+
+        while (true)
+        {
+            if (DateTime.UtcNow - lastBeat >= WineLaunch.HeartbeatInterval && IsProcessAlive(gamePid))
+            {
+                TouchHeartbeat(runFolder);
+                lastBeat = DateTime.UtcNow;
+            }
+
+            position = RelayNewLines(outputFile, position);
+
+            if (File.Exists(exitFile))
+            {
+                position = RelayNewLines(outputFile, position);
+                var code = WineLaunch.ParseExitCode(File.ReadAllText(exitFile));
+                // The script may still be writing the file; give it a moment before giving up on it.
+                if (code != null || ++unreadableExit > 8)
+                    return code ?? -1;
+            }
+            else if (!File.Exists(outputFile) && DateTime.UtcNow - started > WineLaunch.LaunchTimeout)
+            {
+                Log($"{WineLaunch.ScriptResourceName} did not start within {WineLaunch.LaunchTimeout.TotalSeconds:F0}s. " +
+                    "Is /bin/bash available, and does Wine allow starting Linux programs (start.exe /unix)?",
+                    ConsoleColor.Red);
+                return null;
+            }
+
+            await Task.Delay(250);
+        }
+    }
+
+    static long RelayNewLines(string file, long position)
+    {
+        if (!File.Exists(file)) return position;
+        using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        if (fs.Length <= position) return position;
+        fs.Position = position;
+        var chunk = new byte[fs.Length - position];
+        fs.ReadExactly(chunk);
+        var lines = WineLaunch.SplitCompleteLines(chunk, out var consumed);
+        foreach (var line in lines)
+            HandleEchokrauTtsNdjson(CleanAnsi(line));
+        return position + consumed;
+    }
+
+    /// <summary>
+    /// Asks a running native wrapper to stop and waits for it, so the port is free afterwards. No-op
+    /// when nothing runs in <paramref name="runFolder"/>.
+    /// </summary>
+    static void StopWineRun(string runFolder)
+    {
+        var pidFile = Path.Join(runFolder, WineLaunch.PidFileName);
+        var exitFile = Path.Join(runFolder, WineLaunch.ExitFileName);
+        if (!File.Exists(pidFile) || File.Exists(exitFile)) return;
+
+        Log("Stopping the native EchokrauTTS wrapper");
+        File.WriteAllText(Path.Join(runFolder, WineLaunch.StopFileName), "");
+        var deadline = DateTime.UtcNow + WineLaunch.StopTimeout;
+        while (!File.Exists(exitFile) && DateTime.UtcNow < deadline)
+            Thread.Sleep(250);
+        if (!File.Exists(exitFile))
+            Log($"Native wrapper did not confirm the stop within {WineLaunch.StopTimeout.TotalSeconds:F0}s", ConsoleColor.Yellow);
+    }
+
+    static void TouchHeartbeat(string runFolder)
+    {
+        try { File.WriteAllText(Path.Join(runFolder, WineLaunch.HeartbeatFileName), DateTime.UtcNow.ToString("O")); }
+        catch (IOException) { /* next beat retries; the script tolerates 30 s */ }
+    }
+
+    static void TryDelete(string file)
+    {
+        try { File.Delete(file); }
+        catch (IOException) { /* leftover of a run that is still shutting down; overwritten below */ }
+    }
+
+    /// <summary>True while the process with this id runs. No id means there is nothing to watch.</summary>
+    static bool IsProcessAlive(int? pid)
+    {
+        if (pid is null) return true;
+        try
+        {
+            using var p = Process.GetProcessById(pid.Value);
+            return !p.HasExited;
+        }
+        catch (ArgumentException) { return false; }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary>
+    /// True when <paramref name="process"/> was started and still runs. <see cref="Process.HasExited"/>
+    /// throws for a Process that never started (Start failed, or Wine handed back no handle).
+    /// </summary>
+    static bool IsRunning(Process? process)
+    {
+        if (process == null) return false;
+        try { return !process.HasExited; }
+        catch (InvalidOperationException) { return false; }
     }
 
     /// <summary>
@@ -818,7 +988,9 @@ public class Program
         try
         {
             Log($"Stopping alltalk instance process");
-            if (InstanceProcess is { HasExited: false })
+            if (WineRunFolder is { } runFolder)
+                StopWineRun(runFolder);
+            if (IsRunning(InstanceProcess))
             {
                 InstanceProcess.CancelOutputRead();
                 InstanceProcess.CancelErrorRead();

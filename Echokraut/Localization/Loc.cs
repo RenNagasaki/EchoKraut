@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Dalamud.Game;
 
 namespace Echokraut.Localization;
@@ -840,6 +840,8 @@ public static class Loc
         // ── Voice Config Window ──────────────────────────────────────────
         ["Use as random NPC voice"] = new() { { DE, "Als zufällige NPC-Stimme verwenden" }, { FR, "Utiliser comme voix PNJ aléatoire" }, { JP, "ランダムNPCボイスとして使用" } },
         ["Elder Voice"] = new() { { DE, "Ältere Stimme" }, { FR, "Voix de personne âgée" }, { JP, "高齢者の声" } },
+        ["Use as narrator voice"] = new() { { DE, "Als Erzählerstimme verwenden" }, { FR, "Utiliser comme voix du narrateur" }, { JP, "ナレーターボイスとして使用" } },
+        ["Narrator"] = new() { { DE, "Erzähler" }, { FR, "Narrateur" }, { JP, "ナレーター" } },
         ["Allowed genders"] = new() { { DE, "Erlaubte Geschlechter" }, { FR, "Genres autorisés" }, { JP, "許可する性別" } },
         ["Allowed races"] = new() { { DE, "Erlaubte Völker" }, { FR, "Races autorisées" }, { JP, "許可する種族" } },
 

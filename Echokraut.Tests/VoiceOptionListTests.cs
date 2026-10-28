@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
 using Xunit;
@@ -95,5 +95,28 @@ public class VoiceOptionListTests
 
         Assert.Equal(string.Empty, VoiceOptionList.LabelFor(voices, Voice("Female_All_NPC050.wav")));
         Assert.Equal(string.Empty, VoiceOptionList.LabelFor(voices, null));
+    }
+
+    [Fact]
+    public void LabelForKey_ResolvesWithoutAVoiceObject()
+    {
+        // The dialogue toolbar holds only the persisted key (NpcMapData.voice). Going through the
+        // character's own selectable list first answered null for a voice that arrived with the
+        // latest reload, so the dropdown showed no selection although the voice was in the list.
+        var voices = new List<EchokrautVoice> { Voice("Male_All_NPC001.wav"), Voice("Female_All_NPC050.wav") };
+
+        Assert.Equal("NPC050", VoiceOptionList.LabelForKey(voices, "Female_All_NPC050.wav"));
+        Assert.Equal("NPC050", VoiceOptionList.LabelForKey(voices, "female_all_npc050.WAV")); // key compare is case-insensitive
+    }
+
+    [Fact]
+    public void LabelForKey_UnknownOrEmptyKey_ReturnsEmpty()
+    {
+        var voices = new List<EchokrautVoice> { Voice("Male_All_NPC001.wav") };
+
+        Assert.Equal(string.Empty, VoiceOptionList.LabelForKey(voices, "Male_All_NPC999.wav"));
+        Assert.Equal(string.Empty, VoiceOptionList.LabelForKey(voices, ""));
+        Assert.Equal(string.Empty, VoiceOptionList.LabelForKey(voices, null));
+        Assert.Equal(string.Empty, VoiceOptionList.LabelForKey(null, "Male_All_NPC001.wav"));
     }
 }

@@ -1,4 +1,4 @@
-using Echokraut.Helper.Functional;
+﻿using Echokraut.Helper.Functional;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -154,5 +154,89 @@ public class StreamBufferPolicyTests
         Assert.True(StreamBufferPolicy.MaxCushionMs + 500 > StreamBufferPolicy.MaxCushionMs);
         Assert.True(StreamBufferPolicy.InitialCushionMs < StreamBufferPolicy.MaxCushionMs);
         Assert.True(StreamBufferPolicy.LowWaterMs < StreamBufferPolicy.InitialCushionMs);
+    }
+
+    // ── Sub-real-time sources: wait for the whole clip instead of streaming it ──────────────
+
+    [Fact]
+    public void DeliveryRate_CountsSecondsOfAudioPerSecondOfWaiting()
+    {
+        var bytesPerSecond = SampleRate * FrameBytes;
+
+        // Half a second of audio arrived in one second of waiting → 0.5x real-time.
+        Assert.Equal(0.5, StreamBufferPolicy.DeliveryRate(bytesPerSecond / 2, 1000, bytesPerSecond), 3);
+        // Two seconds of audio in one → 2x.
+        Assert.Equal(2.0, StreamBufferPolicy.DeliveryRate(bytesPerSecond * 2, 1000, bytesPerSecond), 3);
+    }
+
+    [Fact]
+    public void DeliveryRate_DegenerateInputs_AreZero()
+    {
+        Assert.Equal(0, StreamBufferPolicy.DeliveryRate(1000, 0, 48000));
+        Assert.Equal(0, StreamBufferPolicy.DeliveryRate(1000, 1000, 0));
+        Assert.Equal(0, StreamBufferPolicy.DeliveryRate(0, 1000, 48000));
+        Assert.Equal(0, StreamBufferPolicy.DeliveryRate(-5, 1000, 48000));
+    }
+
+    [Fact]
+    public void ShouldWaitForFullClip_SlowSource_AfterTheMeasureWindow()
+    {
+        var bytesPerSecond = SampleRate * FrameBytes;
+        var elapsed = StreamBufferPolicy.RateMeasureWindowMs;
+        // 0.6x real-time: the deficit grows for the whole clip, so no cushion can save it.
+        var delivered = (long)(bytesPerSecond * 0.6 * elapsed / 1000);
+
+        Assert.True(StreamBufferPolicy.ShouldWaitForFullClip(elapsed, delivered, bytesPerSecond, readerDone: false));
+    }
+
+    [Fact]
+    public void ShouldWaitForFullClip_NotBeforeTheMeasureWindow()
+    {
+        var bytesPerSecond = SampleRate * FrameBytes;
+        // Same slow rate, judged too early: the first block's latency dominates and says nothing.
+        var elapsed = StreamBufferPolicy.RateMeasureWindowMs - 1;
+        var delivered = (long)(bytesPerSecond * 0.6 * elapsed / 1000);
+
+        Assert.False(StreamBufferPolicy.ShouldWaitForFullClip(elapsed, delivered, bytesPerSecond, readerDone: false));
+    }
+
+    [Fact]
+    public void ShouldWaitForFullClip_FastSource_KeepsStreaming()
+    {
+        var bytesPerSecond = SampleRate * FrameBytes;
+        var elapsed = StreamBufferPolicy.RateMeasureWindowMs * 2;
+        var delivered = (long)(bytesPerSecond * 2.4 * elapsed / 1000); // the measured AllTalk/fast case
+
+        Assert.False(StreamBufferPolicy.ShouldWaitForFullClip(elapsed, delivered, bytesPerSecond, readerDone: false));
+    }
+
+    [Fact]
+    public void ShouldWaitForFullClip_ClipAlreadyComplete_NeverWaits()
+    {
+        // readerDone means there is nothing left to wait FOR — the short-line low-latency path.
+        Assert.False(StreamBufferPolicy.ShouldWaitForFullClip(
+            StreamBufferPolicy.RateMeasureWindowMs * 4, deliveredBytes: 1, bytesPerSecond: SampleRate * FrameBytes,
+            readerDone: true));
+    }
+
+    [Fact]
+    public void ShouldWaitForFullClip_ExactlyRealTime_StillCountsAsTooSlow()
+    {
+        // At 1.0x playback catches up with the source and starves at every jitter, so the threshold
+        // deliberately sits above real time.
+        var bytesPerSecond = SampleRate * FrameBytes;
+        var elapsed = StreamBufferPolicy.RateMeasureWindowMs;
+        var delivered = (long)bytesPerSecond * elapsed / 1000;
+
+        Assert.True(StreamBufferPolicy.MinStreamableRate > 1.0);
+        Assert.True(StreamBufferPolicy.ShouldWaitForFullClip(elapsed, delivered, bytesPerSecond, readerDone: false));
+    }
+
+    [Fact]
+    public void FullClipWaitTimeout_IsLongerThanThePrebufferTimeout()
+    {
+        // It replaces a garbled line, not a fast start — but it stays finite so a stalled source
+        // still produces something.
+        Assert.True(StreamBufferPolicy.FullClipWaitTimeoutMs > StreamBufferPolicy.PrebufferTimeoutMs);
     }
 }

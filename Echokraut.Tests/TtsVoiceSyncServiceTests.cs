@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
@@ -28,9 +28,17 @@ public class TtsVoiceSyncServiceTests : IDisposable
     }
 
     private static TtsVoiceSyncService Build(Configuration cfg, out Mock<IBackendService> backend)
+        => Build(cfg, out backend, out _, out _);
+
+    private static TtsVoiceSyncService Build(Configuration cfg, out Mock<IBackendService> backend,
+                                             out Mock<IAlltalkInstanceService> alltalk,
+                                             out Mock<IEchokrauTtsInstanceService> echokrauTts)
     {
         backend = new Mock<IBackendService>();
-        return new TtsVoiceSyncService(cfg, new Mock<ILogService>().Object, backend.Object);
+        alltalk = new Mock<IAlltalkInstanceService>();
+        echokrauTts = new Mock<IEchokrauTtsInstanceService>();
+        return new TtsVoiceSyncService(cfg, new Mock<ILogService>().Object, backend.Object,
+                                       alltalk.Object, echokrauTts.Object);
     }
 
     [Fact]
@@ -101,6 +109,60 @@ public class TtsVoiceSyncServiceTests : IDisposable
 
         Assert.Equal(TTSBackends.EchokrauTTS, cfg.BackendSelection);
         backend.Verify(b => b.CancelAll(), Times.Once);
+        backend.Verify(b => b.SetBackendType(TTSBackends.EchokrauTTS), Times.Once);
+    }
+
+    [Fact]
+    public void SwitchEngine_StopsTheEngineItLeaves_NotTheOneItSwitchesTo()
+    {
+        var cfg = new Configuration { TtsInstallRoot = _root, BackendSelection = TTSBackends.Alltalk };
+        var svc = Build(cfg, out _, out var alltalk, out var echokrauTts);
+
+        svc.SwitchEngine(TTSBackends.EchokrauTTS);
+
+        alltalk.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+        echokrauTts.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void SwitchEngine_BackToAllTalk_StopsEchokrauTts()
+    {
+        var cfg = new Configuration { TtsInstallRoot = _root, BackendSelection = TTSBackends.EchokrauTTS };
+        var svc = Build(cfg, out _, out var alltalk, out var echokrauTts);
+
+        svc.SwitchEngine(TTSBackends.Alltalk);
+
+        echokrauTts.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+        alltalk.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void SwitchEngine_SameEngine_StopsNothing()
+    {
+        var cfg = new Configuration { TtsInstallRoot = _root, BackendSelection = TTSBackends.Alltalk };
+        var svc = Build(cfg, out _, out var alltalk, out var echokrauTts);
+
+        svc.SwitchEngine(TTSBackends.Alltalk);
+
+        alltalk.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+        echokrauTts.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    /// <summary>
+    /// A failed shutdown of the engine we are leaving must not abort the switch — the user would be
+    /// left on neither engine, with the config still pointing at the old one.
+    /// </summary>
+    [Fact]
+    public void SwitchEngine_StopFailure_StillCompletesTheSwitch()
+    {
+        var cfg = new Configuration { TtsInstallRoot = _root, BackendSelection = TTSBackends.Alltalk };
+        var svc = Build(cfg, out var backend, out var alltalk, out _);
+        alltalk.Setup(a => a.StopInstance(It.IsAny<EKEventId>()))
+               .Throws(new InvalidOperationException("boom"));
+
+        svc.SwitchEngine(TTSBackends.EchokrauTTS);
+
+        Assert.Equal(TTSBackends.EchokrauTTS, cfg.BackendSelection);
         backend.Verify(b => b.SetBackendType(TTSBackends.EchokrauTTS), Times.Once);
     }
 }
