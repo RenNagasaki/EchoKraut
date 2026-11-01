@@ -52,3 +52,13 @@ BUG FIXES
   playback used to stutter its way through the line. Echokraut now measures the
   delivery rate and, for a source that slow, waits for the whole line and then
   plays it in one piece. Fast setups are unaffected and still start early.
+
+[Install] XTTS install no longer fails with "A required privilege is not held"
+  On Windows without Developer Mode, installing EchokrauTTS with the XTTS
+  engine could stop while downloading the model (WinError 1314). The wrapper
+  (EchokrauTTS 0.0.1.7) now downloads it without needing that privilege.
+
+[Install] Starting the installer twice no longer breaks the install
+  Starting the local install a second time while the first was still running
+  could leave the EchokrauTTS folder locked for good ("Access is denied"). The
+  newer run now takes over and cleans up what the older one left behind.

@@ -58,3 +58,15 @@ FEHLERBEHEBUNGEN
   Liefergeschwindigkeit und wartet bei einer so langsamen Quelle die ganze Zeile
   ab, um sie dann in einem Stueck abzuspielen. Schnelle Systeme sind nicht
   betroffen und starten weiterhin frueh.
+
+[Installation] XTTS-Installation scheitert nicht mehr an "Dem Client fehlt
+  ein erforderliches Recht"
+  Unter Windows ohne Entwicklermodus konnte die EchokrauTTS-Installation mit
+  der XTTS-Engine beim Modell-Download abbrechen (WinError 1314). Der Wrapper
+  (EchokrauTTS 0.0.1.7) laedt das Modell jetzt ohne dieses Recht herunter.
+
+[Installation] Zweimal gestarteter Installer macht die Installation nicht kaputt
+  Wurde die lokale Installation ein zweites Mal gestartet, waehrend die erste
+  noch lief, konnte der EchokrauTTS-Ordner dauerhaft gesperrt bleiben
+  ("Zugriff verweigert"). Der neuere Lauf uebernimmt jetzt und raeumt auf, was
+  der aeltere hinterlassen hat.

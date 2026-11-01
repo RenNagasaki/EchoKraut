@@ -66,7 +66,9 @@
             { "id": "eli-keep", "text": "Updating the wrapper leaves voices and models untouched", "critical": true },
             { "id": "eli-linux-install", "text": "Linux (XIVLauncher/Wine): the local EchokrauTTS install runs through and the server becomes ready", "hint": "EchokrautLocalInstaller.log next to the installer must show 'EchokrauTTS bootstrap started natively' followed by the bootstrap's progress lines - not 'No process is associated with this object'. The wrapper's own output is in <install folder>/echokrautts/.linux-run/out.log.", "new": true },
             { "id": "eli-linux-stop", "text": "Linux: stopping the instance, and closing the game, ends the native server", "hint": "Afterwards no python process of the wrapper may be left (ps aux | grep bootstrap). After closing the game it may take up to about 30 seconds.", "new": true },
-            { "id": "eli-linux-alltalk", "text": "Linux: a local AllTalk install stops with a clear message pointing to EchokrauTTS instead of failing silently", "new": true }
+            { "id": "eli-linux-alltalk", "text": "Linux: a local AllTalk install stops with a clear message pointing to EchokrauTTS instead of failing silently", "new": true },
+            { "id": "eli-xtts-no-devmode", "text": "Windows without Developer Mode: a fresh EchokrauTTS install with the XTTS engine runs through", "hint": "Settings -> System -> For developers -> Developer Mode OFF. EchokrautLocalInstaller.log must not show 'WinError 1314' while the XTTS-v2 model downloads; the install ends with the server ready.", "new": true, "critical": true },
+            { "id": "eli-second-run", "text": "Starting the local install again while one is running takes over cleanly", "hint": "Start the EchokrauTTS install, and while it still installs dependencies start it again. The log must show 'Ein anderer Bootstrap (pid ...) lief noch in diesem Ordner' and the second run must finish - no 'Access is denied' on .venv.", "new": true }
           ]
         },
         {

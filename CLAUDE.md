@@ -13,6 +13,8 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
   685 → 1226 open issues). Quoting matters: `/d:sonar.exclusions="..."` inside a `cmd //c "..."`
   from the Bash tool loses its inner quotes and the argument is silently dropped. Put the
   scan sequence in a `.cmd` file instead of inlining it.
+- Also exclude `.claude/**,**/*.js` locally (2026-11-01): the scanner otherwise tries to analyse the
+  hook scripts, cannot start its Node.js bridge (300 s timeout) and the whole analysis fails.
 
 ## Hook Enforcement (some CLAUDE.md rules are now deterministic gates)
 Several enforceable rules are backed by Claude Code hooks, not just prose. Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.
