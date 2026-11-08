@@ -33,7 +33,7 @@ public class TestWrapperInstallTests
         Assert.Equal(TestWrapperInstall.ZipPath, asked);
     }
 
-    [Fact]
+    [WindowsFact]
     public void ZipPath_IsAbsoluteAndNotRelativeToAnInstall()
     {
         // A relative or plugin-relative path would resolve on a user's machine too; the whole gate

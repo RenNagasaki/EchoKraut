@@ -33,7 +33,7 @@ public class ValidateInstallPathTests
         Assert.Contains("absolute", msg, System.StringComparison.OrdinalIgnoreCase);
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("C:\\")]
     [InlineData("C:")]
     [InlineData("D:\\")]
@@ -48,7 +48,7 @@ public class ValidateInstallPathTests
         Assert.Contains("subfolder", msg, System.StringComparison.OrdinalIgnoreCase);
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("C:\\path with spaces")]
     [InlineData("C:\\with-dash")]
     public void ValidateInstallPath_SpacesOrDashes_Rejected(string path)
@@ -58,7 +58,7 @@ public class ValidateInstallPathTests
         Assert.Contains("spaces or dashes", msg);
     }
 
-    [Theory]
+    [WindowsTheory]
     [InlineData("C:\\alltalk_tts")]
     [InlineData("D:\\Echokraut\\alltalk_tts")]
     [InlineData("C:\\subfolder\\alltalk_tts")]

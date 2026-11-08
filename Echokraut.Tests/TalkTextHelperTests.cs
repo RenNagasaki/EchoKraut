@@ -115,7 +115,7 @@ public class TalkTextHelperTests
 
     // ── VoiceMessageToFileName ────────────────────────────────────────────────
 
-    [Fact]
+    [WindowsFact]
     public void VoiceMessageToFileName_StripsSpecialChars()
     {
         var result = TalkTextHelper.VoiceMessageToFileName("Hello, World! How are you?");

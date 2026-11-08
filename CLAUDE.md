@@ -4,6 +4,28 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 
 ## Build
 `node .claude/verify.js` — builds (x64, user-local SDK) and runs all tests in the solution.
+`verify.js` is gitignored (machine-local); it checks the preconditions below and exits 3 with the
+fix when one is missing.
+
+Prerequisites on a fresh checkout (any OS):
+- `git submodule update --init --recursive` — **recursive**: OtterGui has its own submodule
+  `OtterGuiInternal`, without it OtterGui fails with CS0246.
+- `Echokraut/Services/DriveAuthProvider.Secrets.cs` (gitignored): copy the real one from the PC; CI
+  uses the `.example` file instead (builds, but Drive auth doesn't work).
+
+macOS (Apple Silicon, set up 2026-11-08):
+- **Dalamud references**: Dalamud.NET.Sdk takes `$DALAMUD_HOME` (set in `~/.zprofile` to
+  `~/DalamudRef/dev/`; verify.js falls back to that folder when the env var is missing). The folder
+  is filled by the Dalamud sync from `private/streaming-pc` (`~/.local/bin/streaming-pc-dalamud-sync.sh`,
+  copies `%APPDATA%\XIVLauncher\addon\Hooks\dev` from the gaming PC over ssh; PC must be on).
+- **x64 test host**: the SDK forces `PlatformTarget=x64`, so the test assemblies need an x64 .NET
+  runtime under Rosetta. It lives user-local in `~/.dotnet-x64` (`dotnet-install.sh --runtime dotnet
+  --channel 10.0 --architecture x64`); verify.js passes it to vstest via `DOTNET_ROOT_X64`. Bump it
+  when the arm64 runtime moves to a new major.
+- **Windows-only tests**: tests that pin Windows `Path` rules (drive roots, `C:\` fully qualified,
+  `?`/`:` invalid in file names) use `[WindowsFact]`/`[WindowsTheory]`
+  (`Echokraut.Tests/WindowsOnlyAttributes.cs`) and show up as skipped on macOS/Linux. Use them for
+  new tests of that kind; the plugin itself only runs on Windows/Wine.
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`
@@ -20,7 +42,7 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 Several enforceable rules are backed by Claude Code hooks, not just prose. Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.
 - **Global** (`~/.claude/hooks/`, registered in `~/.claude/settings.json`): `git-guard.js` (deny push / AI-attribution, ask on `git commit`), `block-submodule-edits.js` (deny edits under any `.gitmodules` path), `no-stray-docs.js` (ask on new stray `.md`).
 - **Dalamud tier** (same dir, self-scoped via the `KamiToolKit` submodule marker): `dalamud-mark-dirty.js` (PostToolUse) + `dalamud-verify-on-stop.js` (Stop → build+test gate, only when `.cs/.csproj` changed), `dalamud-log-method-warn.js` (advisory).
-- **Echokraut tier** (committed in-repo): `.claude/hooks/echokraut-commit-gate.js` (PreToolUse Bash → deny `git commit` unless a changelog file is staged, EN/DE in sync, and `<Version>` > latest GitHub tag; merge commits exempt). Registered in the **committed** `.claude/settings.json`; the repo's own `.gitignore` ignores `.claude/*` and re-includes `.claude/settings.json` + `.claude/hooks/` (the global `~/.gitignore_global` no longer ignores `.claude/` as of 2026-07-19 — the repo block is now self-sufficient).
+- **Echokraut tier** (committed in-repo): `.claude/hooks/echokraut-commit-gate.js` (PreToolUse Bash → deny `git commit` unless a changelog file is staged, EN/DE in sync, and `<Version>` > latest GitHub tag; merge commits exempt). ⚠ It inspects the index *before* the command runs: `git add … && git commit` in one Bash call is denied — stage in one call, commit in the next. It also fires for commits in sibling repos (e.g. `../echokrautts`) when the session runs from here; there use `(no changelog: wrapper repo …)`. Registered in the **committed** `.claude/settings.json`; the repo's own `.gitignore` ignores `.claude/*` and re-includes `.claude/settings.json` + `.claude/hooks/` (the global `~/.gitignore_global` no longer ignores `.claude/` as of 2026-07-19 — the repo block is now self-sufficient).
 - A `type: "agent"` Stop hook runs a conservative DRY/KISS/SOLID review globally (experimental; fires a subagent at every turn-end — remove that one entry in `~/.claude/settings.json` to disable).
 
 ## Project Structure
