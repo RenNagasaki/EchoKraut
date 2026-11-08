@@ -94,7 +94,7 @@ public class WrapperVersionMigrationTests
     public void AssumedLegacyVersion_StaysBehindTheShippedRelease()
     {
         // Until 2026-09-09 this asserted equality with RemoteUrls' tag, as the reminder for the day a
-        // newer wrapper ships. That day has come (shipped: 0.0.1.6, now 0.0.1.7): the constant must NOT follow —
+        // newer wrapper ships. That day has come (shipped: 0.0.1.6, now 0.0.1.8): the constant must NOT follow —
         // pre-handshake installs can only be running the release that was current back then, and
         // raising it would tell them they are up to date while they are two releases behind.
         var shipped = Services.RemoteUrlService.LoadEmbeddedFallback().EchokrauTtsVersion;

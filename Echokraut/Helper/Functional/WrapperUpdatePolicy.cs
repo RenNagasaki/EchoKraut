@@ -27,7 +27,7 @@ public static class WrapperUpdatePolicy
     /// offering an update that would re-download the very build the user already runs.
     /// <para>When a newer wrapper is published, do NOT bump this constant: existing installs are
     /// then genuinely behind and the normal handshake must offer them the update. That case is now
-    /// live — <c>RemoteUrls.json</c> ships <c>0.0.1.7</c> while this stays at the release those
+    /// live — <c>RemoteUrls.json</c> ships <c>0.0.1.8</c> while this stays at the release those
     /// installs actually ran.</para>
     /// </summary>
     public const string AssumedLegacyVersion = "0.0.0.2";

@@ -70,3 +70,8 @@ FEHLERBEHEBUNGEN
   noch lief, konnte der EchokrauTTS-Ordner dauerhaft gesperrt bleiben
   ("Zugriff verweigert"). Der neuere Lauf uebernimmt jetzt und raeumt auf, was
   der aeltere hinterlassen hat.
+
+[Installation] XTTS-Engine startet nach einer Neuinstallation wieder
+  Mit dem aktuellen XTTS-Modell-Download brach der EchokrauTTS-Server direkt
+  beim Start ab ("No such file or directory ... model.pth\config.json"). Der
+  Wrapper (EchokrauTTS 0.0.1.8) findet das heruntergeladene Modell jetzt richtig.

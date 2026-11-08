@@ -62,3 +62,8 @@ BUG FIXES
   Starting the local install a second time while the first was still running
   could leave the EchokrauTTS folder locked for good ("Access is denied"). The
   newer run now takes over and cleans up what the older one left behind.
+
+[Install] XTTS engine starts again after a fresh install
+  With the current XTTS model download, the EchokrauTTS server stopped right
+  at startup ("No such file or directory ... model.pth\config.json"). The
+  wrapper (EchokrauTTS 0.0.1.8) now finds the downloaded model correctly.
