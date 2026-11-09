@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Echokraut.Backend;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
@@ -93,7 +94,8 @@ public class BackendServiceTests
             npcData.Object,
             new Mock<IAudioFileService>().Object,
             db.Object,
-            new Mock<IAudioPlaybackService>().Object);
+            new Mock<IAudioPlaybackService>().Object,
+            new Mock<IGameVoiceReferenceService>().Object);
     }
 
     private static VoiceEntity ToEntity(EchokrautVoice v) => new()
@@ -446,7 +448,8 @@ public class BackendServiceTests
             new Mock<INpcDataService>().Object,
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
-            new Mock<IAudioPlaybackService>().Object);
+            new Mock<IAudioPlaybackService>().Object,
+            new Mock<IGameVoiceReferenceService>().Object);
 
         Assert.Equal(expected, svc.IsBackendAvailable());
     }
@@ -467,8 +470,162 @@ public class BackendServiceTests
             new Mock<INpcDataService>().Object,
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
-            new Mock<IAudioPlaybackService>().Object);
+            new Mock<IAudioPlaybackService>().Object,
+            new Mock<IGameVoiceReferenceService>().Object);
 
         Assert.False(svc.IsBackendAvailable());
+    }
+
+    // ── Game-voice reference gate (plan game-voice-reference §5.3) ──────────────
+
+    private static (BackendService Svc, Mock<IGameVoiceReferenceService> GameVoice) GameVoiceFixture(TTSBackends backend)
+    {
+        var config = new Configuration { BackendSelection = backend };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        config.Alltalk.InstanceType = AlltalkInstanceType.None;
+        var gameVoice = new Mock<IGameVoiceReferenceService>();
+        var svc = new BackendService(
+            new Mock<IVoiceMessageQueue>().Object,
+            new Mock<ILogService>().Object,
+            config,
+            new Mock<IAlltalkInstanceService>().Object,
+            new Mock<IEchokrauTtsInstanceService>().Object,
+            new Mock<INpcDataService>().Object,
+            new Mock<IAudioFileService>().Object,
+            new Mock<IDatabaseService>().Object,
+            new Mock<IAudioPlaybackService>().Object,
+            gameVoice.Object);
+        return (svc, gameVoice);
+    }
+
+    private static VoiceMessage GameVoiceMessage(int characterId, ObjectKind kind) => new()
+    {
+        Text = "Hi.",
+        OriginalText = "Hi.",
+        Speaker = new NpcMapData(kind) { Name = "Y'shtola" },
+        CharacterId = characterId,
+        NpcBaseId = 1234,
+        Language = Dalamud.Game.ClientLanguage.German,
+        EventId = new EKEventId(0, TextSource.AddonTalk),
+    };
+
+    [Fact]
+    public void GameVoice_EchokrauTtsNpc_AsksServiceWithSpeakerIdentity()
+    {
+        var (svc, gameVoice) = GameVoiceFixture(TTSBackends.EchokrauTTS);
+        using var _ = svc;
+
+        svc.TryGetGameVoiceReference(GameVoiceMessage(7, ObjectKind.EventNpc));
+
+        gameVoice.Verify(g => g.TryGetReference(
+            It.Is<GameVoiceSpeaker>(s => s.CharacterId == 7 && s.Name == "Y'shtola" && s.NpcBaseId == 1234
+                                         && s.Language == Dalamud.Game.ClientLanguage.German),
+            It.IsAny<EKEventId>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(TTSBackends.Alltalk, 7, ObjectKind.EventNpc)]    // AllTalk: never (file names only)
+    [InlineData(TTSBackends.EchokrauTTS, 0, ObjectKind.EventNpc)] // no DB character
+    [InlineData(TTSBackends.EchokrauTTS, 7, ObjectKind.Pc)]       // players have no game voice
+    public void GameVoice_NeverAskedOutsideItsScope(TTSBackends backend, int characterId, ObjectKind kind)
+    {
+        var (svc, gameVoice) = GameVoiceFixture(backend);
+        using var _ = svc;
+
+        Assert.Null(svc.TryGetGameVoiceReference(GameVoiceMessage(characterId, kind)));
+        gameVoice.Verify(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void GameVoice_ServiceThrows_FallsBackToVoicePack()
+    {
+        var (svc, gameVoice) = GameVoiceFixture(TTSBackends.EchokrauTTS);
+        using var _ = svc;
+        gameVoice.Setup(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>()))
+            .Throws(new System.InvalidOperationException("boom"));
+
+        Assert.Null(svc.TryGetGameVoiceReference(GameVoiceMessage(7, ObjectKind.EventNpc)));
+    }
+
+    // ── §6: ReferenceSource marks what a stream was generated from ──────────────
+
+    private static (BackendService Svc, Mock<ITTSBackend> Tts, Mock<IGameVoiceReferenceService> GameVoice) GenerateFixture(
+        InlineVoiceReference? reference)
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
+        // Local with a stopped instance: live generation is on, but the ctor's background
+        // RefreshBackend cannot connect and so never replaces the mocked backend (Remote would).
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.Local;
+        var gameVoice = new Mock<IGameVoiceReferenceService>();
+        gameVoice.Setup(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>())).Returns(reference);
+        var tts = new Mock<ITTSBackend>();
+        var svc = new BackendService(
+            new Mock<IVoiceMessageQueue>().Object,
+            new Mock<ILogService>().Object,
+            config,
+            new Mock<IAlltalkInstanceService>().Object,
+            new Mock<IEchokrauTtsInstanceService>().Object,
+            new Mock<INpcDataService>().Object,
+            new Mock<IAudioFileService>().Object,
+            new Mock<IDatabaseService>().Object,
+            new Mock<IAudioPlaybackService>().Object,
+            gameVoice.Object) { BackendForTests = tts.Object };
+        return (svc, tts, gameVoice);
+    }
+
+    private static VoiceMessage GenerateMessage()
+    {
+        var m = GameVoiceMessage(7, ObjectKind.EventNpc);
+        m.Speaker.voice = "Female_Miqote_NPC001.wav";
+        m.ReferenceSource = ReferenceSource.GameVoice; // stale value from an earlier attempt must not survive
+        return m;
+    }
+
+    private static InlineVoiceReference SomeReference() => new(new short[24000], "Hello.", new[] { "clip1" });
+
+    [Fact]
+    public async System.Threading.Tasks.Task GenerateVoice_ReferenceAccepted_MarksGameVoice()
+    {
+        var (svc, tts, _) = GenerateFixture(SomeReference());
+        using var _ = svc;
+        tts.Setup(t => t.GenerateAudioStreamFromVoice(It.IsAny<EKEventId>(), It.IsAny<VoiceMessage>(), It.IsAny<string>(),
+                It.IsAny<Dalamud.Game.ClientLanguage>(), It.IsAny<System.Action<string>?>(), It.IsNotNull<InlineVoiceReference>()))
+            .ReturnsAsync(new System.IO.MemoryStream());
+        var message = GenerateMessage();
+
+        Assert.True(await svc.GenerateVoice(message));
+        Assert.Equal(ReferenceSource.GameVoice, message.ReferenceSource);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task GenerateVoice_ReferenceRefused_RetriesWithVoicePackAndMarksVoicePack()
+    {
+        var (svc, tts, gameVoice) = GenerateFixture(SomeReference());
+        using var _ = svc;
+        tts.Setup(t => t.GenerateAudioStreamFromVoice(It.IsAny<EKEventId>(), It.IsAny<VoiceMessage>(), It.IsAny<string>(),
+                It.IsAny<Dalamud.Game.ClientLanguage>(), It.IsAny<System.Action<string>?>(), It.IsNotNull<InlineVoiceReference>()))
+            .ReturnsAsync((System.IO.Stream?)null);
+        tts.Setup(t => t.GenerateAudioStreamFromVoice(It.IsAny<EKEventId>(), It.IsAny<VoiceMessage>(), It.IsAny<string>(),
+                It.IsAny<Dalamud.Game.ClientLanguage>(), It.IsAny<System.Action<string>?>(), null))
+            .ReturnsAsync(new System.IO.MemoryStream());
+        var message = GenerateMessage();
+
+        Assert.True(await svc.GenerateVoice(message));
+        Assert.Equal(ReferenceSource.VoicePack, message.ReferenceSource);
+        gameVoice.Verify(g => g.ReportReferenceRejected(It.IsAny<EKEventId>()), Times.Once);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task GenerateVoice_NoReference_MarksVoicePack()
+    {
+        var (svc, tts, _) = GenerateFixture(null);
+        using var _ = svc;
+        tts.Setup(t => t.GenerateAudioStreamFromVoice(It.IsAny<EKEventId>(), It.IsAny<VoiceMessage>(), It.IsAny<string>(),
+                It.IsAny<Dalamud.Game.ClientLanguage>(), It.IsAny<System.Action<string>?>(), null))
+            .ReturnsAsync(new System.IO.MemoryStream());
+        var message = GenerateMessage();
+
+        Assert.True(await svc.GenerateVoice(message));
+        Assert.Equal(ReferenceSource.VoicePack, message.ReferenceSource);
     }
 }

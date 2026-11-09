@@ -18,8 +18,12 @@ namespace Echokraut.Backend
         /// soon as the engine reports an id for this request (EchokrauTTS' <c>X-Job-Id</c>), so the
         /// caller can abort exactly this job later — see <see cref="StopGenerating"/>. Backends
         /// without a per-job handle simply never call it.
+        /// <para><paramref name="reference"/> (EchokrauTTS only): an in-memory game-voice reference
+        /// that replaces <paramref name="voice"/> for this request. AllTalk ignores it — its API
+        /// only takes file names (plan game-voice-reference §2.4) — and the caller never passes one
+        /// there (<c>GameVoiceReferenceService</c> is locked to EchokrauTTS).</para>
         /// </summary>
-        Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null);
+        Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null, InlineVoiceReference? reference = null);
 
         Task<string> CheckReady(EKEventId eventId);
 

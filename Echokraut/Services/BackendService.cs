@@ -31,10 +31,14 @@ public class BackendService : IBackendService, IDisposable
     private readonly IAudioFileService _audioFiles;
     private readonly IDatabaseService _db;
     private readonly IAudioPlaybackService _audioPlayback;
+    private readonly IGameVoiceReferenceService _gameVoice;
     private readonly CancellationTokenSource _cancellationTokenSource;
     private readonly Task _generationTask;
 
     private ITTSBackend? _backend;
+
+    /// <summary>Test seam: replaces the HTTP backend client (tests drive <see cref="GenerateVoice"/> with a mock).</summary>
+    internal ITTSBackend? BackendForTests { set => _backend = value; }
     private readonly Random _random;
 
     /// <summary>
@@ -61,7 +65,8 @@ public class BackendService : IBackendService, IDisposable
         INpcDataService npcData,
         IAudioFileService audioFiles,
         IDatabaseService db,
-        IAudioPlaybackService audioPlayback)
+        IAudioPlaybackService audioPlayback,
+        IGameVoiceReferenceService gameVoice)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -72,6 +77,7 @@ public class BackendService : IBackendService, IDisposable
         _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _audioPlayback = audioPlayback ?? throw new ArgumentNullException(nameof(audioPlayback));
+        _gameVoice = gameVoice ?? throw new ArgumentNullException(nameof(gameVoice));
 
         _random = new Random(Guid.NewGuid().GetHashCode());
         _cancellationTokenSource = new CancellationTokenSource();
@@ -367,22 +373,39 @@ public class BackendService : IBackendService, IDisposable
                 _log.Warning(nameof(GenerateVoice), "No voice assigned to speaker", eventId);
                 return false;
             }
-            
+
+            // Game-voice reference (plan game-voice-reference §2.1): only for an NPC with a DB row,
+            // only while EchokrauTTS is active — the service answers null in every other case
+            // (feature off, AllTalk, server without inline_reference, NPC not ranked yet).
+            var reference = TryGetGameVoiceReference(message);
+            message.ReferenceSource = ReferenceSource.VoicePack;
+
+            // Attach the engine's job id to the in-flight record, so a cancellation aborts
+            // exactly this request. Guarded on the entry still being the current one: a
+            // late-arriving header must not resurrect a record the finally block already
+            // cleared, or graft this id onto the next line's entry.
+            void OnJobStarted(string jobId)
+            {
+                var current = _inFlight;
+                if (current != null && ReferenceEquals(current.Entry.Message, message))
+                    _inFlight = current with { JobId = jobId };
+            }
+
             var responseStream = await _backend.GenerateAudioStreamFromVoice(
-                eventId,
-                message,
-                voice,
-                message.Language,
-                // Attach the engine's job id to the in-flight record, so a cancellation aborts
-                // exactly this request. Guarded on the entry still being the current one: a
-                // late-arriving header must not resurrect a record the finally block already
-                // cleared, or graft this id onto the next line's entry.
-                onJobStarted: jobId =>
-                {
-                    var current = _inFlight;
-                    if (current != null && ReferenceEquals(current.Entry.Message, message))
-                        _inFlight = current with { JobId = jobId };
-                });
+                eventId, message, voice, message.Language, OnJobStarted, reference);
+
+            // §5.3/§5.5: a server that refuses the reference must never cost the line — say it
+            // once, re-probe later, and speak this line with the voice pack right away.
+            if (responseStream == null && reference != null)
+            {
+                _gameVoice.ReportReferenceRejected(eventId);
+                responseStream = await _backend.GenerateAudioStreamFromVoice(
+                    eventId, message, voice, message.Language, OnJobStarted);
+            }
+            else if (responseStream != null && reference != null)
+            {
+                message.ReferenceSource = ReferenceSource.GameVoice;
+            }
             
             if (responseStream != null)
             {
@@ -396,6 +419,25 @@ public class BackendService : IBackendService, IDisposable
         {
             _log.Error(nameof(GenerateVoice), ex.ToString(), eventId);
             return false;
+        }
+    }
+
+    internal InlineVoiceReference? TryGetGameVoiceReference(VoiceMessage message)
+    {
+        if (_config.BackendSelection != TTSBackends.EchokrauTTS) return null;
+        if (message.CharacterId <= 0 || message.Speaker.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc)
+            return null;
+        try
+        {
+            return _gameVoice.TryGetReference(
+                new GameVoiceSpeaker(message.CharacterId, message.Speaker.Name ?? "", message.NpcBaseId, message.Language),
+                message.EventId);
+        }
+        catch (Exception ex)
+        {
+            // Never let the optional feature break generation.
+            _log.Warning(nameof(TryGetGameVoiceReference), ex.Message, message.EventId);
+            return null;
         }
     }
 

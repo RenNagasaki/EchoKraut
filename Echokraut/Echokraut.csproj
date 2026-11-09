@@ -78,6 +78,10 @@
     <EmbeddedResource Include="Resources\Engines.json" />
     <EmbeddedResource Include="Resources\NpcRaces.json" />
     <EmbeddedResource Include="Resources\QuestNpcAliases.json" />
+    <!-- Game-voice reference (plan docs/plans/game-voice-reference.md): text-only alias list
+         (F2) and voice-actor splits (§2.5); both have a local override in the config dir. -->
+    <EmbeddedResource Include="Resources\GameVoiceAliases.json" />
+    <EmbeddedResource Include="Resources\GameVoiceActorSplits.json" />
     <!--
       Offline fallbacks for the JSON data JsonDataService normally fetches from the
       master branch on GitHub. Embedding them keeps startup resilient when GitHub
@@ -141,5 +145,8 @@
     <ProjectReference Include="..\KamiToolKit\KamiToolKit.csproj" />
     <ProjectReference Include="..\Echotools\Logging\Logging.csproj" />
     <ProjectReference Include="..\Echotools\UI\UI.csproj" />
+    <!-- echoscd (submodule, AGPL-3.0): SCD reader (MS-ADPCM only, Ogg-coded entries never read),
+         decoder, resampler, signal metrics, text filter, voice-actor splits. In memory only. -->
+    <ProjectReference Include="..\echoscd\EchoScd\EchoScd.csproj" />
   </ItemGroup>
 </Project>

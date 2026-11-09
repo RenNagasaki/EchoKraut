@@ -8,6 +8,27 @@ v0.19.3.3
 MAJOR NEW FEATURES
 ==============================================================================
 
+[Voices] Optional: NPCs speak with their own game voice (EchokrauTTS)
+  For NPCs that are voiced somewhere in the game, EchokrauTTS can now use their
+  voiced lines from YOUR OWN FFXIV installation as the voice reference - the
+  same NPC only, never a "similar" one. Off by default; the voice pack stays the
+  default and is used for every NPC without a voiced line.
+
+  - Settings -> Backend -> "Game voice reference". Switching it on shows a short
+    notice you have to confirm. The recordings are decoded in memory only and
+    never written to disk.
+  - Only use it with your own, private EchokrauTTS instance - not with servers of
+    other people or shared/public ones. Do not publish, stream, record or share
+    what it generates.
+  - "Build index" picks the best clips for every known NPC once; with "Rank the
+    current NPC when a conversation starts" an NPC is also picked up on the fly.
+    Until an NPC is indexed, the voice pack speaks - nothing waits.
+  - Lines made with a game voice stay on your PC: they are left out of .ekpack
+    exports and Google Drive uploads, and are marked "[Game voice]" in the Voice
+    Clip Manager. Switching the feature off offers to delete them.
+  - Needs EchokrauTTS with an engine that supports it (not AllTalk, not MOSS on
+    PyTorch); otherwise the settings say so and the voice pack speaks.
+
 [Voices] Pick your own narrator voice
   Narration and system text (the lines nobody speaks) used to be locked to the
   voice shipped as "Narrator.wav". Any voice can be the narrator now.

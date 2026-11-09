@@ -498,7 +498,11 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
             // player-independent. It also made the same row read differently before and after
             // the first dialog of a session, because the substitution silently no-ops while the
             // player-name cache is cold.
-            String = vc.OriginalText,
+            // Plan game-voice-reference §3/§6: mark clips generated from the game voice — they
+            // stay on this PC (no .ekpack export, no Drive upload).
+            String = hasSaved && _voiceClipManager.IsGameVoiceClip(vc)
+                ? $"[{Loc.S("Game voice")}] {vc.OriginalText}"
+                : vc.OriginalText,
             FontType = FontType.Axis,
             FontSize = 12,
             TextColor = LabelColor,

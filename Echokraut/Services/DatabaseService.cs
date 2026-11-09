@@ -98,7 +98,7 @@ public class DatabaseService : IDatabaseService
         RefreshAllCaches();
     }
 
-    internal const int CurrentSchemaVersion = 5;
+    internal const int CurrentSchemaVersion = 7;
 
     private void InitializeDatabase(Configuration config)
     {
@@ -132,6 +132,8 @@ public class DatabaseService : IDatabaseService
         EnsureVoiceClipGenerationVoiceKey();    // v2 → v3
         EnsureVoiceClipWavFileName();           // v3 → v4
         EnsureCharacterGenderRaceOverride();     // v4 → v5
+        EnsureGameVoiceReferenceTable();         // v5 → v6
+        EnsureVoiceClipGenerationReferenceSource(); // v6 → v7
         RecordSchemaVersion();
     }
 
@@ -229,6 +231,46 @@ public class DatabaseService : IDatabaseService
         if (!TableHasColumn("characters", "race_override"))
             _context.Database.ExecuteSqlRaw(
                 "ALTER TABLE characters ADD COLUMN race_override INTEGER NULL");
+    }
+
+    /// <summary>
+    /// v6 migration: the game-voice reference index (plan <c>docs/plans/game-voice-reference.md</c>
+    /// §2.6, written there as "v14" before the migration history was reset). Clip ids and ranking
+    /// only — no audio. Same <c>IF NOT EXISTS</c> pattern as v2, so a fresh DB (already built by
+    /// EnsureCreated) and an upgrade both end up with the identical table + unique index.
+    /// Internal so migration tests can exercise this single step in isolation.
+    /// </summary>
+    internal void EnsureGameVoiceReferenceTable()
+    {
+        _context.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS game_voice_references (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_id INTEGER NOT NULL,
+                language INTEGER NOT NULL,
+                epoch TEXT NOT NULL,
+                audio_base TEXT NOT NULL,
+                rank INTEGER NOT NULL,
+                score REAL NOT NULL,
+                index_version INTEGER NOT NULL,
+                created_utc TEXT NOT NULL,
+                FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE
+            )");
+        _context.Database.ExecuteSqlRaw(@"
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_game_voice_references_character_id_language_rank
+                ON game_voice_references (character_id, language, rank)");
+    }
+
+    /// <summary>
+    /// v7 migration: <c>reference_source INTEGER NOT NULL DEFAULT 0</c> on
+    /// <c>voice_clip_generations</c> (plan game-voice-reference §6). Every existing row was made
+    /// from the voice pack, so 0 is right for all of them. Same PRAGMA probe as v3.
+    /// Internal so migration tests can exercise this single step in isolation.
+    /// </summary>
+    internal void EnsureVoiceClipGenerationReferenceSource()
+    {
+        if (TableHasColumn("voice_clip_generations", "reference_source")) return;
+        _context.Database.ExecuteSqlRaw(
+            "ALTER TABLE voice_clip_generations ADD COLUMN reference_source INTEGER NOT NULL DEFAULT 0");
     }
 
     /// <summary>
@@ -1530,6 +1572,7 @@ public class DatabaseService : IDatabaseService
             // Order matters for FK constraints: dependent rows first.
             _context.VoiceClipGenerations.RemoveRange(_context.VoiceClipGenerations);
             _context.VoiceClips.RemoveRange(_context.VoiceClips);
+            _context.GameVoiceReferences.RemoveRange(_context.GameVoiceReferences);
             _context.CharacterSpeakerAliases.RemoveRange(_context.CharacterSpeakerAliases);
             _context.CharacterInstances.RemoveRange(_context.CharacterInstances);
             _context.CharacterContexts.RemoveRange(_context.CharacterContexts);
@@ -1580,7 +1623,8 @@ public class DatabaseService : IDatabaseService
 
     // ── Per-player generation tracking ──────────────────────────
 
-    public void LogVoiceClipGeneration(int voiceClipId, long playerContentId, string playerName, string savePath, string voiceKey, int aliasGender = 0)
+    public void LogVoiceClipGeneration(int voiceClipId, long playerContentId, string playerName, string savePath, string voiceKey, int aliasGender = 0,
+        ReferenceSource referenceSource = ReferenceSource.VoicePack)
     {
         lock (_writeLock)
         {
@@ -1594,6 +1638,8 @@ public class DatabaseService : IDatabaseService
                 existing.SavePath = savePath;
                 existing.VoiceKey = voiceKey ?? "";
                 existing.GeneratedAt = DateTime.UtcNow;
+                // Upsert overwrites the file, so the source follows the newest generation.
+                existing.ReferenceSource = (int)referenceSource;
             }
             else
             {
@@ -1606,6 +1652,7 @@ public class DatabaseService : IDatabaseService
                     VoiceKey = voiceKey ?? "",
                     GeneratedAt = DateTime.UtcNow,
                     AliasGender = aliasGender,
+                    ReferenceSource = (int)referenceSource,
                 });
             }
             _context.SaveChanges();
@@ -1625,6 +1672,32 @@ public class DatabaseService : IDatabaseService
                 _context.VoiceClipGenerations.Remove(existing);
                 _context.SaveChanges();
             }
+        }
+    }
+
+    public List<VoiceClipGenerationEntity> GetGameVoiceGenerations()
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<VoiceClipGenerationEntity>();
+            return _context.VoiceClipGenerations.AsNoTracking()
+                .Where(g => g.ReferenceSource == (int)ReferenceSource.GameVoice)
+                .ToList();
+        }
+    }
+
+    public int DeleteGameVoiceGenerations()
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return 0;
+            var rows = _context.VoiceClipGenerations
+                .Where(g => g.ReferenceSource == (int)ReferenceSource.GameVoice)
+                .ToList();
+            if (rows.Count == 0) return 0;
+            _context.VoiceClipGenerations.RemoveRange(rows);
+            _context.SaveChanges();
+            return rows.Count;
         }
     }
 
@@ -2017,6 +2090,55 @@ public class DatabaseService : IDatabaseService
         }
     }
 
+    // ── Game-voice reference index ──────────────────────────
+
+    public List<GameVoiceReferenceEntity> GetGameVoiceReferences(int characterId, int language)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<GameVoiceReferenceEntity>();
+            return _context.GameVoiceReferences.AsNoTracking()
+                .Where(r => r.CharacterId == characterId && r.Language == language)
+                .OrderBy(r => r.Rank)
+                .ToList();
+        }
+    }
+
+    public void ReplaceGameVoiceReferences(int characterId, int language,
+        IReadOnlyList<GameVoiceReferenceEntity> references)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        lock (_writeLock)
+        {
+            if (_disposed) return;
+            using var tx = _context.Database.BeginTransaction();
+            var old = _context.GameVoiceReferences
+                .Where(r => r.CharacterId == characterId && r.Language == language)
+                .ToList();
+            _context.GameVoiceReferences.RemoveRange(old);
+            // Delete first: the unique (character, language, rank) index would otherwise
+            // collide with the rows being replaced.
+            _context.SaveChanges();
+            foreach (var r in references)
+            {
+                _context.GameVoiceReferences.Add(new GameVoiceReferenceEntity
+                {
+                    CharacterId = characterId,
+                    Language = language,
+                    Epoch = r.Epoch ?? "",
+                    AudioBase = r.AudioBase,
+                    Rank = r.Rank,
+                    Score = r.Score,
+                    IndexVersion = r.IndexVersion,
+                    CreatedUtc = r.CreatedUtc,
+                });
+            }
+            _context.SaveChanges();
+            tx.Commit();
+            _context.ChangeTracker.Clear();
+        }
+    }
+
     // ── Audio package export ────────────────────────────────
 
     public List<AudioPackageExportRow> GetAudioPackageExportRows(int? language = null)
@@ -2030,6 +2152,8 @@ public class DatabaseService : IDatabaseService
                 join vc in _context.VoiceClips.AsNoTracking() on g.VoiceClipId equals vc.Id
                 join c in _context.Characters.AsNoTracking() on vc.CharacterId equals c.Id
                 where language == null || vc.Language == language.Value
+                // §6: clips generated from a game-voice reference never leave this machine.
+                where g.ReferenceSource != (int)ReferenceSource.GameVoice
                 select new AudioPackageExportRow
                 {
                     SavePath = g.SavePath,

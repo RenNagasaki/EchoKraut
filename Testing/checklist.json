@@ -126,6 +126,22 @@
           ]
         },
         {
+          "title": "Game voice reference (opt-in)",
+          "items": [
+            { "id": "gv-default-off", "text": "Game voice reference is off after the update and on a fresh install", "hint": "Settings -> Backend -> \"Game voice reference\": the box must be unticked. NPC lines use the voice pack exactly as before.", "new": true, "critical": true },
+            { "id": "gv-optin-dialog", "text": "Ticking the switch shows the opt-in notice; only \"I understand, enable\" turns it on", "hint": "Tick it, then close the notice with X or Cancel: the box must be unticked again and nothing changes. Tick again and confirm: it stays on, also after a restart. Check the text in DE/FR/JP too.", "new": true, "critical": true },
+            { "id": "gv-optin-once", "text": "After confirming once, switching off and on again does not ask again", "new": true },
+            { "id": "gv-remote-hint", "text": "With a Remote EchokrauTTS server, the \"only your own private instance\" hint appears right at the switch", "hint": "Switch the EchokrauTTS mode between Local and Remote: the orange hint must appear only for Remote.", "new": true },
+            { "id": "gv-status", "text": "The status line under the switch matches the setup", "hint": "AllTalk active -> \"not supported by AllTalk\"; an old wrapper or MOSS on PyTorch -> \"cannot take a game-voice reference\"; a current wrapper with XTTS/F5 -> \"active\". In every case except \"active\" the voice pack speaks.", "new": true },
+            { "id": "gv-build-index", "text": "\"Build index\" runs with a progress bar and the game stays responsive", "hint": "Needs status \"active\". The bar counts NPCs; at the end it reports how many got a reference. Other batch buttons are greyed out while it runs.", "new": true },
+            { "id": "gv-same-npc", "text": "An indexed NPC speaks with its own game voice, an NPC without voiced lines keeps the voice pack", "hint": "Talk to a voiced NPC (e.g. a Scion) after building the index, then to a generic unvoiced NPC. Never may an NPC get another NPC's game voice.", "new": true, "critical": true },
+            { "id": "gv-no-files", "text": "No game audio is written to disk", "hint": "While talking to indexed NPCs, watch the EchokrauTTS folder and the plugin folder: no new WAV/OGG/SCD files may appear apart from the normal generated clip in the local save folder.", "new": true, "critical": true },
+            { "id": "gv-vcm-marker", "text": "Clips made with a game voice are marked \"[Game voice]\" in the Voice Clip Manager", "new": true },
+            { "id": "gv-export-excluded", "text": "Game-voice clips are left out of an .ekpack export and the Google Drive upload", "hint": "Export a package for a language with marked clips and look into the zip: the marked lines must be missing. With Drive upload on, they must not appear in Drive either.", "new": true, "critical": true },
+            { "id": "gv-switch-off", "text": "Switching off asks to delete game-voice clips; \"Delete clips\" removes them, \"Keep\" keeps them but regenerates with the voice pack", "hint": "After \"Keep\", replaying a marked line while the feature is off must generate it again with the voice pack.", "new": true, "critical": true }
+          ]
+        },
+        {
           "title": "User interface (native UI)",
           "items": [
             { "id": "ui-open", "text": "Every tab opens without freezing or crashing the game", "critical": true },

@@ -245,6 +245,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     private readonly IDatabaseService _db;
     private readonly IBatchModeService _batchMode;
+    private readonly IGameVoiceReferenceService _gameVoice;
+    private readonly IVoiceClipManagerService _voiceClipManager;
 
     public NativeConfigWindow(
         EKConfig config,
@@ -265,7 +267,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IGameObjectService gameObjects,
         IVoiceTestService voiceTest,
         IDatabaseService db,
-        IBatchModeService batchMode)
+        IBatchModeService batchMode,
+        IGameVoiceReferenceService gameVoice,
+        IVoiceClipManagerService voiceClipManager)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -286,6 +290,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _voiceTest = voiceTest;
         _db = db;
         _batchMode = batchMode;
+        _gameVoice = gameVoice;
+        _voiceClipManager = voiceClipManager;
 
         _backend.CharacterMapped += OnCharacterMapped;
         _backend.VoicesMapped += OnVoicesMapped;
@@ -295,6 +301,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     {
         _backend.CharacterMapped -= OnCharacterMapped;
         _backend.VoicesMapped -= OnVoicesMapped;
+        DisposeGameVoice();
         base.Dispose();
     }
 
@@ -822,6 +829,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         }
 
         // Partial class updates
+        UpdateGameVoice();
         UpdateVoiceSelection();
         UpdatePhonetics();
         UpdateLogs();
@@ -1423,6 +1431,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _ekRemoteSectionContent = _ekRemoteNodes.AllNodes;
         _ekRemoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS remote connection"), w,
             _ekRemoteSectionContent, () => _ekRemoteExpanded, v => _ekRemoteExpanded = v);
+
+        BuildGameVoiceSection(list, w);
 
         return list;
     }

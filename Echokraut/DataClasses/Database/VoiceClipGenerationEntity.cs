@@ -59,6 +59,14 @@ public class VoiceClipGenerationEntity
     [Column("voice_key")]
     public string VoiceKey { get; set; } = "";
 
+    /// <summary>
+    /// <see cref="Enums.ReferenceSource"/> the file at <see cref="SavePath"/> was generated with
+    /// (schema v7, plan game-voice-reference §6). <c>GameVoice</c> rows are excluded from
+    /// <c>.ekpack</c> export and Drive upload. 0 = voice pack, also for every older row.
+    /// </summary>
+    [Column("reference_source")]
+    public int ReferenceSource { get; set; }
+
     // Navigation
     [ForeignKey(nameof(VoiceClipId))]
     public VoiceClipEntity? VoiceClip { get; set; }

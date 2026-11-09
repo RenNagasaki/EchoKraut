@@ -4116,7 +4116,8 @@ public class DialogHarvestService : IDialogHarvestService
     /// <summary>
     /// Known formatting-only macros that don't produce visible text content.
     /// </summary>
-    private static readonly HashSet<MacroCode> FormattingOnlyMacros = new()
+    // Internal: GameVoiceDataSource uses the same set to tell formatting from content macros.
+    internal static readonly HashSet<MacroCode> FormattingOnlyMacros = new()
     {
         MacroCode.Color, MacroCode.EdgeColor, MacroCode.ShadowColor,
         MacroCode.ColorType, MacroCode.EdgeColorType,

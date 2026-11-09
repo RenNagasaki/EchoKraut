@@ -42,7 +42,10 @@ namespace Echokraut.Backend
         }
 
         // onJobStarted is unused: AllTalk has no per-request handle, its stop endpoint is global.
-        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language, Action<string>? onJobStarted = null)
+        // reference is unused on purpose: AllTalk only takes sample FILE names, so an inline game
+        // reference would have to be written to disk first — forbidden (root CLAUDE.md, hard
+        // constraint). GameVoiceReferenceService never hands one out while AllTalk is active.
+        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage message, string voice, ClientLanguage language, Action<string>? onJobStarted = null, InlineVoiceReference? reference = null)
         {
             _log.Info(nameof(GenerateAudioStreamFromVoice), "Generating Alltalk Audio", eventId);
 

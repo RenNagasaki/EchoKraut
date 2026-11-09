@@ -6,11 +6,13 @@ internal sealed class BatchModeService : IBatchModeService
 {
     private readonly IDialogHarvestService _harvest;
     private readonly IVoicePackService _voicePack;
+    private readonly IGameVoiceReferenceService _gameVoice;
 
-    public BatchModeService(IDialogHarvestService harvest, IVoicePackService voicePack)
+    public BatchModeService(IDialogHarvestService harvest, IVoicePackService voicePack, IGameVoiceReferenceService gameVoice)
     {
         _harvest = harvest;
         _voicePack = voicePack;
+        _gameVoice = gameVoice;
     }
 
     public bool IsActive => CurrentOperation != BatchOperation.None;
@@ -21,5 +23,6 @@ internal sealed class BatchModeService : IBatchModeService
     public BatchOperation CurrentOperation =>
         _harvest.IsRunning ? BatchOperation.Harvest
         : _voicePack.IsRunning ? BatchOperation.VoicePackDownload
+        : _gameVoice.IsIndexBuildRunning ? BatchOperation.GameVoiceIndex
         : BatchOperation.None;
 }

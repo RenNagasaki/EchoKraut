@@ -174,7 +174,11 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             Language = (Dalamud.Game.ClientLanguage)voiceClip.Language,
             Volume = 1.0f,
             EventId = eventId,
-            Is3D = false
+            Is3D = false,
+            // Same keys the live path sets (VoiceMessageProcessor) so a regeneration from the
+            // Voice Clip Manager can use the game-voice reference too (plan game-voice-reference §2.1).
+            CharacterId = voiceClip.CharacterId,
+            NpcBaseId = (uint)Math.Max(0, voiceClip.NpcBaseId),
         };
     }
 
@@ -288,7 +292,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                 var playerId = GetEffectivePlayerId(voiceClip);
                 var playerName = _gameObjects.LocalPlayerName;
                 _db.LogVoiceClipGeneration(voiceClip.Id, playerId, playerName, savePath,
-                    message.Speaker?.voice ?? "");
+                    message.Speaker?.voice ?? "", referenceSource: message.ReferenceSource);
 
                 _log.Info(nameof(GenerateForVoiceClip), $"Audio saved for voice clip {voiceClip.Id}", eventId);
 
@@ -361,7 +365,8 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                 TalkTextHelper.GetPlayerAlias((Dalamud.Game.ClientLanguage)voiceClip.Language, isMale),
                 savePath,
                 message.Speaker?.voice ?? "",
-                aliasGender);
+                aliasGender,
+                message.ReferenceSource);
 
             _log.Info(nameof(GenerateAliasVariant),
                 $"Alias variant gender={aliasGender} saved for clip {voiceClip.Id}: {savePath}", eventId);
@@ -371,6 +376,41 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             _log.Warning(nameof(GenerateAliasVariant),
                 $"Alias gender={aliasGender} for clip {voiceClip.Id} failed: {ex.Message}", eventId);
         }
+    }
+
+    public bool IsGameVoiceClip(VoiceClipEntity voiceClip)
+    {
+        var gen = _db.GetVoiceClipGeneration(voiceClip.Id, GetEffectivePlayerId(voiceClip));
+        return gen?.ReferenceSource == (int)ReferenceSource.GameVoice;
+    }
+
+    public int DeleteGameVoiceClips()
+    {
+        var eventId = new EKEventId(0, TextSource.None);
+        var rows = _db.GetGameVoiceGenerations();
+        if (rows.Count == 0) return 0;
+
+        StopPlayback();
+        var filesDeleted = 0;
+        foreach (var path in rows.Select(r => r.SavePath).Where(p => !string.IsNullOrEmpty(p)).Distinct())
+        {
+            try
+            {
+                if (!File.Exists(path)) continue;
+                File.Delete(path);
+                filesDeleted++;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(DeleteGameVoiceClips), $"Could not delete {path}: {ex.Message}", eventId);
+            }
+        }
+
+        var removed = _db.DeleteGameVoiceGenerations();
+        _log.Info(nameof(DeleteGameVoiceClips),
+            $"Deleted {removed} game-voice generation(s), {filesDeleted} file(s).", eventId);
+        VoiceClipUpdated?.Invoke();
+        return removed;
     }
 
     public bool DeleteAudioForVoiceClip(VoiceClipEntity voiceClip)

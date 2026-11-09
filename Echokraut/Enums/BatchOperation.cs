@@ -11,4 +11,6 @@ public enum BatchOperation
     None,
     Harvest,
     VoicePackDownload,
+    /// <summary>Ranking every NPC for the game-voice reference index (plan game-voice-reference F5).</summary>
+    GameVoiceIndex,
 }

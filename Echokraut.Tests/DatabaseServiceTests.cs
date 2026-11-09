@@ -975,4 +975,67 @@ public class DatabaseServiceTests : IDisposable
         Assert.False(_db.DeleteCharacterIfEmpty(c.Id));
         Assert.NotNull(_db.FindCharacter("WithClips", Genders.Male, NpcRaces.Hyur, language: 1));
     }
+
+    // ── Game-voice reference index ──────────────────────────
+
+    private int AddCharacterRow(string name)
+    {
+        var c = new CharacterEntity { Name = name, Language = 1 };
+        _context.Characters.Add(c);
+        _context.SaveChanges();
+        _context.ChangeTracker.Clear();
+        return c.Id;
+    }
+
+    private static GameVoiceReferenceEntity Ref(string audioBase, int rank, double score = 0.5) => new()
+    {
+        AudioBase = audioBase, Rank = rank, Score = score, IndexVersion = 1, Epoch = "",
+    };
+
+    [Fact]
+    public void GameVoiceReferences_ReplaceAndGet_RoundTripsInRankOrder()
+    {
+        var id = AddCharacterRow("Y'shtola");
+
+        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_b", 2), Ref("vo_a", 1, 0.9) });
+
+        var rows = _db.GetGameVoiceReferences(id, 1);
+        Assert.Equal(new[] { "vo_a", "vo_b" }, rows.Select(r => r.AudioBase));
+        Assert.Equal(0.9, rows[0].Score, 6);
+        Assert.All(rows, r => Assert.Equal(id, r.CharacterId));
+        Assert.Empty(_db.GetGameVoiceReferences(id, 2)); // other language untouched
+    }
+
+    [Fact]
+    public void GameVoiceReferences_ReplaceOverwritesSameRanks()
+    {
+        var id = AddCharacterRow("Y'shtola");
+        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_old", 1) });
+
+        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_new", 1) });
+
+        Assert.Equal("vo_new", Assert.Single(_db.GetGameVoiceReferences(id, 1)).AudioBase);
+    }
+
+    [Fact]
+    public void GameVoiceReferences_EmptyReplaceDeletes()
+    {
+        var id = AddCharacterRow("Y'shtola");
+        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_a", 1) });
+
+        _db.ReplaceGameVoiceReferences(id, 1, System.Array.Empty<GameVoiceReferenceEntity>());
+
+        Assert.Empty(_db.GetGameVoiceReferences(id, 1));
+    }
+
+    [Fact]
+    public void GameVoiceReferences_WipeAllClearsThem()
+    {
+        var id = AddCharacterRow("Y'shtola");
+        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_a", 1) });
+
+        _db.WipeAll();
+
+        Assert.Empty(_db.GetGameVoiceReferences(id, 1));
+    }
 }

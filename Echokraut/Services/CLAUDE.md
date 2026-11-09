@@ -12,7 +12,7 @@ All business logic lives here as interface + implementation pairs, registered in
 | Interface | Implementation | Purpose |
 |-----------|---------------|---------|
 | `ILogService` | `LogService` | Logging via Echotools. Event tracking with `Start`/`End`. |
-| `IDatabaseService` | `DatabaseService` | SQLite data access (EF Core). Schema migrations v1–v13. |
+| `IDatabaseService` | `DatabaseService` | SQLite data access (EF Core). Schema migrations v1–v6 (`CurrentSchemaVersion`). |
 | `IVolumeService` | `VolumeService` | Game volume integration, global volume, per-NPC volume. |
 | `IBackendService` | `BackendService` | **Voice picking gotchas:** `PickVoice`'s name-match loop is guarded on a non-empty NPC name — `"anything".Contains("")` is true, so an unnamed speaker (bubble without a resolvable name, `???` before alias resolution) used to match `voices[0]` and never reach the race/gender filter. `IsVoiceFittingForNpc` carries the same guard; keep them in sync. The reachability probe uses a **static** `_probeClient`, not a per-call `new HttpClient` (socket exhaustion — same fix as the AllTalk streaming client). Routes voice generation to the **active engine** (AllTalk or EchokrauTTS, per `Configuration.BackendSelection`) or audio files. `CreateActiveBackend()` + `Active*()` helpers are the single place that knows the active engine. `GenerateVoice` uses the persisted `Speaker.voice` key as a fallback when the resolved `Voice` object is null (stale selectable list after a late connect). `RefreshBackend`/`SetBackendType` → `MapVoices` → `RefreshSelectables`. |
 | `IAudioPlaybackService` | `AudioPlaybackService` | Playback loop, lip sync, 3D audio via BASS. Fires `CurrentMessageChanged`, `AutoAdvanceRequested`. |
@@ -239,7 +239,7 @@ Hook into game addon lifecycle to capture dialog events:
 ## Database Service (`IDatabaseService` / `DatabaseService`)
 - EF Core with SQLite (`echokraut.db` in plugin config dir).
 - Schema: `characters` → `character_contexts` → `character_instances` → `voice_clips` → `voice_clip_generations`, plus `voices`, `voice_allowed_races`, `voice_allowed_genders`, `phonetic_corrections`, `lodestone_lookups`.
-- 13 schema migration versions in `RunSchemaMigrations()`. Fresh installs skip v2–v4 (those reference old table names). v5+ use try-catch guards since `EnsureCreated()` already creates the final schema on fresh installs.
+- Schema version **6** (`CurrentSchemaVersion`; the old v1–v13 chain was dropped in the pre-release rewrite, so numbering restarted). `RunSchemaMigrations()` runs idempotent `EnsureXxx()` steps (`CREATE … IF NOT EXISTS` / `PRAGMA table_info`-guarded `ALTER`), each `internal` with its own test in `DatabaseMigrationTests`. v6 = `game_voice_references` (the plan still says "v14" — same thing).
 - `LogOrUpdateVoiceClip()` upserts by CharacterId + NpcBaseId + OriginalText (composite index for performance). **Orphan-resolve fallback**: if the primary text-based lookup misses AND the incoming clip has a non-empty `WavFileName`, a secondary lookup by `(CharacterId, WavFileName)` runs; on hit, the existing row is promoted in place (text/base id/source/language fields filled from the live encounter, no duplicate row inserted). This rescues the wav-only rows produced by `BackfillAudioFiles` so legacy on-disk audio gets stitched onto the live runtime path the first time the same NPC says the same line again.
 - `MigrateFromConfig` and `BackfillAudioFiles` are **deferred to post-login**, not run from `InitializeDatabase`. `Plugin.cs::RunDataMigrationsIfLoggedIn()` is invoked from `HandleStartup` (when already logged in) and from `OnLogin`. Reason: placeholder detection and player-content-id resolution need `LocalPlayer` to be present, which isn't true at plugin construction time. `Configuration.AudioFilesBackfillPending` gates the audio scan so it runs once and never repeats. The wav-filename hashing rule mirrors the runtime path: `IAudioFileService.VoiceMessageToFileName(IAudioFileService.RemovePlayerNameInText(originalText))` — `VoiceMessageProcessor` now depends on `IAudioFileService` so it computes and stores `WavFileName` on every new clip, which is what makes the backfill's orphan rows match.
 - Characters unique on `(name, gender, race, language)` — NPCs stored per game language.
@@ -366,11 +366,72 @@ right character, language and voice. UI: Game Data Tools → "Import / Export".
 - **`HasPlayerPlaceholder` must travel with the message.** `VoiceClipManagerService.GetEffectivePlayerId` keys generation rows on this flag (placeholder clips → local content id, non-placeholder → 0), so the live path must store under the same id. `VoiceMessageProcessor.LogVoiceClip` computes it via `TalkTextHelper.ContainsPlayerPlaceholder(originalText)` when persisting the clip, mirrors it onto `VoiceMessage.HasPlayerPlaceholder`, and the logger replicates the same effective-player-id rule. Storing under the wrong id silently breaks the manager's "is generated" lookup — symptom seen in practice: rows are written but the UI keeps showing clips as "not generated".
 - Auto-alias generation stays bulk-only. Generating male+female alias variants would mean three backend calls per chat line — too expensive for the live path. Users who want alias variants opt in via the Voice Clip Manager UI.
 
+## Game-voice reference (`IGameVoiceReferenceService`, phase 4 of `docs/plans/game-voice-reference.md`)
+The only path that may use game audio (root `CLAUDE.md` › hard constraint). **Off by default**
+(`Configuration.GameVoiceReferenceEnabled`); switched on only via the opt-in dialog in the Backend tab
+(phase 5, see "Opt-in + output isolation" below and `Windows/CLAUDE.md`).
+- **Pieces:** `GameVoiceDataSource` (Lumina adapter: `cut_scene/*` rows, ENpcResident names, SCD →
+  `echoscd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
+  `Helper/Functional/GameVoice/` (`GameVoiceTextIndex`, `GameVoiceSpeakerMap`, `GameVoiceRanking`,
+  `WordErrorRate`, `InlineReferenceAssembler`) · `GameVoiceReferenceService` (orchestration) ·
+  `EchokrauTtsBackend` as `IEchokrauTtsReferenceClient` (`/health`, `/asr-check`) · DB table
+  `game_voice_references` (v6; clip ids + score + `IndexVersion` only).
+- **Same NPC only:** speaker → ENpcResident ids (live `VoiceMessage.NpcBaseId`, the character's
+  `character_instances`, exact client-language name) → English names → tokens they own. A token is
+  owned via `Resources/GameVoiceAliases.json` (+ local `game_voice_aliases.json`, later wins) or an
+  exact name match; a token whose resolved ids carry **different full names** (shared first name) is
+  owned by nobody — never "similar" voices.
+- **Sperrlogik (§5.3):** `Availability` = `Disabled` (switch off) / `WrongBackend` (AllTalk) /
+  `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`, or unreachable) /
+  `Available`. Only an explicit `true` counts. Probe cached 5 min, refreshed in the background;
+  `ReportReferenceRejected` (a `/tts` with reference failed) resets it. Logged once per change.
+- **Live path (`BackendService.TryGetGameVoiceReference` → `TryGetReference`) never waits:** no
+  index / stale `IndexVersion` / text index not built → null (voice pack) and background work is
+  queued (ranking only with `GameVoiceRankOnConversationStart`). A stored clip that no longer
+  decodes (patch) drops the index. Decoded references sit in a 20-NPC LRU, nothing on disk.
+  A refused `/tts` with reference is retried **immediately without** it, so the line is never lost.
+  `VoiceMessage.CharacterId`/`NpcBaseId` are set by `VoiceMessageProcessor` next to `VoiceClipId` —
+  the generation loop must not read `SpeakerObj` (game object may be gone).
+- **Ranking (`RankAsync`, serialised by a semaphore):** latest voice-actor epoch only
+  (`GameVoiceActorSplits.json` + local `game_voice_actor_splits.json`, F4) → `SpeechTextFilter.IsSpeech`
+  → newest 40 lines decoded → 3–15 s hard → pre-score (duration 0.35 / tempo 0.25 / signal 0.40) →
+  top 5 re-decoded for `/asr-check` (WER vs game text, 40 % of the final score; skipped when
+  `/health asr_check` is false) → best + up to 2 duration-spread (`SampleSelector.PickDiverse`),
+  all ≥ `MinScore` 0.35. Thresholds are start values; **bump `GameVoiceRanking.IndexVersion`** when
+  any filter or weight changes so stored indexes re-rank. Unranked NPCs are remembered per session.
+- **Batch (F5):** `BuildIndexAsync(language, progress)` → `BatchOperation.GameVoiceIndex` via
+  `IBatchModeService`; button "Build index" in the Backend tab (client language).
+- **Wire format:** `/tts` gets `ref_audio` (base64 s16 **LE** PCM), `ref_text` (game text, joined),
+  `ref_ids` (audio bases) and **no `sample`** (wrapper: exactly one of both). Clips are joined with
+  300 ms pauses up to 15 s (`inline_ref_max_seconds`). Tests: `GameVoice*Tests`, `WordErrorRateTests`,
+  `InlineReferenceAssemblerTests`, `EchokrauTtsBackendTests`, `BackendServiceTests` (gate).
+- **Opt-in (§5.2, phase 5):** `Helper/Functional/GameVoice/GameVoiceConsent` holds the dialog text
+  (English = `Loc` keys), `CurrentVersion` and `IsGranted`. Confirming stores
+  `GameVoiceConsentVersion`/`GameVoiceConsentUtc`; `Configuration.MigrateGameVoiceConsent` (every
+  start) turns the switch off when the stored version is not the current one. **Any edit of the
+  consent strings → bump `CurrentVersion`** — `GameVoiceConsentTests` pins the text hash per version.
+- **Output isolation (§6, schema v7):** `voice_clip_generations.reference_source`
+  (`Enums/ReferenceSource`: 0 VoicePack, 1 GameVoice) — on the **generation** row, not the clip,
+  because it describes the file and a clip can be regenerated either way (upsert overwrites it).
+  `BackendService.GenerateVoice` sets `VoiceMessage.ReferenceSource = GameVoice` only when the
+  `/tts` **with** reference returned a stream (a refused reference retries as VoicePack). It flows
+  into `LogVoiceClipGeneration` (live: `AudioPlaybackService` → `LiveGenerationLogger`; VCM:
+  `VoiceClipManagerService`). Excluded: `GetAudioPackageExportRows` filters GameVoice rows (no
+  `.ekpack`), `AudioFileService.WriteStreamToFile` never uploads a GameVoice clip to Drive.
+  Feature off: `TryLoadCachedAudio` treats a GameVoice generation as a cache miss (voice pack
+  regenerates, §5.5); the Backend tab offers `IVoiceClipManagerService.DeleteGameVoiceClips`
+  (files + rows). VCM detail rows are prefixed `[Game voice]` (`IsGameVoiceClip`).
+  `VoiceClipManagerService.BuildVoiceMessage` sets `CharacterId`/`NpcBaseId` so VCM regenerations
+  can use the reference too. Tests: `GameVoiceClipIsolationTests`, `GameVoiceConsentTests`,
+  `BackendServiceTests` (`GenerateVoice_*`).
+
 ## Voice Pack (`IVoicePackService` / `VoicePackService`)
 - **Why it exists:** the previous "voice starter set" feature decoded FFXIV's own `.scd` voice
   files (MS-ADPCM → PCM → resample) and wrote them out as cloning references. That was removed
-  wholesale for legal reasons — no code in this repo may read, decode or redistribute game audio.
-  If you are tempted to re-add an SCD decoder for *audio*, don't.
+  in v0.19.3.0 for legal reasons. The voice pack is the **default voice source and the fallback**.
+  Game audio may only come back through the opt-in `IGameVoiceReferenceService` described in the
+  root `CLAUDE.md` › "Hard constraint" (same NPC only, decoded in memory via `echoscd`, never written
+  to disk, OGG never read). Never re-add an extractor that writes WAVs or a starter set from game audio.
   (`VoiceScdPaths.Exists` / `LanguageCodeForScd` survive, but only to answer "does FFXIV voice this
   line?" for the harvest filter — they never read sample data.)
 - **What it does instead:** downloads one curated zip from `RemoteUrlsData.VoicePackUrl` and unpacks

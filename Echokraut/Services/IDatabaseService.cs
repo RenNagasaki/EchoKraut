@@ -162,7 +162,14 @@ public interface IDatabaseService : IDisposable
     // Per-player generation tracking. aliasGender: 0 = real player generation,
     // 1 = shareable male alias variant, 2 = shareable female alias variant.
     // Alias variants always pass playerContentId = 0 — they're not bound to a specific player.
-    void LogVoiceClipGeneration(int voiceClipId, long playerContentId, string playerName, string savePath, string voiceKey, int aliasGender = 0);
+    void LogVoiceClipGeneration(int voiceClipId, long playerContentId, string playerName, string savePath, string voiceKey, int aliasGender = 0,
+        ReferenceSource referenceSource = ReferenceSource.VoicePack);
+
+    /// <summary>Every generation made from a game-voice reference (plan game-voice-reference §6).</summary>
+    List<VoiceClipGenerationEntity> GetGameVoiceGenerations();
+
+    /// <summary>Deletes the rows of <see cref="GetGameVoiceGenerations"/>; the files are the caller's job. Returns the row count.</summary>
+    int DeleteGameVoiceGenerations();
     void DeleteVoiceClipGeneration(int voiceClipId, long playerContentId, int aliasGender = 0);
     VoiceClipGenerationEntity? GetVoiceClipGeneration(int voiceClipId, long playerContentId, int aliasGender = 0);
     int GetGeneratedCountForCharacter(int characterId, long playerContentId, int? questTypeFilter = null);
@@ -247,4 +254,19 @@ public interface IDatabaseService : IDisposable
     /// a character that still has data (returns false) or already deleted (returns false).
     /// </summary>
     bool DeleteCharacterIfEmpty(int characterId);
+
+    // ── Game-voice reference index (plan game-voice-reference §2.6) ──
+
+    /// <summary>
+    /// Ranked reference clip ids of one character in one language, best first. Ids only —
+    /// the audio is decoded from the game files in memory on use. Empty when not ranked yet.
+    /// </summary>
+    List<GameVoiceReferenceEntity> GetGameVoiceReferences(int characterId, int language);
+
+    /// <summary>
+    /// Replaces the whole index of (<paramref name="characterId"/>, <paramref name="language"/>)
+    /// with <paramref name="references"/> in one transaction. An empty list just deletes, which is
+    /// how a stale index (patched-away clip, older <c>IndexVersion</c>) is dropped.
+    /// </summary>
+    void ReplaceGameVoiceReferences(int characterId, int language, IReadOnlyList<GameVoiceReferenceEntity> references);
 }

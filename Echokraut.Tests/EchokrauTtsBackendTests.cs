@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -97,5 +98,63 @@ public class EchokrauTtsBackendTests
         Assert.Equal("ok", parsed!.status);
         Assert.Equal("cuda", parsed.backend);
         Assert.Equal("de", parsed.language);
+    }
+
+    // ── Inline game-voice reference (plan game-voice-reference §2.4) ──
+
+    [Fact]
+    public void HealthResponse_ParsesInlineReferenceFlags()
+    {
+        var json = "{ \"status\": \"ok\", \"inline_reference\": true, \"asr_check\": true }";
+        var parsed = JsonSerializer.Deserialize<EchokrauTtsHealthResponse>(json,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.True(parsed!.inline_reference);
+        Assert.True(parsed.asr_check);
+    }
+
+    [Fact]
+    public void HealthResponse_OlderWrapper_LeavesInlineReferenceNull()
+    {
+        var parsed = JsonSerializer.Deserialize<EchokrauTtsHealthResponse>("{ \"status\": \"ok\" }",
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.Null(parsed!.inline_reference);
+    }
+
+    [Fact]
+    public void EncodePcm16Base64_IsLittleEndian()
+    {
+        var b64 = EchokrauTtsBackend.EncodePcm16Base64(new short[] { 1, -2, 0x1234 });
+        Assert.Equal(new byte[] { 0x01, 0x00, 0xFE, 0xFF, 0x34, 0x12 }, Convert.FromBase64String(b64));
+    }
+
+    [Fact]
+    public void BuildTtsPayload_WithoutReference_SendsSampleOnly()
+    {
+        using var doc = JsonDocument.Parse(EchokrauTtsBackend.BuildTtsPayload("Hello.", "Male_All_NPC001.wav", null));
+        Assert.Equal("Male_All_NPC001.wav", doc.RootElement.GetProperty("sample").GetString());
+        Assert.Equal("Hello.", doc.RootElement.GetProperty("text").GetString());
+        Assert.False(doc.RootElement.TryGetProperty("ref_audio", out _));
+    }
+
+    [Fact]
+    public void BuildTtsPayload_WithReference_ReplacesSample()
+    {
+        var reference = new InlineVoiceReference(new short[] { 5, 6 }, "Game text.", new[] { "vo_voiceman_06006_000010" });
+        using var doc = JsonDocument.Parse(EchokrauTtsBackend.BuildTtsPayload("Hello.", "Male_All_NPC001.wav", reference));
+        var root = doc.RootElement;
+        // Exactly one of sample/ref_audio — the wrapper answers 400 otherwise.
+        Assert.False(root.TryGetProperty("sample", out _));
+        Assert.Equal("Hello.", root.GetProperty("text").GetString());
+        Assert.Equal("Game text.", root.GetProperty("ref_text").GetString());
+        Assert.Equal(new byte[] { 5, 0, 6, 0 }, Convert.FromBase64String(root.GetProperty("ref_audio").GetString()!));
+        Assert.Equal("vo_voiceman_06006_000010", root.GetProperty("ref_ids")[0].GetString());
+    }
+
+    [Fact]
+    public void InlineVoiceReference_ToString_HidesTextAndAudio()
+    {
+        var reference = new InlineVoiceReference(new short[24000], "secret line", new[] { "a" });
+        Assert.DoesNotContain("secret", reference.ToString());
+        Assert.Equal(1.0, reference.Seconds, 3);
     }
 }

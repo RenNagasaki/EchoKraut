@@ -104,9 +104,24 @@ public static class ServiceBuilder
             configuration,
             c.GetService<ILogService>()));
 
+        // Game-voice reference (plan docs/plans/game-voice-reference.md). The EchokrauTTS client is
+        // stateless (static HttpClients, reads the config per call), so one instance serves it.
+        container.RegisterFactory<IGameVoiceDataSource>(c => new GameVoiceDataSource(
+            dataManager,
+            c.GetService<ILogService>()));
+
+        container.RegisterFactory<IGameVoiceReferenceService>(c => new GameVoiceReferenceService(
+            configuration,
+            c.GetService<ILogService>(),
+            c.GetService<IDatabaseService>(),
+            c.GetService<IGameVoiceDataSource>(),
+            new Echokraut.Backend.EchokrauTtsBackend(configuration, c.GetService<ILogService>()),
+            pluginInterface.GetPluginConfigDirectory()));
+
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),
-            c.GetService<IVoicePackService>()));
+            c.GetService<IVoicePackService>(),
+            c.GetService<IGameVoiceReferenceService>()));
 
         container.RegisterFactory<INpcAttributionRepairService>(c => new NpcAttributionRepairService(
             c.GetService<IDatabaseService>(),
@@ -171,7 +186,8 @@ public static class ServiceBuilder
             c.GetService<INpcDataService>(),
             c.GetService<IAudioFileService>(),
             c.GetService<IDatabaseService>(),
-            c.GetService<IAudioPlaybackService>()));
+            c.GetService<IAudioPlaybackService>(),
+            c.GetService<IGameVoiceReferenceService>()));
 
         container.RegisterFactory<ITtsVoiceSyncService>(c => new TtsVoiceSyncService(
             configuration,

@@ -55,6 +55,26 @@ namespace Echokraut.DataClasses
         public int VoiceClipId { get; set; }
 
         /// <summary>
+        /// Id of the speaker's <c>characters</c> row, set together with <see cref="VoiceClipId"/>.
+        /// Keys the game-voice reference index (<c>IGameVoiceReferenceService</c>); 0 = unknown,
+        /// which means "no game reference, voice pack".
+        /// </summary>
+        public int CharacterId { get; set; }
+
+        /// <summary>ENpcBase id of the speaker captured when the clip was logged (0 = none). A
+        /// plain value on purpose: the generation loop must not read <see cref="SpeakerObj"/>,
+        /// whose game object may be gone by then.</summary>
+        public uint NpcBaseId { get; set; }
+
+        /// <summary>
+        /// What the stream in <see cref="Stream"/> was generated from, set by
+        /// <c>BackendService.GenerateVoice</c> (<c>GameVoice</c> only when the server accepted the
+        /// game-voice reference). Carried onto the generation row; <c>GameVoice</c> also suppresses the
+        /// Drive upload (plan game-voice-reference §6).
+        /// </summary>
+        public Enums.ReferenceSource ReferenceSource { get; set; }
+
+        /// <summary>
         /// Mirrors <c>VoiceClipEntity.HasPlayerPlaceholder</c>. Read by
         /// <c>LiveGenerationLogger</c> so live-path generations are stored with the same
         /// <c>player_content_id</c> the UI uses when querying via

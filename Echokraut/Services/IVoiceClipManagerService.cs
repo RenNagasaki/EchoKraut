@@ -21,5 +21,14 @@ public interface IVoiceClipManagerService
         Action<int, int>? onProgress = null, CancellationToken ct = default);
     void DeleteAllSaved(IEnumerable<VoiceClipEntity> voiceClips,
         Action<int, int>? onProgress = null);
+    /// <summary>True when the clip's current audio was generated from a game-voice reference (VCM marker, plan §3/§6).</summary>
+    bool IsGameVoiceClip(VoiceClipEntity voiceClip);
+
+    /// <summary>
+    /// Deletes every clip generated from a game-voice reference — files and generation rows
+    /// (feature switched off, plan game-voice-reference §6). Returns the number of rows removed.
+    /// </summary>
+    int DeleteGameVoiceClips();
+
     event Action? VoiceClipUpdated;
 }

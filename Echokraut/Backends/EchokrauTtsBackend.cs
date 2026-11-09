@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
 using Echokraut.DataClasses;
@@ -29,7 +30,7 @@ namespace Echokraut.Backend
     /// <para>The wrapper loads ONE language per run and rejects a mismatching per-request
     /// <c>language</c> — so the field is omitted; the server uses its loaded model.</para>
     /// </summary>
-    public class EchokrauTtsBackend : ITTSBackend
+    public class EchokrauTtsBackend : ITTSBackend, IEchokrauTtsReferenceClient
     {
         private readonly ILogService _log;
         private readonly Configuration _config;
@@ -90,6 +91,41 @@ namespace Echokraut.Backend
             return $"Not ready: {detail}";
         }
 
+        /// <summary>
+        /// Wire format of an inline reference: mono s16 <b>little-endian</b> PCM, base64. The
+        /// explicit byte order keeps it independent of the host (the wrapper decodes "&lt;i2").
+        /// </summary>
+        internal static string EncodePcm16Base64(short[] pcm)
+        {
+            ArgumentNullException.ThrowIfNull(pcm);
+            var bytes = new byte[pcm.Length * 2];
+            for (var i = 0; i < pcm.Length; i++)
+            {
+                var v = pcm[i];
+                bytes[2 * i] = (byte)(v & 0xFF);
+                bytes[2 * i + 1] = (byte)((v >> 8) & 0xFF);
+            }
+            return Convert.ToBase64String(bytes);
+        }
+
+        /// <summary>
+        /// JSON body of <c>POST /tts</c>. Exactly one of <c>sample</c> and <c>ref_audio</c> (the
+        /// wrapper answers 400 otherwise): with a <paramref name="reference"/> the sample name is
+        /// left out and <c>ref_audio</c>/<c>ref_text</c>/<c>ref_ids</c> are sent instead.
+        /// </summary>
+        internal static string BuildTtsPayload(string text, string voice, InlineVoiceReference? reference)
+        {
+            if (reference == null)
+                return JsonSerializer.Serialize(new { sample = voice, text });
+            return JsonSerializer.Serialize(new
+            {
+                text,
+                ref_audio = EncodePcm16Base64(reference.Pcm),
+                ref_text = reference.Text,
+                ref_ids = reference.ClipIds,
+            });
+        }
+
         private void AddAuth(HttpRequestMessage req)
         {
             var key = _config.EchokrauTts.ApiKey;
@@ -125,15 +161,18 @@ namespace Echokraut.Backend
             }
         }
 
-        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null)
+        public async Task<Stream?> GenerateAudioStreamFromVoice(EKEventId eventId, VoiceMessage voiceLine, string voice, ClientLanguage language, Action<string>? onJobStarted = null, InlineVoiceReference? reference = null)
         {
-            _log.Info(nameof(GenerateAudioStreamFromVoice), "Generating EchokrauTTS Audio", eventId);
+            _log.Info(nameof(GenerateAudioStreamFromVoice),
+                reference == null ? "Generating EchokrauTTS Audio" : $"Generating EchokrauTTS Audio with {reference}", eventId);
             try
             {
                 // 'language' intentionally omitted — single-language server rejects a mismatch; an
                 // omitted field uses the loaded model. 'voice' is the full sample filename (with
                 // extension), which the wrapper resolves directly.
-                var payload = JsonSerializer.Serialize(new { sample = voice, text = voiceLine.Text });
+                // With an inline game reference the sample is replaced by ref_audio (RAM only on
+                // the server, plan game-voice-reference §2.4).
+                var payload = BuildTtsPayload(voiceLine.Text, voice, reference);
                 using var req = new HttpRequestMessage(HttpMethod.Post, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.TtsPath))
                 {
                     Content = new StringContent(payload, Encoding.UTF8, "application/json"),
@@ -148,6 +187,15 @@ namespace Echokraut.Backend
                 // clip here is correct behaviour, not a bug.
                 var headerWait = System.Diagnostics.Stopwatch.StartNew();
                 var res = await _streamingClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                if (reference != null && !res.IsSuccessStatusCode)
+                {
+                    // Not an Error: BackendService retries the line with the voice pack right away
+                    // (e.g. 501 = this runtime cannot keep a reference in memory).
+                    _log.Warning(nameof(GenerateAudioStreamFromVoice),
+                        $"Inline reference refused: {(int)res.StatusCode} {res.ReasonPhrase}", eventId);
+                    res.Dispose();
+                    return null;
+                }
                 res.EnsureSuccessStatusCode();
                 _log.Debug(nameof(GenerateAudioStreamFromVoice),
                     $"Response headers after {headerWait.ElapsedMilliseconds}ms " +
@@ -203,6 +251,56 @@ namespace Echokraut.Backend
             catch (Exception ex)
             {
                 return $"Unexpected error: {ex.Message}";
+            }
+        }
+
+        public async Task<EchokrauTtsHealthResponse?> GetHealthAsync(EKEventId eventId, CancellationToken ct = default)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.HealthPath));
+                AddAuth(req);
+                using var res = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode) return null;
+                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<EchokrauTtsHealthResponse>(body, JsonOpts);
+            }
+            catch (Exception ex)
+            {
+                // Warning, not Error: an offline server is a normal state (see GetAvailableVoices).
+                _log.Warning(nameof(GetHealthAsync), ex.Message, eventId);
+                return null;
+            }
+        }
+
+        public async Task<string?> AsrCheckAsync(EKEventId eventId, short[] pcm, string? languageCode, CancellationToken ct = default)
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(new { audio = EncodePcm16Base64(pcm), language = languageCode });
+                using var req = new HttpRequestMessage(HttpMethod.Post, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.AsrCheckPath))
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+                };
+                AddAuth(req);
+                // Streaming client: Whisper on a busy GPU takes longer than the 5 s probe timeout.
+                using var res = await _streamingClient.SendAsync(req, ct).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode)
+                {
+                    _log.Warning(nameof(AsrCheckAsync), $"asr-check answered {(int)res.StatusCode} {res.ReasonPhrase}", eventId);
+                    return null;
+                }
+                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                return JsonSerializer.Deserialize<EchokrauTtsAsrCheckResponse>(body, JsonOpts)?.text;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(AsrCheckAsync), ex.Message, eventId);
+                return null;
             }
         }
 

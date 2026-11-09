@@ -15,6 +15,7 @@ public class EchokrautDbContext : DbContext
     public DbSet<VoiceClipGenerationEntity> VoiceClipGenerations => Set<VoiceClipGenerationEntity>();
     public DbSet<LodestoneLookupEntity> LodestoneLookups => Set<LodestoneLookupEntity>();
     public DbSet<CharacterSpeakerAliasEntity> CharacterSpeakerAliases => Set<CharacterSpeakerAliasEntity>();
+    public DbSet<GameVoiceReferenceEntity> GameVoiceReferences => Set<GameVoiceReferenceEntity>();
 
     private readonly string _dbPath = "";
 
@@ -136,6 +137,18 @@ public class EchokrautDbContext : DbContext
             .HasMany<CharacterSpeakerAliasEntity>()
             .WithOne(a => a.Character)
             .HasForeignKey(a => a.CharacterId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Game-voice reference index (v6): at most one row per (character, language, rank).
+        // Only clip ids live here — see GameVoiceReferenceEntity.
+        modelBuilder.Entity<GameVoiceReferenceEntity>()
+            .HasIndex(r => new { r.CharacterId, r.Language, r.Rank })
+            .IsUnique();
+
+        modelBuilder.Entity<CharacterEntity>()
+            .HasMany<GameVoiceReferenceEntity>()
+            .WithOne(r => r.Character)
+            .HasForeignKey(r => r.CharacterId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

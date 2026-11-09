@@ -22,5 +22,7 @@ public interface ILiveGenerationLogger
     /// No-op when <paramref name="voiceClipId"/> is 0 (e.g. VoiceTest playback or harvest-only clips).
     /// Failures are swallowed and logged at warning level — never bubbles up to the playback loop.
     /// </summary>
-    void LogIfApplicable(int voiceClipId, bool hasPlayerPlaceholder, string savePath, string voiceKey, EKEventId eventId);
+    /// <param name="referenceSource">Stored on the row; <c>GameVoice</c> keeps the clip out of export (plan game-voice-reference §6).</param>
+    void LogIfApplicable(int voiceClipId, bool hasPlayerPlaceholder, string savePath, string voiceKey, EKEventId eventId,
+        Enums.ReferenceSource referenceSource = Enums.ReferenceSource.VoicePack);
 }

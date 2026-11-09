@@ -113,7 +113,13 @@ public class AudioFileService : IAudioFileService
         // Fire-and-forget the optional drive upload. Awaiting it would delay the live-path
         // generation log (it runs in a continuation off this Task) — and a failed upload
         // is not a reason to lose the on-disk file's DB row.
-        if (googleDriveUpload)
+        // §6 (plan game-voice-reference): a clip generated from the user's own game audio never
+        // leaves this machine, whatever the upload setting says.
+        if (googleDriveUpload && voiceMessage.ReferenceSource == ReferenceSource.GameVoice)
+        {
+            _log.Debug(nameof(WriteStreamToFile), "Not uploading to Google Drive: generated from a game-voice reference.", eventId);
+        }
+        else if (googleDriveUpload)
         {
             var driveFilePath = filePath;
             var parentFolder = GetParentFolderPath(string.Empty, voiceMessage);

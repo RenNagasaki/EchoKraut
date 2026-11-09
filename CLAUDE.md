@@ -53,7 +53,7 @@ Echokraut/
   Services/              — All business logic (interface + impl pairs) → see Services/CLAUDE.md
     ServiceBuilder.cs    — DI registration
     ServiceContainer.cs  — Lazy DI container
-    DatabaseService.cs   — SQLite data access (EF Core), schema migrations v1–v13
+    DatabaseService.cs   — SQLite data access (EF Core), schema migrations v1–v7 (history reset; v6 = game_voice_references, v7 = voice_clip_generations.reference_source)
     VoiceClipManagerService — Business logic for Voice Clip Manager (play/generate/delete)
     Queue/               — Voice message queue (ConcurrentQueue)
     LuabParser.cs        — Lua 5.1 bytecode parser for quest scripts
@@ -87,6 +87,8 @@ Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI
   Logging/               — ILogService, EchoEventId, TextSource
   UI/                    — Reusable native UI nodes (PaginationBar, etc.)
 OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)
+echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd) — SCD reader (MS-ADPCM only),
+                           decoder, resampler, signal metrics, text filter, voice-actor splits (netstandard2.0)
 ```
 
 ## Architecture Overview
@@ -108,17 +110,29 @@ OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (un
 - `origin` → `https://gitlab.example.org/echotools/echokraut.git` (primary)
 - `github` → `https://github.com/RenNagasaki/Echokraut.git` (mirror, auto-pushed via GitLab CI on master)
 
-## Hard constraint: never extract audio from the game
+## Hard constraint: game audio only in memory, only opt-in, only local
 
-Echokraut must **not** read, decode, convert or redistribute any audio asset from the user's FFXIV
-installation. The former "voice starter set" extractor (SCD container parser, MS-ADPCM decoder,
-resampler, voice-actor splits) was deleted in v0.19.3.0 for legal reasons and must not come back in
-any form. Voices come exclusively from `IVoicePackService` — a curated pack of freely-licensed
-reference voices downloaded from `RemoteUrlsData.VoicePackUrl`. See `Services/CLAUDE.md` for the
-licensing requirements the pack must satisfy.
+Echokraut never writes, converts to a file, or redistributes audio from the user's FFXIV
+installation. The only permitted use is `IGameVoiceReferenceService` (plan:
+`docs/plans/game-voice-reference.md`): with the user's explicit opt-in and the user's own
+EchokrauTTS instance (local or remote; the UI states it must be their own private one), voiced
+MS-ADPCM clips of **the same NPC** (exact name or alias list) are decoded in memory and passed
+as a zero-shot reference. OGG entries are skipped without reading their payload — no decryption code
+(XOR or otherwise) may exist in this repo. Only clip ids are persisted. Clips generated from a
+game reference are excluded from `.ekpack` export and Drive sync. The voice pack stays the
+default and the fallback. Anything beyond this (files on disk, other NPCs, AllTalk,
+training in the plugin) is still forbidden.
 
-`VoiceScdPaths` and `VoiceExtractKey` still exist, but only to answer *"does FFXIV already voice
-this line?"* for the dialog harvest filter and to parse text keys — they never read sample data.
+The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echoscd`
+(`../echoscd`, netstandard2.0, AGPL-3.0), included as the submodule `echoscd/` (URL
+`gitlab.example.org/echotools/echoscd`). Change it in `../echoscd`, commit there, then bump
+the submodule pointer here — never edit `echoscd/` in place.
+The rule replaces the blanket ban from v0.19.3.0 (approved 2026-11-08).
+
+`VoiceScdPaths` and `VoiceExtractKey` answer *"does FFXIV already voice this line?"* for the
+dialog harvest filter and parse text keys. The only code that reads sample data through them is
+`GameVoiceDataSource` (in memory, via echoscd) — details in `Echokraut/Services/CLAUDE.md` ›
+"Game-voice reference"
 
 ## Test-Checkliste
 `Testing/checklist.json` ist die Tester-Checkliste dieser Version (Plugin + EchokrauTTS als eigene

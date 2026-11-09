@@ -7,3 +7,6 @@
 [submodule "KamiToolKit"]
 	path = KamiToolKit
 	url = https://github.com/MidoriKami/KamiToolKit.git
+[submodule "echoscd"]
+	path = echoscd
+	url = https://gitlab.example.org/echotools/echoscd.git

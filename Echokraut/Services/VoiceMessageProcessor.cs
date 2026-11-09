@@ -618,6 +618,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 MapY = mapY
             });
             message.VoiceClipId = persisted.Id;
+            message.CharacterId = character.Id;
+            message.NpcBaseId = (uint)npcBaseId;
             message.HasPlayerPlaceholder = persisted.HasPlayerPlaceholder;
         }
         catch (Exception ex)
@@ -674,6 +676,20 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // Multi-epoch NPCs (per Issue 3 in voice-sample-improvements plan) will need a
             // valid-voice-set check here once that feature lands; today every NPC has at most
             // one configured voice so a plain equality compare is correct.
+            // §5.5 (plan game-voice-reference): switching the feature off takes effect at once —
+            // a clip that was generated from the game voice is not replayed while it is off
+            // (the user chose to keep those files), the voice pack generates the line instead.
+            if (gen != null
+                && gen.ReferenceSource == (int)ReferenceSource.GameVoice
+                && !_config.GameVoiceReferenceEnabled
+                && _config.HasLiveGeneration)
+            {
+                _log.Info(nameof(TryLoadCachedAudio),
+                    $"Cached clip {voiceMessage.VoiceClipId} was generated from the game voice, which is off. Regenerating.",
+                    eventId);
+                return;
+            }
+
             var currentVoice = voiceMessage.Speaker?.voice ?? "";
             if (gen != null
                 && _config.HasLiveGeneration

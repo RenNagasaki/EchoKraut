@@ -74,7 +74,9 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IGameObjectService>(),
             services.GetService<IVoiceTestService>(),
             services.GetService<IDatabaseService>(),
-            services.GetService<IBatchModeService>())
+            services.GetService<IBatchModeService>(),
+            services.GetService<IGameVoiceReferenceService>(),
+            services.GetService<IVoiceClipManagerService>())
         {
             InternalName = "EchokrautSettings",
             Title = Loc.S("Configuration"),
@@ -190,6 +192,7 @@ public class NativeWindowManager : IWindowManager
         yield return _gameDataToolsWindow;
         yield return _changelogWindow;
         yield return _configWindow.VoiceConfigWindow;
+        yield return _configWindow.GameVoiceConfirmWindow;
         yield return _voiceClipManagerWindow.NpcEditWindow;
     }
 

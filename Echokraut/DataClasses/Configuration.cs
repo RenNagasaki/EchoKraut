@@ -155,6 +155,25 @@ public class Configuration : IPluginConfiguration
     public Dictionary<TextSource, LogSourceConfig> LogSources { get; set; } = new();
     public bool SaveToLocal { get; set; } = true;
     public bool LoadFromLocalFirst { get; set; } = true;
+
+    /// <summary>
+    /// Game-voice reference (plan docs/plans/game-voice-reference.md): voiced clips of the SAME
+    /// NPC from the user's own installation, decoded in memory, as zero-shot reference for
+    /// EchokrauTTS. <b>Off by default</b> (§5.1). Only switched on through the opt-in dialog
+    /// (Backend tab); <see cref="MigrateGameVoiceConsent"/> turns it off again when the confirmed text
+    /// is older than <see cref="Helper.Functional.GameVoice.GameVoiceConsent.CurrentVersion"/>.
+    /// </summary>
+    public bool GameVoiceReferenceEnabled { get; set; } = false;
+
+    /// <summary>§5.2: version of the opt-in text the user confirmed (0 = never).</summary>
+    public int GameVoiceConsentVersion { get; set; } = 0;
+
+    /// <summary>§5.2: when the consent was confirmed (UTC), for the record only.</summary>
+    public DateTime? GameVoiceConsentUtc { get; set; }
+
+    /// <summary>F5: rank the current NPC in the background when a line arrives and it has no
+    /// index yet (that line still uses the voice pack — no waiting in dialogue).</summary>
+    public bool GameVoiceRankOnConversationStart { get; set; } = true;
     public string LocalSaveLocation { get; set; } = DefaultTtsInstallRoot + @"\LocalSaves";
     public bool CreateMissingLocalSaveLocation { get; set; } = true;
     /// <summary>
@@ -232,6 +251,18 @@ public class Configuration : IPluginConfiguration
         MigrateWrapperVersionForExistingInstalls();
         MigrateTtsEngineId();
         MigrateLegacyLogConfig();
+        MigrateGameVoiceConsent();
+    }
+
+    /// <summary>
+    /// §5.2: the game-voice switch only stays on for the opt-in text the user actually confirmed.
+    /// A newer text (version bump) or a hand-edited config without consent turns it off, so the
+    /// next tick on the switch shows the dialog again. Idempotent.
+    /// </summary>
+    public void MigrateGameVoiceConsent()
+    {
+        if (GameVoiceReferenceEnabled && !Helper.Functional.GameVoice.GameVoiceConsent.IsGranted(GameVoiceConsentVersion))
+            GameVoiceReferenceEnabled = false;
     }
 
     /// <summary>

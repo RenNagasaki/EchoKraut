@@ -18,7 +18,8 @@ public class LiveGenerationLogger : ILiveGenerationLogger
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void LogIfApplicable(int voiceClipId, bool hasPlayerPlaceholder, string savePath, string voiceKey, EKEventId eventId)
+    public void LogIfApplicable(int voiceClipId, bool hasPlayerPlaceholder, string savePath, string voiceKey, EKEventId eventId,
+        Enums.ReferenceSource referenceSource = Enums.ReferenceSource.VoicePack)
     {
         if (voiceClipId <= 0)
         {
@@ -36,7 +37,8 @@ public class LiveGenerationLogger : ILiveGenerationLogger
                 playerContentId,
                 _gameObjects.LocalPlayerName,
                 savePath,
-                voiceKey ?? "");
+                voiceKey ?? "",
+                referenceSource: referenceSource);
             _log.Debug(nameof(LogIfApplicable),
                 $"Logged generation: clipId={voiceClipId}, playerContentId={playerContentId}, hasPlaceholder={hasPlayerPlaceholder}, savePath={savePath}, voiceKey={voiceKey}",
                 eventId);

@@ -7,10 +7,11 @@ namespace Echokraut.Helper.Functional;
 /// <summary>
 /// Resolves the on-disk SCD path family for a FFXIV cutscene-voice audio base. Used by:
 /// <list type="bullet">
-/// <item><see cref="Echokraut.Services.VoiceSampleExtractorService"/> — picks the first
-///   path that would resolve the audio file itself (Echokraut never reads game audio).</item>
 /// <item><see cref="Echokraut.Services.DialogHarvestService"/> — checks whether any path
 ///   exists at all, treating "exists in user's locale" as "voiced; skip TTS-harvesting".</item>
+/// <item><see cref="Echokraut.Services.GameVoiceDataSource"/> — the opt-in game-voice reference:
+///   reads the first real clip into memory and decodes it with echoscd (MS-ADPCM only, nothing
+///   written to disk; root CLAUDE.md › hard constraint).</item>
 /// </list>
 /// Centralized here so the substring math (proven against live game data) lives in one
 /// place — both consumers stay agreement on what "voiced" means.

@@ -21,6 +21,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UI", "Echotools\UI\UI.cspro
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EchokrautLocalInstaller.Tests", "EchokrautLocalInstaller.Tests\EchokrautLocalInstaller.Tests.csproj", "{1EA3AE94-A249-4AAD-BB84-58B2D646CA8B}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "echoscd", "echoscd", "{E9A60BAF-E01A-22AB-5308-53D34611BEE5}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EchoScd", "echoscd\EchoScd\EchoScd.csproj", "{C62B8276-0AC2-4282-B8F2-89129D624851}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -229,6 +233,30 @@ Global
 		{1EA3AE94-A249-4AAD-BB84-58B2D646CA8B}.ReleaseForms|x64.Build.0 = Debug|Any CPU
 		{1EA3AE94-A249-4AAD-BB84-58B2D646CA8B}.ReleaseForms|x86.ActiveCfg = Debug|Any CPU
 		{1EA3AE94-A249-4AAD-BB84-58B2D646CA8B}.ReleaseForms|x86.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|x64.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Debug|x86.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|Any CPU.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|Any CPU.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|x64.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|x64.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|x86.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.DebugForms|x86.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|x64.ActiveCfg = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|x64.Build.0 = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|x86.ActiveCfg = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.Release|x86.Build.0 = Release|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|Any CPU.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|Any CPU.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|x64.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|x64.Build.0 = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|x86.ActiveCfg = Debug|Any CPU
+		{C62B8276-0AC2-4282-B8F2-89129D624851}.ReleaseForms|x86.Build.0 = Debug|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -236,6 +264,7 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{73CAA0A2-BC19-4AA0-AD1B-9CCB85888E05} = {C8200D7B-9960-DD89-7DEB-8237A04214D6}
 		{82E2B3BA-78CE-4390-93F4-2DD62657BBA5} = {C8200D7B-9960-DD89-7DEB-8237A04214D6}
+		{C62B8276-0AC2-4282-B8F2-89129D624851} = {E9A60BAF-E01A-22AB-5308-53D34611BEE5}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {B17E85B1-5F60-4440-9F9A-3DDE877E8CDF}
