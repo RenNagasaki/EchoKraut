@@ -88,3 +88,10 @@ BUG FIXES
   With the current XTTS model download, the EchokrauTTS server stopped right
   at startup ("No such file or directory ... model.pth\config.json"). The
   wrapper (EchokrauTTS 0.0.1.8) now finds the downloaded model correctly.
+
+[Backend] EchokrauTTS recovers by itself after a GPU error
+  After a "CUDA error: device-side assert triggered" the local EchokrauTTS
+  server kept running but failed every following line. It now shuts itself down
+  and the installer starts it again (up to 3 times within 15 minutes); lines
+  requested while it reloads its model are skipped. Needs the updated EchokrauTTS
+  wrapper and local installer.

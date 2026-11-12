@@ -217,7 +217,8 @@
             { "id": "srv-gpu", "text": "The GPU is used (generation is faster than real time)" },
             { "id": "srv-stream", "text": "/tts delivers audio progressively (chunked), not only at the end", "critical": true },
             { "id": "srv-voices", "text": "The voice list is served to the plugin correctly" },
-            { "id": "srv-restart", "text": "Restarting the wrapper is noticed by the plugin and playback works again afterwards" }
+            { "id": "srv-restart", "text": "Restarting the wrapper is noticed by the plugin and playback works again afterwards" },
+            { "id": "srv-fatal-gpu-restart", "text": "After a fatal GPU error the wrapper restarts by itself instead of failing every following line", "hint": "Only testable when it happens (seen with XTTS fp16: 'CUDA error: device-side assert triggered'). EchokrautLocalInstaller.log must show a 'fatal device error' line, then 'EchokrauTTS exited after a fatal GPU error - restarting it (1/3)', and about a minute later 'EchokrauTTS is ready' again. Lines after that play normally; there must not be hundreds of HTTP 500 errors in a row.", "new": true }
           ]
         }
       ]

@@ -97,3 +97,10 @@ FEHLERBEHEBUNGEN
   Mit dem aktuellen XTTS-Modell-Download brach der EchokrauTTS-Server direkt
   beim Start ab ("No such file or directory ... model.pth\config.json"). Der
   Wrapper (EchokrauTTS 0.0.1.8) findet das heruntergeladene Modell jetzt richtig.
+
+[Backend] EchokrauTTS erholt sich nach einem GPU-Fehler selbst
+  Nach einem "CUDA error: device-side assert triggered" lief der lokale
+  EchokrauTTS-Server weiter, scheiterte aber an jeder folgenden Zeile. Er beendet
+  sich jetzt selbst und der Installer startet ihn neu (bis zu 3-mal in 15
+  Minuten); Zeilen, die waehrend des Neuladens des Modells anfallen, entfallen.
+  Braucht den aktualisierten EchokrauTTS-Wrapper und lokalen Installer.

@@ -29,6 +29,9 @@ public class Program
     static Process? InstanceProcess = null;
     static bool IsWindows;
     static bool InstanceProcessIsRunning = false;
+    /// <summary>Set by <see cref="StopInstance"/>: a wrapper that exits now was stopped on purpose
+    /// and must not be restarted by <see cref="WrapperRestartPolicy"/>.</summary>
+    static volatile bool StopRequested = false;
     static bool InstallProcessStarted = false;
 
     static readonly string LogFilePath = Path.Join(
@@ -655,69 +658,96 @@ public class Program
                 Log("EchokrauTTS wrapper extracted");
             }
 
-            if (!IsWindows)
+            // A fatal GPU error in the wrapper ("device-side assert") ends its process with
+            // ECHOKRAUTTS_EXIT_RESTART_REQUIRED; only a fresh process gets a working CUDA context
+            // back, so start it again (bounded by WrapperRestartPolicy).
+            var restarts = new WrapperRestartPolicy();
+            while (true)
             {
-                await RunEchokrauTtsUnderWine(wrapperFolder, serve);
-                return;
+                var exitCode = IsWindows
+                    ? await RunEchokrauTtsOnWindows(wrapperFolder, serve)
+                    : await RunEchokrauTtsUnderWine(wrapperFolder, serve);
+                if (!restarts.ShouldRestart(exitCode, StopRequested, DateTime.UtcNow))
+                {
+                    if (WrapperRestartPolicy.IsRestartRequest(exitCode, StopRequested))
+                        Log($"EchokrauTTS asked for a restart again, but it already restarted " +
+                            $"{WrapperRestartPolicy.MaxRestarts}x within {WrapperRestartPolicy.Window.TotalMinutes:F0} min — " +
+                            "giving up. Check the GPU driver / the 'fatal device error' lines above.", ConsoleColor.Red);
+                    break;
+                }
+                Log($"EchokrauTTS exited after a fatal GPU error — restarting it " +
+                    $"({restarts.RecentRestarts(DateTime.UtcNow)}/{WrapperRestartPolicy.MaxRestarts})", ConsoleColor.Yellow);
             }
-
-            InstanceProcess = new Process();
-            var bootstrapDir = Path.Join(wrapperFolder, "bootstrap");
-            // Windows: start uv — and through it bootstrap.py — DIRECTLY instead of going through
-            // bootstrap/install_win.ps1. The old route was
-            //   powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File <script unzipped
-            //   from a download seconds ago>
-            // which is the textbook behaviour profile of a malware loader: Defender's ML classifier
-            // flagged the released installer as Trojan:Script/Wacatac.B!ml over it (a false positive,
-            // but one that deletes the auto-downloaded release on the user's machine). EnsureUvAsync
-            // does in C# exactly what the .ps1 did before running bootstrap.py; the .ps1 stays in the
-            // wrapper repo for standalone use, we just no longer invoke it.
-            var processInfo = new ProcessStartInfo(await EnsureUvAsync(wrapperFolder))
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                // Python emits UTF-8; decode it as such so … → ä survive instead of CP850 mojibake.
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-                StandardErrorEncoding = System.Text.Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WorkingDirectory = wrapperFolder,
-            };
-            // Mirrors the last line of install_win.ps1. --no-project is REQUIRED: the working
-            // directory (wrapperFolder) contains a pyproject.toml, and without it `uv run` treats
-            // that as a project and auto-creates AND syncs .venv from it (f5-tts → torch 2.12+cpu
-            // + torchcodec from PyPI) *before* bootstrap.py runs — clobbering the pinned torch
-            // (2.7.0+cu128, no torchcodec) that step_deps installs. bootstrap.py owns .venv.
-            processInfo.ArgumentList.Add("run");
-            processInfo.ArgumentList.Add("--no-project");
-            processInfo.ArgumentList.Add("--python");
-            processInfo.ArgumentList.Add(Constants.UVPYTHONVERSION);
-            processInfo.ArgumentList.Add("python");
-            processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "bootstrap.py"));
-            foreach (var arg in serve.BootstrapArguments(includeParentPid: true))
-                processInfo.ArgumentList.Add(arg);
-
-            InstanceProcess.StartInfo = processInfo;
-            InstanceProcess.OutputDataReceived += (_, e) => HandleEchokrauTtsNdjson(e.Data);
-            // tqdm/pip write progress + info to stderr — that's not an error, so log it neutrally
-            // (not red). Real failures surface via the NDJSON 'error' event on stdout, logged red there.
-            InstanceProcess.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Log(CleanAnsi(e.Data)); };
-            if (!InstanceProcess.Start())
-                throw new InvalidOperationException($"{processInfo.FileName} did not start");
-            InstanceProcessIsRunning = true;
-            InstanceProcess.BeginOutputReadLine();
-            InstanceProcess.BeginErrorReadLine();
-            Log("EchokrauTTS bootstrap started (install + serve)");
-
-            InstanceProcess.WaitForExit();
-            InstanceProcessIsRunning = false;
-            Log("EchokrauTTS bootstrap exited");
         }
         catch (Exception ex)
         {
             Log($"Error while running EchokrauTTS: {ex}", ConsoleColor.Red);
             StopInstance();
         }
+    }
+
+    /// <summary>Windows: run uv → bootstrap.py once and return its exit code.</summary>
+    static async Task<int?> RunEchokrauTtsOnWindows(string wrapperFolder, EchokrauTtsServeArgs serve)
+    {
+        // A restart replaces the handle of the previous (exited) run.
+        InstanceProcess?.Dispose();
+        var process = InstanceProcess = new Process();
+        var bootstrapDir = Path.Join(wrapperFolder, "bootstrap");
+        // Windows: start uv — and through it bootstrap.py — DIRECTLY instead of going through
+        // bootstrap/install_win.ps1. The old route was
+        //   powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -File <script unzipped
+        //   from a download seconds ago>
+        // which is the textbook behaviour profile of a malware loader: Defender's ML classifier
+        // flagged the released installer as Trojan:Script/Wacatac.B!ml over it (a false positive,
+        // but one that deletes the auto-downloaded release on the user's machine). EnsureUvAsync
+        // does in C# exactly what the .ps1 did before running bootstrap.py; the .ps1 stays in the
+        // wrapper repo for standalone use, we just no longer invoke it.
+        var processInfo = new ProcessStartInfo(await EnsureUvAsync(wrapperFolder))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            // Python emits UTF-8; decode it as such so … → ä survive instead of CP850 mojibake.
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = wrapperFolder,
+        };
+        // Mirrors the last line of install_win.ps1. --no-project is REQUIRED: the working
+        // directory (wrapperFolder) contains a pyproject.toml, and without it `uv run` treats
+        // that as a project and auto-creates AND syncs .venv from it (f5-tts → torch 2.12+cpu
+        // + torchcodec from PyPI) *before* bootstrap.py runs — clobbering the pinned torch
+        // (2.7.0+cu128, no torchcodec) that step_deps installs. bootstrap.py owns .venv.
+        processInfo.ArgumentList.Add("run");
+        processInfo.ArgumentList.Add("--no-project");
+        processInfo.ArgumentList.Add("--python");
+        processInfo.ArgumentList.Add(Constants.UVPYTHONVERSION);
+        processInfo.ArgumentList.Add("python");
+        processInfo.ArgumentList.Add(Path.Join(bootstrapDir, "bootstrap.py"));
+        foreach (var arg in serve.BootstrapArguments(includeParentPid: true))
+            processInfo.ArgumentList.Add(arg);
+
+        InstanceProcess.StartInfo = processInfo;
+        InstanceProcess.OutputDataReceived += (_, e) => HandleEchokrauTtsNdjson(e.Data);
+        // tqdm/pip write progress + info to stderr — that's not an error, so log it neutrally
+        // (not red). Real failures surface via the NDJSON 'error' event on stdout, logged red there.
+        InstanceProcess.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) Log(CleanAnsi(e.Data)); };
+        if (!InstanceProcess.Start())
+            throw new InvalidOperationException($"{processInfo.FileName} did not start");
+        InstanceProcessIsRunning = true;
+        InstanceProcess.BeginOutputReadLine();
+        InstanceProcess.BeginErrorReadLine();
+        Log("EchokrauTTS bootstrap started (install + serve)");
+
+        process.WaitForExit();
+        InstanceProcessIsRunning = false;
+        int? exitCode;
+        // StopInstance may have disposed the handle meanwhile — then it was a stop, not a crash.
+        try { exitCode = process.ExitCode; }
+        catch (InvalidOperationException) { exitCode = null; }
+        Log($"EchokrauTTS bootstrap exited (code {exitCode?.ToString() ?? "unknown"})");
+        return exitCode;
+
     }
 
     /// <summary>Run folder of the native Linux wrapper while one is running (Wine only), else null.</summary>
@@ -728,7 +758,7 @@ public class Program
     /// job <see cref="StartEchokrauTts"/> does with a process handle on Windows. See
     /// <see cref="WineLaunch"/> for why it cannot be a normal child process.
     /// </summary>
-    static async Task RunEchokrauTtsUnderWine(string wrapperFolder, EchokrauTtsServeArgs serve)
+    static async Task<int?> RunEchokrauTtsUnderWine(string wrapperFolder, EchokrauTtsServeArgs serve)
     {
         var runFolder = Path.Join(wrapperFolder, WineLaunch.RunFolderName);
         Directory.CreateDirectory(runFolder);
@@ -771,6 +801,7 @@ public class Program
                 ? "EchokrauTTS bootstrap never started — see the lines above"
                 : $"EchokrauTTS bootstrap exited (code {exitCode})",
             exitCode == 0 ? ConsoleColor.Yellow : ConsoleColor.Red);
+        return exitCode;
     }
 
     /// <summary>
@@ -988,6 +1019,7 @@ public class Program
         try
         {
             Log($"Stopping alltalk instance process");
+            StopRequested = true;
             if (WineRunFolder is { } runFolder)
                 StopWineRun(runFolder);
             if (IsRunning(InstanceProcess))

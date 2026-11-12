@@ -3,6 +3,9 @@ public static class Constants
     public const string ALLTALKFOLDERNAME = "alltalk_tts";
     public const string ECHOKRAUTTSFOLDERNAME = "echokrautts";
     public const string ECHOKRAUTTSREADYFILE = "Ready.EchokrauTTS.txt";
+    /// <summary>Exit code of the wrapper after a fatal GPU error (EX_TEMPFAIL): restart it.
+    /// Mirrors <c>EXIT_RESTART_REQUIRED</c> in the wrapper's <c>src/engine.py</c>.</summary>
+    public const int ECHOKRAUTTS_EXIT_RESTART_REQUIRED = 75;
     // On-disk layout under the echokrautts wrapper root — must match TtsPaths in the
     // plugin AND config.py's samples_dir/models_dir + CUSTOM_MODEL_DIRNAME in the wrapper.
     public const string ECHOKRAUTTSSAMPLESFOLDER = "samples";

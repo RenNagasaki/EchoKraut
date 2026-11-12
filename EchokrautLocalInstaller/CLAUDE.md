@@ -12,6 +12,7 @@ gestartet und installiert bzw. betreibt das lokale TTS-Backend — entweder den 
 | `Constants.cs` | Ordnernamen, URLs, Build-Tools-Komponenten, uv-Pinning |
 | `EchokrauTtsServeArgs.cs` | Getippte Sicht auf die Kommandozeilenargumente des `serve`/`update`-Modus |
 | `GoogleDriveHelper.cs` | Umgeht die Bestätigungsseite bei großen Google-Drive-Downloads |
+| `WrapperRestartPolicy.cs` | Neustart des Wrappers nach fatalem GPU-Fehler (Exit-Code 75), max. 3 in 15 min |
 | `WineLaunch.cs` | Linux: Datei-Protokoll zum nativen Wrapper, Pfadübersetzung über Wines `wine_get_unix_file_name` |
 | `launch_linux.sh` | Linux: native Startrampe (EmbeddedResource, wird zur Laufzeit in `echokrautts/.linux-run/` geschrieben) |
 
@@ -67,6 +68,23 @@ Installationsroutine, das Durchreichen von conda-Befehlen über stdin an `cmd.ex
 
 Dauerhaft löst das Thema erst eine Code-Signatur (Azure Artifact/Trusted Signing) — SmartScreen-
 Reputation sammelt sich pro Zertifikat, unsigniert startet jeder Build wieder bei null.
+
+## Neustart nach fatalem GPU-Fehler (2026-11-12)
+
+Nach `CUDA error: device-side assert triggered` ist der CUDA-Kontext des ganzen Wrapper-Prozesses
+tot; der Wrapper beendet sich deshalb selbst mit **Exit-Code 75**
+(`Constants.ECHOKRAUTTS_EXIT_RESTART_REQUIRED`, Gegenstück `EXIT_RESTART_REQUIRED` in
+`echokrautts/wrapper/src/engine.py` — beide synchron halten). `StartEchokrauTts` läuft dafür in
+einer Schleife über `RunEchokrauTtsOnWindows` / `RunEchokrauTtsUnderWine` (beide liefern den
+Exit-Code) und fragt `WrapperRestartPolicy`:
+- Neustart **nur** bei 75 und nur, wenn kein `StopInstance` lief (`StopRequested`) — jeder andere
+  Code (0 Stopp, 1 Bootstrap-Fehler, Kill, unbekannt) ist endgültig.
+- Höchstens `MaxRestarts` (3) in `Window` (15 min); ein Fehler, der bei jedem Start wiederkommt,
+  endet sonst in einer Endlosschleife aus Modell-Ladezeiten.
+- Das Plugin merkt davon nichts: sein Prozess ist der Installer, der weiterläuft; die Ready-Datei
+  bleibt liegen, der neue Wrapper schreibt sie beim `ready` erneut. Während des Neuladens (~1 min)
+  scheitern Anfragen am nicht erreichbaren Port.
+- Braucht ein **Installer-Release** (`ELI-*`) und ein Wrapper-Release, um beim Nutzer anzukommen.
 
 ## Fallstricke
 
