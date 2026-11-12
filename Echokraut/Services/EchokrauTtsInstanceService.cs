@@ -246,10 +246,31 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         RestartLocalIfRunning($"XTTS fp16 set to {enabled}");
     }
 
+    /// <inheritdoc/>
+    public void SetQwenXvecOnly(bool enabled)
+    {
+        if (_config.EchokrauTts.QwenXvecOnly == enabled) return;
+
+        _config.EchokrauTts.QwenXvecOnly = enabled;
+        _config.Save();
+        RestartLocalIfRunning($"Qwen xvec_only set to {enabled}");
+    }
+
+    /// <inheritdoc/>
+    public void SetQwenTemperature(double temperature)
+    {
+        if (Math.Abs(_config.EchokrauTts.QwenTemperature - temperature) < 0.001) return;
+
+        _config.EchokrauTts.QwenTemperature = temperature;
+        _config.Save();
+        RestartLocalIfRunning($"Qwen temperature set to {_config.EchokrauTts.QwenTemperatureArg}");
+    }
+
     /// <summary>
     /// Persist-then-apply helper for local-instance settings that only take effect at wrapper startup
-    /// (engine, fp16). Logs the change; if a local instance is running/starting, restarts it so the
-    /// new args are picked up. Everything needed is already installed, so this is a plain restart.
+    /// (engine, fp16, Qwen options). Logs the change; if a local instance is running/starting,
+    /// restarts it so the new args are picked up. A switch to an engine the wrapper has not installed
+    /// yet makes that restart download it (lazy install, wrapper 0.0.2.0).
     /// </summary>
     private void RestartLocalIfRunning(string reason)
     {
@@ -323,7 +344,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16>
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenXvecOnly> <qwenTemperature>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
     private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
@@ -343,6 +364,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,
+            _config.EchokrauTts.QwenXvecOnlyArg,
+            _config.EchokrauTts.QwenTemperatureArg,
         }
     };
 
@@ -437,6 +460,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,
+            _config.EchokrauTts.QwenXvecOnlyArg,
+            _config.EchokrauTts.QwenTemperatureArg,
         }
     };
 

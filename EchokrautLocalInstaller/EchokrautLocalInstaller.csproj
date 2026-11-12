@@ -8,7 +8,7 @@
         <Authors>RenNagasaki</Authors>
         <PackageProjectUrl>https://github.com/RenNagasaki/Echokraut</PackageProjectUrl>
         <ApplicationIcon>Echokraut.ico</ApplicationIcon>
-        <Version>1.3.1.0</Version>
+        <Version>1.3.2.0</Version>
         <!-- Full VERSIONINFO resource. A binary with sparse or empty file metadata scores worse with
              the AV heuristics that flagged this installer as Trojan:Script/Wacatac.B!ml; a downloader
              that also identifies itself properly is far less suspicious. Keep these filled in. -->

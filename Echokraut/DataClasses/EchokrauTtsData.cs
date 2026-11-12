@@ -70,8 +70,8 @@ namespace Echokraut.DataClasses
         /// Sub-engine the LOCAL wrapper loads at startup (passed as <c>--tts-backend</c>), stored as the
         /// wrapper's own id (<c>xtts</c> / <c>f5</c> / <c>moss</c> / whatever a future wrapper adds).
         /// Default <see cref="DefaultTtsEngine"/> (better quality). Only meaningful for Local — a
-        /// Remote server's engine is fixed by whoever started it. The bootstrap installs ALL engines,
-        /// so changing this restarts the local instance rather than reinstalling.
+        /// Remote server's engine is fixed by whoever started it. Changing it restarts the local
+        /// instance; since wrapper 0.0.2.0 that restart installs the engine if it is not there yet.
         /// <para>A free-form string rather than an enum on purpose: the list of engines comes from the
         /// wrapper repo (<see cref="TtsEngineCatalog"/>), so the plugin must be able to persist an
         /// engine it has never heard of.</para>
@@ -102,6 +102,30 @@ namespace Echokraut.DataClasses
 
         /// <summary>The wrapper arg value for <see cref="XttsFp16"/> (<c>true</c>/<c>false</c>).</summary>
         public string XttsFp16Arg => XttsFp16 ? "true" : "false";
+
+        /// <summary>
+        /// Qwen engines only: speaker embedding instead of in-context cloning (<c>--qwen-xvec-only</c>).
+        /// Needs no transcript of the reference, sounds less like it. Default off (user decision
+        /// 2026-11-12, after a listening test). Ignored by every other engine.
+        /// </summary>
+        public bool QwenXvecOnly { get; set; } = false;
+
+        /// <summary>The wrapper arg value for <see cref="QwenXvecOnly"/>.</summary>
+        public string QwenXvecOnlyArg => QwenXvecOnly ? "true" : "false";
+
+        /// <summary>
+        /// Qwen engines only: sampling temperature (<c>--qwen-temperature</c>). 0.9 is the library's
+        /// default and the wrapper's; 0.7 is the offered calmer alternative.
+        /// </summary>
+        public double QwenTemperature { get; set; } = DefaultQwenTemperature;
+
+        public const double DefaultQwenTemperature = 0.9;
+        public const double CalmQwenTemperature = 0.7;
+
+        /// <summary>The wrapper arg value for <see cref="QwenTemperature"/> — invariant culture, or a
+        /// German client would send <c>0,7</c>, which the wrapper's float parser rejects.</summary>
+        public string QwenTemperatureArg =>
+            QwenTemperature.ToString("0.0##", System.Globalization.CultureInfo.InvariantCulture);
 
         // NOTE: no CpuMode in v1 — the wrapper auto-detects GPU/CPU (gpu_detect.py) and exposes no
         // CPU override. A force-CPU option is a tracked TODO (needs a wrapper-side flag + checkbox).

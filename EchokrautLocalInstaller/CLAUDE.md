@@ -97,3 +97,9 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
   legt uv aus der `pyproject.toml` des Wrapper-Ordners ein eigenes `.venv` an und überschreibt
   die gepinnte torch-Version.
 - Log liegt neben der exe (`EchokrautLocalInstaller.log`), wird bei jedem Start fortgeschrieben.
+
+## Qwen-Optionen (ELI-1.3.2.0, 2026-11-13)
+- `EchokrauTtsServeArgs` hat zwei optionale Positionsargumente mehr: `qwenXvecOnly` (`args[9]`, Custom-Data
+  `args[11]`) und `qwenTemperature` (`args[10]` / `args[12]`). Leer = nicht weitergeben → der Wrapper behält
+  seine eigenen Defaults (älteres Plugin schickt sie nicht). Weitergereicht als `--qwen-xvec-only` /
+  `--qwen-temperature`; wirkungslos für andere Engines. Braucht Wrapper 0.0.2.0 (Engines `qwen-0.6b`/`qwen-1.7b`).

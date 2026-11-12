@@ -40,6 +40,9 @@ public static class NativeEchokrauTtsBuilder
         public IReadOnlyList<TtsEngineOption> EngineOptions = [];
         // Only created + shown when a CUDA/ROCm GPU is available (fp16 is a no-op otherwise).
         public CheckboxNode? Fp16Check;
+        // Qwen options — GPU-only engines, so created under the same condition as Fp16Check.
+        public CheckboxNode? QwenXvecCheck;
+        public CheckboxNode? QwenCalmCheck;
         public bool CudaAvailable;
         /// <summary>Whether the engine dropdown also lists engines the wrapper in question cannot run
         /// (Backend tab: yes, first-time wizard: no). Kept so the per-frame refresh stays consistent
@@ -90,11 +93,15 @@ public static class NativeEchokrauTtsBuilder
         public TextButtonNode StopButton = null!;
         public HorizontalListNode StartStopRow = null!;
 
-        // Fp16 checkbox is included only when CUDA is available — omitting it from AllNodes (rather
-        // than hiding it) keeps it from reserving an empty layout slot in the collapsible section.
-        public NodeBase[] AllNodes => CudaAvailable && Fp16Check != null
-            ? [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, Fp16Check, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow]
-            : [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+        // GPU-only checkboxes (fp16, Qwen options) are included only when CUDA is available —
+        // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
+        // layout slots in the collapsible section.
+        public NodeBase[] AllNodes =>
+            [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+
+        private NodeBase[] GpuOptions => CudaAvailable
+            ? new NodeBase?[] { Fp16Check, QwenXvecCheck, QwenCalmCheck }.OfType<NodeBase>().ToArray()
+            : [];
 
         private NodeBase[] Described => EngineDescription is null ? [] : [EngineDescription];
 
@@ -394,6 +401,14 @@ public static class NativeEchokrauTtsBuilder
             nodes.Fp16Check = Check(Loc.S("Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)"), width,
                 config.EchokrauTts.XttsFp16,
                 v => instance.SetXttsFp16(v)); // persists + restarts if running
+            // Qwen options (ignored by the other engines). Defaults are the user's choice after a
+            // listening test: in-context cloning, library temperature 0.9.
+            nodes.QwenXvecCheck = Check(Loc.S("Qwen: speaker embedding only (no transcript needed, sounds less like the voice)"), width,
+                config.EchokrauTts.QwenXvecOnly,
+                v => instance.SetQwenXvecOnly(v));
+            nodes.QwenCalmCheck = Check(Loc.S("Qwen: calmer delivery (temperature 0.7 instead of 0.9)"), width,
+                config.EchokrauTts.QwenTemperature <= EchokrauTtsData.CalmQwenTemperature + 0.001,
+                v => instance.SetQwenTemperature(v ? EchokrauTtsData.CalmQwenTemperature : EchokrauTtsData.DefaultQwenTemperature));
         }
 
         // Custom data (already-prepared model + voice samples). The model zip lands in

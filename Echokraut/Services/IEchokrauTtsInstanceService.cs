@@ -107,8 +107,10 @@ public interface IEchokrauTtsInstanceService
     /// <summary>
     /// Change the local sub-engine by its wrapper id (<c>xtts</c>/<c>f5</c>/<c>moss</c>/…). Persists
     /// the choice; if a local instance is currently running or starting, restarts it so the wrapper
-    /// reloads with the new <c>--tts-backend</c> (the bootstrap installs all engines, so this is a
-    /// restart, not a reinstall). No-op when the engine is unchanged or the id is blank.
+    /// reloads with the new <c>--tts-backend</c>. Since wrapper 0.0.2.0 the bootstrap installs only
+    /// the ACTIVE engine, so the restart after a switch to a not-yet-used engine downloads it first
+    /// (Qwen: ~6 GB packages + 2-5 GB weights; progress arrives as usual). No-op when the engine is
+    /// unchanged or the id is blank.
     /// </summary>
     void SwitchTtsBackend(string engineId);
 
@@ -118,4 +120,17 @@ public interface IEchokrauTtsInstanceService
     /// unchanged. Only has an effect with the XTTS engine on a CUDA/ROCm GPU.
     /// </summary>
     void SetXttsFp16(bool enabled);
+
+    /// <summary>
+    /// Qwen option: speaker embedding only (<c>--qwen-xvec-only</c>) — needs no transcript, sounds
+    /// less like the reference. Persists; restarts a running/starting local instance. No-op when
+    /// unchanged. Ignored by the other engines.
+    /// </summary>
+    void SetQwenXvecOnly(bool enabled);
+
+    /// <summary>
+    /// Qwen option: sampling temperature (<c>--qwen-temperature</c>), 0.9 = wrapper default, 0.7 =
+    /// calmer delivery. Persists; restarts a running/starting local instance. No-op when unchanged.
+    /// </summary>
+    void SetQwenTemperature(double temperature);
 }

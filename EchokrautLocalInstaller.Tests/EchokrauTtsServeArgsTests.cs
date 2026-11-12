@@ -1,3 +1,4 @@
+using System.Linq;
 using Xunit;
 
 namespace EchokrautLocalInstaller.Tests;
@@ -57,5 +58,39 @@ public class EchokrauTtsServeArgsTests
         Assert.DoesNotContain("--parent-pid", args);
         Assert.DoesNotContain("280", args);
         Assert.Contains("--tts-backend", args);
+    }
+
+    [Fact]
+    public void QwenOptions_AreForwardedWhenSent()
+    {
+        var args = WrapperArgs.Concat(new[] { "true", "0.7" }).ToArray();
+        var list = EchokrauTtsServeArgs.FromWrapperMode(args).BootstrapArguments(includeParentPid: true);
+
+        Assert.Equal(new[] { "--qwen-xvec-only", "true", "--qwen-temperature", "0.7" }, list.Skip(list.Count - 4));
+    }
+
+    [Fact]
+    public void QwenOptions_AreOmittedForAnOlderPlugin()
+    {
+        // An older plugin sends nine arguments: the wrapper must keep its own Qwen defaults.
+        var list = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs).BootstrapArguments(includeParentPid: true);
+
+        Assert.DoesNotContain("--qwen-xvec-only", list);
+        Assert.DoesNotContain("--qwen-temperature", list);
+    }
+
+    [Fact]
+    public void QwenOptions_ComeFromTheCustomDataTailToo()
+    {
+        string[] args =
+        {
+            "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
+            "qwen-0.6b", "false", "false", "0.9",
+        };
+        var serve = EchokrauTtsServeArgs.FromCustomDataMode(args);
+
+        Assert.Equal("qwen-0.6b", serve.TtsBackend);
+        Assert.Equal("false", serve.QwenXvecOnly);
+        Assert.Equal("0.9", serve.QwenTemperature);
     }
 }

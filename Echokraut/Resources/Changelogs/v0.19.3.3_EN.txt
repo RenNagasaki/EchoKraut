@@ -29,6 +29,30 @@ MAJOR NEW FEATURES
   - Needs EchokrauTTS with an engine that supports it (not AllTalk, not MOSS on
     PyTorch); otherwise the settings say so and the voice pack speaks.
 
+[Voices] New EchokrauTTS engines: Qwen 0.6B and Qwen 1.7B
+  Two new voice engines that come closest to the reference voices of all
+  engines so far, with the first word heard after about a third of a second.
+
+  - Settings -> Backend -> EchokrauTTS -> TTS engine: "Qwen 0.6B" (about 4 GB of
+    free graphics memory next to the game) or "Qwen 1.7B" (sounds better, about
+    5 GB).
+  - Needs an NVIDIA graphics card; AMD with ROCm is experimental. Without a
+    suitable card the install stops with a clear message instead of downloading.
+  - Qwen keeps the graphics card busy while it speaks - if the game stutters,
+    switch back to XTTS.
+  - Two options below the engine list: "speaker embedding only" (needs no
+    transcript, sounds less like the voice) and "calmer delivery".
+  - Needs EchokrauTTS 0.0.2.0 and the local installer 1.3.2.0 (both are fetched
+    on the next start / via "Check for updates").
+
+[Install] EchokrauTTS only installs the engine you use
+  The local install used to download every engine and every model (about
+  18 GB). It now installs only the selected engine (and for F5 only your
+  language) - roughly 8 GB for one engine. Switching the engine downloads the
+  new one on the next start, which takes a few minutes once. Models of engines
+  you no longer use stay in <install folder>/echokrautts/models until you
+  delete them yourself.
+
 [Voices] Pick your own narrator voice
   Narration and system text (the lines nobody speaks) used to be locked to the
   voice shipped as "Narrator.wav". Any voice can be the narrator now.
