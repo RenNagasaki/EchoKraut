@@ -103,4 +103,6 @@ FEHLERBEHEBUNGEN
   EchokrauTTS-Server weiter, scheiterte aber an jeder folgenden Zeile. Er beendet
   sich jetzt selbst und der Installer startet ihn neu (bis zu 3-mal in 15
   Minuten); Zeilen, die waehrend des Neuladens des Modells anfallen, entfallen.
-  Braucht den aktualisierten EchokrauTTS-Wrapper und lokalen Installer.
+  Braucht EchokrauTTS 0.0.1.9 (Einstellungen -> Backend -> "Nach Updates
+  suchen"); der aktualisierte lokale Installer (1.3.1.0) wird beim naechsten
+  Start automatisch geladen.
