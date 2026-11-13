@@ -25,7 +25,7 @@ public static class TtsEngineDescriptions
     /// <summary>Built-in English description per known engine id, or null for an unknown one.</summary>
     public static string? EnglishFor(string? id) => id?.ToLowerInvariant() switch
     {
-        "xtts" => "Best quality. Needs a graphics card and takes about two seconds before the first "
+        "xtts" => "Solid quality. Needs a graphics card and takes about two seconds before the first "
                   + "word is heard. Pick this if your GPU has room to spare.",
         "f5" => "Fastest overall once it starts, but the slowest to begin, and it needs a written "
                 + "transcript for every voice sample. Largest download.",

@@ -44,6 +44,27 @@ public class TtsEngineInfo
     [JsonPropertyName("description")]
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>Optional quality grade 1–5 (5 = best), relative to the other engines in the list.
+    /// From the wrapper repo's listening tests and measurements; 0/absent = not shown.</summary>
+    [JsonPropertyName("quality")]
+    public int Quality { get; set; }
+
+    /// <summary>Optional <c>gpu</c> / <c>cpu</c>: where the engine runs. Empty = no requirement shown.</summary>
+    [JsonPropertyName("hardware")]
+    public string Hardware { get; set; } = string.Empty;
+
+    /// <summary>Optional VRAM in GB the engine needs next to the game (GPU engines only).</summary>
+    [JsonPropertyName("vramGb")]
+    public double VramGb { get; set; }
+
+    /// <summary>Optional CPU cores the engine keeps busy (CPU engines). Shown instead of <see cref="Load"/>.</summary>
+    [JsonPropertyName("cores")]
+    public int Cores { get; set; }
+
+    /// <summary>Optional <c>low</c> / <c>medium</c> / <c>high</c>: how hard it works the hardware while speaking.</summary>
+    [JsonPropertyName("load")]
+    public string Load { get; set; } = string.Empty;
+
     /// <summary>First wrapper release tag (<c>X.Y.Z.W</c>) that ships this engine. An installed wrapper
     /// older than this can't run it, so it is listed but not selectable.</summary>
     [JsonPropertyName("minVersion")]

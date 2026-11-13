@@ -93,4 +93,35 @@ public class EchokrauTtsServeArgsTests
         Assert.Equal("false", serve.QwenXvecOnly);
         Assert.Equal("0.9", serve.QwenTemperature);
     }
+
+    [Fact]
+    public void PocketDecodeSteps_IsForwardedWhenSent()
+    {
+        var args = WrapperArgs.Concat(new[] { "false", "0.9", "8" }).ToArray();
+        var list = EchokrauTtsServeArgs.FromWrapperMode(args).BootstrapArguments(includeParentPid: false);
+
+        Assert.Equal(new[] { "--pocket-decode-steps", "8" }, list.Skip(list.Count - 2));
+        Assert.DoesNotContain("--pocket-decode-steps",
+            EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs).BootstrapArguments(includeParentPid: false));
+    }
+
+    [Fact]
+    public void PocketLayers_IsForwardedWhenSent_InBothModes()
+    {
+        var wrapper = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs.Concat(new[] { "false", "0.9", "4", "6" }).ToArray());
+        var list = wrapper.BootstrapArguments(includeParentPid: false);
+        Assert.Equal(new[] { "--pocket-decode-steps", "4", "--pocket-layers", "6" }, list.Skip(list.Count - 4));
+        Assert.Equal("6", wrapper.PocketLayers);
+        Assert.DoesNotContain("--pocket-layers",
+            EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs).BootstrapArguments(includeParentPid: false));
+
+        string[] custom =
+        {
+            "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
+            "pocket", "false", "false", "0.9", "8", "24",
+        };
+        var serve = EchokrauTtsServeArgs.FromCustomDataMode(custom);
+        Assert.Equal("8", serve.PocketDecodeSteps);
+        Assert.Equal("24", serve.PocketLayers);
+    }
 }

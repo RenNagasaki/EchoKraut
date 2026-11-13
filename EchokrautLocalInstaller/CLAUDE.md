@@ -103,3 +103,5 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
   `args[11]`) und `qwenTemperature` (`args[10]` / `args[12]`). Leer = nicht weitergeben → der Wrapper behält
   seine eigenen Defaults (älteres Plugin schickt sie nicht). Weitergereicht als `--qwen-xvec-only` /
   `--qwen-temperature`; wirkungslos für andere Engines. Braucht Wrapper 0.0.2.0 (Engines `qwen-0.6b`/`qwen-1.7b`).
+- Dazu `pocketDecodeSteps` (`args[11]` / Custom-Data `args[13]`) → `--pocket-decode-steps`, gleiche Regel (leer = nicht weitergeben).
+- Dazu `pocketLayers` (`args[12]` / Custom-Data `args[14]`) → `--pocket-layers` (24/6), gleiche Regel. Das Plugin schickt für 6 Layer nie Schritt 1 (getrennte Werte je Größe); der Wrapper hebt 1 bei 6 Layern zusätzlich auf 4.

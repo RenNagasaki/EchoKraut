@@ -266,6 +266,28 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         RestartLocalIfRunning($"Qwen temperature set to {_config.EchokrauTts.QwenTemperatureArg}");
     }
 
+    /// <inheritdoc/>
+    public void SetPocketDecodeSteps(int steps)
+    {
+        if (_config.EchokrauTts.PocketDecodeSteps == steps) return;
+        if (!_config.EchokrauTts.TrySetPocketDecodeSteps(steps)) return;
+
+        _config.Save();
+        RestartLocalIfRunning($"Pocket decode steps set to {_config.EchokrauTts.PocketDecodeStepsArg}");
+    }
+
+    /// <inheritdoc/>
+    public void SetPocketLayers(int layers)
+    {
+        if (_config.EchokrauTts.PocketLayersEffective == layers) return;
+        if (Array.IndexOf(EchokrauTtsData.PocketLayerOptions, layers) < 0) return;
+
+        _config.EchokrauTts.PocketLayers = layers;
+        _config.Save();
+        RestartLocalIfRunning($"Pocket model set to {_config.EchokrauTts.PocketLayersArg} layers " +
+                              $"(decode steps {_config.EchokrauTts.PocketDecodeStepsArg})");
+    }
+
     /// <summary>
     /// Persist-then-apply helper for local-instance settings that only take effect at wrapper startup
     /// (engine, fp16, Qwen options). Logs the change; if a local instance is running/starting,
@@ -344,7 +366,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenXvecOnly> <qwenTemperature>
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenXvecOnly> <qwenTemperature> <pocketDecodeSteps> <pocketLayers>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
     private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
@@ -366,6 +388,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.XttsFp16Arg,
             _config.EchokrauTts.QwenXvecOnlyArg,
             _config.EchokrauTts.QwenTemperatureArg,
+            _config.EchokrauTts.PocketDecodeStepsArg,
+            _config.EchokrauTts.PocketLayersArg,
         }
     };
 
@@ -462,6 +486,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.XttsFp16Arg,
             _config.EchokrauTts.QwenXvecOnlyArg,
             _config.EchokrauTts.QwenTemperatureArg,
+            _config.EchokrauTts.PocketDecodeStepsArg,
+            _config.EchokrauTts.PocketLayersArg,
         }
     };
 

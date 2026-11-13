@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Echokraut.DataClasses;
@@ -37,12 +38,17 @@ public static class TtsEngineAvailability
     /// catalog that failed to load), it is appended as an available entry — the dropdown must always
     /// be able to show what is actually configured.
     /// </param>
+    /// <param name="rating">
+    /// Optional quality/requirement suffix per engine (<see cref="TtsEngineRating.Format"/>), appended
+    /// to the label. Passed in for the same reason as <paramref name="unavailableFormat"/>.
+    /// </param>
     public static IReadOnlyList<TtsEngineOption> Build(
         IReadOnlyList<TtsEngineInfo>? engines,
         string? wrapperVersion,
         string unavailableFormat,
         string? selectedId = null,
-        bool listUnavailable = true)
+        bool listUnavailable = true,
+        Func<TtsEngineInfo, string>? rating = null)
     {
         var options = new List<TtsEngineOption>();
 
@@ -53,10 +59,14 @@ public static class TtsEngineAvailability
 
             var name = string.IsNullOrWhiteSpace(engine.Name) ? engine.Id : engine.Name;
             var available = WrapperUpdatePolicy.IsAtLeast(wrapperVersion, engine.MinVersion);
+            // The rating sits right after the name, before a "from version X" note, so the entries
+            // stay comparable column by column.
+            var suffix = rating?.Invoke(engine) ?? string.Empty;
+            var rated = suffix.Length > 0 ? name + " " + suffix : name;
 
             if (available)
             {
-                options.Add(new TtsEngineOption(engine.Id, name, name, true, string.Empty, engine.Description));
+                options.Add(new TtsEngineOption(engine.Id, name, rated, true, string.Empty, engine.Description));
                 continue;
             }
 
@@ -66,7 +76,7 @@ public static class TtsEngineAvailability
             // available, i.e. hiding it would make it selectable.
             if (listUnavailable || IdEquals(engine.Id, selectedId))
                 options.Add(new TtsEngineOption(engine.Id, name,
-                    string.Format(unavailableFormat, name, engine.MinVersion), false, engine.MinVersion,
+                    string.Format(unavailableFormat, rated, engine.MinVersion), false, engine.MinVersion,
                     engine.Description));
         }
 

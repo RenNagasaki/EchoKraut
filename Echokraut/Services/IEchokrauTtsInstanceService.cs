@@ -133,4 +133,18 @@ public interface IEchokrauTtsInstanceService
     /// calmer delivery. Persists; restarts a running/starting local instance. No-op when unchanged.
     /// </summary>
     void SetQwenTemperature(double temperature);
+
+    /// <summary>
+    /// Pocket option: sampler decoding steps for the ACTIVE model size (1/4/8, 1 only on 24 layers,
+    /// <c>--pocket-decode-steps</c>). Persists;
+    /// restarts a running/starting local instance. No-op when unchanged.
+    /// </summary>
+    void SetPocketDecodeSteps(int steps);
+
+    /// <summary>
+    /// Pocket option: model size (24 or 6 layers, <c>--pocket-layers</c>). Each size keeps its own
+    /// decoding steps; the 6-layer model never runs with 1. Persists; restarts a running/starting
+    /// local instance. No-op when unchanged or unknown.
+    /// </summary>
+    void SetPocketLayers(int layers);
 }

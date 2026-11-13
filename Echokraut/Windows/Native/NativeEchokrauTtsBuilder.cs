@@ -43,6 +43,11 @@ public static class NativeEchokrauTtsBuilder
         // Qwen options — GPU-only engines, so created under the same condition as Fp16Check.
         public CheckboxNode? QwenXvecCheck;
         public CheckboxNode? QwenCalmCheck;
+        // Pocket TTS runs on the CPU, so its options are offered with or without a GPU.
+        public TextNode PocketLayersCaption = null!;
+        public StringDropDownNode PocketLayersDropDown = null!;
+        public TextNode PocketStepsCaption = null!;
+        public StringDropDownNode PocketStepsDropDown = null!;
         public bool CudaAvailable;
         /// <summary>Whether the engine dropdown also lists engines the wrapper in question cannot run
         /// (Backend tab: yes, first-time wizard: no). Kept so the per-frame refresh stays consistent
@@ -97,7 +102,7 @@ public static class NativeEchokrauTtsBuilder
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
         // layout slots in the collapsible section.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+            [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenXvecCheck, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -279,7 +284,8 @@ public static class NativeEchokrauTtsBuilder
                 config.EchokrauTts.InstalledWrapperVersion, instance.LatestWrapperVersion),
             Loc.S("{0} (from wrapper version {1})"),
             config.EchokrauTts.TtsBackendArg,
-            listUnavailableEngines);
+            listUnavailableEngines,
+            engine => TtsEngineRating.Format(engine, Loc.S));
 
     /// <param name="listUnavailableEngines">
     /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper
@@ -325,9 +331,9 @@ public static class NativeEchokrauTtsBuilder
             });
 
         // Sub-engine chosen at wrapper startup. The list comes from the wrapper repo (not from a
-        // hard-coded enum), so a wrapper release can add one without a plugin release. The bootstrap
-        // installs every engine the wrapper has, so a change is just a restart of the local instance
-        // (handled in SwitchTtsBackend). Only meaningful for Local.
+        // hard-coded enum), so a wrapper release can add one without a plugin release. A change
+        // restarts the local instance (SwitchTtsBackend); since wrapper 0.0.2.0 that restart installs
+        // the engine first if it is not there yet. Only meaningful for Local.
         nodes.EngineCaption = new TextNode
         {
             Size = new Vector2(width, 18),
@@ -410,6 +416,65 @@ public static class NativeEchokrauTtsBuilder
                 config.EchokrauTts.QwenTemperature <= EchokrauTtsData.CalmQwenTemperature + 0.001,
                 v => instance.SetQwenTemperature(v ? EchokrauTtsData.CalmQwenTemperature : EchokrauTtsData.DefaultQwenTemperature));
         }
+
+        // Pocket TTS: model size (24/6 layers) and decoding steps (1/4/8). Labels carry the measured
+        // trade-off so the choice explains itself; the stored values are the numbers. Each size keeps
+        // its own steps, and the 6-layer model has no 1 — shown with "(24 layers only)", refused.
+        nodes.PocketLayersCaption = new TextNode
+        {
+            Size = new Vector2(width, 18),
+            String = Loc.S("Pocket TTS: model size"),
+            TextColor = LabelColor,
+        };
+        var layerOptions = PocketOptionLabels.Layers(Loc.S);
+        var currentLayers = PocketOptionLabels.LabelOf(layerOptions, config.EchokrauTts.PocketLayersEffective);
+        nodes.PocketLayersDropDown = new StringDropDownNode
+        {
+            Size = new Vector2(width, 24),
+            Options = layerOptions.Select(o => o.Label).ToList(),
+        };
+        nodes.PocketLayersDropDown.SelectedOption = currentLayers;
+        nodes.PocketLayersDropDown.LabelNode.String = currentLayers;
+
+        nodes.PocketStepsCaption = new TextNode
+        {
+            Size = new Vector2(width, 18),
+            String = Loc.S("Pocket TTS: decoding steps"),
+            TextColor = LabelColor,
+        };
+        nodes.PocketStepsDropDown = new StringDropDownNode { Size = new Vector2(width, 24) };
+        IReadOnlyList<PocketOption> stepOptions = [];
+        void ShowSteps()
+        {
+            stepOptions = PocketOptionLabels.Steps(config.EchokrauTts.PocketLayersEffective, Loc.S);
+            var current = PocketOptionLabels.LabelOf(stepOptions, config.EchokrauTts.PocketDecodeSteps);
+            nodes.PocketStepsDropDown.Options = stepOptions.Select(o => o.Label).ToList();
+            nodes.PocketStepsDropDown.SelectedOption = current;
+            nodes.PocketStepsDropDown.LabelNode.String = current;
+        }
+        ShowSteps();
+
+        nodes.PocketLayersDropDown.OnOptionSelected = option =>
+        {
+            var picked = layerOptions.FirstOrDefault(o => o.Label == option);
+            if (picked == null) return;
+            nodes.PocketLayersDropDown.SelectedOption = option;
+            nodes.PocketLayersDropDown.LabelNode.String = option;
+            instance.SetPocketLayers(picked.Value); // persists + restarts if running
+            ShowSteps(); // the other size's own steps (never 1 on 6 layers)
+        };
+        nodes.PocketStepsDropDown.OnOptionSelected = option =>
+        {
+            var picked = stepOptions.FirstOrDefault(o => o.Label == option);
+            if (picked is not { Allowed: true })
+            {
+                ShowSteps(); // put the label back to what is configured
+                return;
+            }
+            nodes.PocketStepsDropDown.SelectedOption = option;
+            nodes.PocketStepsDropDown.LabelNode.String = option;
+            instance.SetPocketDecodeSteps(picked.Value); // persists + restarts if running
+        };
 
         // Custom data (already-prepared model + voice samples). The model zip lands in
         // echokrautts/models/echokraut_custom (auto-detected by the active engine), the voices zip is

@@ -1,3 +1,4 @@
+using System;
 using Echokraut.Enums;
 
 namespace Echokraut.DataClasses
@@ -121,6 +122,65 @@ namespace Echokraut.DataClasses
 
         public const double DefaultQwenTemperature = 0.9;
         public const double CalmQwenTemperature = 0.7;
+
+        /// <summary>
+        /// Pocket TTS only: model size (<c>--pocket-layers</c>), 24 (default, sounds better) or 6
+        /// (about 2.4x faster, audibly a bit worse). An option of the one engine, not a second engine
+        /// (user decision 2026-11-13).
+        /// </summary>
+        public int PocketLayers { get; set; } = DefaultPocketLayers;
+
+        public const int DefaultPocketLayers = 24;
+        public static readonly int[] PocketLayerOptions = [24, 6];
+
+        /// <summary>
+        /// Pocket TTS sampler decoding steps for the 24-layer model, 1 / 4 / 8. 1 is the fastest but
+        /// occasionally adds reverb; 4 (default) and 8 do not.
+        /// </summary>
+        public int PocketDecodeSteps24 { get; set; } = DefaultPocketDecodeSteps;
+
+        /// <summary>
+        /// Pocket TTS decoding steps for the 6-layer model, 4 / 8 only — with 1 its word error rate
+        /// more than doubled (measured 2026-11-13). Kept apart from <see cref="PocketDecodeSteps24"/>
+        /// so switching the size never carries a 1 over, and each size remembers its own choice.
+        /// </summary>
+        public int PocketDecodeSteps6 { get; set; } = DefaultPocketDecodeSteps;
+
+        public const int DefaultPocketDecodeSteps = 4;
+        public static readonly int[] PocketDecodeStepOptions = [1, 4, 8];
+
+        /// <summary>The steps a model size allows: all three for 24 layers, 4 and 8 for 6 layers.</summary>
+        public static int[] PocketStepOptionsFor(int layers) => layers == 6 ? [4, 8] : PocketDecodeStepOptions;
+
+        /// <summary>The configured size, 24 for anything unknown.</summary>
+        public int PocketLayersEffective => Array.IndexOf(PocketLayerOptions, PocketLayers) >= 0 ? PocketLayers : DefaultPocketLayers;
+
+        /// <summary>Steps for the active size; a value that size does not allow falls back to the default.</summary>
+        public int PocketDecodeSteps
+        {
+            get
+            {
+                var layers = PocketLayersEffective;
+                var steps = layers == 6 ? PocketDecodeSteps6 : PocketDecodeSteps24;
+                return Array.IndexOf(PocketStepOptionsFor(layers), steps) >= 0 ? steps : DefaultPocketDecodeSteps;
+            }
+        }
+
+        /// <summary>Stores <paramref name="steps"/> for the active size. False when that size does not
+        /// allow it (1 on the 6-layer model) — nothing is changed then.</summary>
+        public bool TrySetPocketDecodeSteps(int steps)
+        {
+            if (Array.IndexOf(PocketStepOptionsFor(PocketLayersEffective), steps) < 0) return false;
+            if (PocketLayersEffective == 6) PocketDecodeSteps6 = steps;
+            else PocketDecodeSteps24 = steps;
+            return true;
+        }
+
+        /// <summary>The wrapper arg value for <see cref="PocketDecodeSteps"/>.</summary>
+        public string PocketDecodeStepsArg => PocketDecodeSteps.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>The wrapper arg value for <see cref="PocketLayers"/>.</summary>
+        public string PocketLayersArg => PocketLayersEffective.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>The wrapper arg value for <see cref="QwenTemperature"/> — invariant culture, or a
         /// German client would send <c>0,7</c>, which the wrapper's float parser rejects.</summary>

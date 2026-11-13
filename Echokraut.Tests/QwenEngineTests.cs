@@ -39,14 +39,7 @@ public class QwenEngineTests
         keys.Add("Qwen: speaker embedding only (no transcript needed, sounds less like the voice)");
         keys.Add("Qwen: calmer delivery (temperature 0.7 instead of 0.9)");
 
-        var field = typeof(Loc).GetField("Translations", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var table = (Dictionary<string, Dictionary<ClientLanguage, string>>)field.GetValue(null)!;
-        foreach (var key in keys)
-        {
-            Assert.True(table.TryGetValue(key, out var map), $"missing Loc entry: {key}");
-            foreach (var lang in new[] { ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese })
-                Assert.True(map!.TryGetValue(lang, out var t) && !string.IsNullOrWhiteSpace(t), $"{lang} missing for: {key}");
-        }
+        LocAssert.Translated(keys);
     }
 
     [Fact]

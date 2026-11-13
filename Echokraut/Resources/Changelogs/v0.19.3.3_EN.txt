@@ -45,6 +45,27 @@ MAJOR NEW FEATURES
   - Needs EchokrauTTS 0.0.2.0 and the local installer 1.3.2.0 (both are fetched
     on the next start / via "Check for updates").
 
+[Voices] New EchokrauTTS engine: Pocket TTS
+  A voice engine that runs on the processor, so the graphics card stays with
+  the game - and it sounds clearly better than MOSS.
+
+  - Settings -> Backend -> EchokrauTTS -> TTS engine: "Pocket TTS".
+  - One model per language: German, French, Italian, Spanish, Portuguese and
+    English. Japanese is not available.
+  - "Pocket TTS: model size": 24 layers (default, better sound) or 6 layers
+    (about twice as fast, sounds a little worse). German, Italian, Spanish and
+    Portuguese have both; French only has 24 layers, English only 6.
+  - "Pocket TTS: decoding steps": 4 is recommended; 1 is a little faster but
+    can add an echo now and then (24 layers only), 8 is slower. Each model size
+    remembers its own setting.
+  - Needs EchokrauTTS 0.0.2.0 and the local installer 1.3.2.0.
+
+[Voices] The engine list compares the engines
+  Every entry in the EchokrauTTS engine list now says how good the engine sounds
+  and what it needs, e.g. "Qwen 1.7B (Quality 5/5, GPU ~5 GB, high load)" or
+  "Pocket TTS (Quality 3/5, CPU, 4 cores)". The list is sorted from best to
+  simplest. The grades come from listening tests with German voices.
+
 [Install] EchokrauTTS only installs the engine you use
   The local install used to download every engine and every model (about
   18 GB). It now installs only the selected engine (and for F5 only your
