@@ -112,18 +112,27 @@ namespace Echokraut.Backend
         /// JSON body of <c>POST /tts</c>. Exactly one of <c>sample</c> and <c>ref_audio</c> (the
         /// wrapper answers 400 otherwise): with a <paramref name="reference"/> the sample name is
         /// left out and <c>ref_audio</c>/<c>ref_text</c>/<c>ref_ids</c> are sent instead.
+        /// <paramref name="noCache"/> adds <c>no_cache: true</c> (fresh generation, bypassing the
+        /// wrapper's response cache); left out otherwise so the body stays what it always was.
         /// </summary>
-        internal static string BuildTtsPayload(string text, string voice, InlineVoiceReference? reference)
+        internal static string BuildTtsPayload(string text, string voice, InlineVoiceReference? reference, bool noCache = false)
         {
+            var body = new Dictionary<string, object>();
             if (reference == null)
-                return JsonSerializer.Serialize(new { sample = voice, text });
-            return JsonSerializer.Serialize(new
             {
-                text,
-                ref_audio = EncodePcm16Base64(reference.Pcm),
-                ref_text = reference.Text,
-                ref_ids = reference.ClipIds,
-            });
+                body["sample"] = voice;
+                body["text"] = text;
+            }
+            else
+            {
+                body["text"] = text;
+                body["ref_audio"] = EncodePcm16Base64(reference.Pcm);
+                body["ref_text"] = reference.Text;
+                body["ref_ids"] = reference.ClipIds;
+            }
+            if (noCache)
+                body["no_cache"] = true;
+            return JsonSerializer.Serialize(body);
         }
 
         private void AddAuth(HttpRequestMessage req)
@@ -172,7 +181,7 @@ namespace Echokraut.Backend
                 // extension), which the wrapper resolves directly.
                 // With an inline game reference the sample is replaced by ref_audio (RAM only on
                 // the server, plan game-voice-reference §2.4).
-                var payload = BuildTtsPayload(voiceLine.Text, voice, reference);
+                var payload = BuildTtsPayload(voiceLine.Text, voice, reference, voiceLine.NoCache);
                 using var req = new HttpRequestMessage(HttpMethod.Post, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.TtsPath))
                 {
                     Content = new StringContent(payload, Encoding.UTF8, "application/json"),

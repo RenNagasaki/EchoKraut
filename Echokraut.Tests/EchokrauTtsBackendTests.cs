@@ -151,6 +151,22 @@ public class EchokrauTtsBackendTests
     }
 
     [Fact]
+    public void BuildTtsPayload_NoCacheOnlyWhenAsked()
+    {
+        using var plain = JsonDocument.Parse(EchokrauTtsBackend.BuildTtsPayload("Hello.", "Male_All_NPC001.wav", null));
+        Assert.False(plain.RootElement.TryGetProperty("no_cache", out _));
+
+        using var fresh = JsonDocument.Parse(EchokrauTtsBackend.BuildTtsPayload("Hello.", "Male_All_NPC001.wav", null, noCache: true));
+        Assert.True(fresh.RootElement.GetProperty("no_cache").GetBoolean());
+        Assert.Equal("Male_All_NPC001.wav", fresh.RootElement.GetProperty("sample").GetString());
+
+        var reference = new InlineVoiceReference(new short[] { 1 }, "Game text.", new[] { "a" });
+        using var inline = JsonDocument.Parse(EchokrauTtsBackend.BuildTtsPayload("Hello.", "x.wav", reference, noCache: true));
+        Assert.True(inline.RootElement.GetProperty("no_cache").GetBoolean());
+        Assert.False(inline.RootElement.TryGetProperty("sample", out _));
+    }
+
+    [Fact]
     public void InlineVoiceReference_ToString_HidesTextAndAudio()
     {
         var reference = new InlineVoiceReference(new short[24000], "secret line", new[] { "a" });

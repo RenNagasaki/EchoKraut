@@ -282,6 +282,9 @@ public class VoiceClipManagerService : IVoiceClipManagerService
 
             _log.Info(nameof(GenerateForVoiceClip), $"Generating audio for voice clip {voiceClip.Id}: {message.Text}", eventId);
 
+            // Explicit (re)generation: a cached copy from the wrapper would make it a no-op.
+            message.NoCache = true;
+
             var success = await _backend.GenerateVoice(message);
             if (success && message.Stream != null)
             {
@@ -332,6 +335,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         try
         {
             var message = BuildVoiceMessageWithAlias(voiceClip, isMale);
+            message.NoCache = true;
             eventId = message.EventId;
 
             if (string.IsNullOrEmpty(message.Speaker?.voice))

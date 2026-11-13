@@ -93,6 +93,14 @@ GROSSE NEUERUNGEN
   - Die Wahl greift bei der naechsten erzaehlten Zeile; bereits erzeugte Audios
     bleiben, bis sie geloescht oder neu erzeugt werden.
 
+[Stimmen] Neu erzeugen liefert immer eine neue Aufnahme
+  Vorbereitung auf eine kommende EchokrauTTS-Version, die eine gleiche Zeile,
+  die innerhalb weniger Minuten erneut angefragt wird, aus einem kurzlebigen
+  Zwischenspeicher beantwortet (und zwei Anfragen derselben Zeile eine einzige
+  Erzeugung teilen laesst). Zeilen aus der Sprachclip-Verwaltung umgehen diesen
+  Zwischenspeicher, "Erzeugen"/"Neu erzeugen" dort liefert also immer eine
+  frische Aufnahme.
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================

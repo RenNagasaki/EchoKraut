@@ -86,6 +86,13 @@ MAJOR NEW FEATURES
   - Your pick takes effect on the next narrated line; already narrated lines keep
     their saved audio until it is deleted or regenerated.
 
+[Voices] Regenerating always makes a new take
+  Prepares for a coming EchokrauTTS version that answers an identical line
+  requested again within a few minutes from a short-lived cache (and lets two
+  requests for the same line share one generation). Lines generated from the
+  Voice Clip Manager skip that cache, so "Generate"/"Regenerate" there always
+  produces a fresh take.
+
 ==============================================================================
 BUG FIXES
 ==============================================================================

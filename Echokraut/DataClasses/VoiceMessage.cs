@@ -33,6 +33,15 @@ namespace Echokraut.DataClasses
         public bool OnlyRequest { get; set; } = false;
         public bool Is3D { get; set; } = false;
 
+        /// <summary>
+        /// Ask the backend for a fresh generation instead of a cached copy. Set for explicit
+        /// (re)generation from the Voice Clip Manager: the EchokrauTTS wrapper otherwise answers an
+        /// identical request within its cache window with the SAME audio (wrapper
+        /// <c>response_cache_minutes</c>), which would make "regenerate" a no-op. Sent as
+        /// <c>no_cache</c>; older wrappers ignore the field.
+        /// </summary>
+        public bool NoCache { get; set; } = false;
+
         public EKEventId EventId { get; set; } = null!;
 
         /// <summary>
