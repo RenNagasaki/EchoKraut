@@ -3,7 +3,7 @@
 Stand: 2026-11-09 · Status: **FREIGEGEBEN (2026-11-08, F1–F8 entschieden)** · Phasen 1–4 umgesetzt (nicht committet), nächste: Phase 5
 Betrifft: `echokraut` (Plugin), `echokrautts` (Wrapper), `echokraut-tools` (Training)
 Bezug: Commit `485eb43` (Extraktor entfernt), `5f876ee` (IsSpeech, VoiceActorSplits),
-`echokraut-tools/docs/AUDIO-EXTRACTION.md`, `Echokraut/Services/CLAUDE.md` › Voice Pack.
+`echokraut-tools/docs/AUDIO-EXTRACTION.md`, `docs/claude/services/voice-pack.md` › Voice Pack.
 
 Nicht Teil dieses Plans: Veröffentlichung von Modellen, Weitergabe von Audio, Rechtsberatung.
 

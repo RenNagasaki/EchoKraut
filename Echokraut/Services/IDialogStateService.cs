@@ -15,7 +15,7 @@ public interface IDialogStateService
     /// The line currently being spoken, or the one just resolved. Published early by
     /// <c>VoiceMessageProcessor</c> — before the mute / no-voice / volume checks — because the
     /// in-dialog toolbar needs a speaker to offer a voice dropdown for. See the dialog-lifecycle
-    /// section in Services/CLAUDE.md.
+    /// section in docs/claude/services/dialog-pipeline.md.
     /// </summary>
     VoiceMessage? CurrentVoiceMessage { get; set; }
 

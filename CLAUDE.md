@@ -73,7 +73,7 @@ Echokraut/
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
-                           else the IsDefault-flagged Narrator.wav) — see Services/CLAUDE.md
+                           else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
   Localization/          — Loc.cs with DE/FR/JP translations
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients
@@ -101,7 +101,7 @@ echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd
 - **SQLite database** (`echokraut.db`) stores NPC/player mappings, voices, phonetics, muted dialogues, and voice clips. Managed by `IDatabaseService`/`DatabaseService` (EF Core). Plain settings remain in Dalamud's JSON config.
 
 ## Detailed Documentation
-- **Services & business logic**: `Echokraut/Services/CLAUDE.md`
+- **Services & business logic**: `Echokraut/Services/CLAUDE.md` — overview + table pointing to the per-area files under `docs/claude/services/` (those never load by themselves; read the matching one before working in that area)
 - **UI layer (Native)**: `Echokraut/Windows/CLAUDE.md`
 - **Data models & config**: `Echokraut/DataClasses/CLAUDE.md`
 - **Dalamud plugin conventions**: `../CLAUDE.md` (parent directory)
@@ -131,7 +131,7 @@ The rule replaces the blanket ban from v0.19.3.0 (approved 2026-11-08).
 
 `VoiceScdPaths` and `VoiceExtractKey` answer *"does FFXIV already voice this line?"* for the
 dialog harvest filter and parse text keys. The only code that reads sample data through them is
-`GameVoiceDataSource` (in memory, via echoscd) — details in `Echokraut/Services/CLAUDE.md` ›
+`GameVoiceDataSource` (in memory, via echoscd) — details in `docs/claude/services/game-voice-and-packages.md` ›
 "Game-voice reference"
 
 ## Test-Checkliste

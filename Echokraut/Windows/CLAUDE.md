@@ -34,7 +34,7 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 | `NativeFirstTimeWindow` | `NativeFirstTimeWindow.cs` | 3-step first-time setup wizard (engine-aware — AllTalk/EchokrauTTS). |
 | `NativeEchokrauTtsBuilder` | `NativeEchokrauTtsBuilder.cs` | EchokrauTTS settings section builder (Local + Remote), mirrors `NativeAlltalkBuilder`. Used by Backend tab + First-Time wizard. The install row also carries the **wrapper Update button + version label** (see below). |
 | `NativeChangelogWindow` | `NativeChangelogWindow.cs` | One-shot popup after plugin update — concatenates every unseen changelog entry into a `ScrollingListNode` with a bottom "I've read it" button that calls `IChangelogService.MarkAllSeen()`. Driven by `Plugin.HandleStartup`/`OnLogin`. **Body must be split** at `===…===` divider lines AND single blank lines (see `SplitIntoSections`); a single giant MultiLine `TextNode` with `Size.Y > ~500px` does not render in ATK. **Always call `list.RecalculateLayout()` after AddNode** — without it the scrollbar doesn't know the cumulative content height and scrolling silently does nothing. |
-| `NativeVoiceConfigWindow` | `NativeVoiceConfigWindow.cs` | Per-Voice config popup (Allowed races/genders, **"Use as narrator voice"** → `Configuration.NarratorVoice`; the Voices list marks the resolved narrator with `(Narrator)` — see `Services/CLAUDE.md`). |
+| `NativeVoiceConfigWindow` | `NativeVoiceConfigWindow.cs` | Per-Voice config popup (Allowed races/genders, **"Use as narrator voice"** → `Configuration.NarratorVoice`; the Voices list marks the resolved narrator with `(Narrator)` — see `docs/claude/services/voice-pack.md`). |
 | `NativeNpcEditWindow` | `NativeNpcEditWindow.cs` | Per-NPC override popup (Race, Gender, Voice, Volume, Mute). Opened from VC Manager's `Edit Character` button. |
 | `NativeAlltalkBuilder` | `NativeAlltalkBuilder.cs` | AllTalk settings section builder. |
 | `NativeGameDataToolsWindow` | `NativeGameDataToolsWindow.cs` | Data-pipeline window: Quest Dialog Harvest, Voice Pack download, NPC Attribution Repair, **Player Name Cleanup** (`IDatabaseService.RetokenizePlayerNames`), **Import / Export** of `*.ekpack` audio packages (`IAudioPackageService` — path input + language dropdown + Export/Import buttons, both driven by the window's shared progress bar; buttons go through `Dim` since one service serialises both directions), Quest Lua Debug. The two DB-cleanup sections share one shape — Dry Run first, Apply enabled only after a dry run reported work, both run in `Task.Run` with their own `CancellationTokenSource`, output text written under `_statusLock` and drained into the `TextNode` in `OnUpdate`. |
@@ -161,7 +161,7 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
   local player's name into `-PlayerFirstName-` & co. The row is player-independent, and the
   substitution silently no-ops while the player-name cache is cold, so the same row used to read
   differently before and after the session's first dialog (which looked like the DB row had been
-  overwritten). See `Services/CLAUDE.md` → "Player-name placeholders".
+  overwritten). See `docs/claude/services/dialog-pipeline.md` → "Player-name placeholders".
 - Detail window uses `ContentPadding = new Vector2(8.0f, -20.0f)` to remove empty tab bar space; reloads on `VoiceClipUpdated` (not just `VoiceClipLogged`); auto-refreshes on `VoiceClipLogged` for the open group.
 
 ## Pagination
@@ -173,7 +173,7 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
 - Options are built via `VoiceOptionList.BuildLabels` (`Helper/Functional/`), **not** `voices.ConvertAll(v => v.VoiceName)`. `EchokrautVoice.VoiceName` is a display name derived from the sample filename, so two samples can produce the same label (`Male_All_NPC001.wav` / `Male_All-Elder_NPC001.wav` → both "NPC001") and a filename made only of grammar tokens produces an empty one. Duplicates get the sample filename appended; empty ones fall back to it.
 - The offered voices are cached in `_dropDownVoices` and the picked label is resolved with `VoiceOptionList.Resolve` against **that** snapshot. The old name lookup in a freshly fetched list returned the first same-named entry, so picking the second voice silently applied the first — the selection looked ignored.
 - The "did it actually change?" test compares `BackendVoice` against `Speaker.voice` (the persisted key), not object references: `NpcMapData.Voice` resolves through the per-instance `Voices` list and yields null when that list was never populated.
-- The dropdown needs `DialogState.CurrentVoiceMessage` to have a `Speaker` — see the dialog-lifecycle section in `Services/CLAUDE.md` for why that is published before the mute/no-voice/volume skip checks.
+- The dropdown needs `DialogState.CurrentVoiceMessage` to have a `Speaker` — see the dialog-lifecycle section in `docs/claude/services/dialog-pipeline.md` for why that is published before the mute/no-voice/volume skip checks.
 - ⚠ **The rebuild cache key is three values, not just the speaker** (fixed 2026-09-26). `OnUpdateInner`
   runs every frame, so the option list is only rebuilt on a change — but keying that on
   `speaker.ToString()` alone missed both ways the content can change under a *constant* speaker:
