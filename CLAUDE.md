@@ -140,6 +140,9 @@ dialog harvest filter and parse text keys. The only code that reads sample data 
 muss **vor jedem Tag** stimmen: `"version"` hochziehen, neue/geänderte Punkte mit `"new": true`
 markieren, alte `"new"`-Marken entfernen, `"id"` niemals ändern. Regeln und Format:
 `../CLAUDE.md` → „Test-Checklisten". Gehört zum selben Arbeitsschritt wie der Changelog-Eintrag.
+Der eigene Testplan (wie ICH es prüfe, je Plattform, mit Mischständen beim Rollout) steht als
+release-spezifischer Block „🎯 Release-Testplan“ in `docs/pre-release-ingame-checklist.md` — beim
+nächsten Release ersetzen, nicht daneben einen zweiten anlegen.
 
 ## Rules
 - ⚠ **Never read a `Vector3D` back out of ManagedBass.** `ManagedBass.Vector3D` is a **class** (that

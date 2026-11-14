@@ -102,6 +102,14 @@ Consequences to keep in mind:
 - Click stops a running instance and calls `UpdateWrapper()` inside `Task.Run` (same off-UI-thread
   rule as Install/Stop — it does blocking download + process work).
 
+## EchokrauTTS engine options follow the selected engine (`NativeEchokrauTtsBuilder`)
+- FP16 → XTTS, Qwen checkboxes → `qwen*`, Pocket captions/dropdowns → `pocket`; the mapping is
+  `Helper/Functional/EngineOptionScope`. Both callers (Backend tab, wizard) AND
+  `LocalInstanceNodes.IsShownFor(node, config)` into their own visibility, and re-flow when
+  `LayoutKey(config)` (the engine id) changes. The Backend tab also re-flows the frame after the
+  section is expanded: its toggle shows every node and re-flows before the engine filter runs.
+- A new engine option: add its node to `GroupOf` (and a group to `EngineOptionScope` if needed).
+
 ## Native window teardown (KamiToolKit gotcha)
 - `NativeAddon.Close()` is **async** — it queues an ATK detach on the framework thread and returns immediately. `NativeAddon.Dispose()` calls `Close()` internally but then runs managed cleanup right away, so the ATK addon may still be attached when our managed handles get freed → dangling pointer → game crashes later in `AtkUldManager.Finalizer`.
 - **Mitigation:** in any teardown path that owns NativeAddons, explicitly call `Close()` BEFORE `Dispose()` so the framework thread starts the ATK detach as early as possible. See `NativeWindowManager.Dispose()` (`SafeClose` + `SafeDispose`) and `NativeVoiceClipManagerWindow.Dispose()` for the pattern.

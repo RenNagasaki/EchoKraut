@@ -110,7 +110,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
     // and Step-1 content appears pushed way down. Track the (step, instanceType)
     // tuple as the visibility signature and recompute layout only on transitions.
     private ScrollingListNode? _list;
-    private (int step, AlltalkInstanceType type, bool isEk)? _lastVisibilitySignature;
+    private (int step, AlltalkInstanceType type, bool isEk, string? ekEngine)? _lastVisibilitySignature;
 
     // Install progress bar pinned at the very top of the window. Driven by
     // IAlltalkInstanceService.CurrentInstallStatus / CurrentInstallProgress. Visible only
@@ -429,7 +429,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
 
         // EchokrauTTS local nodes (no advanced-options accordion — the EK builder is a flat list)
         if (_ekLocalAllNodes != null)
-            foreach (var n in _ekLocalAllNodes) SetVisible(n, showEkLocal);
+            foreach (var n in _ekLocalAllNodes) SetVisible(n, showEkLocal && _ekLocalNodes!.IsShownFor(n, _config));
         if (showEkLocal) _ekLocalNodes?.Update(_config, _echokrauTtsInstance, batchActive);
 
         // EchokrauTTS remote nodes
@@ -488,8 +488,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // Re-flow the ScrollingListNode whenever the visible block changes. Hidden nodes
         // otherwise hold their slots (game-side layout cache), so e.g. clicking "Local"
         // on Step 0 → Step 1 leaves the Local install controls floating below the now-
-        // invisible Step-0 buttons. Signature on (step, instanceType, engine) is enough.
-        var sig = (step, instanceType, isEk);
+        // invisible Step-0 buttons. Signature on (step, instanceType, engine) is enough, plus the
+        // EchokrauTTS engine, whose options only show while it is selected.
+        var sig = (step, instanceType, isEk, isEk ? _ekLocalNodes?.LayoutKey(_config) : null);
         if (_lastVisibilitySignature != sig)
         {
             _lastVisibilitySignature = sig;

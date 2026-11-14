@@ -194,6 +194,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private TextButtonNode? _ekRemoteSectionToggle;
     private bool _ekRemoteExpanded;
     private bool _prevShowEkLocal, _prevShowEkRemote;
+    // Engine shown in the expanded EK local section (null = collapsed/hidden); see UpdateEchokrauTtsSections.
+    private string? _prevEkLocalLayoutKey;
     // Streaming checkbox + Reload-Voices button used to live in the Backend tab's "Service
     // options" section. Streaming moved to the General tab as a top-level generation toggle
     // (dims in None mode); Reload-Voices moved into General → Reset Data alongside the
@@ -358,6 +360,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // compacts the layout — otherwise the active section (EchokrauTTS is added last) stays
         // pushed below the viewport by the now-hidden sections above it and appears to vanish.
         _prevShowLocal = _prevShowRemote = _prevShowNone = _prevShowEkLocal = _prevShowEkRemote = false;
+        _prevEkLocalLayoutKey = null;
 
         _settingsTabsLiveGenSnapshot = _config.HasLiveGeneration;
         BuildSettingsTabs(_settingsTabsLiveGenSnapshot.Value);
@@ -814,10 +817,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // EchokrauTTS Local/Remote sections (extracted to keep this method's complexity down).
         var showEkLocal = isEk && isLocal;
         var showEkRemote = isEk && isRemote;
-        UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
+        var ekLayoutChanged = UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
 
         // Recalculate backend panel layout when visibility changes
-        if (showLocal != _prevShowLocal || showRemote != _prevShowRemote
+        if (ekLayoutChanged || showLocal != _prevShowLocal || showRemote != _prevShowRemote
             || showNone != _prevShowNone || showEkLocal != _prevShowEkLocal || showEkRemote != _prevShowEkRemote)
         {
             _prevShowLocal = showLocal;
@@ -1438,12 +1441,20 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     }
 
     /// <summary>Per-frame visibility + state for the EchokrauTTS Local/Remote sections.</summary>
-    private void UpdateEchokrauTtsSections(bool showEkLocal, bool showEkRemote, bool batchActive)
+    /// <returns>True when the engine-dependent part of the local section changed (engine switched,
+    /// or the section was just expanded — its toggle shows every node and re-flows before the
+    /// engine filter runs), so the caller re-flows the panel.</returns>
+    private bool UpdateEchokrauTtsSections(bool showEkLocal, bool showEkRemote, bool batchActive)
     {
         SetVisible(_ekLocalSectionToggle, showEkLocal);
-        if (_ekLocalSectionContent != null)
-            foreach (var n in _ekLocalSectionContent) SetVisible(n, showEkLocal && _ekLocalExpanded);
+        var localShown = showEkLocal && _ekLocalExpanded;
+        if (_ekLocalSectionContent != null && _ekLocalNodes != null)
+            foreach (var n in _ekLocalSectionContent)
+                SetVisible(n, localShown && _ekLocalNodes.IsShownFor(n, _config));
         if (showEkLocal) _ekLocalNodes?.Update(_config, _echokrauTtsInstance, batchActive);
+        var layoutKey = localShown ? _ekLocalNodes?.LayoutKey(_config) : null;
+        var layoutChanged = layoutKey != _prevEkLocalLayoutKey;
+        _prevEkLocalLayoutKey = layoutKey;
 
         SetVisible(_ekRemoteSectionToggle, showEkRemote);
         if (_ekRemoteSectionContent != null)
@@ -1453,6 +1464,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             Dim(_ekRemoteNodes.BaseUrlInput,         !batchActive);
             Dim(_ekRemoteNodes.TestConnectionButton, !batchActive);
         }
+        return layoutChanged;
     }
 
     /// <summary>Write the Local/Remote/None mode onto the currently-selected engine + save.</summary>

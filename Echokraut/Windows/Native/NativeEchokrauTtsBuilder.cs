@@ -110,6 +110,27 @@ public static class NativeEchokrauTtsBuilder
 
         private NodeBase[] Described => EngineDescription is null ? [] : [EngineDescription];
 
+        /// <summary>
+        /// Whether <paramref name="node"/> belongs on screen for the configured engine. Engine options
+        /// (fp16 → XTTS, Qwen checkboxes → Qwen, Pocket dropdowns → Pocket) only show while their
+        /// engine is selected; every other node is engine-independent. Callers AND this into their
+        /// own section visibility and re-flow the list when <see cref="LayoutKey"/> changes.
+        /// </summary>
+        public bool IsShownFor(NodeBase node, Configuration config)
+            => EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
+
+        /// <summary>Changes exactly when the set of engine options on screen changes.</summary>
+        public string LayoutKey(Configuration config) => config.EchokrauTts.TtsBackendArg;
+
+        private EngineOptionGroup GroupOf(NodeBase node)
+        {
+            if (node == Fp16Check) return EngineOptionGroup.Xtts;
+            if (node == QwenXvecCheck || node == QwenCalmCheck) return EngineOptionGroup.Qwen;
+            if (node == PocketLayersCaption || node == PocketLayersDropDown
+                || node == PocketStepsCaption || node == PocketStepsDropDown) return EngineOptionGroup.Pocket;
+            return EngineOptionGroup.None;
+        }
+
         public void Update(Configuration config, IEchokrauTtsInstanceService instance, bool batchActive = false)
         {
             var (pathValid, validationMsg) = NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot);

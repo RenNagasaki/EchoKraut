@@ -94,6 +94,15 @@ MAJOR NEW FEATURES
   produces a fresh take.
 
 ==============================================================================
+IMPROVEMENTS
+==============================================================================
+
+[Backend] EchokrauTTS shows only the options of the selected engine
+  The FP16 checkbox (XTTS), the two Qwen options and the Pocket TTS model
+  size / decoding steps now only appear while their engine is selected, in
+  the Backend settings and in the first-time setup.
+
+==============================================================================
 BUG FIXES
 ==============================================================================
 

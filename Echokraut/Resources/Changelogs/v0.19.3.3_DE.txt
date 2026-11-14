@@ -102,6 +102,15 @@ GROSSE NEUERUNGEN
   frische Aufnahme.
 
 ==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[Backend] EchokrauTTS zeigt nur die Optionen der gewaehlten Engine
+  Der FP16-Haken (XTTS), die beiden Qwen-Optionen sowie Modellgroesse und
+  Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine
+  gewaehlt ist - in den Backend-Einstellungen und in der Ersteinrichtung.
+
+==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================
 
