@@ -97,6 +97,12 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 - [ ] **W** Japanischer Client + Pocket → klare Meldung, dass es Japanisch nicht gibt (Konsole in Japanisch lesbar), kein halber Download
 - [ ] **W** Sprachclip-Verwaltung: eine Zeile zweimal hintereinander **„Neu erzeugen“** → beide Male eine frische Aufnahme (Wrapper-Log: zwei `tts request start`, `X-Cache: bypass`). Gegenprobe: dieselbe Zeile im Dialog zweimal innerhalb von 5 min anfragen (lokales Speichern **aus**) → beim zweiten Mal kommt der Ton ohne Wartezeit (Cache-Treffer)
 - [ ] **W** Schnell durch einen Dialog klicken (Cancel-on-Advance): keine hängende GPU-Last, nächste Zeile kommt normal (Refcount-Abbruch über das Plugin)
+- [ ] **W** **Spielstimmen Phase 6 (Index für alle):** Wrapper mit **XTTS** (für die Erkennung) bzw. Qwen. Backend → „Index für alle vertonten NPCs aufbauen“, einmal **mit** Whisper, einmal **ohne** (frischer Lauf nach `game_voice_index` leeren): Laufzeit + Anzahl Tokens notieren (Schätzung 1–2 h / 15–30 min), Restzeit plausibel, Spiel bleibt flüssig. Abbrechen → erneut starten setzt fort („… aktuell“ steigt). Danach zeigt der Hinweis „Alle vertonten NPCs haben einen aktuellen Spielstimmen-Index“
+- [ ] **W** Nach dem Batch: nie getroffener vertonter NPC spricht **sofort** (ohne Wartezeit) mit Spielstimme; `harvest/game_voice_unmatched_de.json` existiert, Einträge plausibel (Token, Clips, Beispieltexte, Vorschläge)
+- [ ] **W** **Epoche nach Fortschritt:** `dalamud.log` → `Story progress: T_VER…` passt zum Charakter. Y'shtola mit einem Charakter **vor 6.1** (oder Fortschritt per lokaler `game_voice_actor_splits.json` simulieren) → alte Stimme (Annette Schreier), nach 6.1 → neue (Birge Tetzner)
+- [ ] **W** Option „Sprecherwechsel erkennen“ mit XTTS → `harvest/game_voice_actor_splits_suggested_de.json` enthält Y'shtola `06100` und Hydaelyn `06000`, **keine** Alphinaud/Thancred-Grenze; der Index nutzt die Vorschläge NICHT
+- [ ] **W** Game Data Tools → „Spielstimmen zuordnen“: Bericht laden, einen Token zuordnen → der NPC spricht beim nächsten Satz mit der Spielstimme (kein Neu-Ranking im Log); „Für das Repo exportieren“ schreibt `harvest/game_voice_aliases_for_repo.json` im Format der Ressource
+- [ ] **W** „Charakter bearbeiten“ → Feld Spielstimme `-` → NPC spricht mit Paketstimme; leeren → wieder Spielstimme
 - [ ] **W** Changelog-Popup 0.19.3.3 erscheint einmal; Version im Fenstertitel
 
 ### R3. Mischstände während des Rollouts (W, wichtig wegen der Reihenfolge)
@@ -123,6 +129,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] **W** Langsame Quelle: Qwen/XTTS künstlich ausbremsen (zweites Spiel/Benchmark auf der GPU) → Zeile spielt am Stück statt zu stottern (`play-slow-gpu-no-glitch`)
 
 ### R6. Nach dem Taggen (je Schritt der Release-Reihenfolge)
+- [ ] Nach Plugin 0.19.3.3: `RemoteUrls.json` um `gameVoiceAliasesUrl` und `gameVoiceActorSplitsUrl` (raw `main`, `Echokraut/Resources/…`) ergänzen → `dalamud.log` ohne „Remote … unavailable“
 - [ ] Wrapper 0.0.2.0 getaggt → `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.2.0/engines.json` liefert die Datei mit den Bewertungen; Docker-Release-Workflow grün
 - [ ] ELI-1.3.2.0 hochgeladen → Zip-Name passt zu `installerUrl`; nach `RemoteUrls.json` (installerUrl/Version **und** echokrauTtsUrl/Version 0.0.2.0) lädt das Plugin den neuen Installer beim nächsten Start
 - [ ] Plugin 0.19.3.3 aus dem Repository installiert (kein Dev-Build): Quick-Smoke + R2 Engine-Liste + ein Qwen-Satz

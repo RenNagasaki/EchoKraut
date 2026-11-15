@@ -20,10 +20,29 @@ namespace Echokraut.Helper.Functional.GameVoice;
 public sealed class GameVoiceSpeakerMap
 {
     private readonly Dictionary<string, List<string>> _tokensByOwner;
+    private readonly Dictionary<string, string> _ownerByToken;
 
-    private GameVoiceSpeakerMap(Dictionary<string, List<string>> tokensByOwner) => _tokensByOwner = tokensByOwner;
+    private GameVoiceSpeakerMap(Dictionary<string, List<string>> tokensByOwner, HashSet<string> disabled, HashSet<string> ambiguous)
+    {
+        _tokensByOwner = tokensByOwner;
+        _ownerByToken = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (owner, tokens) in tokensByOwner)
+            foreach (var t in tokens) _ownerByToken[t] = owner;
+        DisabledTokens = disabled;
+        AmbiguousTokens = ambiguous;
+    }
 
-    public static readonly GameVoiceSpeakerMap Empty = new(new Dictionary<string, List<string>>());
+    public static readonly GameVoiceSpeakerMap Empty = new(new Dictionary<string, List<string>>(), new HashSet<string>(), new HashSet<string>());
+
+    /// <summary>Tokens an alias entry marked <c>Disabled</c> — owned by nobody on purpose.</summary>
+    public IReadOnlySet<string> DisabledTokens { get; }
+
+    /// <summary>Tokens whose name match hit several different full names (shared first name) — owned by nobody.</summary>
+    public IReadOnlySet<string> AmbiguousTokens { get; }
+
+    /// <summary>Normalized English full name that owns <paramref name="token"/>, or null.</summary>
+    public string? OwnerOf(string token) =>
+        _ownerByToken.TryGetValue(VoiceExtractKey.Normalize(token ?? ""), out var owner) ? owner : null;
 
     /// <param name="tokens">Speaker tokens to assign (from <see cref="GameVoiceTextIndex.Tokens"/>).</param>
     /// <param name="englishNpcNames">ENpcResident row id → English singular name.</param>
@@ -40,10 +59,18 @@ public sealed class GameVoiceSpeakerMap
         warnings = new List<string>();
 
         var aliasOwner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var disabled = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in aliases ?? Enumerable.Empty<GameVoiceAliasEntry>())
         {
             var token = VoiceExtractKey.Normalize(a?.ShortName ?? "");
             if (token.Length == 0) { warnings.Add("Alias entry without shortName skipped."); continue; }
+            if (a!.Disabled)
+            {
+                // Later entry wins: a local "disabled" overrides an embedded mapping, and vice versa.
+                disabled.Add(token);
+                aliasOwner.Remove(token);
+                continue;
+            }
             string? name = null;
             if (a!.NpcId is { } id and > 0)
             {
@@ -57,21 +84,25 @@ public sealed class GameVoiceSpeakerMap
             var owner = VoiceExtractKey.Normalize(name ?? "");
             if (owner.Length == 0) { warnings.Add($"Alias '{a.ShortName}': no npcName/npcId, skipped."); continue; }
             aliasOwner[token] = owner; // later entry wins (local override after embedded)
+            disabled.Remove(token);
         }
 
         var nameIndex = BuildNameIndex(englishNpcNames);
         var byOwner = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var raw in tokens)
         {
             var token = VoiceExtractKey.Normalize(raw);
-            if (token.Length == 0) continue;
-            var owner = aliasOwner.TryGetValue(token, out var o) ? o : ResolveOwner(token, nameIndex, englishNpcNames);
+            if (token.Length == 0 || disabled.Contains(token)) continue;
+            var isAmbiguous = false;
+            var owner = aliasOwner.TryGetValue(token, out var o) ? o : ResolveOwner(token, nameIndex, englishNpcNames, out isAmbiguous);
+            if (isAmbiguous) ambiguous.Add(token);
             if (owner == null) continue;
             if (!byOwner.TryGetValue(owner, out var list))
                 byOwner[owner] = list = new List<string>();
             if (!list.Contains(token)) list.Add(token);
         }
-        return new GameVoiceSpeakerMap(byOwner);
+        return new GameVoiceSpeakerMap(byOwner, disabled, ambiguous);
     }
 
     /// <summary>Tokens owned by any of <paramref name="englishFullNames"/> (raw names, normalized here).</summary>
@@ -97,8 +128,9 @@ public sealed class GameVoiceSpeakerMap
     }
 
     private static string? ResolveOwner(string token, Dictionary<string, List<uint>> nameIndex,
-        IReadOnlyDictionary<uint, string> englishNpcNames)
+        IReadOnlyDictionary<uint, string> englishNpcNames, out bool ambiguous)
     {
+        ambiguous = false;
         var ids = VoiceExtractKey.Resolve(token, nameIndex);
         if (ids == null) return null;
         string? owner = null;
@@ -108,7 +140,7 @@ public sealed class GameVoiceSpeakerMap
             var full = VoiceExtractKey.Normalize(name ?? "");
             if (full.Length == 0) continue;
             if (owner == null) owner = full;
-            else if (owner != full) return null; // shared first name → ambiguous, nobody owns it
+            else if (owner != full) { ambiguous = true; return null; } // shared first name → nobody owns it
         }
         return owner;
     }

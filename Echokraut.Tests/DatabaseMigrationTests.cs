@@ -55,7 +55,8 @@ public class DatabaseMigrationTests
         Assert.True(f.TableExists("phonetic_corrections"));
         Assert.True(f.TableExists("lodestone_lookups"));
         Assert.True(f.TableExists("character_speaker_aliases"));   // v2
-        Assert.True(f.TableExists("game_voice_references"));       // v6
+        Assert.True(f.TableExists("game_voice_index"));            // v8 (v6 game_voice_references dropped)
+        Assert.False(f.TableExists("game_voice_references"));
         Assert.True(f.TableExists("schema_version"));
     }
 
@@ -78,30 +79,31 @@ public class DatabaseMigrationTests
         Assert.True(f.IndexExists("IX_voice_clips_character_wav_file_name"));
     }
 
-    // ── v5 → v6: game_voice_references ──────────────────────────────────
+    // ── v7 → v8: game_voice_index replaces game_voice_references ────────
 
     [Fact]
-    public void EnsureGameVoiceReferenceTable_CreatesTableAndUniqueIndexWhenMissing()
+    public void EnsureGameVoiceIndexTable_DropsTheOldTableAndCreatesTheNewOne()
     {
         using var f = new MigrationTestFixture();
-        f.Exec("DROP TABLE game_voice_references");
+        f.Exec("DROP TABLE game_voice_index");
+        f.Exec("CREATE TABLE game_voice_references (id INTEGER PRIMARY KEY, character_id INTEGER)");
+
+        f.Service.EnsureGameVoiceIndexTable();
+
         Assert.False(f.TableExists("game_voice_references"));
-
-        f.Service.EnsureGameVoiceReferenceTable();
-
-        Assert.True(f.TableExists("game_voice_references"));
-        Assert.True(f.IndexExists("IX_game_voice_references_character_id_language_rank"));
-        // Ids and ranking only — no column that could hold audio.
-        foreach (var col in new[] { "character_id", "language", "epoch", "audio_base", "rank", "score", "index_version", "created_utc" })
-            Assert.True(f.ColumnExists("game_voice_references", col), col);
+        Assert.True(f.TableExists("game_voice_index"));
+        Assert.True(f.IndexExists("IX_game_voice_index_language_token_epoch_rank"));
+        // Ids and ranking only — no column that could hold audio or a speaker vector.
+        foreach (var col in new[] { "language", "token", "epoch", "audio_base", "rank", "score", "index_version", "lines_hash", "created_utc" })
+            Assert.True(f.ColumnExists("game_voice_index", col), col);
     }
 
     [Fact]
-    public void EnsureGameVoiceReferenceTable_IsIdempotent()
+    public void EnsureGameVoiceIndexTable_IsIdempotent()
     {
         using var f = new MigrationTestFixture();
-        Assert.Null(Record.Exception(() => f.Service.EnsureGameVoiceReferenceTable()));
-        Assert.True(f.IndexExists("IX_game_voice_references_character_id_language_rank"));
+        Assert.Null(Record.Exception(() => f.Service.EnsureGameVoiceIndexTable()));
+        Assert.True(f.IndexExists("IX_game_voice_index_language_token_epoch_rank"));
     }
 
     // ── v1 → v2: character_speaker_aliases ──────────────────────────────

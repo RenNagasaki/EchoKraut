@@ -28,7 +28,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | Interface | Implementation | Purpose |
 |-----------|---------------|---------|
 | `ILogService` | `LogService` | Logging via Echotools. Event tracking with `Start`/`End`. |
-| `IDatabaseService` | `DatabaseService` | SQLite data access (EF Core). Schema migrations v1–v6 (`CurrentSchemaVersion`). |
+| `IDatabaseService` | `DatabaseService` | SQLite data access (EF Core). Schema migrations v1–v8 (`CurrentSchemaVersion`). |
 | `IVolumeService` | `VolumeService` | Game volume integration, global volume, per-NPC volume. |
 | `IBackendService` | `BackendService` | **Voice picking gotchas:** `PickVoice`'s name-match loop is guarded on a non-empty NPC name — `"anything".Contains("")` is true, so an unnamed speaker (bubble without a resolvable name, `???` before alias resolution) used to match `voices[0]` and never reach the race/gender filter. `IsVoiceFittingForNpc` carries the same guard; keep them in sync. The reachability probe uses a **static** `_probeClient`, not a per-call `new HttpClient` (socket exhaustion — same fix as the AllTalk streaming client). Routes voice generation to the **active engine** (AllTalk or EchokrauTTS, per `Configuration.BackendSelection`) or audio files. `CreateActiveBackend()` + `Active*()` helpers are the single place that knows the active engine. `GenerateVoice` uses the persisted `Speaker.voice` key as a fallback when the resolved `Voice` object is null (stale selectable list after a late connect). `RefreshBackend`/`SetBackendType` → `MapVoices` → `RefreshSelectables`. |
 | `IAudioPlaybackService` | `AudioPlaybackService` | Playback loop, lip sync, 3D audio via BASS. Fires `CurrentMessageChanged`, `AutoAdvanceRequested`. |
@@ -49,6 +49,8 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | `INpcDataService` | `NpcDataService` | Per-NPC voice config persistence (`NpcMapData`) + the in-memory NPC/player caches. **The caches are copy-on-write** — see `docs/claude/services/dialog-pipeline.md`. |
 | `IDialogHarvestService` | `DialogHarvestService` | Batch harvester: extracts quest/NPC dialog from game data, persists to SQLite with voice auto-assignment. |
 | `IAudioPackageService` | `AudioPackageService` | Export/import of `*.ekpack` audio packages (zip + `manifest.json`). See "Audio packages" in `docs/claude/services/game-voice-and-packages.md`. |
+| `IGameVoiceMappingService` | `GameVoiceMappingService` | Game-voice alias + split files, embedded < remote < local, `Changed` event, repo export (§11.5). |
+| `IStoryProgressService` | `StoryProgressService` | MSQ progress from `ScenarioTree` + `IUnlockState` (framework thread, snapshot), never lowered (§11.4). |
 | `IVoicePackService` | `VoicePackService` | Downloads the curated, freely-licensed voice pack (zip from `RemoteUrlsData.VoicePackUrl`) and unpacks it into the target voice folder. **Legal replacement for the removed in-game sample extraction — no game asset is ever read.** |
 
 ## Key Patterns

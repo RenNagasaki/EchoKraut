@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
@@ -22,11 +23,13 @@ namespace Echokraut.Tests;
 
 /// <summary>
 /// <see cref="GameVoiceReferenceService"/> against a fake game-data source (synthetic PCM, never
-/// real game audio), a mocked EchokrauTTS client and an in-memory index store.
+/// real game audio), a mocked EchokrauTTS client, an in-memory index store keyed like the real
+/// table (language, token, epoch) and a settable story progress.
 /// </summary>
 public sealed class GameVoiceReferenceServiceTests : IDisposable
 {
     private const int YshtolaId = 10;
+    private const string Ysh = "yshtola";
     private static readonly EKEventId Ev = new(0, TextSource.None);
 
     private readonly Configuration _config = new()
@@ -39,25 +42,46 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private readonly FakeData _data = new();
     private readonly Mock<IEchokrauTtsReferenceClient> _client = new();
     private readonly Mock<IDatabaseService> _db = new();
-    private readonly Dictionary<(int, int), List<GameVoiceReferenceEntity>> _store = new();
+    private readonly Mock<IStoryProgressService> _progress = new();
+    private readonly Dictionary<(int Lang, string Token, string Epoch), List<GameVoiceIndexEntity>> _store = new();
     private readonly string _configDir = Path.Combine(Path.GetTempPath(), "ek-gvr-" + Guid.NewGuid().ToString("N"));
-    private readonly List<GameVoiceReferenceService> _created = new();
+    private readonly List<IDisposable> _created = new();
     private EchokrauTtsHealthResponse _health = new() { status = "ok", inline_reference = true, asr_check = true };
+    // Story progress as a clip token: null = unknown; a boundary counts as reached when <= it.
+    private string? _reached;
 
     public GameVoiceReferenceServiceTests()
     {
         Directory.CreateDirectory(_configDir);
+        _config.SaveToLocal = true;
+        _config.LocalSaveLocation = _configDir;
         _client.Setup(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _health);
         // Default ASR: hears exactly the game text of the clip (WER 0).
         _client.Setup(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((EKEventId _, short[] pcm, string? _, CancellationToken _) => _data.TextForPcm(pcm));
 
-        _db.Setup(d => d.GetGameVoiceReferences(It.IsAny<int>(), It.IsAny<int>()))
-            .Returns((int c, int l) => _store.TryGetValue((c, l), out var rows) ? rows.ToList() : new List<GameVoiceReferenceEntity>());
-        _db.Setup(d => d.ReplaceGameVoiceReferences(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<GameVoiceReferenceEntity>>()))
-            .Callback((int c, int l, IReadOnlyList<GameVoiceReferenceEntity> rows) => _store[(c, l)] = rows.ToList());
+        _db.Setup(d => d.GetGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>()))
+            .Returns((int l, string t) => _store.Where(kv => kv.Key.Lang == l && kv.Key.Token == t)
+                .SelectMany(kv => kv.Value).ToList());
+        _db.Setup(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()))
+            .Callback((int l, string t, string e, IReadOnlyList<GameVoiceIndexEntity> rows) =>
+            {
+                lock (_store)
+                {
+                    if (rows.Count == 0) _store.Remove((l, t, e));
+                    else _store[(l, t, e)] = rows.ToList();
+                }
+            });
+        _db.Setup(d => d.GetGameVoiceIndexStates(It.IsAny<int>()))
+            .Returns((int l) => _store.Where(kv => kv.Key.Lang == l)
+                .Select(kv => new GameVoiceIndexState(kv.Key.Token, kv.Key.Epoch, kv.Value.Min(r => r.IndexVersion), kv.Value[0].LinesHash))
+                .ToList());
         _db.Setup(d => d.GetInstancesForCharacter(It.IsAny<int>())).Returns(new List<CharacterInstanceEntity>());
+
+        _progress.Setup(p => p.ReachedPatchKey).Returns(() => _reached);
+        _progress.Setup(p => p.IsReached(It.IsAny<string>()))
+            .Returns((string t) => _reached == null ? null : string.CompareOrdinal(t, _reached) <= 0);
 
         _data.EnglishNames[1] = "Y'shtola";
         _data.EnglishNames[2] = "Thancred";
@@ -72,13 +96,39 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
     private GameVoiceReferenceService Create()
     {
-        var svc = new GameVoiceReferenceService(_config, new Mock<ILogService>().Object, _db.Object, _data, _client.Object, _configDir);
+        var log = new Mock<ILogService>().Object;
+        var mapping = new GameVoiceMappingService(log, _configDir, null, null);
+        _created.Add(mapping);
+        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, mapping, _progress.Object);
         _created.Add(svc);
         return svc;
     }
 
     private static GameVoiceSpeaker Yshtola(ClientLanguage lang = ClientLanguage.English) =>
         new(YshtolaId, "Y'shtola", 0, lang);
+
+    /// <summary>All stored rows of a token in English (every epoch), rank order.</summary>
+    private List<GameVoiceIndexEntity> Stored(string token, ClientLanguage lang = ClientLanguage.English)
+    {
+        lock (_store)
+            return _store.Where(kv => kv.Key.Lang == (int)lang && kv.Key.Token == token)
+                .SelectMany(kv => kv.Value).OrderBy(r => r.Epoch).ThenBy(r => r.Rank).ToList();
+    }
+
+    private List<GameVoiceIndexEntity> Clips(string token, ClientLanguage lang = ClientLanguage.English) =>
+        Stored(token, lang).Where(r => r.Rank > 0).ToList();
+
+    private async Task WaitForStored(string token, int timeoutSeconds = 10)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (Stored(token).Count == 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
+    }
+
+    private void WriteSplits(string json) =>
+        File.WriteAllText(Path.Combine(_configDir, GameVoiceMappingService.SplitsOverrideFile), json);
+
+    private void WriteAliases(string json) =>
+        File.WriteAllText(Path.Combine(_configDir, GameVoiceMappingService.AliasOverrideFile), json);
 
     /// <summary>Text with the English median rate for <paramref name="seconds"/> (tempo score ≈ 1).</summary>
     private static string Words(double seconds, string seed) =>
@@ -101,7 +151,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var svc = Create();
         Assert.Equal(GameVoiceAvailability.Disabled, svc.Availability);
         Assert.Null(svc.TryGetReference(Yshtola(), Ev));
-        _db.Verify(d => d.GetGameVoiceReferences(It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        _db.Verify(d => d.GetGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -155,7 +205,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     // ── Candidates: same NPC only (§2.2, §3, F2) ────────────────────────
 
     [Fact]
-    public async Task Rank_StoresOnlyClipsOfTheSameNpc()
+    public async Task Rank_StoresOnlyClipsOfTheSameNpc_UnderItsToken()
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
@@ -163,10 +213,12 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
         Assert.Equal(1, await svc.RankAsync(Yshtola(), Ev));
 
-        var rows = _store[(YshtolaId, (int)ClientLanguage.English)];
-        Assert.Equal("vo_voiceman_06006_000010", Assert.Single(rows).AudioBase);
-        Assert.Equal(GameVoiceRanking.IndexVersion, rows[0].IndexVersion);
-        Assert.Equal(1, rows[0].Rank);
+        var row = Assert.Single(Stored(Ysh));
+        Assert.Equal("vo_voiceman_06006_000010", row.AudioBase);
+        Assert.Equal(GameVoiceRanking.IndexVersion, row.IndexVersion);
+        Assert.Equal(1, row.Rank);
+        Assert.Equal("", row.Epoch);
+        Assert.Empty(Stored("thancred"));
     }
 
     [Fact]
@@ -178,6 +230,17 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
         Assert.Equal(1, await svc.RankAsync(new GameVoiceSpeaker(20, "G'raha Tia", 0, ClientLanguage.English), Ev));
         Assert.Equal(0, await svc.RankAsync(Yshtola(), Ev));
+        Assert.Single(Clips("mysteryvoice"));
+    }
+
+    [Fact]
+    public async Task Rank_DisabledAlias_GivesNoGameVoice()
+    {
+        WriteAliases("{ \"version\": 1, \"aliases\": [ { \"ShortName\": \"YSHTOLA\", \"Disabled\": true } ] }");
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+
+        Assert.Equal(0, await svc.RankAsync(Yshtola(), Ev));
     }
 
     [Fact]
@@ -188,11 +251,11 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var svc = await AvailableService();
 
         Assert.Equal(1, await svc.RankAsync(Yshtola(ClientLanguage.German), Ev));
-        Assert.True(_store.ContainsKey((YshtolaId, (int)ClientLanguage.German)));
+        Assert.Single(Clips(Ysh, ClientLanguage.German));
     }
 
     [Fact]
-    public async Task Rank_DropsShortNonSpeechAndUndecodableClips()
+    public async Task Rank_DropsShortNonSpeechAndUndecodableClips_AndRemembersThat()
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 2, Words(2, "a"));          // too short
         _data.AddLine("TEXT_VOICEMAN_06006_000020_YSHTOLA", 8, "Hahahaha!");             // not speech
@@ -200,7 +263,11 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var svc = await AvailableService();
 
         Assert.Equal(0, await svc.RankAsync(Yshtola(), Ev));
-        Assert.Empty(_store[(YshtolaId, (int)ClientLanguage.English)]);
+        // "Ranked, nothing usable" marker: a resumed batch does not rank it again.
+        var marker = Assert.Single(Stored(Ysh));
+        Assert.Equal(0, marker.Rank);
+        Assert.Equal("", marker.AudioBase);
+        Assert.Null(svc.TryGetReference(Yshtola(), Ev));
     }
 
     [Fact]
@@ -217,7 +284,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
         Assert.Equal(GameVoiceRanking.MaxReferences, await svc.RankAsync(Yshtola(), Ev));
 
-        var rows = _store[(YshtolaId, (int)ClientLanguage.English)];
+        var rows = Clips(Ysh);
         Assert.Equal(new[] { 1, 2, 3 }, rows.Select(r => r.Rank));
         Assert.True(rows[0].Score >= rows[1].Score && rows[1].Score >= rows[2].Score);
         Assert.DoesNotContain(rows, r => r.AudioBase == bad && r.Rank == 1);
@@ -232,25 +299,88 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
         Assert.Equal(1, await svc.RankAsync(Yshtola(), Ev));
         _client.Verify(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.EndsWith(GameVoiceReferenceService.NoAsrHashSuffix, Stored(Ysh)[0].LinesHash);
+    }
+
+    // ── Voice-actor epochs by story progress (§11.4) ─────────────────────
+
+    private const string Splits6100 =
+        "{ \"version\": 2, \"splits\": [ { \"npcName\": \"Y'shtola\", \"language\": \"EN\", \"boundaryPatches\": [\"06100\"] } ] }";
+
+    private void AddOldAndNewYshtola()
+    {
+        WriteSplits(Splits6100);
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "old"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "new"));
     }
 
     [Fact]
-    public async Task Rank_VoiceActorSplit_UsesNewestEpochOnly()
+    public async Task Epoch_UnknownProgress_UsesTheNewestActor()
     {
-        File.WriteAllText(Path.Combine(_configDir, GameVoiceReferenceService.SplitsOverrideFile),
-            "{ \"version\": 2, \"splits\": [ { \"npcName\": \"Y'shtola\", \"language\": \"EN\", \"boundaryPatches\": [\"06010\"] } ] }");
-        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "old"));
-        _data.AddLine("TEXT_VOICEMAN_06010_000010_YSHTOLA", 8, Words(8, "new"));
+        AddOldAndNewYshtola();
         var svc = await AvailableService();
 
         await svc.RankAsync(Yshtola(), Ev);
 
-        var row = Assert.Single(_store[(YshtolaId, (int)ClientLanguage.English)]);
-        Assert.Equal("vo_voiceman_06010_000010", row.AudioBase);
-        Assert.Equal("Post06010", row.Epoch);
+        var row = Assert.Single(Clips(Ysh));
+        Assert.Equal("vo_voiceman_06100_000010", row.AudioBase);
+        Assert.Equal("Post06100", row.Epoch);
     }
 
-    // ── Live path (§2.1) ────────────────────────────────────────────────
+    [Fact]
+    public async Task Epoch_PlayerBeforeTheBoundary_HearsTheOldActor()
+    {
+        AddOldAndNewYshtola();
+        _reached = "06006";
+        var svc = await AvailableService();
+
+        await svc.RankAsync(Yshtola(), Ev);
+
+        var row = Assert.Single(Clips(Ysh));
+        Assert.Equal("vo_voiceman_06006_000010", row.AudioBase);
+        Assert.Equal("Pre06100", row.Epoch);
+        Assert.Equal("vo_voiceman_06006_000010", Assert.Single(svc.TryGetReference(Yshtola(), Ev)!.ClipIds));
+    }
+
+    [Fact]
+    public async Task Epoch_ProgressChanges_NextLinePicksTheNewEpochWithoutReRanking()
+    {
+        AddOldAndNewYshtola();
+        _reached = "06006";
+        var svc = await AvailableService();
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null); // both epochs
+        Assert.Equal(2, Clips(Ysh).Count);
+        var old = svc.TryGetReference(Yshtola(), Ev);
+
+        _reached = "06100";
+        var now = svc.TryGetReference(Yshtola(), Ev);
+
+        Assert.Equal("vo_voiceman_06006_000010", Assert.Single(old!.ClipIds));
+        Assert.Equal("vo_voiceman_06100_000010", Assert.Single(now!.ClipIds));
+    }
+
+    [Fact]
+    public async Task Epoch_QuickStage_StaysInsideTheChosenEpoch()
+    {
+        // The Zwischenlösung's flaw: quick stage (newest 10) and refine stage (newest 40) could pick
+        // different actors. Now both run inside one epoch.
+        WriteSplits(Splits6100);
+        for (var i = 1; i <= 12; i++)
+            _data.AddLine($"TEXT_VOICEMAN_06006_{i * 10:000000}_YSHTOLA", 8, Words(8, "old" + i));
+        _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "new"));
+        _reached = "06006";
+        _config.GameVoiceRankOnConversationStart = true;
+        var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
+
+        var first = await svc.GetReferenceAsync(Yshtola(), Ev);
+        await WaitForStored(Ysh);
+
+        Assert.All(first!.ClipIds, id => Assert.StartsWith("vo_voiceman_06006_", id));
+        Assert.All(Clips(Ysh), r => Assert.Equal("Pre06100", r.Epoch));
+    }
+
+    // ── Live path (§2.1, §11.1) ─────────────────────────────────────────
 
     [Fact]
     public async Task TryGetReference_AfterRanking_ReturnsGameTextAndIds_ThenServesFromMemory()
@@ -272,6 +402,19 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TryGetReference_IndexSurvivesAMappingReset_AndServesUnmetNpcs()
+    {
+        // Live 2026-11-15: Papalymo was character 7, 11 and 15 — the per-character index was lost
+        // every time. Per token, any character id (or none) finds it.
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+
+        Assert.NotNull(svc.TryGetReference(new GameVoiceSpeaker(99, "Y'shtola", 0, ClientLanguage.English), Ev));
+        Assert.NotNull(svc.TryGetReference(new GameVoiceSpeaker(0, "Y'shtola", 0, ClientLanguage.English), Ev));
+    }
+
+    [Fact]
     public async Task TryGetReference_ClipPatchedAway_DropsIndex()
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
@@ -281,18 +424,27 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _data.Undecodable.Add("vo_voiceman_06006_000010");
 
         Assert.Null(svc.TryGetReference(Yshtola(), Ev));
-        Assert.Empty(_store[(YshtolaId, (int)ClientLanguage.English)]);
+        Assert.Empty(Stored(Ysh));
     }
 
     [Fact]
     public async Task TryGetReference_OlderIndexVersion_IsNotUsed()
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        _store[(YshtolaId, (int)ClientLanguage.English)] = new List<GameVoiceReferenceEntity>
-        {
-            new() { CharacterId = YshtolaId, AudioBase = "vo_voiceman_06006_000010", Rank = 1, IndexVersion = GameVoiceRanking.IndexVersion - 1 },
-        };
         var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+        foreach (var r in Stored(Ysh)) r.IndexVersion = GameVoiceRanking.IndexVersion - 1;
+
+        Assert.Null(svc.TryGetReference(Yshtola(), Ev));
+    }
+
+    [Fact]
+    public async Task TryGetReference_ChangedGameText_IsNotUsed()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+        foreach (var r in Stored(Ysh)) r.LinesHash = "patched";
 
         Assert.Null(svc.TryGetReference(Yshtola(), Ev));
     }
@@ -303,13 +455,58 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _config.GameVoiceRankOnConversationStart = true;
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         var svc = await AvailableService();
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
 
         Assert.Null(svc.TryGetReference(Yshtola(), Ev)); // this line: voice pack
 
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!_store.ContainsKey((YshtolaId, (int)ClientLanguage.English)) && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
-        Assert.Single(_store[(YshtolaId, (int)ClientLanguage.English)]);
+        await WaitForStored(Ysh);
+        Assert.Single(Clips(Ysh));
+    }
+
+    [Fact]
+    public async Task TryGetReference_UserOverride_NoGameVoice()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+
+        _config.GameVoiceNpcOverrides[GameVoiceReferenceService.OverrideKey(ClientLanguage.English, "Y'shtola")] = "";
+
+        Assert.Null(svc.TryGetReference(Yshtola(), Ev));
+    }
+
+    [Fact]
+    public async Task TryGetReference_UserOverride_OtherToken()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        var svc = await AvailableService();
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+
+        _config.GameVoiceNpcOverrides[GameVoiceReferenceService.OverrideKey(ClientLanguage.English, "Some Stranger")] = "THANCRED";
+
+        var reference = svc.TryGetReference(new GameVoiceSpeaker(0, "Some Stranger", 0, ClientLanguage.English), Ev);
+        Assert.Equal("vo_voiceman_06006_000020", Assert.Single(reference!.ClipIds));
+    }
+
+    [Fact]
+    public async Task LocalAliasChange_TakesEffectWithoutReRanking()
+    {
+        _data.AddLine("TEXT_VOICEMAN_04004_000010_STRANGEHOODED", 8, Words(8, "h"));
+        var svc = await AvailableService();
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+        var stranger = new GameVoiceSpeaker(0, "Thancred", 0, ClientLanguage.English);
+        Assert.Null(svc.TryGetReference(stranger, Ev));
+        var decodes = _data.DecodeCount;
+
+        // What the maintenance window does: a local alias, then the mapping service raises Changed.
+        var mappingField = typeof(GameVoiceReferenceService).GetField("_mapping", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var mapping = (IGameVoiceMappingService)mappingField.GetValue(svc)!;
+        mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = "STRANGEHOODED", NpcName = "Thancred" });
+
+        Assert.NotNull(svc.TryGetReference(stranger, Ev));
+        Assert.Equal(decodes + 1, _data.DecodeCount); // decoded the stored clip, no ranking
+        _db.Verify(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), "strangehooded", It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()), Times.Once);
     }
 
     // ── First line of a new NPC (2026-11-15): wait for the quick stage, refine with Whisper later ──
@@ -324,18 +521,17 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _client.Setup(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Returns(asrRelease.Task);
         var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
 
         var reference = await svc.GetReferenceAsync(Yshtola(), Ev);
 
         Assert.NotNull(reference);                         // the FIRST line already has the game voice
         Assert.Equal(text, reference!.Text);
-        Assert.False(_store.ContainsKey((YshtolaId, (int)ClientLanguage.English)), "Whisper still running: nothing stored yet");
+        Assert.Empty(Stored(Ysh));                         // Whisper still running: nothing stored yet
 
         asrRelease.SetResult(text);
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!_store.ContainsKey((YshtolaId, (int)ClientLanguage.English)) && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
-        Assert.Single(_store[(YshtolaId, (int)ClientLanguage.English)]);
+        await WaitForStored(Ysh);
+        Assert.Single(Clips(Ysh));
         Assert.Equal(text, svc.TryGetReference(Yshtola(), Ev)!.Text); // refined index serves the next line
     }
 
@@ -356,7 +552,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetReferenceAsync_FirstLineAfterPluginStart_WaitsForTheHealthProbeToo()
+    public async Task GetReferenceAsync_FirstLineAfterPluginStart_WaitsForTheHealthProbeAndTheTextIndex()
     {
         // Live 2026-11-15: the very first line after a (re)load came before /health was answered,
         // so nothing was ranked and the line spoke with the voice pack.
@@ -395,9 +591,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     [Fact]
     public async Task GetReferenceAsync_NothingQueued_DoesNotWait()
     {
-        // Option off: no ranking is queued, so there is nothing to wait for.
+        // Option off: no ranking is queued, so there is nothing to wait for (after the text index).
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         var svc = await AvailableService();
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
         svc.FirstLineWait = TimeSpan.FromSeconds(30);
 
         var started = DateTime.UtcNow;
@@ -430,6 +627,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         // No line waits → no provisional reference: the batch must not evict the current conversation's NPCs.
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         var svc = await AvailableService();
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
         var decodes = _data.DecodeCount;
 
         await svc.RankAsync(Yshtola(), Ev);
@@ -442,39 +640,75 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         var svc = await AvailableService();
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
 
         Assert.Null(svc.TryGetReference(Yshtola(), Ev));
         await Task.Delay(100);
-        _db.Verify(d => d.ReplaceGameVoiceReferences(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IReadOnlyList<GameVoiceReferenceEntity>>()), Times.Never);
+        _db.Verify(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()), Times.Never);
     }
 
-    [Fact]
-    public async Task TryGetReference_CharacterWithoutDbRow_IsNull()
-    {
-        var svc = await AvailableService();
-        Assert.Null(svc.TryGetReference(new GameVoiceSpeaker(0, "Y'shtola", 0, ClientLanguage.English), Ev));
-    }
-
-    // ── Batch (F5) ──────────────────────────────────────────────────────
+    // ── Batch (§11.2) ───────────────────────────────────────────────────
 
     [Fact]
-    public async Task BuildIndex_RanksNpcsWithoutCurrentIndex()
+    public async Task BuildIndex_RanksEveryVoicedToken_MetOrNot()
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        _db.Setup(d => d.GetNpcs()).Returns(new List<CharacterEntity>
-        {
-            new() { Id = YshtolaId, Name = "Y'shtola", Language = (int)ClientLanguage.English },
-            new() { Id = 11, Name = "Nobody", Language = (int)ClientLanguage.English },
-            new() { Id = 12, Name = "Y'shtola", Language = (int)ClientLanguage.German },
-        });
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_NOBODYKNOWS", 8, Words(8, "n"));
         var svc = await AvailableService();
-        var progress = new List<(int, int)>();
+        var progress = new List<GameVoiceBatchProgress>();
 
-        var indexed = await svc.BuildIndexAsync(ClientLanguage.English, new SyncProgress(progress.Add));
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), new SyncProgress<GameVoiceBatchProgress>(progress.Add));
 
-        Assert.Equal(1, indexed);
-        Assert.Equal((2, 2), progress.Last());
+        Assert.Equal(3, result.Tokens);
+        Assert.Equal(3, result.Ranked);
+        Assert.Equal(3, result.WithReference);
+        Assert.Equal((3, 3), (progress.Last().Done, progress.Last().Total));
         Assert.False(svc.IsIndexBuildRunning);
+        _db.Verify(d => d.GetNpcs(), Times.Never); // not driven by the DB's NPCs any more
+    }
+
+    [Fact]
+    public async Task BuildIndex_IsResumable_SkipsCurrentTokens()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+
+        Assert.Equal(1, result.Ranked);
+        Assert.Equal(1, result.UpToDate);
+        Assert.Equal(0, await svc.CountOutdatedTokensAsync(ClientLanguage.English));
+    }
+
+    [Fact]
+    public async Task BuildIndex_FastWithoutWhisper_LaterWhisperRunRanksAgain()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(WithAsr: false), null);
+        _client.Verify(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.NotNull(svc.TryGetReference(Yshtola(), Ev)); // the fast index is usable live
+
+        var again = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(WithAsr: true), null);
+        Assert.Equal(1, again.Ranked);
+    }
+
+    [Fact]
+    public async Task BuildIndex_Cancelled_ReportsItAndStops()
+    {
+        for (var i = 1; i <= 5; i++) _data.AddLine($"TEXT_VOICEMAN_06006_0000{i}0_SPEAKER{i}", 8, Words(8, "s" + i));
+        var svc = await AvailableService();
+        using var cts = new CancellationTokenSource();
+        var progress = new SyncProgress<GameVoiceBatchProgress>(p => { if (p.Done == 2) cts.Cancel(); });
+
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), progress, cts.Token);
+
+        Assert.True(result.Cancelled);
+        Assert.Equal(2, result.Ranked);
     }
 
     [Fact]
@@ -482,13 +716,89 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         _health = new EchokrauTtsHealthResponse { status = "ok", inline_reference = false };
         var svc = Create();
-        Assert.Equal(0, await svc.BuildIndexAsync(ClientLanguage.English, null));
-        _db.Verify(d => d.GetNpcs(), Times.Never);
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+        Assert.NotNull(result.NotRunReason);
+        _db.Verify(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()), Times.Never);
     }
 
-    private sealed class SyncProgress(Action<(int Done, int Total)> onReport) : IProgress<(int Done, int Total)>
+    [Fact]
+    public async Task BuildIndex_WritesTheMatchingReport()
     {
-        public void Report((int Done, int Total) value) => onReport(value);
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCREDX", 8, Words(8, "t"));   // no NPC of that name
+        var svc = await AvailableService();
+        svc.TryGetReference(new GameVoiceSpeaker(0, "Tataru", 0, ClientLanguage.English), Ev); // met, no token
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
+        svc.TryGetReference(new GameVoiceSpeaker(0, "Tataru", 0, ClientLanguage.English), Ev);
+
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+
+        Assert.Equal(1, result.Unmatched);
+        var report = JsonSerializer.Deserialize<GameVoiceUnmatchedReport>(File.ReadAllText(result.ReportPath!))!;
+        var entry = Assert.Single(report.Unmatched);
+        Assert.Equal("thancredx", entry.Token);
+        Assert.Equal(1, entry.Clips);
+        Assert.Equal("Thancred", entry.Suggestions.First().NpcName);
+        Assert.Contains("Tataru", report.SeenWithoutToken);
+        Assert.StartsWith(Path.Combine(_configDir, "harvest"), result.ReportPath);
+    }
+
+    [Fact]
+    public async Task BuildIndex_DetectVoiceChanges_WritesSuggestionsInTheSplitFormat()
+    {
+        _health = new EchokrauTtsHealthResponse
+        {
+            status = "ok", inline_reference = true, asr_check = true, speaker_embedding = true, speaker_encoder = "xtts-v2-speaker",
+        };
+        // Four patches of Y'shtola: two with one voice, two with another; Thancred steady.
+        var patches = new[] { "05000", "05100", "06100", "06200" };
+        foreach (var p in patches)
+            for (var i = 1; i <= 2; i++)
+            {
+                _data.AddLine($"TEXT_VOICEMAN_{p}_0000{i}0_YSHTOLA", 8, Words(8, "y" + p + i));
+                _data.AddLine($"TEXT_VOICEMAN_{p}_0001{i}0_THANCRED", 8, Words(8, "t" + p + i));
+            }
+        _client.Setup(c => c.SpeakerEmbeddingAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((EKEventId _, short[] pcm, CancellationToken _) =>
+            {
+                var b = _data.AudioBaseForPcm(pcm)!;
+                var newVoice = b.Contains("_061") || b.Contains("_062");
+                var isYshtola = b.EndsWith("_000010") || b.EndsWith("_000020");
+                float[] v = isYshtola
+                    ? (newVoice ? new[] { 0f, 1f, 0f, 0.1f } : new[] { 1f, 0f, 0f, 0.1f })
+                    : new[] { 0f, 0f, 1f, 0.1f };
+                return new SpeakerEmbedding(v, "xtts-v2-speaker");
+            });
+        var svc = await AvailableService();
+
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(DetectVoiceChanges: true), null);
+
+        Assert.Equal(1, result.Suggestions);
+        var file = JsonSerializer.Deserialize<VoiceActorSplitsFile>(File.ReadAllText(result.SuggestionsPath!),
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        var split = Assert.Single(file.Splits);
+        Assert.Equal("Y'shtola", split.NpcName);
+        Assert.Equal(new[] { "06100" }, split.BoundaryPatches);
+        Assert.Contains("listen before committing", split.Comment);
+        // Suggestions are never applied: the index still has one epoch.
+        Assert.All(Stored(Ysh), r => Assert.Equal("", r.Epoch));
+    }
+
+    [Fact]
+    public async Task BuildIndex_DetectVoiceChanges_WithoutEncoder_IsSkipped()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+
+        var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(DetectVoiceChanges: true), null);
+
+        Assert.Null(result.SuggestionsPath);
+        _client.Verify(c => c.SpeakerEmbeddingAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
     }
 
     /// <summary>Synthetic game data. Each clip is a sine whose first sample encodes its id.</summary>

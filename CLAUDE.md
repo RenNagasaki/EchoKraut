@@ -53,7 +53,7 @@ Echokraut/
   Services/              — All business logic (interface + impl pairs) → see Services/CLAUDE.md
     ServiceBuilder.cs    — DI registration
     ServiceContainer.cs  — Lazy DI container
-    DatabaseService.cs   — SQLite data access (EF Core), schema migrations v1–v7 (history reset; v6 = game_voice_references, v7 = voice_clip_generations.reference_source)
+    DatabaseService.cs   — SQLite data access (EF Core), schema migrations v1–v8 (history reset; v6 = game_voice_references, v7 = voice_clip_generations.reference_source, v8 = game_voice_index per speaker token, drops v6)
     VoiceClipManagerService — Business logic for Voice Clip Manager (play/generate/delete)
     Queue/               — Voice message queue (ConcurrentQueue)
     LuabParser.cs        — Lua 5.1 bytecode parser for quest scripts

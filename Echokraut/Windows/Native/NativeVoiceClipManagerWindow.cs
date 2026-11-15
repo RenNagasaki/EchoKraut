@@ -803,7 +803,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
         {
             InternalName = "EKNpcEdit",
             Title = $"{Loc.S("Edit Character")}: {mapData.Name}",
-            Size = new Vector2(420, 380),
+            Size = new Vector2(420, 440),
         };
         _npcEditWindow.Open();
     }

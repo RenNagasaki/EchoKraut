@@ -44,46 +44,83 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
 - **Pieces:** `GameVoiceDataSource` (Lumina adapter: `cut_scene/*` rows, ENpcResident names, SCD →
   `echoscd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
   `Helper/Functional/GameVoice/` (`GameVoiceTextIndex`, `GameVoiceSpeakerMap`, `GameVoiceRanking`,
-  `WordErrorRate`, `InlineReferenceAssembler`) · `GameVoiceReferenceService` (orchestration) ·
-  `EchokrauTtsBackend` as `IEchokrauTtsReferenceClient` (`/health`, `/asr-check`) · DB table
-  `game_voice_references` (v6; clip ids + score + `IndexVersion` only).
+  `WordErrorRate`, `InlineReferenceAssembler`, phase 6: `StoryProgressTable`, `GameVoiceEpochs`,
+  `SpeakerChangeDetector`, `GameVoiceMatchSuggester`, `GameVoiceAliasMerge`, `GameVoiceNpcOverride`) ·
+  `GameVoiceReferenceService` (orchestration) · `GameVoiceMappingService` (alias + split files) ·
+  `StoryProgressService` (MSQ progress) · `GameVoiceAssignmentSession` (maintenance walk) ·
+  `EchokrauTtsBackend` as `IEchokrauTtsReferenceClient` (`/health`, `/asr-check`, `/speaker-embedding`).
+- **Index per speaker TOKEN + epoch (phase 6, §11.1, schema v8 `game_voice_index`):** language,
+  normalized token (`yshtola`), epoch, audio base, rank, score, `IndexVersion`, `lines_hash`. Replaced
+  v6 `game_voice_references` (per character — lost on every mapping reset; Papalymo was character 7,
+  11 and 15 in one test). The v8 migration DROPS the old table (no token in its rows; re-ranking is
+  cheap). A row with `Rank 0` + empty audio base = "ranked, nothing usable" so a resumed batch skips
+  it. `lines_hash` = sha256 over (audio base, text) of the epoch's lines → a game patch that adds,
+  removes or rewords a line re-ranks only that token. Suffix `:noasr` = ranked without Whisper
+  (counts as current live, as outdated for a Whisper batch). Ids only, never audio or vectors.
 - **Same NPC only:** speaker → ENpcResident ids (live `VoiceMessage.NpcBaseId`, the character's
   `character_instances`, exact client-language name) → English names → tokens they own. A token is
-  owned via `Resources/GameVoiceAliases.json` (+ local `game_voice_aliases.json`, later wins) or an
-  exact name match; a token whose resolved ids carry **different full names** (shared first name) is
-  owned by nobody — never "similar" voices.
+  owned via the alias file (`"Disabled": true` = owned by nobody on purpose) or an exact name match; a
+  token whose resolved ids carry **different full names** (shared first name) is owned by nobody
+  (`AmbiguousTokens`) — never "similar" voices. **User override first:**
+  `Configuration.GameVoiceNpcOverrides["DE|y'shtola"]` (NPC edit window field: empty = automatic,
+  `-` = none, else a token).
 - **Sperrlogik (§5.3):** `Availability` = `Disabled` (switch off) / `WrongBackend` (AllTalk) /
   `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`, or unreachable) /
   `Available`. Only an explicit `true` counts. Probe cached 5 min, refreshed in the background;
   `ReportReferenceRejected` (a `/tts` with reference failed) resets it. Logged once per change.
-- **Live path (`BackendService.TryGetGameVoiceReferenceAsync` → `GetReferenceAsync`) waits only for a
-  NEW NPC's quick stage** (2026-11-15, user decision; before, it never waited and the FIRST line of
-  every new NPC spoke with a pack voice — ranking took 8–9 s live, mostly Whisper): no index → ranking
-  queued (only with `GameVoiceRankOnConversationStart`) and the line awaits `FirstLineWait` (4 s) for
-  the **quick stage** (decode + pre-score, no Whisper), which puts a provisional reference into the
-  LRU — only when a line waits (batch must not evict live NPCs). The **ASR stage** then re-scores the
-  top clips, stores the index and drops the provisional entry. Two gates (`_rankGate` quick /
-  `_asrGate` Whisper) so a second new NPC is not stuck behind the first one's Whisper. Timeout,
-  nothing queued, stale `IndexVersion` or text index not built → null (voice pack) as before.
-  `RankAsync` logs `quick stage X ms, total Y ms`. `TryGetReference` (sync, never waits) stays public
-  for tests/the lookup itself. A stored clip that no longer
-  decodes (patch) drops the index. Decoded references sit in a 20-NPC LRU, nothing on disk.
-  A refused `/tts` with reference is retried **immediately without** it, so the line is never lost.
-  `VoiceMessage.CharacterId`/`NpcBaseId` are set by `VoiceMessageProcessor` next to `VoiceClipId` —
-  the generation loop must not read `SpeakerObj` (game object may be gone).
-- **Ranking (`RankAsync`, two stages, see above):** latest voice-actor epoch only
-  (`GameVoiceActorSplits.json` + local `game_voice_actor_splits.json`, F4) → `SpeechTextFilter.IsSpeech`
-  → newest 40 lines decoded → 3–15 s hard → pre-score (duration 0.35 / tempo 0.25 / signal 0.40) →
-  top 5 re-decoded for `/asr-check` (WER vs game text, 40 % of the final score; skipped when
-  `/health asr_check` is false) → best + up to 2 duration-spread (`SampleSelector.PickDiverse`),
-  all ≥ `MinScore` 0.35. Thresholds are start values; **bump `GameVoiceRanking.IndexVersion`** when
-  any filter or weight changes so stored indexes re-rank. Unranked NPCs are remembered per session.
-- **Batch (F5):** `BuildIndexAsync(language, progress)` → `BatchOperation.GameVoiceIndex` via
-  `IBatchModeService`; button "Build index" in the Backend tab (client language).
+- **Mapping files (§11.5, `GameVoiceMappingService`):** `GameVoiceAliases.json` and
+  `GameVoiceActorSplits.json`, each embedded < remote (`RemoteUrls.gameVoiceAliasesUrl` /
+  `gameVoiceActorSplitsUrl`, fetched in the background, failure = embedded) < local file in the plugin
+  config dir. `Changed` → the service rebuilds its token maps and clears the LRU — **no re-ranking**
+  (index is per token). The two RemoteUrls fields go into `RemoteUrls.json` only AFTER the plugin
+  release (it is read live from `main`). Splits are deduplicated per name+language before
+  `VoiceActorSplits.Build` (which warns on every duplicate).
+- **Epoch by story progress (§11.4, F4 new):** a split entry is found under the token itself or a
+  client/English name of the token's owner (`LanguageIndex.NamesByOwner`). `StoryProgressService`
+  (framework thread, every 10 s + `IUnlockState.Unlock`): `ScenarioTree` rows `T_VERxyz_…` → first
+  quest per patch (+ table for 2.55/3.56/4.56) → `IUnlockState.IsQuestCompleted(gate or first)` →
+  highest reached patch, binary search; stored per content id in `Configuration.GameVoiceStoryProgress`,
+  never lowered (New Game+). `GameVoiceEpochs.Choose`: latest epoch whose start is reached; before
+  the first → first epoch; unknown progress → newest. Clip token `XXYZZ` = expansion/patch/part
+  (`06100` = 6.1, `06006` = 6.0 part 6, `06505` = 6.55; `06010` would be 6.0 part 10!). LRU key = the
+  selection `DE:yshtola:Post06100 …`, so a progress change picks the other epoch on the next line.
+- **Live path (`BackendService.TryGetGameVoiceReferenceAsync` → `GetReferenceAsync`):** text index →
+  selection → index rows of each (token, epoch); best `MaxReferences` by score across the speaker's
+  tokens. Missing/outdated pair → ranking queued (only with `GameVoiceRankOnConversationStart`) and the
+  line waits ≤ `FirstLineWait` (4 s) for the quick stage of THAT pair (newest 10 clips **inside the
+  chosen epoch** — fixes the old "quick and refine stage pick different actors"), which leaves a
+  provisional reference (`_provisional`, not the LRU) — only when a line waits (batch must not evict
+  live NPCs). Two gates (`_rankGate` quick / `_asrGate` Whisper). A stored clip that no longer
+  decodes drops that pair's index. 20-entry LRU, nothing on disk. A refused `/tts` with reference is
+  retried **without** it. Live NPCs owning no token are remembered for the report.
+- **Ranking per (token, epoch):** `SpeechTextFilter.IsSpeech` → newest 40 lines decoded → 3–15 s hard
+  → pre-score (duration 0.35 / tempo 0.25 / signal 0.40) → top 5 Whisper-checked (`/asr-check`, 40 %)
+  → best + up to 2 duration-spread, all ≥ `MinScore` 0.35. **Bump `GameVoiceRanking.IndexVersion`**
+  (now 2) when a filter/weight changes.
+- **Batch (§11.2, `BuildIndexAsync(language, GameVoiceBatchOptions, progress, ct)`):** over ALL tokens
+  of the text index (voiced NPCs, met or not), per epoch; resumable (current pairs skipped);
+  cancellable; decodes in parallel (`BatchDecodeParallelism`), Whisper/embedding serial; options
+  `WithAsr` ("fast without Whisper") and `DetectVoiceChanges`. Writes
+  `<save>/harvest/game_voice_unmatched_<lang>.json` (`GameVoiceUnmatchedReport`: unmatched tokens with
+  clip count, 3 samples, name suggestions; ambiguous tokens; NPCs seen live without token). UI:
+  Backend tab (options, cancel, remaining time, "N speakers without a current index" via
+  `CountOutdatedTokensAsync`). `BatchOperation.GameVoiceIndex` via `IBatchModeService`.
+- **Voice-change detection (§11.3, suggestions only):** with `/health speaker_embedding`, up to 3 clips
+  per patch of every token with ≥ 4 patches → `/speaker-embedding` → `SpeakerChangeDetector`
+  (centre on the run mean, patch centroids, own patch left out, ≥ 2 patches per side, recursion depth
+  2) → `harvest/game_voice_actor_splits_suggested_<lang>.json` in the split format. **Never applied
+  automatically.** Measured 2026-11-15 (978 German clips): XTTS encoder Y'shtola 6.1 gap 0.65,
+  Hydaelyn 6.0 0.36, worst false 0.28 → threshold 0.32; **Qwen x-vector does not separate** (0.41 vs
+  0.39) → uncalibrated threshold 0.6. Details: `docs/research/game-voice-actor-splits-de.md`.
+- **Maintenance (§11.5):** Game Data Tools › "Assign game voices": load the report, per token assign an
+  English NPC name / "no game voice" / skip (→ local alias file, effective at once), "Export for the
+  repo" → `harvest/game_voice_aliases_for_repo.json` (merged, sorted, resource format) to copy over
+  `Resources/GameVoiceAliases.json`.
 - **Wire format:** `/tts` gets `ref_audio` (base64 s16 **LE** PCM), `ref_text` (game text, joined),
   `ref_ids` (audio bases) and **no `sample`** (wrapper: exactly one of both). Clips are joined with
-  300 ms pauses up to 15 s (`inline_ref_max_seconds`). Tests: `GameVoice*Tests`, `WordErrorRateTests`,
-  `InlineReferenceAssemblerTests`, `EchokrauTtsBackendTests`, `BackendServiceTests` (gate).
+  300 ms pauses up to 15 s (`inline_ref_max_seconds`). Tests: `GameVoice*Tests` (incl.
+  `GameVoicePhase6HelperTests`), `WordErrorRateTests`, `InlineReferenceAssemblerTests`,
+  `EchokrauTtsBackendTests`, `BackendServiceTests` (gate), `DatabaseMigrationTests` (v8).
 - **Opt-in (§5.2, phase 5):** `Helper/Functional/GameVoice/GameVoiceConsent` holds the dialog text
   (English = `Loc` keys), `CurrentVersion` and `IsGranted`. Confirming stores
   `GameVoiceConsentVersion`/`GameVoiceConsentUtc`; `Configuration.MigrateGameVoiceConsent` (every

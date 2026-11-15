@@ -987,55 +987,65 @@ public class DatabaseServiceTests : IDisposable
         return c.Id;
     }
 
-    private static GameVoiceReferenceEntity Ref(string audioBase, int rank, double score = 0.5) => new()
+    private static GameVoiceIndexEntity Row(string audioBase, int rank, double score = 0.5, string hash = "h") => new()
     {
-        AudioBase = audioBase, Rank = rank, Score = score, IndexVersion = 1, Epoch = "",
+        AudioBase = audioBase, Rank = rank, Score = score, IndexVersion = 2, LinesHash = hash,
     };
 
     [Fact]
-    public void GameVoiceReferences_ReplaceAndGet_RoundTripsInRankOrder()
+    public void GameVoiceIndex_ReplaceAndGet_RoundTripsInRankOrderPerEpoch()
     {
-        var id = AddCharacterRow("Y'shtola");
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Post06100", new[] { Row("vo_b", 2), Row("vo_a", 1, 0.9) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Pre06100", new[] { Row("vo_old", 1) });
 
-        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_b", 2), Ref("vo_a", 1, 0.9) });
-
-        var rows = _db.GetGameVoiceReferences(id, 1);
-        Assert.Equal(new[] { "vo_a", "vo_b" }, rows.Select(r => r.AudioBase));
+        var rows = _db.GetGameVoiceIndex(2, "yshtola");
+        Assert.Equal(new[] { "vo_a", "vo_b", "vo_old" }, rows.Select(r => r.AudioBase));
         Assert.Equal(0.9, rows[0].Score, 6);
-        Assert.All(rows, r => Assert.Equal(id, r.CharacterId));
-        Assert.Empty(_db.GetGameVoiceReferences(id, 2)); // other language untouched
+        Assert.All(rows, r => Assert.Equal("yshtola", r.Token));
+        Assert.Empty(_db.GetGameVoiceIndex(1, "yshtola")); // other language untouched
     }
 
     [Fact]
-    public void GameVoiceReferences_ReplaceOverwritesSameRanks()
+    public void GameVoiceIndex_ReplaceOnlyTouchesItsEpoch()
     {
-        var id = AddCharacterRow("Y'shtola");
-        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_old", 1) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Pre06100", new[] { Row("vo_old", 1) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Post06100", new[] { Row("vo_x", 1) });
 
-        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_new", 1) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Post06100", new[] { Row("vo_new", 1) });
 
-        Assert.Equal("vo_new", Assert.Single(_db.GetGameVoiceReferences(id, 1)).AudioBase);
+        Assert.Equal(new[] { "vo_new", "vo_old" }, _db.GetGameVoiceIndex(2, "yshtola").Select(r => r.AudioBase).OrderBy(x => x));
     }
 
     [Fact]
-    public void GameVoiceReferences_EmptyReplaceDeletes()
+    public void GameVoiceIndex_EmptyReplaceDeletes()
     {
-        var id = AddCharacterRow("Y'shtola");
-        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_a", 1) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "", new[] { Row("vo_a", 1) });
 
-        _db.ReplaceGameVoiceReferences(id, 1, System.Array.Empty<GameVoiceReferenceEntity>());
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "", System.Array.Empty<GameVoiceIndexEntity>());
 
-        Assert.Empty(_db.GetGameVoiceReferences(id, 1));
+        Assert.Empty(_db.GetGameVoiceIndex(2, "yshtola"));
     }
 
     [Fact]
-    public void GameVoiceReferences_WipeAllClearsThem()
+    public void GameVoiceIndex_StatesSummarizeEveryEpoch()
     {
-        var id = AddCharacterRow("Y'shtola");
-        _db.ReplaceGameVoiceReferences(id, 1, new[] { Ref("vo_a", 1) });
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "Pre06100", new[] { Row("vo_a", 1, hash: "h1"), Row("vo_b", 2, hash: "h1") });
+        _db.ReplaceGameVoiceIndex(2, "thancred", "", new[] { Row("", 0, hash: "h2") }); // "nothing usable" marker
+
+        var states = _db.GetGameVoiceIndexStates(2).OrderBy(s => s.Token).ToList();
+
+        Assert.Equal(new[] { ("thancred", "", "h2"), ("yshtola", "Pre06100", "h1") },
+            states.Select(s => (s.Token, s.Epoch, s.LinesHash)));
+        Assert.All(states, s => Assert.Equal(2, s.IndexVersion));
+    }
+
+    [Fact]
+    public void GameVoiceIndex_WipeAllClearsIt()
+    {
+        _db.ReplaceGameVoiceIndex(2, "yshtola", "", new[] { Row("vo_a", 1) });
 
         _db.WipeAll();
 
-        Assert.Empty(_db.GetGameVoiceReferences(id, 1));
+        Assert.Empty(_db.GetGameVoiceIndex(2, "yshtola"));
     }
 }

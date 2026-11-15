@@ -158,6 +158,7 @@ public class NativeWindowManager : IWindowManager
             clientState,
             services.GetService<ILogService>(),
             config,
+            services.GetService<IGameVoiceMappingService>(),
             ToggleConfig,
             ToggleVoiceClipManager)
         {

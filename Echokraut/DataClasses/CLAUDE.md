@@ -47,7 +47,7 @@ EF Core entities for the SQLite database (`echokraut.db`). Managed by `IDatabase
 | `CharacterInstanceEntity` | `character_instances` | Per-instance data: voice, muted state, notes, volume, location. FK → character_contexts. |
 | `VoiceClipEntity` | `voice_clips` | Logged TTS dialog: text, source, timestamp, save_path, has_player_placeholder. FK → characters. |
 | `VoiceClipGenerationEntity` | `voice_clip_generations` | Per-player + alias TTS generations. Unique on (voice_clip_id, player_content_id, alias_gender). `alias_gender`: 0=real player, 1=male alias, 2=female alias. `reference_source` (v7): 0=voice pack, 1=game voice (never exported/uploaded). FK → voice_clips. |
-| `GameVoiceReferenceEntity` | `game_voice_references` | (v6) Ranked game-voice clip ids per (character, language) — ids + score only, no audio. |
+| `GameVoiceIndexEntity` | `game_voice_index` | (v8, replaced v6 `game_voice_references`) Ranked game-voice clip ids per (language, speaker token, voice-actor epoch) + `lines_hash`; Rank 0 = "nothing usable" marker. Ids + score only, no audio, no vectors. |
 | `VoiceEntity` | `voices` | Named voice configurations. |
 | `VoiceAllowedRaceEntity` | `voice_allowed_races` | Race filter per voice. FK → voices. |
 | `VoiceAllowedGenderEntity` | `voice_allowed_genders` | Gender filter per voice. FK → voices. |
@@ -73,7 +73,7 @@ EF Core entities for the SQLite database (`echokraut.db`). Managed by `IDatabase
 > **Note:** The pre-release rewrite collapsed v1–v13 into a single baseline at `CurrentSchemaVersion = 1`. The list above is kept for historical context. Real upgrades go on top of that baseline:
 
 14. v2 (post-rewrite): `character_speaker_aliases` table — captures `(-Fakename-)` speaker hints per `(character, language)` for the live runtime to map dialog-box names back to canonical characters. EnsureCreated builds it on fresh installs; v1 → v2 migration adds the table via `CREATE TABLE IF NOT EXISTS` (see `EnsureSpeakerAliasTable`).
-15. v6/v7 (post-rewrite): `game_voice_references` table; `reference_source` on `voice_clip_generations` (see `docs/claude/services/game-voice-and-packages.md` › Game-voice reference).
+15. v6/v7/v8 (post-rewrite): `game_voice_references` table (v6, dropped again by v8); `reference_source` on `voice_clip_generations` (v7); `game_voice_index` per speaker token (v8) (see `docs/claude/services/game-voice-and-packages.md` › Game-voice reference).
 
 ## Key Models
 

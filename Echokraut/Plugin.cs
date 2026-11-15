@@ -83,7 +83,8 @@ public partial class Plugin : IDalamudPlugin
         IGameInteropProvider gameInteropProvider,
         IGameConfig gameConfig,
         IAddonLifecycle addonLifecycle,
-        ITextureProvider textureProvider)
+        ITextureProvider textureProvider,
+        IUnlockState unlockState)
     {
         NativeLibraryLoader.Initialize(
             Path.GetDirectoryName(pluginInterface.AssemblyLocation.FullName)!);
@@ -104,7 +105,7 @@ public partial class Plugin : IDalamudPlugin
         _services = ServiceBuilder.BuildServices(
             log, gameConfig, clientState, objectTable, commandManager,
             chatGui, condition, _configuration, framework, dataManager,
-            addonLifecycle, sigScanner, gameInteropProvider, pluginInterface);
+            addonLifecycle, sigScanner, gameInteropProvider, pluginInterface, playerState, unlockState);
 
         _log          = _services.GetService<ILogService>();
         _voiceProcessor = _services.GetService<IVoiceMessageProcessor>();

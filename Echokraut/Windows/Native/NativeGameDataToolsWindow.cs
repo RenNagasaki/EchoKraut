@@ -44,6 +44,14 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly Configuration _config;
+    private readonly IGameVoiceMappingService _gameVoiceMapping;
+
+    // ── Assign game voices (plan game-voice-reference §11.5) ─────────────────
+    private GameVoiceAssignmentSession? _gvaSession;
+    private TextNode? _gvaEntryLabel;
+    private TextInputNode? _gvaNameInput;
+    private TextNode? _gvaStatusLabel;
+    private string _gvaTypedName = string.Empty;
 
     // ── Quest Dialog Harvest section ─────────────────────────────────────────
     private TextButtonNode? _harvestButton;
@@ -143,9 +151,11 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
         IClientState clientState,
         ILogService log,
         Configuration config,
+        IGameVoiceMappingService gameVoiceMapping,
         Action toggleConfig,
         Action toggleVoiceClipManager)
     {
+        _gameVoiceMapping = gameVoiceMapping;
         _dialogHarvest = dialogHarvest;
         _voicePack = voicePack;
         _audioPackage = audioPackage;
@@ -391,6 +401,32 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
         CreateCollapsibleSection(list, Loc.S("Quest Lua Debug"), w, true,
             [luaDebugDesc, luaDebugRow]);
+
+        list.AddNode(Separator(w));
+
+        // ── Assign game voices (§11.5): maintainer tool for the central alias file ─────
+        var gvaDesc = WrappedLabel(
+            Loc.S("For maintainers: walk through the speaker tokens the game-voice index could not match to an NPC " +
+                  "(report of the last index build). Decisions apply at once on this PC; \"Export for the repo\" writes " +
+                  "the complete alias file to hand in, so every user gets the same matching."),
+            w);
+        gvaDesc.Size = new Vector2(w, 52);
+        _gvaEntryLabel = WrappedLabel(Loc.S("No report loaded."), w);
+        _gvaEntryLabel.Size = new Vector2(w, 110);
+        _gvaNameInput = Input(Loc.S("English NPC name"), w - 16, 80, string.Empty, v => _gvaTypedName = v);
+        _gvaStatusLabel = WrappedLabel(string.Empty, w);
+
+        var gvaLoadRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
+        gvaLoadRow.AddNode(Button(Loc.S("Load report"), 140, OnGameVoiceReportLoad));
+        gvaLoadRow.AddNode(Button(Loc.S("Export for the repo"), 160, OnGameVoiceExport));
+        var gvaActionRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
+        gvaActionRow.AddNode(Button(Loc.S("Assign"), 100, () => GameVoiceStep(s => s.Assign(_gvaTypedName))));
+        gvaActionRow.AddNode(Button(Loc.S("No game voice"), 140, () => GameVoiceStep(s => s.Disable())));
+        gvaActionRow.AddNode(Button(Loc.S("Skip"), 90, () => GameVoiceStep(s => { s.Skip(); return true; })));
+        gvaActionRow.AddNode(Button(Loc.S("Back"), 90, () => GameVoiceStep(s => { s.Back(); return true; })));
+
+        CreateCollapsibleSection(list, Loc.S("Assign game voices"), w, true,
+            [gvaDesc, gvaLoadRow, _gvaEntryLabel, _gvaNameInput, gvaActionRow, _gvaStatusLabel]);
 
         AddNode(list);
 
@@ -1047,6 +1083,80 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
 
 
     /// <summary>Multi-line word-wrapped label sized for a row width.</summary>
+    private string GameVoiceHarvestDir() =>
+        System.IO.Path.Combine(_config.SaveToLocal ? _config.LocalSaveLocation : _config.TtsInstallRoot, "harvest");
+
+    private void OnGameVoiceReportLoad()
+    {
+        var path = System.IO.Path.Combine(GameVoiceHarvestDir(), GameVoiceReferenceService.UnmatchedReportFile(_clientState.ClientLanguage));
+        var report = GameVoiceAssignmentSession.Load(path);
+        if (report == null)
+        {
+            _gvaSession = null;
+            SetGameVoiceStatus(string.Format(Loc.S("No report at {0} — build the game-voice index first (Backend tab)."), path));
+            ShowGameVoiceEntry();
+            return;
+        }
+        _gvaSession = new GameVoiceAssignmentSession(_gameVoiceMapping, report);
+        SetGameVoiceStatus(string.Format(Loc.S("{0} token(s) to check (report of {1:yyyy-MM-dd HH:mm})."), _gvaSession.Count, report.CreatedUtc.ToLocalTime()));
+        ShowGameVoiceEntry();
+    }
+
+    private void GameVoiceStep(Func<GameVoiceAssignmentSession, bool> action)
+    {
+        if (_gvaSession == null) return;
+        try
+        {
+            if (!action(_gvaSession)) return;
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(GameVoiceStep), ex.ToString(), new EKEventId(0, TextSource.None));
+            SetGameVoiceStatus(Loc.S(StatusFailed));
+            return;
+        }
+        SetGameVoiceStatus(string.Format(Loc.S("Assigned {0}, no game voice {1} (saved locally, effective now)."), _gvaSession.Assigned, _gvaSession.Disabled));
+        ShowGameVoiceEntry();
+    }
+
+    private void ShowGameVoiceEntry()
+    {
+        if (_gvaEntryLabel == null || _gvaNameInput == null) return;
+        var entry = _gvaSession?.Current;
+        if (_gvaSession == null || entry == null)
+        {
+            _gvaEntryLabel.String = _gvaSession == null ? Loc.S("No report loaded.") : Loc.S("All tokens of the report handled.");
+            return;
+        }
+        var suggestions = entry.Suggestions.Count == 0 ? "-" : string.Join(", ", entry.Suggestions.Select(c => $"{c.NpcName} ({c.Score:0.00})"));
+        _gvaEntryLabel.String =
+            $"{_gvaSession.Index + 1}/{_gvaSession.Count}  {entry.Token.ToUpperInvariant()} · {string.Format(Loc.S("{0} clip(s)"), entry.Clips)}\n" +
+            string.Join("\n", entry.Samples.Select(t => "„" + (t.Length > 110 ? t[..110] + "…" : t) + "“")) + "\n" +
+            Loc.S("Suggestions") + ": " + suggestions;
+        _gvaTypedName = _gvaSession.SuggestedName;
+        _gvaNameInput.String = _gvaTypedName;
+    }
+
+    private void OnGameVoiceExport()
+    {
+        try
+        {
+            var path = System.IO.Path.Combine(GameVoiceHarvestDir(), "game_voice_aliases_for_repo.json");
+            var count = _gameVoiceMapping.ExportAliasesForRepo(path);
+            SetGameVoiceStatus(string.Format(Loc.S("{0} alias(es) written to {1} — copy it over Echokraut/Resources/GameVoiceAliases.json and commit."), count, path));
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(OnGameVoiceExport), ex.ToString(), new EKEventId(0, TextSource.None));
+            SetGameVoiceStatus(Loc.S(StatusFailed));
+        }
+    }
+
+    private void SetGameVoiceStatus(string text)
+    {
+        if (_gvaStatusLabel != null) _gvaStatusLabel.String = text;
+    }
+
     private static TextNode WrappedLabel(string text, float width)
     {
         var node = new TextNode

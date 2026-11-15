@@ -20,11 +20,21 @@ GROSSE NEUERUNGEN
   - Nur mit deiner eigenen, privaten EchokrauTTS-Instanz verwenden - nicht mit
     Servern anderer Personen oder geteilten/oeffentlichen Servern. Erzeugte
     Ausgabe nicht veroeffentlichen, streamen, aufnehmen oder weitergeben.
-  - "Index aufbauen" waehlt einmalig die besten Clips fuer alle bekannten NPCs;
-    mit "Aktuellen NPC beim Gespraechsstart bewerten" kommt ein NPC auch nebenbei
-    dazu: Schon seine erste Zeile wartet kurz (hoechstens 4 Sekunden) auf eine
-    schnelle Auswahl und spricht dann mit der Spielstimme; die genaue Pruefung
-    laeuft danach im Hintergrund.
+  - "Index fuer alle vertonten NPCs aufbauen" waehlt einmalig die besten Clips fuer
+    jeden vertonten Sprecher im Spiel - auch fuer NPCs, die du noch nie getroffen
+    hast. Der Lauf zeigt die Restzeit, laesst sich abbrechen und setzt beim
+    naechsten Mal dort fort; nach einem Spielpatch werden nur geaenderte Sprecher
+    neu bewertet (die Einstellungen sagen, wie viele). "Beste Clips mit Whisper
+    pruefen" ist gruendlicher, ohne geht es deutlich schneller.
+  - Ohne Index kommt ein NPC mit "Aktuellen NPC beim Gespraechsstart bewerten"
+    auch nebenbei dazu: Schon seine erste Zeile wartet kurz (hoechstens 4
+    Sekunden) auf eine schnelle Auswahl und spricht dann mit der Spielstimme.
+  - Hat ein Charakter im Laufe der Story den Synchronsprecher gewechselt (z. B.
+    Y'shtola ab 6.1), spricht er mit der Stimme, die zu DEINEM Story-Fortschritt
+    passt. Die Liste der Wechsel und die Zuordnung "Sprecher -> NPC" werden zentral
+    gepflegt und mit dem Plugin ausgeliefert.
+  - "Charakter bearbeiten" in der Sprachclip-Verwaltung: Feld "Spielstimme" fuer
+    Sonderfaelle ("-" = keine Spielstimme fuer diesen NPC).
   - Mit Spielstimme erzeugte Zeilen bleiben auf deinem PC: Sie fehlen in
     .ekpack-Exporten und Google-Drive-Uploads und sind in der Sprachclip-
     Verwaltung mit "[Spielstimme]" markiert. Beim Abschalten bietet Echokraut an,

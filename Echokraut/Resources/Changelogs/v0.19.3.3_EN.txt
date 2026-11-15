@@ -20,10 +20,21 @@ MAJOR NEW FEATURES
   - Only use it with your own, private EchokrauTTS instance - not with servers of
     other people or shared/public ones. Do not publish, stream, record or share
     what it generates.
-  - "Build index" picks the best clips for every known NPC once; with "Rank the
-    current NPC when a conversation starts" an NPC is also picked up on the fly:
-    even its first line waits briefly (at most 4 seconds) for a quick pick and
-    then speaks with the game voice; the thorough check follows in the background.
+  - "Build index for all voiced NPCs" picks the best clips once for every voiced
+    speaker in the game - also for NPCs you have never met. It shows the time
+    left, can be cancelled and continues where it stopped next time; after a game
+    patch only changed speakers are ranked again (the settings say how many).
+    "Check the best clips with Whisper" is more thorough, without it is much
+    faster.
+  - Without an index, "Rank the current NPC when a conversation starts" adds an
+    NPC on the fly: even its first line waits briefly (at most 4 seconds) for a
+    quick pick and then speaks with the game voice.
+  - If a character's voice actor changed during the story (e.g. Y'shtola in the
+    German version from 6.1), it speaks with the voice that matches YOUR story
+    progress. The list of changes and the "speaker -> NPC" matching are maintained
+    centrally and ship with the plugin.
+  - "Edit Character" in the Voice Clip Manager: a "Game voice" field for special
+    cases ("-" = no game voice for this NPC).
   - Lines made with a game voice stay on your PC: they are left out of .ekpack
     exports and Google Drive uploads, and are marked "[Game voice]" in the Voice
     Clip Manager. Switching the feature off offers to delete them.

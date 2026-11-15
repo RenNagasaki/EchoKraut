@@ -23,6 +23,7 @@ namespace Echokraut.DataClasses
         public string SamplesPath { get; } = "/samples";
         public string HealthPath { get; } = "/health";
         public string AsrCheckPath { get; } = "/asr-check";
+        public string SpeakerEmbeddingPath { get; } = "/speaker-embedding";
         public string ShutdownPath { get; } = "/shutdown";
         public string CancelPath { get; } = "/cancel/"; // + {jobId}
 

@@ -21,5 +21,12 @@ namespace Echokraut.Backend
         /// failure — ranking then simply goes without the ASR term.
         /// </summary>
         Task<string?> AsrCheckAsync(EKEventId eventId, short[] pcm, string? languageCode, CancellationToken ct = default);
+
+        /// <summary>
+        /// <c>POST /speaker-embedding</c> (plan §11.3): speaker vector of <paramref name="pcm"/>
+        /// (mono 16-bit, <see cref="InlineVoiceReference.SampleRate"/>), computed in the wrapper's
+        /// memory, nothing stored. Null on any failure — voice-change detection then skips the clip.
+        /// </summary>
+        Task<SpeakerEmbedding?> SpeakerEmbeddingAsync(EKEventId eventId, short[] pcm, CancellationToken ct = default);
     }
 }

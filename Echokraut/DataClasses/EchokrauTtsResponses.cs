@@ -24,7 +24,25 @@ namespace Echokraut.DataClasses
 
         /// <summary>True when <c>POST /asr-check</c> exists.</summary>
         public bool? asr_check { get; set; }
+
+        /// <summary>True when <c>POST /speaker-embedding</c> works with the active engine (§11.3).</summary>
+        public bool? speaker_embedding { get; set; }
+
+        /// <summary>Vector space of <c>/speaker-embedding</c> (e.g. <c>xtts-v2-speaker</c>); null without one.</summary>
+        public string? speaker_encoder { get; set; }
     }
+
+    /// <summary>Response of EchokrauTTS <c>POST /speaker-embedding</c>.</summary>
+    public class EchokrauTtsSpeakerEmbeddingResponse
+    {
+        public float[]? embedding { get; set; }
+        public string? encoder { get; set; }
+        public int dim { get; set; }
+        public double seconds { get; set; }
+    }
+
+    /// <summary>A speaker vector plus the encoder that made it (vectors of different encoders never mix).</summary>
+    public sealed record SpeakerEmbedding(float[] Vector, string Encoder);
 
     /// <summary>Response of EchokrauTTS <c>POST /asr-check</c>.</summary>
     public class EchokrauTtsAsrCheckResponse

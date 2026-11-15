@@ -255,18 +255,23 @@ public interface IDatabaseService : IDisposable
     /// </summary>
     bool DeleteCharacterIfEmpty(int characterId);
 
-    // ── Game-voice reference index (plan game-voice-reference §2.6) ──
+    // ── Game-voice index per speaker token (plan game-voice-reference §11.1) ──
 
     /// <summary>
-    /// Ranked reference clip ids of one character in one language, best first. Ids only —
-    /// the audio is decoded from the game files in memory on use. Empty when not ranked yet.
+    /// All index rows of one speaker token in one language (every epoch), best first per epoch.
+    /// Ids only — the audio is decoded from the game files in memory on use.
     /// </summary>
-    List<GameVoiceReferenceEntity> GetGameVoiceReferences(int characterId, int language);
+    List<GameVoiceIndexEntity> GetGameVoiceIndex(int language, string token);
 
     /// <summary>
-    /// Replaces the whole index of (<paramref name="characterId"/>, <paramref name="language"/>)
-    /// with <paramref name="references"/> in one transaction. An empty list just deletes, which is
-    /// how a stale index (patched-away clip, older <c>IndexVersion</c>) is dropped.
+    /// (token, epoch, index version, lines hash) of every indexed epoch in one language — what a
+    /// resumed batch needs to skip up-to-date tokens without loading all rows.
     /// </summary>
-    void ReplaceGameVoiceReferences(int characterId, int language, IReadOnlyList<GameVoiceReferenceEntity> references);
+    List<GameVoiceIndexState> GetGameVoiceIndexStates(int language);
+
+    /// <summary>
+    /// Replaces the rows of (<paramref name="language"/>, <paramref name="token"/>,
+    /// <paramref name="epoch"/>) in one transaction. An empty list just deletes (stale index).
+    /// </summary>
+    void ReplaceGameVoiceIndex(int language, string token, string epoch, IReadOnlyList<GameVoiceIndexEntity> rows);
 }

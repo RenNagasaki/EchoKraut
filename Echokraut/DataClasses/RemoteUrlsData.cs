@@ -98,6 +98,18 @@ public class RemoteUrlsData
     public string QuestNpcAliasesUrl { get; set; } = string.Empty;
 
     /// <summary>
+    /// Optional URL of the central game-voice token → NPC mapping (plan game-voice-reference §11.5):
+    /// <c>Resources/GameVoiceAliases.json</c> on <c>main</c>. Layered over the embedded copy, under
+    /// the local <c>game_voice_aliases.json</c>. Empty = embedded + local only.
+    /// </summary>
+    [JsonPropertyName("gameVoiceAliasesUrl")]
+    public string GameVoiceAliasesUrl { get; set; } = string.Empty;
+
+    /// <summary>Same for <c>Resources/GameVoiceActorSplits.json</c> (voice-actor boundaries, §11.3/§11.6).</summary>
+    [JsonPropertyName("gameVoiceActorSplitsUrl")]
+    public string GameVoiceActorSplitsUrl { get; set; } = string.Empty;
+
+    /// <summary>
     /// Download URL for the curated voice pack zip (freely-licensed reference voices, see
     /// <c>IVoicePackService</c>). Unpacked into the active engine's voice folder on a fresh
     /// install and on demand from the Game Data Tools window. Empty = no pack published yet;

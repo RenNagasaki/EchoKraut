@@ -313,6 +313,38 @@ namespace Echokraut.Backend
             }
         }
 
+        public async Task<SpeakerEmbedding?> SpeakerEmbeddingAsync(EKEventId eventId, short[] pcm, CancellationToken ct = default)
+        {
+            try
+            {
+                var payload = JsonSerializer.Serialize(new { audio = EncodePcm16Base64(pcm) });
+                using var req = new HttpRequestMessage(HttpMethod.Post, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.SpeakerEmbeddingPath))
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+                };
+                AddAuth(req);
+                using var res = await _streamingClient.SendAsync(req, ct).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode)
+                {
+                    _log.Warning(nameof(SpeakerEmbeddingAsync), $"speaker-embedding answered {(int)res.StatusCode} {res.ReasonPhrase}", eventId);
+                    return null;
+                }
+                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                var parsed = JsonSerializer.Deserialize<EchokrauTtsSpeakerEmbeddingResponse>(body, JsonOpts);
+                if (parsed?.embedding is not { Length: > 0 } vec || string.IsNullOrEmpty(parsed.encoder)) return null;
+                return new SpeakerEmbedding(vec, parsed.encoder);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(SpeakerEmbeddingAsync), ex.Message, eventId);
+                return null;
+            }
+        }
+
         public async Task StopGenerating(EKEventId eventId, string? jobId = null)
         {
             // No id = nothing to cancel. Deliberately does NOT fall back to a "most recent job"

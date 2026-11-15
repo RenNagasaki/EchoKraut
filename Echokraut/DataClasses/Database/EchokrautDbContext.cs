@@ -15,7 +15,7 @@ public class EchokrautDbContext : DbContext
     public DbSet<VoiceClipGenerationEntity> VoiceClipGenerations => Set<VoiceClipGenerationEntity>();
     public DbSet<LodestoneLookupEntity> LodestoneLookups => Set<LodestoneLookupEntity>();
     public DbSet<CharacterSpeakerAliasEntity> CharacterSpeakerAliases => Set<CharacterSpeakerAliasEntity>();
-    public DbSet<GameVoiceReferenceEntity> GameVoiceReferences => Set<GameVoiceReferenceEntity>();
+    public DbSet<GameVoiceIndexEntity> GameVoiceIndex => Set<GameVoiceIndexEntity>();
 
     private readonly string _dbPath = "";
 
@@ -139,16 +139,10 @@ public class EchokrautDbContext : DbContext
             .HasForeignKey(a => a.CharacterId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Game-voice reference index (v6): at most one row per (character, language, rank).
-        // Only clip ids live here — see GameVoiceReferenceEntity.
-        modelBuilder.Entity<GameVoiceReferenceEntity>()
-            .HasIndex(r => new { r.CharacterId, r.Language, r.Rank })
+        // Game-voice index (v8, plan §11.1): per speaker token, not per character, so a mapping
+        // reset does not lose it. Only clip ids live here — see GameVoiceIndexEntity.
+        modelBuilder.Entity<GameVoiceIndexEntity>()
+            .HasIndex(r => new { r.Language, r.Token, r.Epoch, r.Rank })
             .IsUnique();
-
-        modelBuilder.Entity<CharacterEntity>()
-            .HasMany<GameVoiceReferenceEntity>()
-            .WithOne(r => r.Character)
-            .HasForeignKey(r => r.CharacterId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

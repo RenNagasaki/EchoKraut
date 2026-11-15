@@ -98,7 +98,7 @@ public class DatabaseService : IDatabaseService
         RefreshAllCaches();
     }
 
-    internal const int CurrentSchemaVersion = 7;
+    internal const int CurrentSchemaVersion = 8;
 
     private void InitializeDatabase(Configuration config)
     {
@@ -132,8 +132,9 @@ public class DatabaseService : IDatabaseService
         EnsureVoiceClipGenerationVoiceKey();    // v2 → v3
         EnsureVoiceClipWavFileName();           // v3 → v4
         EnsureCharacterGenderRaceOverride();     // v4 → v5
-        EnsureGameVoiceReferenceTable();         // v5 → v6
+        // v5 → v6 created game_voice_references; v8 replaced it (EnsureGameVoiceIndexTable).
         EnsureVoiceClipGenerationReferenceSource(); // v6 → v7
+        EnsureGameVoiceIndexTable();             // v7 → v8
         RecordSchemaVersion();
     }
 
@@ -234,33 +235,6 @@ public class DatabaseService : IDatabaseService
     }
 
     /// <summary>
-    /// v6 migration: the game-voice reference index (plan <c>docs/plans/game-voice-reference.md</c>
-    /// §2.6, written there as "v14" before the migration history was reset). Clip ids and ranking
-    /// only — no audio. Same <c>IF NOT EXISTS</c> pattern as v2, so a fresh DB (already built by
-    /// EnsureCreated) and an upgrade both end up with the identical table + unique index.
-    /// Internal so migration tests can exercise this single step in isolation.
-    /// </summary>
-    internal void EnsureGameVoiceReferenceTable()
-    {
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS game_voice_references (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                character_id INTEGER NOT NULL,
-                language INTEGER NOT NULL,
-                epoch TEXT NOT NULL,
-                audio_base TEXT NOT NULL,
-                rank INTEGER NOT NULL,
-                score REAL NOT NULL,
-                index_version INTEGER NOT NULL,
-                created_utc TEXT NOT NULL,
-                FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE CASCADE
-            )");
-        _context.Database.ExecuteSqlRaw(@"
-            CREATE UNIQUE INDEX IF NOT EXISTS IX_game_voice_references_character_id_language_rank
-                ON game_voice_references (character_id, language, rank)");
-    }
-
-    /// <summary>
     /// v7 migration: <c>reference_source INTEGER NOT NULL DEFAULT 0</c> on
     /// <c>voice_clip_generations</c> (plan game-voice-reference §6). Every existing row was made
     /// from the voice pack, so 0 is right for all of them. Same PRAGMA probe as v3.
@@ -271,6 +245,34 @@ public class DatabaseService : IDatabaseService
         if (TableHasColumn("voice_clip_generations", "reference_source")) return;
         _context.Database.ExecuteSqlRaw(
             "ALTER TABLE voice_clip_generations ADD COLUMN reference_source INTEGER NOT NULL DEFAULT 0");
+    }
+
+    /// <summary>
+    /// v8 migration: the game-voice index moves from per-character (<c>game_voice_references</c>,
+    /// v6) to per speaker token (<c>game_voice_index</c>, plan §11.1) — the old rows were lost on
+    /// every mapping reset. The old table is dropped, not converted: its rows hold no token, and
+    /// re-ranking is cheap compared to guessing. Same <c>IF NOT EXISTS</c> pattern as v2.
+    /// Internal so migration tests can exercise this single step in isolation.
+    /// </summary>
+    internal void EnsureGameVoiceIndexTable()
+    {
+        _context.Database.ExecuteSqlRaw("DROP TABLE IF EXISTS game_voice_references");
+        _context.Database.ExecuteSqlRaw(@"
+            CREATE TABLE IF NOT EXISTS game_voice_index (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                language INTEGER NOT NULL,
+                token TEXT NOT NULL,
+                epoch TEXT NOT NULL,
+                audio_base TEXT NOT NULL,
+                rank INTEGER NOT NULL,
+                score REAL NOT NULL,
+                index_version INTEGER NOT NULL,
+                lines_hash TEXT NOT NULL,
+                created_utc TEXT NOT NULL
+            )");
+        _context.Database.ExecuteSqlRaw(@"
+            CREATE UNIQUE INDEX IF NOT EXISTS IX_game_voice_index_language_token_epoch_rank
+                ON game_voice_index (language, token, epoch, rank)");
     }
 
     /// <summary>
@@ -1572,7 +1574,7 @@ public class DatabaseService : IDatabaseService
             // Order matters for FK constraints: dependent rows first.
             _context.VoiceClipGenerations.RemoveRange(_context.VoiceClipGenerations);
             _context.VoiceClips.RemoveRange(_context.VoiceClips);
-            _context.GameVoiceReferences.RemoveRange(_context.GameVoiceReferences);
+            _context.GameVoiceIndex.RemoveRange(_context.GameVoiceIndex);
             _context.CharacterSpeakerAliases.RemoveRange(_context.CharacterSpeakerAliases);
             _context.CharacterInstances.RemoveRange(_context.CharacterInstances);
             _context.CharacterContexts.RemoveRange(_context.CharacterContexts);
@@ -2090,46 +2092,60 @@ public class DatabaseService : IDatabaseService
         }
     }
 
-    // ── Game-voice reference index ──────────────────────────
+    // ── Game-voice index (per speaker token, §11.1) ─────────
 
-    public List<GameVoiceReferenceEntity> GetGameVoiceReferences(int characterId, int language)
+    public List<GameVoiceIndexEntity> GetGameVoiceIndex(int language, string token)
     {
         lock (_writeLock)
         {
-            if (_disposed) return new List<GameVoiceReferenceEntity>();
-            return _context.GameVoiceReferences.AsNoTracking()
-                .Where(r => r.CharacterId == characterId && r.Language == language)
-                .OrderBy(r => r.Rank)
+            if (_disposed) return new List<GameVoiceIndexEntity>();
+            return _context.GameVoiceIndex.AsNoTracking()
+                .Where(r => r.Language == language && r.Token == token)
+                .OrderBy(r => r.Epoch).ThenBy(r => r.Rank)
                 .ToList();
         }
     }
 
-    public void ReplaceGameVoiceReferences(int characterId, int language,
-        IReadOnlyList<GameVoiceReferenceEntity> references)
+    public List<GameVoiceIndexState> GetGameVoiceIndexStates(int language)
     {
-        ArgumentNullException.ThrowIfNull(references);
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<GameVoiceIndexState>();
+            return _context.GameVoiceIndex.AsNoTracking()
+                .Where(r => r.Language == language)
+                .GroupBy(r => new { r.Token, r.Epoch })
+                .Select(g => new { g.Key.Token, g.Key.Epoch, Version = g.Min(r => r.IndexVersion), Hash = g.Min(r => r.LinesHash) })
+                .AsEnumerable()
+                .Select(x => new GameVoiceIndexState(x.Token, x.Epoch, x.Version, x.Hash ?? ""))
+                .ToList();
+        }
+    }
+
+    public void ReplaceGameVoiceIndex(int language, string token, string epoch, IReadOnlyList<GameVoiceIndexEntity> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
         lock (_writeLock)
         {
             if (_disposed) return;
             using var tx = _context.Database.BeginTransaction();
-            var old = _context.GameVoiceReferences
-                .Where(r => r.CharacterId == characterId && r.Language == language)
+            var old = _context.GameVoiceIndex
+                .Where(r => r.Language == language && r.Token == token && r.Epoch == epoch)
                 .ToList();
-            _context.GameVoiceReferences.RemoveRange(old);
-            // Delete first: the unique (character, language, rank) index would otherwise
-            // collide with the rows being replaced.
+            _context.GameVoiceIndex.RemoveRange(old);
+            // Delete first: the unique (language, token, epoch, rank) index would otherwise collide.
             _context.SaveChanges();
-            foreach (var r in references)
+            foreach (var r in rows)
             {
-                _context.GameVoiceReferences.Add(new GameVoiceReferenceEntity
+                _context.GameVoiceIndex.Add(new GameVoiceIndexEntity
                 {
-                    CharacterId = characterId,
                     Language = language,
-                    Epoch = r.Epoch ?? "",
-                    AudioBase = r.AudioBase,
+                    Token = token,
+                    Epoch = epoch ?? "",
+                    AudioBase = r.AudioBase ?? "",
                     Rank = r.Rank,
                     Score = r.Score,
                     IndexVersion = r.IndexVersion,
+                    LinesHash = r.LinesHash ?? "",
                     CreatedUtc = r.CreatedUtc,
                 });
             }

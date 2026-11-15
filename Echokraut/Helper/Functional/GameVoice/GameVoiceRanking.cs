@@ -13,7 +13,7 @@ namespace Echokraut.Helper.Functional.GameVoice;
 public static class GameVoiceRanking
 {
     /// <summary>Version of ranking + filters; stored per index row (§2.6).</summary>
-    public const int IndexVersion = 1;
+    public const int IndexVersion = 2; // 2: per speaker token + epoch (plan §11.1), lines hash
 
     public const double MinSeconds = 3.0;
     public const double MaxSeconds = 15.0;

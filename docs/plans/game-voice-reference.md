@@ -423,13 +423,14 @@ Auftrag wörtlich, nur der Abschnitt „Ausgabe“ ist auf die bestehende Logik 
 2. **Einträge im Format von `Echokraut/Resources/GameVoiceActorSplits.json`** (Schema `version: 2`,
    gelesen von `echoscd/EchoScd/VoiceActorSplits.cs`) — KEINE eigene JSON-Datei mit eigenem Schema:
    ```json
-   { "npcName": "Y'shtola", "language": "DE", "boundaryPatches": ["06010"],
+   { "npcName": "Y'shtola", "language": "DE", "boundaryPatches": ["06100"],
      "comment": "Annette Schreier -> Birge Tetzner ab 6.1 (~2022-04); bestätigt; <Quelle-URL>" }
    ```
    - `npcName` = Name **wie im deutschen Client angezeigt** (getrimmt, Groß/klein egal) — nicht der
      englische; mehrere Namen eines Charakters (Yda / Lyse) = je ein Eintrag.
    - `boundaryPatches` = **erster Patch der neuen Stimme als 5-stelliges Token** (drittes `_`-Segment
-     der Audio-Basis, `vo_voiceman_06010_…` → `"06010"`), streng aufsteigend; mehrere Wechsel = mehrere
+     der Audio-Basis, `vo_voiceman_06100_…` → `"06100"`; **Korrektur 2026-11-15:** `XXYZZ` = Erweiterung,
+     Patch, Teil — 6.1 ist `06100`, `06010` wäre 6.0 Teil 10), streng aufsteigend; mehrere Wechsel = mehrere
      Grenzen. Patchnummer ≠ Token ist möglich → das Token **am Spielstand prüfen** (Text-Index: welche
      `vo_voiceman_XXYYY` hat der Sprecher, und ab welchem klingt die neue Stimme); nicht prüfbar →
      „unsicher“.
@@ -455,3 +456,33 @@ Grenze wird gefunden; Alphinaud/Thancred ergeben **keine** Grenze).
    nach dem Plugin-Release um die neuen URLs ergänzen (Release-Reihenfolge im Testplan nachziehen).
 7. `IndexVersion` erhöhen, Release-Testplan (R2) + Tester-Checkliste, Changelog DE/EN, Doku
    (`docs/claude/services/game-voice-and-packages.md`, Wrapper `docs/claude/http-api.md`).
+
+### 11.8 Umsetzung und Messbefunde (2026-11-15)
+**Umgesetzt** (Plugin, Wrapper; `node .claude/verify.js` in beiden Repos grün):
+- 11.1 `game_voice_index` (Schema v8, je Sprache + Token + Epoche, `lines_hash`), alte Tabelle verworfen.
+- 11.2 Batch über alle Tokens des Text-Index: fortsetzbar, abbrechbar, Restzeit, „schnell ohne Whisper“,
+  paralleles Dekodieren, Hinweis „N Sprecher ohne aktuellen Index“. Live nur noch Rückfall.
+- 11.3 Wrapper `POST /speaker-embedding` + `/health speaker_embedding/speaker_encoder` (Qwen x-vector,
+  XTTS-Sprecher-Encoder; F5/MOSS/Pocket: 501). Plugin `SpeakerChangeDetector`.
+- 11.4 `StoryProgressService` (`ScenarioTree` + `IUnlockState`), Epochenwahl `GameVoiceEpochs`; die
+  schnelle Stufe arbeitet jetzt innerhalb der gewählten Epoche (Mangel der Zwischenlösung behoben).
+- 11.5 `GameVoiceMappingService` (eingebettet < remote < lokal), Bericht `game_voice_unmatched_<lang>.json`,
+  Abschnitt „Spielstimmen zuordnen“ in den Game Data Tools mit Repo-Export, Nutzer-Override im NPC-Fenster.
+- 11.6 Recherche `docs/research/game-voice-actor-splits-de.md`; Datei: Y'shtola `06100`, Hydaelyn
+  `06000`, Biggs `05000` (DE).
+
+**Abweichungen vom Plan (Befund, nicht Geschmack):**
+- **Erkannte Grenzen werden NICHT automatisch angewendet**, nur als Vorschlag geschrieben
+  (`harvest/game_voice_actor_splits_suggested_<lang>.json`). Messung 978 deutsche Clips, 11 Sprecher:
+  Qwens x-vector trennt nicht (Y'shtola 0,41 gegen Fehlalarm 0,39), der XTTS-Encoder knapp (0,65 /
+  0,36 gegen 0,28). Rohe Vektoren liegen alle bei ~0,98 Kosinus, erst die Zentrierung macht sie
+  brauchbar; der jeweils neueste Patch wirkt immer „anders“ (Aufnahmesession). Zuverlässig ist die
+  handgepflegte, zentral ausgelieferte Datei — die Erkennung ist Werkzeug für die Pflege.
+- „Probe anhören“ im Pflege-Fenster fehlt (Abspielen aus dem Speicher wäre ein eigener Pfad).
+- Epoche je Token, nicht je NPC: ein NPC mit mehreren Tokens wählt je Token; Splits werden unter dem
+  Token oder einem Client-/Englischnamen des Besitzers gefunden.
+
+**Offen:** Live-Test im Spiel (Batch-Laufzeit messen, Fortschritt am echten Charakter prüfen),
+`RemoteUrls.json` nach dem Plugin-Release um `gameVoiceAliasesUrl`/`gameVoiceActorSplitsUrl` ergänzen,
+Minfilia (4 Klanggruppen, Ryne heißt in 5.0 auch „Minfilia“) und Matoya (`04500` anders, `05400` wieder
+alt) anhören und entscheiden; EN/FR/JA-Recherche.

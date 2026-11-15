@@ -43,6 +43,8 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
     private string _pendingVoiceKey;
     private float _pendingVolume;
     private bool _pendingEnabled;
+    private string _pendingGameVoice = string.Empty;
+    private string _gameVoiceKey = string.Empty;
 
     // Voices filtered for this NPC's identity. Built once at OnSetup against the *original*
     // race/gender/bodyType — the user re-opens the window after a race/gender change to refresh.
@@ -256,6 +258,25 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
         AddNode(enabledCheck);
         y += 32;
 
+        // ── Game voice override (plan game-voice-reference §11.5) ─────
+        // This user's own exception until the central GameVoiceAliases.json catches up.
+        _gameVoiceKey = GameVoiceReferenceService.OverrideKey(_npc.Language, _npc.Name);
+        _pendingGameVoice = Echokraut.Helper.Functional.GameVoice.GameVoiceNpcOverride.Display(_config.GameVoiceNpcOverrides, _gameVoiceKey);
+        AddNode(new TextNode
+        {
+            Position = new Vector2(pos.X, pos.Y + y),
+            Size = new Vector2(w, 18),
+            String = Loc.S("Game voice: speaker token (empty = automatic, - = none)"),
+            FontType = FontType.Axis,
+            FontSize = 13,
+            TextColor = LabelColor,
+        });
+        y += 20;
+        var gameVoiceInput = Input(Loc.S("automatic"), w, 40, _pendingGameVoice, v => _pendingGameVoice = v);
+        gameVoiceInput.Position = new Vector2(pos.X, pos.Y + y);
+        AddNode(gameVoiceInput);
+        y += 36;
+
         // ── Save / Cancel ────────────────────────────────────────────
         var saveBtn = new TextButtonNode
         {
@@ -339,6 +360,12 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
                 || _pendingVoiceKey != (_npc.voice ?? "")
                 || Math.Abs(_pendingVolume - _npc.Volume) > 0.001f
                 || _pendingEnabled != _npc.IsEnabled;
+
+            if (Echokraut.Helper.Functional.GameVoice.GameVoiceNpcOverride.Apply(_config.GameVoiceNpcOverrides, _gameVoiceKey, _pendingGameVoice))
+            {
+                _config.Save();
+                _log.Info(nameof(NativeNpcEditWindow), $"Game-voice override for {_gameVoiceKey}: '{_pendingGameVoice}'", new EKEventId(0, TextSource.None));
+            }
 
             if (!anyChange)
             {

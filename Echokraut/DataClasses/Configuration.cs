@@ -174,6 +174,25 @@ public class Configuration : IPluginConfiguration
     /// <summary>F5: rank the current NPC in the background when a line arrives and it has no
     /// index yet (that line still uses the voice pack — no waiting in dialogue).</summary>
     public bool GameVoiceRankOnConversationStart { get; set; } = true;
+
+    /// <summary>
+    /// Highest story patch key (<c>T_VER610</c> …) seen per character content id (plan §11.4).
+    /// Never lowered, so New Game+ keeps the voice the player already heard.
+    /// </summary>
+    public Dictionary<ulong, string> GameVoiceStoryProgress { get; set; } = new();
+
+    /// <summary>
+    /// Per-NPC game-voice override of THIS user (plan §11.5), key <c>DE|y'shtola</c>
+    /// (<c>GameVoiceReferenceService.OverrideKey</c>): value = speaker token to use, or empty =
+    /// "no game voice". For special cases until the central <c>GameVoiceAliases.json</c> catches up.
+    /// </summary>
+    public Dictionary<string, string> GameVoiceNpcOverrides { get; set; } = new();
+
+    /// <summary>Batch index (§11.2): Whisper-check the best clips (off = "fast without Whisper").</summary>
+    public bool GameVoiceBatchWithAsr { get; set; } = true;
+
+    /// <summary>Batch index (§11.3): also write voice-actor boundary suggestions (maintainers).</summary>
+    public bool GameVoiceBatchDetectChanges { get; set; } = false;
     public string LocalSaveLocation { get; set; } = DefaultTtsInstallRoot + @"\LocalSaves";
     public bool CreateMissingLocalSaveLocation { get; set; } = true;
     /// <summary>

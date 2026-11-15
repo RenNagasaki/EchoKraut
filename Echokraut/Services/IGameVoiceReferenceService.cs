@@ -37,6 +37,20 @@ public sealed record GameVoiceSpeaker(int CharacterId, string Name, uint NpcBase
 /// <see cref="InlineVoiceReference"/> for EchokrauTTS. Nothing is written to disk; without an index
 /// (or with the feature off / an unsuitable server) the voice pack speaks.
 /// </summary>
+/// <summary>Options of the batch index (plan §11.2).</summary>
+/// <param name="WithAsr">Whisper-check the top clips (slow, better); false = "fast without Whisper".</param>
+/// <param name="DetectVoiceChanges">Also ask <c>/speaker-embedding</c> per patch and write boundary
+/// suggestions (§11.3). Only meaningful with a calibrated encoder (XTTS).</param>
+public sealed record GameVoiceBatchOptions(bool WithAsr = true, bool DetectVoiceChanges = false);
+
+/// <summary>Batch progress: tokens done / total, the token being ranked, elapsed time.</summary>
+public sealed record GameVoiceBatchProgress(int Done, int Total, string Token, TimeSpan Elapsed);
+
+/// <summary>Outcome of <see cref="IGameVoiceReferenceService.BuildIndexAsync"/>.</summary>
+public sealed record GameVoiceBatchResult(
+    int Tokens, int Ranked, int UpToDate, int WithReference, int Unmatched, int Suggestions,
+    string? ReportPath, string? SuggestionsPath, TimeSpan Elapsed, bool Cancelled, string? NotRunReason = null);
+
 public interface IGameVoiceReferenceService : IDisposable
 {
     /// <summary>Current state; never blocks (a stale or missing probe is started in the background).</summary>
@@ -62,14 +76,27 @@ public interface IGameVoiceReferenceService : IDisposable
     /// <summary>The server refused or failed a request with a reference: forget the probe so the next line asks again.</summary>
     void ReportReferenceRejected(EKEventId eventId);
 
-    /// <summary>Ranks one NPC now and stores its index. Returns the number of stored clips (0 = voice pack).</summary>
+    /// <summary>
+    /// Ranks every speaker token of the NPC for the epoch its story progress selects and stores the
+    /// index. Returns the number of stored clips (0 = voice pack).
+    /// </summary>
     Task<int> RankAsync(GameVoiceSpeaker speaker, EKEventId eventId, CancellationToken ct = default);
 
     /// <summary>
-    /// Batch "build index" (F5): ranks every NPC of <paramref name="language"/> without a current
-    /// index. Progress = (done, total). Returns the number of NPCs that got at least one clip.
+    /// Batch "game-voice index for all" (plan §11.2): ranks every speaker token of the text index of
+    /// <paramref name="language"/> — voiced NPCs only, met or not — per voice-actor epoch. Resumable:
+    /// tokens with a current index (version + unchanged lines) are skipped. Writes the matching
+    /// report (§11.5) and, with <see cref="GameVoiceBatchOptions.DetectVoiceChanges"/>, boundary
+    /// suggestions (§11.3) into <c>&lt;save location&gt;/harvest/</c>.
     /// </summary>
-    Task<int> BuildIndexAsync(ClientLanguage language, IProgress<(int Done, int Total)>? progress, CancellationToken ct = default);
+    Task<GameVoiceBatchResult> BuildIndexAsync(ClientLanguage language, GameVoiceBatchOptions options,
+        IProgress<GameVoiceBatchProgress>? progress, CancellationToken ct = default);
+
+    /// <summary>
+    /// Speaker tokens whose index is missing or outdated (new game patch, new ranking version) —
+    /// the number the Backend tab shows next to the batch button. Builds the text index if needed.
+    /// </summary>
+    Task<int> CountOutdatedTokensAsync(ClientLanguage language, CancellationToken ct = default);
 
     /// <summary>Drops all decoded PCM and text indexes held in memory (feature switched off).</summary>
     void ClearMemory();

@@ -26,7 +26,9 @@ public static class ServiceBuilder
         IAddonLifecycle addonLifecycle,
         ISigScanner sigScanner,
         IGameInteropProvider gameInteropProvider,
-        IDalamudPluginInterface pluginInterface)
+        IDalamudPluginInterface pluginInterface,
+        IPlayerState playerState,
+        IUnlockState unlockState)
     {
         var container = new ServiceContainer();
 
@@ -110,13 +112,23 @@ public static class ServiceBuilder
             dataManager,
             c.GetService<ILogService>()));
 
+        container.RegisterFactory<IStoryProgressService>(c => new StoryProgressService(
+            framework, unlockState, playerState, dataManager, configuration, c.GetService<ILogService>()));
+
+        container.RegisterFactory<IGameVoiceMappingService>(c => new GameVoiceMappingService(
+            c.GetService<ILogService>(),
+            pluginInterface.GetPluginConfigDirectory(),
+            c.GetService<IRemoteUrlService>().Urls.GameVoiceAliasesUrl,
+            c.GetService<IRemoteUrlService>().Urls.GameVoiceActorSplitsUrl));
+
         container.RegisterFactory<IGameVoiceReferenceService>(c => new GameVoiceReferenceService(
             configuration,
             c.GetService<ILogService>(),
             c.GetService<IDatabaseService>(),
             c.GetService<IGameVoiceDataSource>(),
             new Echokraut.Backend.EchokrauTtsBackend(configuration, c.GetService<ILogService>()),
-            pluginInterface.GetPluginConfigDirectory()));
+            c.GetService<IGameVoiceMappingService>(),
+            c.GetService<IStoryProgressService>()));
 
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),
