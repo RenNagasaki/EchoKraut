@@ -89,8 +89,8 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 
 ### R2. Installer ELI-1.3.2.0 + Plugin 0.19.3.3 (W, im Spiel)
 - [ ] **W** Plugin-Dev-Build + Installer 1.3.2.0 (lokaler Build) + Wrapper 0.0.2.0: Backend → EchokrauTTS → Engine-Liste zeigt die **Bewertung je Eintrag** in der Clientsprache (z. B. „Qwen 1.7B (Qualität 5/5, GPU ~5 GB, hohe Last)“), beste zuerst; DE, EN und JA durchschalten → keine abgeschnittenen Einträge
-- [ ] **W** Wechsel XTTS → **Qwen 0.6B**: Installer-Konsole zeigt die Nachinstallation **auf Deutsch** und ohne Mojibake; Server wird `ready`; NPC spricht. `EchokrautLocalInstaller.log`: Zeile `ttsBackend=qwen-0.6b | qwenXvecOnly=… | qwenTemperature=…`
-- [ ] **W** Qwen-Optionen „nur Sprecher-Embedding“ / „ruhigere Betonung“ umschalten → Instanz startet neu, Log zeigt `--qwen-xvec-only true` bzw. `--qwen-temperature 0.7`, die Zeile klingt hörbar anders
+- [ ] **W** Wechsel XTTS → **Qwen 0.6B**: Installer-Konsole zeigt die Nachinstallation **auf Deutsch** und ohne Mojibake; Server wird `ready`; NPC spricht. `EchokrautLocalInstaller.log`: Zeile `ttsBackend=qwen-0.6b | xttsFp16=… | qwenTemperature=…` (kein `qwenXvecOnly` mehr)
+- [ ] **W** Qwen-Option „ruhigere Betonung“ umschalten → Instanz startet neu, Log zeigt `--qwen-temperature 0.7`, die Zeile klingt hörbar anders; eine Checkbox „nur Sprecher-Embedding“ gibt es NICHT mehr (entfernt 2026-11-15)
 - [ ] **W** Wechsel auf **Qwen 1.7B** → `ready`, spricht; VRAM neben dem Spiel ≈ 5 GB (nvidia-smi)
 - [ ] **W** ⚠ **Offener Punkt: FPS-Einbruch mit Qwen.** Gleiche Stelle (z. B. Limsa, 30 s Dialog durchklicken) je mit XTTS, Qwen 0.6B und Qwen 1.7B, FPS-Anzeige an. Notieren: FPS im Leerlauf, minimal während der Erzeugung, GPU-Last. Ergebnis entscheidet, ob die `description`/`load` in `engines.json` **vor dem Taggen** schärfer formuliert werden müssen (z. B. „für Spieler mit Bildratenbegrenzung“)
 - [ ] **W** Wechsel auf **Pocket TTS**: GPU-Last bleibt beim Spiel (Server auf CPU), Zeile auf Deutsch · „Modellgröße“ 24 → 6: neues Modell wird geladen, Neustart, schneller; bei 6 Layern ist Schritt 1 **nicht** auswählbar · Schritte 4 → 8 → Neustart, Log zeigt `--pocket-decode-steps 8` · zurück auf 24: die eigene Schrittzahl für 24 ist noch gesetzt
@@ -115,6 +115,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 
 ### R5. Plugin-Themen ohne Wrapper-Bezug (Tester-Punkte, hier nur die Prüfart)
 - [ ] **W** Spielstimme als Referenz: Ablauf laut Tester-Abschnitt „Game voice reference“; zusätzlich den Prozess-Monitor/Ordner beobachten: keine WAV-Datei aus Spielaudio auf der Platte (`gv-no-files`). Mit **Qwen** und **Pocket** prüfen, dass `/health inline_reference` `true` ist und der NPC mit Spielstimme spricht; mit MOSS (PyTorch) erscheint der Hinweis „nicht unterstützt“
+- [ ] **W** Spielstimme, **erster Satz eines neuen NPCs** (Fix 2026-11-15, vorher sprach er mit einer Paketstimme): ohne vorher gebauten Index einen vertonten NPC zum ersten Mal ansprechen → schon die ERSTE Zeile hat die Spielstimme (Start höchstens ~4 s später). `dalamud.log`: `RankAsync: … quick stage X ms, total Y ms` — X notieren (Grundlage für die 4-s-Grenze); kein `not ready after 4 s` bei normalem NPC. Zwei neue NPCs direkt nacheinander: auch der zweite spricht sofort mit Spielstimme
 - [ ] **W** Erzählerstimme wählen, Neustart, abwählen, gewählte Stimme deaktivieren (`narrator-*`)
 - [ ] **W** Klick in ein Echokraut-Fenster während eines Dialogs schaltet nicht weiter, bei HUD-Größe 100 % **und** 150 % (`ui-click-no-advance`)
 - [ ] **W** Stimmen-Dropdown im Dialog nach Hinzufügen/Entfernen einer Stimme und nach Änderung in der Sprachclip-Verwaltung (`play-dialog-voice-dropdown-*`)

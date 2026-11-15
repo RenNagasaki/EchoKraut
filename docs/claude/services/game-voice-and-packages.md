@@ -56,14 +56,22 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`, or unreachable) /
   `Available`. Only an explicit `true` counts. Probe cached 5 min, refreshed in the background;
   `ReportReferenceRejected` (a `/tts` with reference failed) resets it. Logged once per change.
-- **Live path (`BackendService.TryGetGameVoiceReference` → `TryGetReference`) never waits:** no
-  index / stale `IndexVersion` / text index not built → null (voice pack) and background work is
-  queued (ranking only with `GameVoiceRankOnConversationStart`). A stored clip that no longer
+- **Live path (`BackendService.TryGetGameVoiceReferenceAsync` → `GetReferenceAsync`) waits only for a
+  NEW NPC's quick stage** (2026-11-15, user decision; before, it never waited and the FIRST line of
+  every new NPC spoke with a pack voice — ranking took 8–9 s live, mostly Whisper): no index → ranking
+  queued (only with `GameVoiceRankOnConversationStart`) and the line awaits `FirstLineWait` (4 s) for
+  the **quick stage** (decode + pre-score, no Whisper), which puts a provisional reference into the
+  LRU — only when a line waits (batch must not evict live NPCs). The **ASR stage** then re-scores the
+  top clips, stores the index and drops the provisional entry. Two gates (`_rankGate` quick /
+  `_asrGate` Whisper) so a second new NPC is not stuck behind the first one's Whisper. Timeout,
+  nothing queued, stale `IndexVersion` or text index not built → null (voice pack) as before.
+  `RankAsync` logs `quick stage X ms, total Y ms`. `TryGetReference` (sync, never waits) stays public
+  for tests/the lookup itself. A stored clip that no longer
   decodes (patch) drops the index. Decoded references sit in a 20-NPC LRU, nothing on disk.
   A refused `/tts` with reference is retried **immediately without** it, so the line is never lost.
   `VoiceMessage.CharacterId`/`NpcBaseId` are set by `VoiceMessageProcessor` next to `VoiceClipId` —
   the generation loop must not read `SpeakerObj` (game object may be gone).
-- **Ranking (`RankAsync`, serialised by a semaphore):** latest voice-actor epoch only
+- **Ranking (`RankAsync`, two stages, see above):** latest voice-actor epoch only
   (`GameVoiceActorSplits.json` + local `game_voice_actor_splits.json`, F4) → `SpeechTextFilter.IsSpeech`
   → newest 40 lines decoded → 3–15 s hard → pre-score (duration 0.35 / tempo 0.25 / signal 0.40) →
   top 5 re-decoded for `/asr-check` (WER vs game text, 40 % of the final score; skipped when

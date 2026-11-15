@@ -247,16 +247,6 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     }
 
     /// <inheritdoc/>
-    public void SetQwenXvecOnly(bool enabled)
-    {
-        if (_config.EchokrauTts.QwenXvecOnly == enabled) return;
-
-        _config.EchokrauTts.QwenXvecOnly = enabled;
-        _config.Save();
-        RestartLocalIfRunning($"Qwen xvec_only set to {enabled}");
-    }
-
-    /// <inheritdoc/>
     public void SetQwenTemperature(double temperature)
     {
         if (Math.Abs(_config.EchokrauTts.QwenTemperature - temperature) < 0.001) return;
@@ -366,7 +356,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenXvecOnly> <qwenTemperature> <pocketDecodeSteps> <pocketLayers>
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
     private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
@@ -386,7 +376,6 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,
-            _config.EchokrauTts.QwenXvecOnlyArg,
             _config.EchokrauTts.QwenTemperatureArg,
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,
@@ -484,7 +473,6 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,
-            _config.EchokrauTts.QwenXvecOnlyArg,
             _config.EchokrauTts.QwenTemperatureArg,
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,

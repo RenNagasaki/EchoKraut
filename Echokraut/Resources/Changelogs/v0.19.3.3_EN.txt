@@ -21,8 +21,9 @@ MAJOR NEW FEATURES
     other people or shared/public ones. Do not publish, stream, record or share
     what it generates.
   - "Build index" picks the best clips for every known NPC once; with "Rank the
-    current NPC when a conversation starts" an NPC is also picked up on the fly.
-    Until an NPC is indexed, the voice pack speaks - nothing waits.
+    current NPC when a conversation starts" an NPC is also picked up on the fly:
+    even its first line waits briefly (at most 4 seconds) for a quick pick and
+    then speaks with the game voice; the thorough check follows in the background.
   - Lines made with a game voice stay on your PC: they are left out of .ekpack
     exports and Google Drive uploads, and are marked "[Game voice]" in the Voice
     Clip Manager. Switching the feature off offers to delete them.
@@ -40,8 +41,7 @@ MAJOR NEW FEATURES
     suitable card the install stops with a clear message instead of downloading.
   - Qwen keeps the graphics card busy while it speaks - if the game stutters,
     switch back to XTTS.
-  - Two options below the engine list: "speaker embedding only" (needs no
-    transcript, sounds less like the voice) and "calmer delivery".
+  - Option below the engine list: "calmer delivery".
   - Needs EchokrauTTS 0.0.2.0 and the local installer 1.3.2.0 (both are fetched
     on the next start / via "Check for updates").
 

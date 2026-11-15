@@ -510,41 +510,41 @@ public class BackendServiceTests
     };
 
     [Fact]
-    public void GameVoice_EchokrauTtsNpc_AsksServiceWithSpeakerIdentity()
+    public async Task GameVoice_EchokrauTtsNpc_AsksServiceWithSpeakerIdentity()
     {
         var (svc, gameVoice) = GameVoiceFixture(TTSBackends.EchokrauTTS);
         using var _ = svc;
 
-        svc.TryGetGameVoiceReference(GameVoiceMessage(7, ObjectKind.EventNpc));
+        await svc.TryGetGameVoiceReferenceAsync(GameVoiceMessage(7, ObjectKind.EventNpc));
 
-        gameVoice.Verify(g => g.TryGetReference(
+        gameVoice.Verify(g => g.GetReferenceAsync(
             It.Is<GameVoiceSpeaker>(s => s.CharacterId == 7 && s.Name == "Y'shtola" && s.NpcBaseId == 1234
                                          && s.Language == Dalamud.Game.ClientLanguage.German),
-            It.IsAny<EKEventId>()), Times.Once);
+            It.IsAny<EKEventId>(), It.IsAny<System.Threading.CancellationToken>()), Times.Once);
     }
 
     [Theory]
     [InlineData(TTSBackends.Alltalk, 7, ObjectKind.EventNpc)]    // AllTalk: never (file names only)
     [InlineData(TTSBackends.EchokrauTTS, 0, ObjectKind.EventNpc)] // no DB character
     [InlineData(TTSBackends.EchokrauTTS, 7, ObjectKind.Pc)]       // players have no game voice
-    public void GameVoice_NeverAskedOutsideItsScope(TTSBackends backend, int characterId, ObjectKind kind)
+    public async Task GameVoice_NeverAskedOutsideItsScope(TTSBackends backend, int characterId, ObjectKind kind)
     {
         var (svc, gameVoice) = GameVoiceFixture(backend);
         using var _ = svc;
 
-        Assert.Null(svc.TryGetGameVoiceReference(GameVoiceMessage(characterId, kind)));
-        gameVoice.Verify(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>()), Times.Never);
+        Assert.Null(await svc.TryGetGameVoiceReferenceAsync(GameVoiceMessage(characterId, kind)));
+        gameVoice.Verify(g => g.GetReferenceAsync(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public void GameVoice_ServiceThrows_FallsBackToVoicePack()
+    public async Task GameVoice_ServiceThrows_FallsBackToVoicePack()
     {
         var (svc, gameVoice) = GameVoiceFixture(TTSBackends.EchokrauTTS);
         using var _ = svc;
-        gameVoice.Setup(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>()))
-            .Throws(new System.InvalidOperationException("boom"));
+        gameVoice.Setup(g => g.GetReferenceAsync(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>(), It.IsAny<System.Threading.CancellationToken>()))
+            .ThrowsAsync(new System.InvalidOperationException("boom"));
 
-        Assert.Null(svc.TryGetGameVoiceReference(GameVoiceMessage(7, ObjectKind.EventNpc)));
+        Assert.Null(await svc.TryGetGameVoiceReferenceAsync(GameVoiceMessage(7, ObjectKind.EventNpc)));
     }
 
     // ── §6: ReferenceSource marks what a stream was generated from ──────────────
@@ -557,7 +557,7 @@ public class BackendServiceTests
         // RefreshBackend cannot connect and so never replaces the mocked backend (Remote would).
         config.EchokrauTts.InstanceType = AlltalkInstanceType.Local;
         var gameVoice = new Mock<IGameVoiceReferenceService>();
-        gameVoice.Setup(g => g.TryGetReference(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>())).Returns(reference);
+        gameVoice.Setup(g => g.GetReferenceAsync(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(reference);
         var tts = new Mock<ITTSBackend>();
         var svc = new BackendService(
             new Mock<IVoiceMessageQueue>().Object,

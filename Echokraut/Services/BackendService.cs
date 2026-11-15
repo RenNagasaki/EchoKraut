@@ -376,8 +376,8 @@ public class BackendService : IBackendService, IDisposable
 
             // Game-voice reference (plan game-voice-reference §2.1): only for an NPC with a DB row,
             // only while EchokrauTTS is active — the service answers null in every other case
-            // (feature off, AllTalk, server without inline_reference, NPC not ranked yet).
-            var reference = TryGetGameVoiceReference(message);
+            // (feature off, AllTalk, server without inline_reference, ranking not ready in time).
+            var reference = await TryGetGameVoiceReferenceAsync(message);
             message.ReferenceSource = ReferenceSource.VoicePack;
 
             // Attach the engine's job id to the in-flight record, so a cancellation aborts
@@ -422,21 +422,21 @@ public class BackendService : IBackendService, IDisposable
         }
     }
 
-    internal InlineVoiceReference? TryGetGameVoiceReference(VoiceMessage message)
+    internal async Task<InlineVoiceReference?> TryGetGameVoiceReferenceAsync(VoiceMessage message)
     {
         if (_config.BackendSelection != TTSBackends.EchokrauTTS) return null;
         if (message.CharacterId <= 0 || message.Speaker.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc)
             return null;
         try
         {
-            return _gameVoice.TryGetReference(
+            return await _gameVoice.GetReferenceAsync(
                 new GameVoiceSpeaker(message.CharacterId, message.Speaker.Name ?? "", message.NpcBaseId, message.Language),
                 message.EventId);
         }
         catch (Exception ex)
         {
             // Never let the optional feature break generation.
-            _log.Warning(nameof(TryGetGameVoiceReference), ex.Message, message.EventId);
+            _log.Warning(nameof(TryGetGameVoiceReferenceAsync), ex.Message, message.EventId);
             return null;
         }
     }

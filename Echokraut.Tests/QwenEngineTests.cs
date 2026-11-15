@@ -36,7 +36,6 @@ public class QwenEngineTests
         // The catalog description is the localization key: it must match a Loc entry verbatim.
         var engines = TtsEngineCatalogService.Parse(File.ReadAllText(TestPaths.EnginesJsonPath))!;
         var keys = engines.Where(e => e.Id.StartsWith("qwen")).Select(e => e.Description).ToList();
-        keys.Add("Qwen: speaker embedding only (no transcript needed, sounds less like the voice)");
         keys.Add("Qwen: calmer delivery (temperature 0.7 instead of 0.9)");
 
         LocAssert.Translated(keys);
@@ -46,8 +45,6 @@ public class QwenEngineTests
     public void QwenDefaults_AreTheUsersChoice()
     {
         var data = new EchokrauTtsData();
-        Assert.False(data.QwenXvecOnly);
-        Assert.Equal("false", data.QwenXvecOnlyArg);
         Assert.Equal("0.9", data.QwenTemperatureArg);
     }
 

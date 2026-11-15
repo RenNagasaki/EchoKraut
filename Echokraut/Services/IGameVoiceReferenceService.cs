@@ -52,11 +52,12 @@ public interface IGameVoiceReferenceService : IDisposable
     Task<GameVoiceAvailability> RefreshAvailabilityAsync(EKEventId eventId, CancellationToken ct = default);
 
     /// <summary>
-    /// Reference for one line, or null → use the voice pack. Never waits for ranking: an NPC without
-    /// an index is queued for background ranking (when <c>GameVoiceRankOnConversationStart</c> is on)
-    /// and this line uses the voice pack.
+    /// Reference for one line, or null → use the voice pack. An NPC without an index is queued for
+    /// ranking (when <c>GameVoiceRankOnConversationStart</c> is on) and this line waits — at most
+    /// <c>FirstLineWait</c> — for the ranking's quick stage (no Whisper), so even the first line of
+    /// a new NPC speaks with its game voice; the Whisper refinement follows in the background.
     /// </summary>
-    InlineVoiceReference? TryGetReference(GameVoiceSpeaker speaker, EKEventId eventId);
+    Task<InlineVoiceReference?> GetReferenceAsync(GameVoiceSpeaker speaker, EKEventId eventId, CancellationToken ct = default);
 
     /// <summary>The server refused or failed a request with a reference: forget the probe so the next line asks again.</summary>
     void ReportReferenceRejected(EKEventId eventId);

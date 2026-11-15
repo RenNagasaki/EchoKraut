@@ -281,3 +281,177 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
 > game reference are excluded from `.ekpack` export and Drive sync. The voice pack stays the
 > default and the fallback. Anything beyond this (files on disk, other NPCs, AllTalk,
 > training in the plugin) is still forbidden.
+
+## 11. Phase 6: Index im Voraus + Sprecherwechsel nach Story-Fortschritt (entschieden 2026-11-15)
+
+**Anlass (Live-Test 2026-11-15, Papalymo/Yda):** Die erste Zeile eines neu getroffenen NPCs sprach mit
+der Paketstimme, weil das Ranking erst beim Treffen läuft (8–12 s, davon ~4 s Dekodieren von 40 Clips,
+Rest Whisper). Zwischenlösung im Code (nicht committet): erste Zeile wartet ≤ 4 s auf eine schnelle
+Stufe aus den 10 neuesten Clips. **Bekannter Mangel dieser Zwischenlösung:** schnelle Stufe (10) und
+Verfeinerung (40) können aus verschiedenen Sprecher-Epochen wählen → Stimmwechsel zwischen Zeile 1 und 2.
+Außerdem ist `GameVoiceActorSplits.json` ausgeliefert **leer** → Sprecherwechsel werden heute nie erkannt.
+
+**User-Entscheidungen:**
+- **F4 neu: die Epoche, die zum Story-Fortschritt des Spielers passt** — nicht mehr „immer die neueste“
+  („wenn wir das schon angehen, dann richtig“).
+- **Kommt ins laufende Release** (Plugin 0.19.3.3 / EchokrauTTS 0.0.2.0).
+- Index **im Voraus für alle vertonten NPCs**, bedient wie der Dialog-Export.
+
+### 11.1 Index unabhängig vom Mapping
+- Neue Tabelle `game_voice_index`: Sprache, **Sprecher-Token** (aus dem Text-Index, z. B. `PAPALYMO`),
+  Epoche, `audio_base`, Rang, Score, `index_version`, erstellt. Ersetzt die Zeilen je `character_id`
+  (die gingen bei jedem Mapping-Reset verloren: Papalymo heute als Charakter 7, 11, 15).
+- Live: Sprecher → Tokens wie heute (`CandidateLines`: BaseId/Instanzen/Name → englischer Name → Token),
+  dann Index-Lookup. Gilt damit auch für nie getroffene, nicht in der DB stehende NPCs.
+
+### 11.2 Batch „Spielstimmen-Index für alle“
+- Läuft über **alle Sprecher-Tokens des Text-Index** (nur vertonte NPCs), nicht über DB-NPCs.
+- Bedienung wie Dialog-Export: Sprachwahl, Fortschritt mit Restzeit, abbrechbar, **fortsetzbar**
+  (Tokens mit aktueller `index_version` überspringen), nur wenn EchokrauTTS bereit ist, über
+  `IBatchModeService`.
+- Tempo: Dekodieren parallel über CPU-Kerne; Whisper + Embedding seriell. Option „schnell ohne Whisper“.
+  Schätzung ~1 000–1 500 Tokens/Sprache: mit Whisper ~1–2 h, ohne ~15–30 min — erster Lauf misst.
+- Patch: neuer Spielstand → nur geänderte Tokens neu (Clip fehlt/Text geändert, §2.6), Hinweis mit Anzahl.
+- Live-Pfad liest danach nur den Index; die Wartelogik bleibt Rückfall für Tokens ohne Eintrag.
+
+### 11.3 Sprecherwechsel automatisch erkennen
+- Wrapper: `POST /speaker-embedding` (Audio rein, Vektor raus, nichts gespeichert, wie `/asr-check`),
+  mit dem Sprecher-Encoder der aktiven Engine (Qwen x-vector, XTTS speaker encoder) — keine neue
+  Abhängigkeit; `/health speaker_embedding: true`. Ohne Endpunkt: Verhalten wie heute (eine Epoche).
+- Plugin: Clips eines Tokens nach Patch sortieren, Vektoren gruppieren; Grenze, wo die Ähnlichkeit zur
+  vorigen Gruppe deutlich fällt → **Epochen** mit Patch-Grenzen. Jede Epoche bekommt im Index eigene
+  Clips (Rang je Epoche). Handgepflegte `game_voice_actor_splits.json` gewinnt; erkannte Grenzen als
+  Vorschlag dorthin schreiben (zum Prüfen/Teilen).
+- Schwellen sind Startwerte → in Tests mit synthetischen Vektoren absichern, live an bekannten Fällen prüfen.
+
+### 11.4 Epoche nach Story-Fortschritt wählen
+- **Zu klären (Recherche zuerst):** wie der Fortschritt zuverlässig zu lesen ist (abgeschlossene
+  Hauptszenario-Quests, z. B. `QuestManager.IsQuestComplete` über FFXIVClientStructs) und wie eine
+  Clip-Epoche auf Fortschritt abgebildet wird (`audio_base` `vo_voiceman_XXYYY` → Patch/Quest-Bezug).
+- Regel: die **späteste Epoche, deren Beginn der Spieler erreicht hat**; vor der ersten bekannten
+  Grenze → erste Epoche. Fortschritt unbekannt → neueste (bisheriges Verhalten).
+- Fortschritt ändert sich im Spiel → Auswahl beim nächsten Satz neu (Index hat alle Epochen, kein Neu-Ranking).
+- Gleiche Regel für den Live-Rückfall (schnelle Stufe nur innerhalb der gewählten Epoche → behebt den
+  Mangel oben).
+
+### 11.5 Index ↔ NPC zuordnen, wenn die Namen nicht passen (User-Hinweis 2026-11-15)
+Sprecher-Tokens sind nicht immer namensgleich mit dem NPC (`MYSTERYVOICE` → G'raha Tia, `ICEHEART` →
+Ysayle, `BLACKKNIGHT` → Golbez). Heute deckt das nur die kuratierte `Resources/GameVoiceAliases.json`
+(+ lokale `game_voice_aliases.json`) ab — ohne Bedienung und ohne Überblick, was fehlt.
+- **Bericht aus dem Batch** (wie `quest_alias_candidates.json` beim Dialog-Export), in
+  `<localSaveLocation>/harvest/game_voice_unmatched_<lang>.json`:
+  - Tokens ohne NPC: Token, Anzahl Clips, 3 Beispieltexte, **Vorschläge** (NPC-Namen nach Ähnlichkeit:
+    normalisierter Teilstring/Levenshtein, NPCs aus denselben Quests/Cutscenes wie die Clips).
+  - Tokens, die mehrere verschiedene Vollnamen beanspruchen (heute „gehört niemandem“, §2.2).
+  - Live gesehene NPCs mit vertonten Zeilen-Kandidaten, aber ohne Token (aus dem Gesprächslog).
+- **Ziel: das Matching gehört ins Repo, nicht zu jedem User** (User-Entscheidung 2026-11-15, „wie die
+  Sprecherzuordnungen“). Gepflegt wird zentral, alle bekommen es automatisch — Muster wie
+  `QuestNpcAliases.json` / `NpcRaces.json`:
+  1. **Eingebettet** `Resources/GameVoiceAliases.json` (gibt es schon) — Stand beim Plugin-Release.
+  2. **Remote** neu `RemoteUrls.gameVoiceAliasesUrl` → `raw.githubusercontent.com/RenNagasaki/Echokraut/
+     main/Echokraut/Resources/GameVoiceAliases.json`, beim Start geholt, Fehler unkritisch (Rückfall auf
+     eingebettet). So erreicht eine neue Zuordnung alle Nutzer **ohne Plugin-Release**, sobald sie auf
+     `main` und im GitHub-Spiegel ist.
+  3. **Lokal** `game_voice_aliases.json` gewinnt alles (eigene Korrekturen, Testen vor dem PR).
+  Gleich für `GameVoiceActorSplits.json` (`gameVoiceActorSplitsUrl`): erkannte/korrigierte
+  Sprechergrenzen (§11.3) werden genauso zentral ausgeliefert.
+  Hinweis: `RemoteUrls.json` wird live von `main` gelesen — ein neues Feld stört alte Plugins nicht
+  (unbekanntes Feld wird ignoriert), es muss aber erst NACH dem Plugin-Release benutzt werden.
+- **Pflege-Werkzeug (für dich als Maintainer, nicht Pflicht für Nutzer):** Fenster „Spielstimmen
+  zuordnen“ in den Game-Data-Tools (neben dem Dialog-Export): lädt den Bericht, je Eintrag Token,
+  Clip-Anzahl, Beispieltexte, Vorschläge oben; Aktionen „diesem NPC zuordnen“ · „keine Spielstimme“
+  (`"Disabled": true`) · überspringen; optional „Probe anhören“ (nur im Speicher dekodiert, §2.3).
+  Ergebnis landet zuerst in der lokalen Datei (sofort wirksam zum Prüfen), dann **„Für das Repo
+  exportieren“**: schreibt die neuen Einträge sortiert, ohne Dubletten, im Format von
+  `Resources/GameVoiceAliases.json` nach `harvest/game_voice_aliases_for_repo.json` → von Hand in
+  die Repo-Datei übernehmen und committen (kein automatisches Schreiben ins Repo).
+- **Je NPC im Stimmen-Fenster** bleibt nur ein kleiner Override für Nutzer („Keine Spielstimme“ bzw.
+  anderes Token), gespeichert lokal — für Sonderfälle, bis die zentrale Datei nachzieht.
+- **Wirkung:** Index ist je Token (§11.1) → Zuordnen braucht kein Neu-Ranking, nur LRU-Eintrag des NPCs
+  verwerfen; der nächste Satz nutzt die neue Stimme. Manuelle Zuordnung schlägt die Mehrdeutigkeitsregel.
+  Batch-Bericht beim nächsten Lauf berücksichtigt die zentrale Datei → was gematcht ist, verschwindet.
+- Tests: Vorschlags-Heuristik (Teilstring/Levenshtein), Disabled-Eintrag, Reihenfolge eingebettet <
+  remote < lokal, Remote-Fehler → eingebettet, Repo-Export (sortiert, dublettenfrei, Format wie
+  Ressource), Lookup nach Zuordnung ohne Neu-Ranking.
+
+### 11.6 Recherche: deutsche Sprecherwechsel (Auftrag vom User, 2026-11-15)
+Liefert die **geprüften Grenzen** für `GameVoiceActorSplits.json` (zentral ausgeliefert, §11.5) und die
+Prüffälle für die automatische Erkennung (§11.3) — die Erkennung muss diese Wechsel wiederfinden.
+Auftrag wörtlich, nur der Abschnitt „Ausgabe“ ist auf die bestehende Logik angepasst:
+
+> **Ziel:** Möglichst vollständige, belegte Liste aller FFXIV-Charaktere, deren **deutsche**
+> Synchronstimme gewechselt hat, je mit: Charaktername (deutsch, ggf. englisch in Klammern), alter
+> Sprecher + letzter Patch mit alter Stimme, neuer Sprecher + erster Patch mit neuer Stimme, ungefähres
+> Datum (aus dem Patch-Release-Datum), Quelle(n) als URL, Sicherheit „bestätigt“ (mehrere Quellen /
+> eindeutig) oder „unsicher“.
+>
+> **Vorgehen:**
+> 1. Hauptquelle vollständig auswerten: https://spielestimmen.de/spiele/final-fantasy-xiv-online/ —
+>    alle Einträge mit „bis zu …“ / „seit …“ in Haupt- und Nebenrollen; zusätzlich Charaktere mit
+>    mehreren gelisteten Sprechern.
+> 2. Gegenprüfen mit: Square-Enix-Forum (DE), „Deutscher FFXIV-Synchro-Cast“
+>    https://forum.square-enix.com/ffxiv/threads/372307 und „Synchronsprecher Endwalker“
+>    https://forum.square-enix.com/ffxiv/threads/468722; Interview Pamela Drobig
+>    https://crystaluniverse.de/interviews/ffxiv-interview-mit-pamela-drobig/; IMDb-Besetzungslisten der
+>    Erweiterungen (German version); ffxiv.consolegameswiki.com („Voiced by (DE)“); ffxiv.sevengamer.de;
+>    Synchronkartei / Synchron-Forum, falls vorhanden.
+> 3. Patch-Nummern mit offiziellen Release-Daten abgleichen (Lodestone / Wikis).
+> 4. Neue Funde, die nicht in den Startdaten stehen, ergänzen und kennzeichnen.
+>
+> **Startdaten** (spielestimmen.de, sofern nicht anders angegeben — bitte verifizieren):
+>
+> | Charakter | Alte Stimme (bis) | Neue Stimme (ab) | ca. Zeitpunkt | Status |
+> |---|---|---|---|---|
+> | Urianger Augurelt | Alexander Wilz (bis 2.1) | Florian Hoffmann (ab 2.1) | ~Dez 2013 | bestätigt |
+> | Alisaie Leveilleur | Annette Gunkel (bis 2.4) | Ann-Cathrin Schaible (ab 2.4) | ~Okt 2014 | bestätigt |
+> | Minfilia Warde | Djuwita Müller (bis 2.5) | Ann Vielhaben (ab 3.1) | ~Ende 2015 | bestätigt |
+> | Yda / Lyse Hext | Henrike Krügener (bis 3.5) | Paulina Weiner (ab 4.0) | ~Jun 2017 | bestätigt |
+> | Matoya | Ingrid Mülleder (bis 3.5) | Ulrike Hübschmann (ab 4.1) | ~Okt 2017 | bestätigt |
+> | Biggs | Gordon Piedesack (bis 4.5) | Thomas Dehler (ab 5.0) | ~Jul 2019 | bestätigt |
+> | Hydaelyn (ab 6.0 Venat/Hydaelyn) | Sonngard Dressler (bis 5.5) | Antje von der Ahe (ab 6.0) | ~Dez 2021 | bestätigt |
+> | Y'shtola Rhul | Annette Schreier (bis 6.1) | Birge Tetzner (ab 6.1) | ~Apr 2022 | bestätigt (auch Forum, Apr 2022) |
+> | Brutalo Bomber | Andreas Wisniewski | David Hörning (ab 7.56) | 2026? | unsicher (evtl. zwei Auftritte, kein echter Wechsel) |
+>
+> Ohne Wechsel gelistet (zur Kontrolle): Alphinaud = Markus Haase, Thancred = Peter Lehn.
+>
+> **Regeln:** Keine Angaben aus dem Gedächtnis ohne Quelle; Unbelegtes als „unsicher“ markieren.
+> Erstmal nur die deutsche Fassung — Englisch, Französisch und Japanisch später als eigene Aufgabe.
+
+**Ausgabe (angepasst an die bestehende Logik):**
+1. **Recherche-Dokument** `docs/research/game-voice-actor-splits-de.md` (im Plugin-Repo): die Tabelle
+   wie oben plus Spalte **Grenz-Token**, Abschnitt „Offene Fragen“, Quellen je Zeile.
+2. **Einträge im Format von `Echokraut/Resources/GameVoiceActorSplits.json`** (Schema `version: 2`,
+   gelesen von `echoscd/EchoScd/VoiceActorSplits.cs`) — KEINE eigene JSON-Datei mit eigenem Schema:
+   ```json
+   { "npcName": "Y'shtola", "language": "DE", "boundaryPatches": ["06010"],
+     "comment": "Annette Schreier -> Birge Tetzner ab 6.1 (~2022-04); bestätigt; <Quelle-URL>" }
+   ```
+   - `npcName` = Name **wie im deutschen Client angezeigt** (getrimmt, Groß/klein egal) — nicht der
+     englische; mehrere Namen eines Charakters (Yda / Lyse) = je ein Eintrag.
+   - `boundaryPatches` = **erster Patch der neuen Stimme als 5-stelliges Token** (drittes `_`-Segment
+     der Audio-Basis, `vo_voiceman_06010_…` → `"06010"`), streng aufsteigend; mehrere Wechsel = mehrere
+     Grenzen. Patchnummer ≠ Token ist möglich → das Token **am Spielstand prüfen** (Text-Index: welche
+     `vo_voiceman_XXYYY` hat der Sprecher, und ab welchem klingt die neue Stimme); nicht prüfbar →
+     „unsicher“.
+   - Datum, Sprecher, Status und Quelle stehen in `comment` (Freitext, wird ignoriert) und im
+     Recherche-Dokument; Alter/neuer Sprecher sind für die Logik nicht nötig.
+   - **Nur „bestätigt“ + geprüftes Token** kommt in die Repo-Datei; „unsicher“ bleibt im
+     Recherche-Dokument (offene Fragen).
+3. Kurze Zusammenfassung im Chat: neu, korrigiert, noch unsicher.
+
+**Verwendung:** Die Epochen speisen §11.4 (Auswahl nach Story-Fortschritt; Patch-Grenze → Fortschritt
+„hat Patch X erreicht“) und sind die Soll-Werte für die Erkennung aus §11.3 (Test: jede bestätigte
+Grenze wird gefunden; Alphinaud/Thancred ergeben **keine** Grenze).
+
+### 11.7 Reihenfolge, Tests, Doku
+1. 11.4-Recherche (Fortschritt lesbar? Abbildung Clip → Patch) und 11.6 (deutsche Sprecherwechsel,
+   unabhängig, kann parallel laufen) — bestimmen die Grenzen und die Soll-Werte für 11.3.
+2. 11.1 Tabelle + Lookup (Migration, alte `game_voice_references` verwerfen → einmal neu ranken).
+3. 11.2 Batch + UI (Backend-Tab, neben „Index aufbauen“, der dann diesen Batch startet).
+4. 11.3 Wrapper-Endpunkt (Tests mit Fake-Encoder) + Gruppierung im Plugin.
+5. 11.4 Auswahl nach Fortschritt.
+6. 11.5 Remote-Laden der Alias-/Split-Dateien, Bericht, Pflege-Fenster + Repo-Export, kleiner
+   Nutzer-Override (Bericht entsteht im Batch aus 3.; UI lokalisiert DE/EN/FR/JA). `RemoteUrls.json` erst
+   nach dem Plugin-Release um die neuen URLs ergänzen (Release-Reihenfolge im Testplan nachziehen).
+7. `IndexVersion` erhöhen, Release-Testplan (R2) + Tester-Checkliste, Changelog DE/EN, Doku
+   (`docs/claude/services/game-voice-and-packages.md`, Wrapper `docs/claude/http-api.md`).

@@ -40,8 +40,7 @@ public static class NativeEchokrauTtsBuilder
         public IReadOnlyList<TtsEngineOption> EngineOptions = [];
         // Only created + shown when a CUDA/ROCm GPU is available (fp16 is a no-op otherwise).
         public CheckboxNode? Fp16Check;
-        // Qwen options — GPU-only engines, so created under the same condition as Fp16Check.
-        public CheckboxNode? QwenXvecCheck;
+        // Qwen option — GPU-only engines, so created under the same condition as Fp16Check.
         public CheckboxNode? QwenCalmCheck;
         // Pocket TTS runs on the CPU, so its options are offered with or without a GPU.
         public TextNode PocketLayersCaption = null!;
@@ -105,7 +104,7 @@ public static class NativeEchokrauTtsBuilder
             [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
-            ? new NodeBase?[] { Fp16Check, QwenXvecCheck, QwenCalmCheck }.OfType<NodeBase>().ToArray()
+            ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
             : [];
 
         private NodeBase[] Described => EngineDescription is null ? [] : [EngineDescription];
@@ -125,7 +124,7 @@ public static class NativeEchokrauTtsBuilder
         private EngineOptionGroup GroupOf(NodeBase node)
         {
             if (node == Fp16Check) return EngineOptionGroup.Xtts;
-            if (node == QwenXvecCheck || node == QwenCalmCheck) return EngineOptionGroup.Qwen;
+            if (node == QwenCalmCheck) return EngineOptionGroup.Qwen;
             if (node == PocketLayersCaption || node == PocketLayersDropDown
                 || node == PocketStepsCaption || node == PocketStepsDropDown) return EngineOptionGroup.Pocket;
             return EngineOptionGroup.None;
@@ -428,11 +427,9 @@ public static class NativeEchokrauTtsBuilder
             nodes.Fp16Check = Check(Loc.S("Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)"), width,
                 config.EchokrauTts.XttsFp16,
                 v => instance.SetXttsFp16(v)); // persists + restarts if running
-            // Qwen options (ignored by the other engines). Defaults are the user's choice after a
-            // listening test: in-context cloning, library temperature 0.9.
-            nodes.QwenXvecCheck = Check(Loc.S("Qwen: speaker embedding only (no transcript needed, sounds less like the voice)"), width,
-                config.EchokrauTts.QwenXvecOnly,
-                v => instance.SetQwenXvecOnly(v));
+            // Qwen option (ignored by the other engines). Default is the user's choice after a
+            // listening test: library temperature 0.9. (A "speaker embedding only" option existed
+            // until 2026-11-15 — removed, it only ever sounded less like the voice.)
             nodes.QwenCalmCheck = Check(Loc.S("Qwen: calmer delivery (temperature 0.7 instead of 0.9)"), width,
                 config.EchokrauTts.QwenTemperature <= EchokrauTtsData.CalmQwenTemperature + 0.001,
                 v => instance.SetQwenTemperature(v ? EchokrauTtsData.CalmQwenTemperature : EchokrauTtsData.DefaultQwenTemperature));

@@ -105,16 +105,6 @@ namespace Echokraut.DataClasses
         public string XttsFp16Arg => XttsFp16 ? "true" : "false";
 
         /// <summary>
-        /// Qwen engines only: speaker embedding instead of in-context cloning (<c>--qwen-xvec-only</c>).
-        /// Needs no transcript of the reference, sounds less like it. Default off (user decision
-        /// 2026-11-12, after a listening test). Ignored by every other engine.
-        /// </summary>
-        public bool QwenXvecOnly { get; set; } = false;
-
-        /// <summary>The wrapper arg value for <see cref="QwenXvecOnly"/>.</summary>
-        public string QwenXvecOnlyArg => QwenXvecOnly ? "true" : "false";
-
-        /// <summary>
         /// Qwen engines only: sampling temperature (<c>--qwen-temperature</c>). 0.9 is the library's
         /// default and the wrapper's; 0.7 is the offered calmer alternative.
         /// </summary>

@@ -22,7 +22,9 @@ GROSSE NEUERUNGEN
     Ausgabe nicht veroeffentlichen, streamen, aufnehmen oder weitergeben.
   - "Index aufbauen" waehlt einmalig die besten Clips fuer alle bekannten NPCs;
     mit "Aktuellen NPC beim Gespraechsstart bewerten" kommt ein NPC auch nebenbei
-    dazu. Bis ein NPC im Index ist, spricht das Stimmenpaket - nichts wartet.
+    dazu: Schon seine erste Zeile wartet kurz (hoechstens 4 Sekunden) auf eine
+    schnelle Auswahl und spricht dann mit der Spielstimme; die genaue Pruefung
+    laeuft danach im Hintergrund.
   - Mit Spielstimme erzeugte Zeilen bleiben auf deinem PC: Sie fehlen in
     .ekpack-Exporten und Google-Drive-Uploads und sind in der Sprachclip-
     Verwaltung mit "[Spielstimme]" markiert. Beim Abschalten bietet Echokraut an,
@@ -43,8 +45,7 @@ GROSSE NEUERUNGEN
     herunterzuladen.
   - Qwen haelt die Grafikkarte beim Sprechen voll beschaeftigt - ruckelt das
     Spiel, zurueck auf XTTS wechseln.
-  - Zwei Optionen unter der Engine-Liste: "nur Sprecher-Embedding" (braucht kein
-    Transkript, klingt weniger nach der Stimme) und "ruhigere Betonung".
+  - Option unter der Engine-Liste: "ruhigere Betonung".
   - Braucht EchokrauTTS 0.0.2.0 und den lokalen Installer 1.3.2.0 (beides wird
     beim naechsten Start bzw. ueber "Nach Updates suchen" geholt).
 

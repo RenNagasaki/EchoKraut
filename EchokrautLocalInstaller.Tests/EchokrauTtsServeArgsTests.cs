@@ -63,10 +63,12 @@ public class EchokrauTtsServeArgsTests
     [Fact]
     public void QwenOptions_AreForwardedWhenSent()
     {
-        var args = WrapperArgs.Concat(new[] { "true", "0.7" }).ToArray();
+        var args = WrapperArgs.Concat(new[] { "0.7" }).ToArray();
         var list = EchokrauTtsServeArgs.FromWrapperMode(args).BootstrapArguments(includeParentPid: true);
 
-        Assert.Equal(new[] { "--qwen-xvec-only", "true", "--qwen-temperature", "0.7" }, list.Skip(list.Count - 4));
+        Assert.Equal(new[] { "--qwen-temperature", "0.7" }, list.Skip(list.Count - 2));
+        // The speaker-embedding-only option was removed (2026-11-15); never forward it again.
+        Assert.DoesNotContain("--qwen-xvec-only", list);
     }
 
     [Fact]
@@ -75,7 +77,6 @@ public class EchokrauTtsServeArgsTests
         // An older plugin sends nine arguments: the wrapper must keep its own Qwen defaults.
         var list = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs).BootstrapArguments(includeParentPid: true);
 
-        Assert.DoesNotContain("--qwen-xvec-only", list);
         Assert.DoesNotContain("--qwen-temperature", list);
     }
 
@@ -85,19 +86,18 @@ public class EchokrauTtsServeArgsTests
         string[] args =
         {
             "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
-            "qwen-0.6b", "false", "false", "0.9",
+            "qwen-0.6b", "false", "0.9",
         };
         var serve = EchokrauTtsServeArgs.FromCustomDataMode(args);
 
         Assert.Equal("qwen-0.6b", serve.TtsBackend);
-        Assert.Equal("false", serve.QwenXvecOnly);
         Assert.Equal("0.9", serve.QwenTemperature);
     }
 
     [Fact]
     public void PocketDecodeSteps_IsForwardedWhenSent()
     {
-        var args = WrapperArgs.Concat(new[] { "false", "0.9", "8" }).ToArray();
+        var args = WrapperArgs.Concat(new[] { "0.9", "8" }).ToArray();
         var list = EchokrauTtsServeArgs.FromWrapperMode(args).BootstrapArguments(includeParentPid: false);
 
         Assert.Equal(new[] { "--pocket-decode-steps", "8" }, list.Skip(list.Count - 2));
@@ -108,7 +108,7 @@ public class EchokrauTtsServeArgsTests
     [Fact]
     public void PocketLayers_IsForwardedWhenSent_InBothModes()
     {
-        var wrapper = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs.Concat(new[] { "false", "0.9", "4", "6" }).ToArray());
+        var wrapper = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs.Concat(new[] { "0.9", "4", "6" }).ToArray());
         var list = wrapper.BootstrapArguments(includeParentPid: false);
         Assert.Equal(new[] { "--pocket-decode-steps", "4", "--pocket-layers", "6" }, list.Skip(list.Count - 4));
         Assert.Equal("6", wrapper.PocketLayers);
@@ -118,7 +118,7 @@ public class EchokrauTtsServeArgsTests
         string[] custom =
         {
             "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
-            "pocket", "false", "false", "0.9", "8", "24",
+            "pocket", "false", "0.9", "8", "24",
         };
         var serve = EchokrauTtsServeArgs.FromCustomDataMode(custom);
         Assert.Equal("8", serve.PocketDecodeSteps);

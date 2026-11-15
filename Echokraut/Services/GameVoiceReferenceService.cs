@@ -29,6 +29,22 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     /// <summary>NPCs whose decoded reference stays in memory (§2.1: "z. B. 20 NPCs").</summary>
     internal const int LruCapacity = 20;
 
+    /// <summary>
+    /// How long the FIRST line of a not-yet-ranked NPC waits for the quick ranking stage before it
+    /// falls back to the voice pack. Before 2026-11-15 the live path never waited, so that line
+    /// always spoke with a pack voice and the game voice only arrived 8–9 s later (Whisper checks).
+    /// </summary>
+    internal static readonly TimeSpan DefaultFirstLineWait = TimeSpan.FromSeconds(4);
+
+    /// <summary><see cref="DefaultFirstLineWait"/>; settable so tests need not wait seconds.</summary>
+    internal TimeSpan FirstLineWait { get; set; } = DefaultFirstLineWait;
+
+    /// <summary>
+    /// Candidates the quick stage decodes (newest first). Live 2026-11-15: ~100 ms per clip, so all
+    /// 40 took 4.0–4.1 s and missed the 4 s budget; the refine stage scores the rest.
+    /// </summary>
+    internal const int QuickStageCandidates = 10;
+
     internal const string AliasResource = "Echokraut.Resources.GameVoiceAliases.json";
     internal const string SplitsResource = "Echokraut.Resources.GameVoiceActorSplits.json";
     internal const string AliasOverrideFile = "game_voice_aliases.json";
@@ -51,7 +67,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly object _indexLock = new();
     private readonly object _buildLock = new();
     private readonly Dictionary<ClientLanguage, LanguageIndex> _indexes = new();
-    private readonly ConcurrentDictionary<ClientLanguage, byte> _indexBuildsPending = new();
+    private readonly ConcurrentDictionary<ClientLanguage, Task> _indexBuildsPending = new();
 
     // Server probe.
     private readonly object _probeLock = new();
@@ -59,12 +75,19 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private bool _asrAvailable;
     private DateTime _probedUtc = DateTime.MinValue;
     private int _probeRunning;
+    private volatile Task? _probeTask;
     private GameVoiceAvailability _lastReported = GameVoiceAvailability.Disabled;
 
-    // Ranking: one run at a time; each NPC queued at most once; NPCs without usable clips are
-    // remembered for this session so every line of an unvoiced NPC doesn't re-scan.
+    // Ranking runs in two stages: the quick stage (decode + pre-score, no Whisper) under _rankGate
+    // puts a provisional reference into the LRU at once; the ASR stage under _asrGate refines it and
+    // stores the index. Two gates, so a new NPC's quick stage never waits behind another NPC's
+    // Whisper checks. Each NPC queued at most once; NPCs without usable clips are remembered for
+    // this session so every line of an unvoiced NPC doesn't re-scan.
     private readonly SemaphoreSlim _rankGate = new(1, 1);
+    private readonly SemaphoreSlim _asrGate = new(1, 1);
     private readonly ConcurrentDictionary<(int, int), byte> _rankPending = new();
+    // Completed when a queued ranking has finished its quick stage (or failed) — the first line waits on it.
+    private readonly ConcurrentDictionary<(int, int), TaskCompletionSource<bool>> _quickReady = new();
     private readonly ConcurrentDictionary<(int, int), byte> _noCandidates = new();
 
     private readonly ReferenceLru _lru = new(LruCapacity);
@@ -181,7 +204,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         bool stale;
         lock (_probeLock) stale = _probe == ProbeState.Unknown || _utcNow() - _probedUtc > ProbeTtl;
         if (!stale || Interlocked.Exchange(ref _probeRunning, 1) == 1) return;
-        _ = Task.Run(async () =>
+        _probeTask = Task.Run(async () =>
         {
             try { await RefreshAvailabilityAsync(eventId, _cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { /* disposed */ }
@@ -192,6 +215,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
     // ── Live path ───────────────────────────────────────────────────────────
 
+    /// <summary>The non-waiting lookup behind <see cref="GetReferenceAsync"/>: memory, then the stored index.</summary>
     public InlineVoiceReference? TryGetReference(GameVoiceSpeaker speaker, EKEventId eventId)
     {
         ArgumentNullException.ThrowIfNull(speaker);
@@ -224,10 +248,10 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         var clips = new List<DecodedReferenceClip>(rows.Count);
         foreach (var row in rows)
         {
-            var pcm = index.LinesByBase.TryGetValue(row.AudioBase, out var line)
-                ? _data.TryDecodeVoice(row.AudioBase, speaker.Language)
+            var clip = index.LinesByBase.TryGetValue(row.AudioBase, out var line)
+                ? DecodeClip(line, speaker.Language)
                 : null;
-            if (line == null || pcm == null)
+            if (clip == null)
             {
                 // §2.6: a clip a patch removed (or whose text changed) invalidates the index.
                 _log.Info(nameof(TryGetReference),
@@ -236,7 +260,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 QueueRanking(speaker, eventId);
                 return null;
             }
-            clips.Add(new DecodedReferenceClip(row.AudioBase, line.Text, ToMono24k(pcm)));
+            clips.Add(clip);
         }
 
         var reference = InlineReferenceAssembler.Assemble(clips);
@@ -244,29 +268,77 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         return reference;
     }
 
+    public async Task<InlineVoiceReference?> GetReferenceAsync(GameVoiceSpeaker speaker, EKEventId eventId, CancellationToken ct = default)
+    {
+        // One budget for everything a first line may have to wait for, in the order it comes up:
+        // the /health probe (first line after a plugin start), the text index, the quick ranking
+        // stage. Each TryGetReference call starts the next step; nothing pending → voice pack now.
+        var deadline = _utcNow() + FirstLineWait;
+        while (true)
+        {
+            var reference = TryGetReference(speaker, eventId);
+            if (reference != null) return reference;
+            var pending = PendingWorkFor(speaker);
+            if (pending == null) return null;
+            var remaining = deadline - _utcNow();
+            if (remaining <= TimeSpan.Zero
+                || await Task.WhenAny(pending, Task.Delay(remaining, ct)).ConfigureAwait(false) != pending)
+            {
+                _log.Info(nameof(GetReferenceAsync),
+                    $"Game voice for character {speaker.CharacterId} not ready after {FirstLineWait.TotalSeconds:0} s; this line uses the voice pack.", eventId);
+                return null;
+            }
+        }
+    }
+
+    /// <summary>The background step this speaker's reference is waiting for, or null if none runs.</summary>
+    private Task? PendingWorkFor(GameVoiceSpeaker speaker)
+    {
+        if (_probeTask is { IsCompleted: false } probe) return probe;
+        if (_indexBuildsPending.TryGetValue(speaker.Language, out var index)) return index;
+        return _quickReady.TryGetValue(Key(speaker), out var quick) ? quick.Task : null;
+    }
+
+    private DecodedReferenceClip? DecodeClip(GameVoiceLine line, ClientLanguage language)
+    {
+        var pcm = _data.TryDecodeVoice(line.AudioBase, language);
+        return pcm == null ? null : new DecodedReferenceClip(line.AudioBase, line.Text, ToMono24k(pcm));
+    }
+
     private void QueueRanking(GameVoiceSpeaker speaker, EKEventId eventId)
     {
         if (!_config.GameVoiceRankOnConversationStart) return;
         var key = Key(speaker);
         if (_noCandidates.ContainsKey(key) || !_rankPending.TryAdd(key, 0)) return;
+        _quickReady[key] = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = Task.Run(async () =>
         {
             try { await RankAsync(speaker, eventId, _cts.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { /* disposed */ }
             catch (Exception ex) { _log.Warning(nameof(QueueRanking), ex.ToString(), eventId); }
-            finally { _rankPending.TryRemove(key, out _); }
+            finally
+            {
+                // A failure before the quick stage must not leave the first line waiting the full time.
+                if (_quickReady.TryRemove(key, out var quick)) quick.TrySetResult(false);
+                _rankPending.TryRemove(key, out _);
+            }
         });
     }
 
     private void QueueIndexBuild(ClientLanguage language, EKEventId eventId)
     {
-        if (!_indexBuildsPending.TryAdd(language, 0)) return;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_indexBuildsPending.TryAdd(language, gate.Task)) return;
         _ = Task.Run(() =>
         {
             try { GetOrBuildIndex(language, _cts.Token, eventId); }
             catch (OperationCanceledException) { /* disposed */ }
             catch (Exception ex) { _log.Warning(nameof(QueueIndexBuild), ex.ToString(), eventId); }
-            finally { _indexBuildsPending.TryRemove(language, out _); }
+            finally
+            {
+                _indexBuildsPending.TryRemove(language, out _);
+                gate.TrySetResult();
+            }
         });
     }
 
@@ -277,18 +349,38 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         ArgumentNullException.ThrowIfNull(speaker);
         if (speaker.CharacterId <= 0 || string.IsNullOrWhiteSpace(speaker.Name)) return 0;
 
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        QuickRanking quick;
         await _rankGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await RankLockedAsync(speaker, eventId, ct).ConfigureAwait(false);
+            quick = QuickStage(speaker, eventId, ct);
         }
         finally
         {
             _rankGate.Release();
         }
+        var quickMs = watch.ElapsedMilliseconds;
+        if (_quickReady.TryGetValue(Key(speaker), out var ready)) ready.TrySetResult(true);
+
+        await _asrGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await AsrStageAsync(speaker, quick, eventId, quickMs, watch, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _asrGate.Release();
+        }
     }
 
-    private async Task<int> RankLockedAsync(GameVoiceSpeaker speaker, EKEventId eventId, CancellationToken ct)
+    private sealed record QuickRanking(int LineCount, List<GameVoiceLine> Candidates, List<ScoredClip> Scored, string Epoch);
+
+    /// <summary>
+    /// Decode + pre-score (no Whisper). Puts a provisional reference into the LRU so a waiting first
+    /// line can speak with the game voice now; the ASR stage replaces it with the stored index.
+    /// </summary>
+    private QuickRanking QuickStage(GameVoiceSpeaker speaker, EKEventId eventId, CancellationToken ct)
     {
         var language = speaker.Language;
         var langCode = LanguageCode(language);
@@ -304,8 +396,25 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             .Take(GameVoiceRanking.MaxDecodedCandidates)
             .ToList();
 
+        var scored = PreScoreAll(candidates.Take(QuickStageCandidates), language, langCode, ct);
+        var top = TopByPreScore(scored);
+
+        // Only when a live line waits for it: the batch index build would otherwise push the NPCs of
+        // the current conversation out of the 20-entry LRU and decode every chosen clip twice.
+        if (_quickReady.ContainsKey(Key(speaker)))
+        {
+            var clips = Choose(top).Select(c => DecodeClip(c.Line, language)).OfType<DecodedReferenceClip>().ToList();
+            var provisional = InlineReferenceAssembler.Assemble(clips);
+            if (provisional != null) _lru.Put(Key(speaker), provisional);
+        }
+        return new QuickRanking(lines.Count, candidates, scored, epoch);
+    }
+
+    /// <summary>Decode + §4 hard duration filter + pre-score. PCM is not kept (≤ 40 clips).</summary>
+    private List<ScoredClip> PreScoreAll(IEnumerable<GameVoiceLine> lines, ClientLanguage language, string langCode, CancellationToken ct)
+    {
         var scored = new List<ScoredClip>();
-        foreach (var line in candidates)
+        foreach (var line in lines)
         {
             ct.ThrowIfCancellationRequested();
             var pcm = _data.TryDecodeVoice(line.AudioBase, language);
@@ -316,25 +425,43 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             var gate = SignalAnalyzer.Check(metrics);
             scored.Add(new ScoredClip(line, seconds,
                 GameVoiceRanking.PreScore(line.Text, seconds, langCode, metrics, gate)));
-            // pcm goes out of scope here — the top clips are decoded again for ASR below rather
-            // than holding up to 40 clips in memory.
         }
+        return scored;
+    }
 
+    /// <summary>The <see cref="GameVoiceRanking.AsrTopN"/> best by pre-score, final score = pre-score until Whisper ran.</summary>
+    private static List<ScoredClip> TopByPreScore(List<ScoredClip> scored)
+    {
         var top = scored.OrderByDescending(s => s.PreScore).Take(GameVoiceRanking.AsrTopN).ToList();
+        foreach (var clip in top) clip.FinalScore = GameVoiceRanking.FinalScore(clip.PreScore, null);
+        return top;
+    }
+
+    /// <summary>
+    /// Pre-scores the candidates the quick stage skipped, Whisper-checks the top clips (when the
+    /// server offers it), then stores the index.
+    /// </summary>
+    private async Task<int> AsrStageAsync(
+        GameVoiceSpeaker speaker, QuickRanking quick, EKEventId eventId, long quickMs,
+        System.Diagnostics.Stopwatch watch, CancellationToken ct)
+    {
+        var language = speaker.Language;
+        var langCode = LanguageCode(language);
+        var scored = quick.Scored.Concat(PreScoreAll(quick.Candidates.Skip(QuickStageCandidates), language, langCode, ct)).ToList();
+        var top = TopByPreScore(scored);
         bool asr;
         lock (_probeLock) asr = _asrAvailable;
-        foreach (var clip in top)
+        if (asr)
         {
-            double? wer = null;
-            if (asr)
+            foreach (var clip in top)
             {
                 var pcm = _data.TryDecodeVoice(clip.Line.AudioBase, language);
                 var heard = pcm == null
                     ? null
                     : await _client.AsrCheckAsync(eventId, ToMono24k(pcm), langCode.ToLowerInvariant(), ct).ConfigureAwait(false);
-                if (heard != null) wer = WordErrorRate.Compute(clip.Line.Text, heard, langCode);
+                double? wer = heard != null ? WordErrorRate.Compute(clip.Line.Text, heard, langCode) : null;
+                clip.FinalScore = GameVoiceRanking.FinalScore(clip.PreScore, wer);
             }
-            clip.FinalScore = GameVoiceRanking.FinalScore(clip.PreScore, wer);
         }
 
         var chosen = Choose(top);
@@ -343,7 +470,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         {
             CharacterId = speaker.CharacterId,
             Language = (int)language,
-            Epoch = epoch,
+            Epoch = quick.Epoch,
             AudioBase = c.Line.AudioBase,
             Rank = i + 1,
             Score = c.FinalScore,
@@ -353,14 +480,15 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
         var key = Key(speaker);
         _db.ReplaceGameVoiceReferences(speaker.CharacterId, (int)language, rows);
-        _lru.Remove(key);
+        _lru.Remove(key); // drops the provisional reference; the next line reads the stored index
         if (rows.Count == 0) _noCandidates.TryAdd(key, 0);
         else _noCandidates.TryRemove(key, out _);
 
         _log.Info(nameof(RankAsync),
-            $"Game-voice ranking for character {speaker.CharacterId} ({langCode}): {lines.Count} line(s), " +
-            $"{candidates.Count} candidate(s), {scored.Count} usable, {rows.Count} stored" +
-            (asr ? "" : " (no ASR check)"), eventId);
+            $"Game-voice ranking for character {speaker.CharacterId} ({langCode}): {quick.LineCount} line(s), " +
+            $"{quick.Candidates.Count} candidate(s), {scored.Count} usable, {rows.Count} stored" +
+            (asr ? "" : " (no ASR check)") +
+            $"; quick stage {quickMs} ms, total {watch.ElapsedMilliseconds} ms", eventId);
         return rows.Count;
     }
 

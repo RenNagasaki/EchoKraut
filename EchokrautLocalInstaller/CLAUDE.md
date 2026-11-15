@@ -99,9 +99,11 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
 - Log liegt neben der exe (`EchokrautLocalInstaller.log`), wird bei jedem Start fortgeschrieben.
 
 ## Qwen-Optionen (ELI-1.3.2.0, 2026-11-13)
-- `EchokrauTtsServeArgs` hat zwei optionale Positionsargumente mehr: `qwenXvecOnly` (`args[9]`, Custom-Data
-  `args[11]`) und `qwenTemperature` (`args[10]` / `args[12]`). Leer = nicht weitergeben → der Wrapper behält
-  seine eigenen Defaults (älteres Plugin schickt sie nicht). Weitergereicht als `--qwen-xvec-only` /
-  `--qwen-temperature`; wirkungslos für andere Engines. Braucht Wrapper 0.0.2.0 (Engines `qwen-0.6b`/`qwen-1.7b`).
-- Dazu `pocketDecodeSteps` (`args[11]` / Custom-Data `args[13]`) → `--pocket-decode-steps`, gleiche Regel (leer = nicht weitergeben).
-- Dazu `pocketLayers` (`args[12]` / Custom-Data `args[14]`) → `--pocket-layers` (24/6), gleiche Regel. Das Plugin schickt für 6 Layer nie Schritt 1 (getrennte Werte je Größe); der Wrapper hebt 1 bei 6 Layern zusätzlich auf 4.
+- `EchokrauTtsServeArgs` hat ein optionales Positionsargument mehr: `qwenTemperature` (`args[9]`, Custom-Data
+  `args[11]`). Leer = nicht weitergeben → der Wrapper behält seinen eigenen Default (älteres Plugin schickt es
+  nicht). Weitergereicht als `--qwen-temperature`; wirkungslos für andere Engines. (`qwenXvecOnly` stand bis
+  2026-11-15 davor und ist samt Slot entfernt — die folgenden Positionen sind deshalb um eins vorgerückt;
+  geht, weil ELI-1.3.2.0 und Plugin 0.19.3.3 nie veröffentlicht wurden. Der Wrapper ignoriert ein
+  verirrtes `--qwen-xvec-only` per `parse_known_args`.) Braucht Wrapper 0.0.2.0 (Engines `qwen-0.6b`/`qwen-1.7b`).
+- Dazu `pocketDecodeSteps` (`args[10]` / Custom-Data `args[12]`) → `--pocket-decode-steps`, gleiche Regel (leer = nicht weitergeben).
+- Dazu `pocketLayers` (`args[11]` / Custom-Data `args[13]`) → `--pocket-layers` (24/6), gleiche Regel. Das Plugin schickt für 6 Layer nie Schritt 1 (getrennte Werte je Größe); der Wrapper hebt 1 bei 6 Layern zusätzlich auf 4.

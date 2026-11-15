@@ -312,6 +312,131 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.Single(_store[(YshtolaId, (int)ClientLanguage.English)]);
     }
 
+    // ── First line of a new NPC (2026-11-15): wait for the quick stage, refine with Whisper later ──
+
+    [Fact]
+    public async Task GetReferenceAsync_FirstLine_GetsGameVoiceBeforeWhisperFinishes()
+    {
+        _config.GameVoiceRankOnConversationStart = true;
+        var text = Words(8, "y");
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, text);
+        var asrRelease = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _client.Setup(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(asrRelease.Task);
+        var svc = await AvailableService();
+
+        var reference = await svc.GetReferenceAsync(Yshtola(), Ev);
+
+        Assert.NotNull(reference);                         // the FIRST line already has the game voice
+        Assert.Equal(text, reference!.Text);
+        Assert.False(_store.ContainsKey((YshtolaId, (int)ClientLanguage.English)), "Whisper still running: nothing stored yet");
+
+        asrRelease.SetResult(text);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!_store.ContainsKey((YshtolaId, (int)ClientLanguage.English)) && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        Assert.Single(_store[(YshtolaId, (int)ClientLanguage.English)]);
+        Assert.Equal(text, svc.TryGetReference(Yshtola(), Ev)!.Text); // refined index serves the next line
+    }
+
+    [Fact]
+    public async Task GetReferenceAsync_QuickStageTooSlow_FallsBackToVoicePack()
+    {
+        _config.GameVoiceRankOnConversationStart = true;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromMilliseconds(100);
+        using var block = new ManualResetEventSlim(false);
+        _data.OnDecode = _ => block.Wait(TimeSpan.FromSeconds(10));
+
+        var started = DateTime.UtcNow;
+        Assert.Null(await svc.GetReferenceAsync(Yshtola(), Ev));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5), "bounded wait");
+        block.Set();
+    }
+
+    [Fact]
+    public async Task GetReferenceAsync_FirstLineAfterPluginStart_WaitsForTheHealthProbeToo()
+    {
+        // Live 2026-11-15: the very first line after a (re)load came before /health was answered,
+        // so nothing was ranked and the line spoke with the voice pack.
+        _config.GameVoiceRankOnConversationStart = true;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = Create(); // no RefreshAvailabilityAsync: availability still Unknown
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
+
+        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev));
+    }
+
+    [Fact]
+    public async Task GetReferenceAsync_QuickStage_DoesNotNeedTheOlderCandidates()
+    {
+        // Live 2026-11-15: decoding all 40 candidates took 4.1 s and missed the budget. The quick
+        // stage decodes only the newest QuickStageCandidates; older ones are for the refine stage.
+        _config.GameVoiceRankOnConversationStart = true;
+        var total = GameVoiceReferenceService.QuickStageCandidates + 5;
+        for (var i = 1; i <= total; i++)
+            _data.AddLine($"TEXT_VOICEMAN_06006_{i * 10:000000}_YSHTOLA", 8, Words(8, "y" + i));
+        using var block = new ManualResetEventSlim(false);
+        var oldest = Enumerable.Range(1, 5).Select(i => $"vo_voiceman_06006_{i * 10:000000}").ToHashSet();
+        _data.OnDecode = b => { if (oldest.Contains(b)) block.Wait(TimeSpan.FromSeconds(10)); };
+        var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
+
+        var started = DateTime.UtcNow;
+        var reference = await svc.GetReferenceAsync(Yshtola(), Ev);
+
+        Assert.NotNull(reference);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5), "quick stage must not wait for the old clips");
+        Assert.DoesNotContain(reference!.ClipIds, id => oldest.Contains(id));
+        block.Set();
+    }
+
+    [Fact]
+    public async Task GetReferenceAsync_NothingQueued_DoesNotWait()
+    {
+        // Option off: no ranking is queued, so there is nothing to wait for.
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromSeconds(30);
+
+        var started = DateTime.UtcNow;
+        Assert.Null(await svc.GetReferenceAsync(Yshtola(), Ev));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task GetReferenceAsync_SecondNewNpc_DoesNotWaitForTheFirstOnesWhisper()
+    {
+        _config.GameVoiceRankOnConversationStart = true;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        var asrRelease = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _client.Setup(c => c.AsrCheckAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Returns(asrRelease.Task);
+        var svc = await AvailableService();
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
+        var thancred = new GameVoiceSpeaker(11, "Thancred", 0, ClientLanguage.English);
+
+        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev)); // Y'shtola's Whisper stage now parks
+        Assert.NotNull(await svc.GetReferenceAsync(thancred, Ev));  // separate gate: Thancred is not stuck behind it
+
+        asrRelease.SetResult(null);
+    }
+
+    [Fact]
+    public async Task RankAsync_Batch_DoesNotTouchTheLiveMemory()
+    {
+        // No line waits → no provisional reference: the batch must not evict the current conversation's NPCs.
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        var decodes = _data.DecodeCount;
+
+        await svc.RankAsync(Yshtola(), Ev);
+
+        Assert.Equal(decodes + 2, _data.DecodeCount); // pre-score + Whisper re-decode, no provisional decode
+    }
+
     [Fact]
     public async Task TryGetReference_NoIndex_DoesNotRankWhenOptionOff()
     {
@@ -398,8 +523,12 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
             language == ClientLanguage.English ? EnglishNames
             : ClientNames.TryGetValue(language, out var names) ? names : new Dictionary<uint, string>();
 
+        /// <summary>Runs before every decode with the audio base (tests block ranking stages with it).</summary>
+        public Action<string>? OnDecode { get; set; }
+
         public PcmBuffer? TryDecodeVoice(string audioBase, ClientLanguage language)
         {
+            OnDecode?.Invoke(audioBase);
             DecodeCount++;
             if (Undecodable.Contains(audioBase) || !_clips.TryGetValue(audioBase, out var clip)) return null;
             var pcm = GameVoiceRankingTests.Sine(0.3, clip.Seconds, 180 + 10 * _order.IndexOf(audioBase));

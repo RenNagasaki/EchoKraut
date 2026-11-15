@@ -122,13 +122,6 @@ public interface IEchokrauTtsInstanceService
     void SetXttsFp16(bool enabled);
 
     /// <summary>
-    /// Qwen option: speaker embedding only (<c>--qwen-xvec-only</c>) — needs no transcript, sounds
-    /// less like the reference. Persists; restarts a running/starting local instance. No-op when
-    /// unchanged. Ignored by the other engines.
-    /// </summary>
-    void SetQwenXvecOnly(bool enabled);
-
-    /// <summary>
     /// Qwen option: sampling temperature (<c>--qwen-temperature</c>), 0.9 = wrapper default, 0.7 =
     /// calmer delivery. Persists; restarts a running/starting local instance. No-op when unchanged.
     /// </summary>
