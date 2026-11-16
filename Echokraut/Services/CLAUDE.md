@@ -11,7 +11,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | Queue system: cancellation, epochs, pruning, in-flight abort | `Echokraut/Services/Queue/CLAUDE.md` |
 | EchokrauTTS backend client: streaming, prebuffer, underrun/crackle, diagnostics | `docs/claude/services/echokrautts-streaming.md` |
 | EchokrauTTS local install, installer, wrapper update, test install, custom data, voice pack per language, engine catalog, deploy coupling | `docs/claude/services/echokrautts-install.md` |
-| Dialog lifecycle, addon event helpers, player-name placeholders, orphan WAV adoption, live generation logging, mapped-NPC caches, dialogue state | `docs/claude/services/dialog-pipeline.md` |
+| Dialog lifecycle, addon event helpers, player-name placeholders, orphan WAV adoption, live generation logging, mapped-NPC caches, dialogue state, sentence continuation across Talk boxes | `docs/claude/services/dialog-pipeline.md` |
 | Dialog Harvest: quest dialogs, NPC aliases, live alias resolution, voice-name suggestions | `docs/claude/services/dialog-harvest.md` |
 | Dialog Harvest: cut_scene + scripted sheets, placeholder filter, `LuabParser`, `LgbParser` | `docs/claude/services/dialog-harvest-sources.md` |
 | Database service, changelog on update, Voice Clip Manager service, Echolines client | `docs/claude/services/database.md` |
@@ -50,7 +50,8 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | `IDialogHarvestService` | `DialogHarvestService` | Batch harvester: extracts quest/NPC dialog from game data, persists to SQLite with voice auto-assignment. |
 | `IAudioPackageService` | `AudioPackageService` | Export/import of `*.ekpack` audio packages (zip + `manifest.json`). See "Audio packages" in `docs/claude/services/game-voice-and-packages.md`. |
 | `IGameVoiceMappingService` | `GameVoiceMappingService` | Game-voice alias + split files, embedded < remote < local, `Changed` event, repo export (§11.5). |
-| `IStoryProgressService` | `StoryProgressService` | MSQ progress from `ScenarioTree` + `IUnlockState` (framework thread, snapshot), never lowered (§11.4). |
+| `IStoryProgressService` | `StoryProgressService` | Story patch of a line (`ContextFor`): accepted quest whose text it is → accepted MSQ → completed progress (`ScenarioTree` + `IUnlockState` + `QuestManager.NormalQuests`, framework-thread snapshots, nothing stored; §11.4). |
+| `IDialogContinuationService` | `DialogContinuationService` | Option `JoinSplitSentences`: Talk box ending mid-sentence gets the sentence end from the next sheet row, next box is spoken without it. Sheets via `IDialogSheetSource`/`LuminaDialogSheetSource`. See `docs/claude/services/dialog-pipeline.md`. |
 | `IVoicePackService` | `VoicePackService` | Downloads the curated, freely-licensed voice pack (zip from `RemoteUrlsData.VoicePackUrl`) and unpacks it into the target voice folder. **Legal replacement for the removed in-game sample extraction — no game asset is ever read.** |
 
 ## Key Patterns

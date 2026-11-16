@@ -10,20 +10,24 @@ public sealed record DecodedReferenceClip(string AudioBase, string Text, short[]
 /// <summary>
 /// Joins the ranked clips of one NPC into the single <c>ref_audio</c> + <c>ref_text</c> the wrapper
 /// takes. Clips are appended in rank order, separated by a short pause, while the total stays within
-/// <see cref="MaxSeconds"/> (the wrapper's <c>inline_ref_max_seconds</c>); the best clip is always
-/// included (the ranking already caps a single clip at 15 s).
+/// the wrapper's limit (<c>/health inline_ref_max_seconds</c>, 15 s when it does not say); the best
+/// clip is always included (the ranking already caps a single clip at 15 s).
+/// <para>Qwen takes 20 s since 2026-11-15: two typical clips (7.9 + 0.3 + 6.9 s) just miss 15 s, and
+/// one clip at temperature 0.7 came out in a wrong voice in 2 of 8 runs, two clips in none.</para>
 /// </summary>
 public static class InlineReferenceAssembler
 {
-    public const double MaxSeconds = 15.0;
+    /// <summary>Limit of a wrapper that does not report one (before 2026-11-15) and of every engine but Qwen.</summary>
+    public const double DefaultMaxSeconds = 15.0;
     public const int GapMilliseconds = 300;
 
-    public static InlineVoiceReference? Assemble(IReadOnlyList<DecodedReferenceClip> rankedClips)
+    public static InlineVoiceReference? Assemble(IReadOnlyList<DecodedReferenceClip> rankedClips,
+        double maxSeconds = DefaultMaxSeconds)
     {
         ArgumentNullException.ThrowIfNull(rankedClips);
         if (rankedClips.Count == 0) return null;
 
-        var maxSamples = (int)(MaxSeconds * InlineVoiceReference.SampleRate);
+        var maxSamples = (int)(maxSeconds * InlineVoiceReference.SampleRate);
         var gap = GapMilliseconds * InlineVoiceReference.SampleRate / 1000;
         var parts = new List<DecodedReferenceClip>();
         var total = 0;

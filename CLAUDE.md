@@ -71,6 +71,8 @@ Echokraut/
   Helper/Functional/     — Stateless pure utilities (no DI)
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
+    GameSheetText        — sheet SeString → text with player/gender placeholders (harvest + continuation)
+    SentenceContinuation — box ends mid-sentence → rest from the next sheet row (+ index)
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md

@@ -130,7 +130,8 @@ public sealed unsafe partial class NativeConfigWindow
             _vsUnifiedFilter = v;
             TriggerActiveRebuild();
         });
-        _vsUnifiedSearch.Position = _topContentPos;
+        // Below the collapsible "Game voice reference" toggle (NativeConfigWindow.GameVoice).
+        _vsUnifiedSearch.Position = _topContentPos + new Vector2(0, GvToggleHeight);
 
         // Advanced filters toggle
         _vsAdvancedToggle = Button(Loc.S("[+] Advanced Filters"), w, () =>
@@ -141,7 +142,7 @@ public sealed unsafe partial class NativeConfigWindow
                 SetVisible(_vsFilterRows[j], _vsAdvancedFiltersVisible && j == _activeVsTab);
         });
         // Position for headers (below search bar, no inner tab bar)
-        var headerY = _topContentPos.Y + 30;
+        var headerY = _topContentPos.Y + GvToggleHeight + 30;
         // Position for data list (below headers: header 20 + filter 28 + sep 4 + gap)
         var dataYWithFilter = headerY + 20 + 28 + 8;
         var paginationH = 28f;
@@ -208,6 +209,15 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void ShowVoiceSelectionSection(bool visible)
     {
+        // Expanded, the game-voice panel takes the place of the voice list.
+        SetVisible(_gvToggle, visible);
+        SetVisible(_gvPanel, visible && _gvExpanded);
+        if (visible && _gvExpanded)
+        {
+            SetVisible(_vsUnifiedSearch, false);
+            HideAllVsPanels();
+            return;
+        }
         SetVisible(_vsUnifiedSearch, visible);
         if (visible)
         {

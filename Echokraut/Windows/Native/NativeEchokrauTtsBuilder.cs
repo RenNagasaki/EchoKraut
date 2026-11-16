@@ -30,6 +30,7 @@ public static class NativeEchokrauTtsBuilder
         public TextInputNode InstallPathInput = null!;
         public TextNode ValidationLabel = null!;
         public CheckboxNode AutoStartCheck = null!;
+        public CheckboxNode ResponseCacheCheck = null!;
         /// <summary>Only in the first-time wizard: what the offered engines are for. Absent (not just
         /// hidden) on the Backend tab, so it costs no layout slot there.</summary>
         public TextNode? EngineDescription;
@@ -101,7 +102,7 @@ public static class NativeEchokrauTtsBuilder
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
         // layout slots in the collapsible section.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -349,6 +350,12 @@ public static class NativeEchokrauTtsBuilder
                 if (v && config.EchokrauTts.LocalInstall && !instance.InstanceRunning && !instance.InstanceStarting)
                     instance.StartInstance();
             });
+
+        // Wrapper response cache, any engine: off makes every line a fresh generation (listening
+        // tests); on leaves the wrapper's config.json in charge.
+        nodes.ResponseCacheCheck = Check(Loc.S("Reuse identical lines for a few minutes (restarts local instance)"), width,
+            config.EchokrauTts.ResponseCache,
+            v => instance.SetResponseCache(v)); // persists + restarts if running
 
         // Sub-engine chosen at wrapper startup. The list comes from the wrapper repo (not from a
         // hard-coded enum), so a wrapper release can add one without a plugin release. A change

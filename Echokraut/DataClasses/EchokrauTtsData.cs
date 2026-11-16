@@ -115,6 +115,17 @@ namespace Echokraut.DataClasses
         public const double CalmQwenTemperature = 0.7;
 
         /// <summary>
+        /// Local wrapper: reuse the audio of an identical request for a few minutes (response cache,
+        /// any engine). On = nothing is passed and the wrapper's <c>config.json</c> decides
+        /// (default 5 min); off = <c>--response-cache-minutes 0</c>, which overrides it — every line is
+        /// generated anew, e.g. to hear how much one voice varies. Default on.
+        /// </summary>
+        public bool ResponseCache { get; set; } = true;
+
+        /// <summary>The wrapper arg value for <see cref="ResponseCache"/>: empty (not passed) or <c>0</c>.</summary>
+        public string ResponseCacheMinutesArg => ResponseCache ? string.Empty : "0";
+
+        /// <summary>
         /// Pocket TTS only: model size (<c>--pocket-layers</c>), 24 (default, sounds better) or 6
         /// (about 2.4x faster, audibly a bit worse). An option of the one engine, not a second engine
         /// (user decision 2026-11-13).

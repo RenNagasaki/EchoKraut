@@ -10,6 +10,8 @@
 /// <param name="QwenTemperature">Qwen option (e.g. <c>0.7</c>); empty = not passed, the wrapper's own default applies.</param>
 /// <param name="PocketDecodeSteps">Pocket option (<c>1</c>/<c>4</c>/<c>8</c>); empty = not passed.</param>
 /// <param name="PocketLayers">Pocket model size (<c>24</c>/<c>6</c>); empty = not passed.</param>
+/// <param name="ResponseCacheMinutes">Wrapper response cache (<c>--response-cache-minutes</c>, <c>0</c> = off);
+/// empty = not passed, the wrapper's <c>config.json</c> decides. A value given here overrides it.</param>
 sealed record EchokrauTtsServeArgs(
     string InstallRoot,
     string EchokrauTtsUrl,
@@ -21,12 +23,13 @@ sealed record EchokrauTtsServeArgs(
     bool PreserveUserData,
     string QwenTemperature = "",
     string PocketDecodeSteps = "",
-    string PocketLayers = "")
+    string PocketLayers = "",
+    string ResponseCacheMinutes = "")
 {
     /// <summary>
     /// Parses the <c>echokrautts</c> / <c>updateechokrautts</c> command line:
     /// <c>&lt;mode&gt; &lt;installRoot&gt; &lt;url-or-empty&gt; &lt;isWindows&gt; &lt;port&gt;
-    /// &lt;language&gt; &lt;parentPid&gt; [ttsBackend] [xttsFp16] [qwenTemperature] [pocketDecodeSteps] [pocketLayers]</c>. Both modes take the same
+    /// &lt;language&gt; &lt;parentPid&gt; [ttsBackend] [xttsFp16] [qwenTemperature] [pocketDecodeSteps] [pocketLayers] [responseCacheMinutes]</c>. Both modes take the same
     /// arguments; only the unpacking differs, which is derived from the mode word itself.
     /// </summary>
     public const string UpdateMode = "updateechokrautts";
@@ -42,12 +45,13 @@ sealed record EchokrauTtsServeArgs(
         PreserveUserData: args[0] == UpdateMode,
         QwenTemperature: Optional(args, 9, ""),
         PocketDecodeSteps: Optional(args, 10, ""),
-        PocketLayers: Optional(args, 11, ""));
+        PocketLayers: Optional(args, 11, ""),
+        ResponseCacheMinutes: Optional(args, 12, ""));
 
     /// <summary>
     /// Parses the restart tail of <c>installcustomdataek &lt;installRoot&gt; &lt;modelUrl&gt;
     /// &lt;voicesUrl&gt; &lt;isWindows&gt; &lt;shouldRestart&gt; &lt;port&gt; &lt;language&gt;
-    /// &lt;parentPid&gt; [ttsBackend] [xttsFp16] [qwenTemperature] [pocketDecodeSteps] [pocketLayers]</c>. No URL: the custom-data mode never
+    /// &lt;parentPid&gt; [ttsBackend] [xttsFp16] [qwenTemperature] [pocketDecodeSteps] [pocketLayers] [responseCacheMinutes]</c>. No URL: the custom-data mode never
     /// re-downloads the wrapper, it only restarts what is already installed.
     /// </summary>
     public static EchokrauTtsServeArgs FromCustomDataMode(string[] args) => new(
@@ -61,7 +65,8 @@ sealed record EchokrauTtsServeArgs(
         PreserveUserData: false,
         QwenTemperature: Optional(args, 11, ""),
         PocketDecodeSteps: Optional(args, 12, ""),
-        PocketLayers: Optional(args, 13, ""));
+        PocketLayers: Optional(args, 13, ""),
+        ResponseCacheMinutes: Optional(args, 14, ""));
 
     /// <summary>
     /// Reads an optional trailing argument. The wrapper modes gained arguments over time and an
@@ -97,6 +102,9 @@ sealed record EchokrauTtsServeArgs(
         AddIfSet(list, "--qwen-temperature", QwenTemperature);
         AddIfSet(list, "--pocket-decode-steps", PocketDecodeSteps);
         AddIfSet(list, "--pocket-layers", PocketLayers);
+        // Any engine: a start parameter beats the wrapper's config.json, so the plugin can switch the
+        // cache off for listening tests without touching the install.
+        AddIfSet(list, "--response-cache-minutes", ResponseCacheMinutes);
         return list;
     }
 
@@ -112,6 +120,6 @@ sealed record EchokrauTtsServeArgs(
         => $"installRoot={InstallRoot} | url={(string.IsNullOrEmpty(EchokrauTtsUrl) ? "(none)" : EchokrauTtsUrl)} " +
            $"| port={Port} | language={Language} | parentPid={ParentPid} " +
            $"| ttsBackend={TtsBackend} | xttsFp16={XttsFp16} " +
-           $"| qwenTemperature={QwenTemperature} | pocketDecodeSteps={PocketDecodeSteps} | pocketLayers={PocketLayers} " +
+           $"| qwenTemperature={QwenTemperature} | pocketDecodeSteps={PocketDecodeSteps} | pocketLayers={PocketLayers} | responseCacheMinutes={ResponseCacheMinutes} " +
            $"| preserveUserData={PreserveUserData}";
 }

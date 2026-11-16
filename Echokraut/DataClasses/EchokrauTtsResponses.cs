@@ -22,6 +22,10 @@ namespace Echokraut.DataClasses
         /// game audio there and stays on the voice pack.</summary>
         public bool? inline_reference { get; set; }
 
+        /// <summary>Longest inline reference <c>/tts</c> accepts, in seconds (per engine: Qwen 20,
+        /// the others 15). Missing (older wrapper) → <see cref="Echokraut.Helper.Functional.GameVoice.InlineReferenceAssembler.DefaultMaxSeconds"/>.</summary>
+        public double? inline_ref_max_seconds { get; set; }
+
         /// <summary>True when <c>POST /asr-check</c> exists.</summary>
         public bool? asr_check { get; set; }
 

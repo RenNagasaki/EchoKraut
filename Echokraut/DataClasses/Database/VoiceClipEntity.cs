@@ -38,6 +38,13 @@ public class VoiceClipEntity
     [Column("cleaned_text")]
     public string CleanedText { get; set; } = "";
 
+    /// <summary>
+    /// Not stored. Set by <c>LogOrUpdateVoiceClip</c> when an existing row's cleaned text was
+    /// replaced by a different one — the live path uses it to tell a cached WAV is stale.
+    /// </summary>
+    [NotMapped]
+    public bool CleanedTextChanged { get; set; }
+
     [Column("saved_to_disk")]
     public bool SavedToDisk { get; set; }
 

@@ -17,13 +17,23 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Backend tab › "Game voice reference" (plan <c>docs/plans/game-voice-reference.md</c> §5, F5, §6):
+/// Voices tab › collapsible "Game voice reference" at the top (plan <c>docs/plans/game-voice-reference.md</c> §5, F5, §6):
 /// opt-in switch with dialog, "rank on conversation start", the remote hint, the live
 /// <see cref="IGameVoiceReferenceService.Availability"/>, the export/sync note and the
 /// "Build index" batch. The switch only ever turns on through the confirmed dialog.
+/// <para>Moved out of the Backend tab (2026-11-15): with one more control there, the last
+/// checkboxes/buttons of this section were no longer drawn (live, reproduced by removing one).
+/// Expanded, it takes the place of the voice list; collapsed, the list is back (user decision:
+/// no own tab, a collapsible area at the top of "Voices").</para>
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
+    /// <summary>Height the collapsible toggle takes above the voice list.</summary>
+    private const float GvToggleHeight = 28f;
+    private TextButtonNode? _gvToggle;
+    private ScrollingListNode? _gvPanel;
+    private bool _gvExpanded;
+    private DateTime _gvLastProbeRequest = DateTime.MinValue;
     private CheckboxNode? _gvEnableCheck;
     private CheckboxNode? _gvRankCheck;
     private TextNode? _gvRemoteHint;
@@ -56,11 +66,34 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>The opt-in / delete popup while open — part of the dialogue-advance hit test.</summary>
     internal KamiToolKit.BaseTypes.NativeAddon? GameVoiceConfirmWindow => _gvConfirmWindow;
 
+    /// <summary>Toggle + panel at the top of the Voices tab; the panel covers the voice list area.</summary>
+    private void SetupGameVoicePanel()
+    {
+        var w = _contentWidth;
+        _gvToggle = Button(GameVoiceToggleText(), w, ToggleGameVoicePanel);
+        _gvToggle.Position = _topContentPos;
+        _gvPanel = Panel(_topContentPos + new Vector2(0, GvToggleHeight), _topContentSize - new Vector2(0, GvToggleHeight));
+        BuildGameVoiceSection(_gvPanel, w - ScrollbarWidth);
+    }
+
+    private string GameVoiceToggleText() => $"{(_gvExpanded ? "[-]" : "[+]")} {Loc.S("Game voice reference")}";
+
+    private void ToggleGameVoicePanel()
+    {
+        _gvExpanded = !_gvExpanded;
+        if (_gvToggle != null) _gvToggle.String = GameVoiceToggleText();
+        ShowVoiceSelectionSection(_activeTopTab == 1);
+        _gvPanel?.RecalculateLayout();
+    }
+
+    private void AddGameVoiceNodes()
+    {
+        if (_gvToggle != null) AddNode(_gvToggle);
+        if (_gvPanel != null) AddNode(_gvPanel);
+    }
+
     private void BuildGameVoiceSection(ScrollingListNode list, float w)
     {
-        var header = Label(Loc.S("Game voice reference"), w);
-        header.FontSize = 14;
-
         var intro = WrappedLabel(Loc.S("Uses voiced lines of the same NPC from your own FFXIV installation as reference for EchokrauTTS (in memory only). Off by default; the voice pack stays the default and the fallback."), w);
 
         _gvAppliedEnabled = _config.GameVoiceReferenceEnabled;
@@ -88,8 +121,6 @@ public sealed unsafe partial class NativeConfigWindow
         _gvProgress.ActionText = Loc.S("Idle");
         _gvProgress.SetProgress(0f, string.Empty);
 
-        list.AddNode(Separator(w));
-        list.AddNode(header);
         list.AddNode(intro);
         list.AddNode(_gvEnableCheck);
         list.AddNode(_gvRemoteHint);
@@ -289,7 +320,16 @@ public sealed unsafe partial class NativeConfigWindow
         {
             _gvRemoteHintShown = showRemote;
             SetVisible(_gvRemoteHint, showRemote);
-            _settingsPanels[4]?.RecalculateLayout();
+            _gvPanel?.RecalculateLayout();
+        }
+
+        // Nobody asked the server yet (plugin reload, wrapper restart): ask now instead of at the
+        // first spoken line — until then the build button stays disabled. Throttled, off-thread.
+        if (enabled && _gameVoice.Availability == GameVoiceAvailability.Unknown
+            && DateTime.UtcNow - _gvLastProbeRequest > TimeSpan.FromSeconds(10))
+        {
+            _gvLastProbeRequest = DateTime.UtcNow;
+            Task.Run(() => _gameVoice.RefreshAvailabilityAsync(new EKEventId(0, TextSource.None)));
         }
 
         var status = Loc.S(GameVoiceConsent.AvailabilityText(_gameVoice.Availability));

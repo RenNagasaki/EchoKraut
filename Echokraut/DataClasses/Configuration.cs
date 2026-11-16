@@ -146,6 +146,11 @@ public class Configuration : IPluginConfiguration
     public bool CancelSpeechOnTextAdvance { get; set; } = true;
     public bool AutoAdvanceTextAfterSpeechCompleted { get; set; } = true;
     public bool RemoveStutters { get; set; } = true;
+    /// <summary>
+    /// A Talk box that ends mid-sentence gets the rest of the sentence from the game's next box, and
+    /// the next box is spoken without it (<see cref="Services.IDialogContinuationService"/>).
+    /// </summary>
+    public bool JoinSplitSentences { get; set; } = false;
     public bool HideUiInCutscenes { get; set; } = true;
     // Legacy per-source log-filter blob. Kept only so older saved configs still deserialize;
     // MigrateLegacyLogConfig() folds it into LogSources on startup and nulls it out.
@@ -174,12 +179,6 @@ public class Configuration : IPluginConfiguration
     /// <summary>F5: rank the current NPC in the background when a line arrives and it has no
     /// index yet (that line still uses the voice pack — no waiting in dialogue).</summary>
     public bool GameVoiceRankOnConversationStart { get; set; } = true;
-
-    /// <summary>
-    /// Highest story patch key (<c>T_VER610</c> …) seen per character content id (plan §11.4).
-    /// Never lowered, so New Game+ keeps the voice the player already heard.
-    /// </summary>
-    public Dictionary<ulong, string> GameVoiceStoryProgress { get; set; } = new();
 
     /// <summary>
     /// Per-NPC game-voice override of THIS user (plan §11.5), key <c>DE|y'shtola</c>

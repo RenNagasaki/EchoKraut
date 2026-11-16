@@ -211,4 +211,38 @@ public class LogOrUpdateVoiceClipOrphanTests : System.IDisposable
         Assert.Equal(_character.Id, rows[1].CharacterId);
         Assert.Equal("yshtola line", rows[1].OriginalText);
     }
+
+    // ── CleanedTextChanged (sentence continuation cache check) ──────────
+
+    [Theory]
+    [InlineData("we might reach the camp", false)]
+    [InlineData("we might reach the camp before nightfall.", true)]
+    public void ReEncounter_ReportsWhetherTheCleanedTextChanged(string newCleaned, bool expected)
+    {
+        _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = _character.Id, NpcBaseId = 1,
+            OriginalText = "we might reach the camp", CleanedText = "we might reach the camp",
+        });
+
+        var again = _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = _character.Id, NpcBaseId = 1,
+            OriginalText = "we might reach the camp", CleanedText = newCleaned,
+        });
+
+        Assert.Equal(expected, again.CleanedTextChanged);
+    }
+
+    [Fact]
+    public void NewRow_IsNotReportedAsChanged()
+    {
+        var first = _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = _character.Id, NpcBaseId = 1,
+            OriginalText = "fresh line", CleanedText = "fresh line",
+        });
+
+        Assert.False(first.CleanedTextChanged);
+    }
 }

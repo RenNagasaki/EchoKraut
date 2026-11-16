@@ -21,10 +21,14 @@ public sealed class GameVoiceSpeakerMap
 {
     private readonly Dictionary<string, List<string>> _tokensByOwner;
     private readonly Dictionary<string, string> _ownerByToken;
+    // Longer full name -> owner whose token is its first name ("estinienwyrmblood" -> "estinien").
+    private readonly Dictionary<string, string> _sameNpcNames;
 
-    private GameVoiceSpeakerMap(Dictionary<string, List<string>> tokensByOwner, HashSet<string> disabled, HashSet<string> ambiguous)
+    private GameVoiceSpeakerMap(Dictionary<string, List<string>> tokensByOwner, HashSet<string> disabled, HashSet<string> ambiguous,
+        Dictionary<string, string>? sameNpcNames = null)
     {
         _tokensByOwner = tokensByOwner;
+        _sameNpcNames = sameNpcNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
         _ownerByToken = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (owner, tokens) in tokensByOwner)
             foreach (var t in tokens) _ownerByToken[t] = owner;
@@ -90,19 +94,23 @@ public sealed class GameVoiceSpeakerMap
         var nameIndex = BuildNameIndex(englishNpcNames);
         var byOwner = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        var sameNpcNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var raw in tokens)
         {
             var token = VoiceExtractKey.Normalize(raw);
             if (token.Length == 0 || disabled.Contains(token)) continue;
             var isAmbiguous = false;
-            var owner = aliasOwner.TryGetValue(token, out var o) ? o : ResolveOwner(token, nameIndex, englishNpcNames, out isAmbiguous);
+            List<string>? longer = null;
+            var owner = aliasOwner.TryGetValue(token, out var o) ? o : ResolveOwner(token, nameIndex, englishNpcNames, out isAmbiguous, out longer);
             if (isAmbiguous) ambiguous.Add(token);
+            if (owner != null && longer != null)
+                foreach (var name in longer) sameNpcNames.TryAdd(name, owner);
             if (owner == null) continue;
             if (!byOwner.TryGetValue(owner, out var list))
                 byOwner[owner] = list = new List<string>();
             if (!list.Contains(token)) list.Add(token);
         }
-        return new GameVoiceSpeakerMap(byOwner, disabled, ambiguous);
+        return new GameVoiceSpeakerMap(byOwner, disabled, ambiguous, sameNpcNames);
     }
 
     /// <summary>Tokens owned by any of <paramref name="englishFullNames"/> (raw names, normalized here).</summary>
@@ -111,9 +119,13 @@ public sealed class GameVoiceSpeakerMap
         var result = new List<string>();
         foreach (var name in englishFullNames ?? Enumerable.Empty<string>())
         {
-            if (!_tokensByOwner.TryGetValue(VoiceExtractKey.Normalize(name ?? ""), out var tokens)) continue;
-            foreach (var t in tokens)
-                if (!result.Contains(t)) result.Add(t);
+            var normalized = VoiceExtractKey.Normalize(name ?? "");
+            foreach (var owner in new[] { normalized, _sameNpcNames.GetValueOrDefault(normalized) })
+            {
+                if (owner == null || !_tokensByOwner.TryGetValue(owner, out var tokens)) continue;
+                foreach (var t in tokens)
+                    if (!result.Contains(t)) result.Add(t);
+            }
         }
         return result;
     }
@@ -128,20 +140,32 @@ public sealed class GameVoiceSpeakerMap
     }
 
     private static string? ResolveOwner(string token, Dictionary<string, List<uint>> nameIndex,
-        IReadOnlyDictionary<uint, string> englishNpcNames, out bool ambiguous)
+        IReadOnlyDictionary<uint, string> englishNpcNames, out bool ambiguous, out List<string>? longerNames)
     {
         ambiguous = false;
+        longerNames = null;
         var ids = VoiceExtractKey.Resolve(token, nameIndex);
         if (ids == null) return null;
-        string? owner = null;
+        var fullNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids)
         {
             if (!englishNpcNames.TryGetValue(id, out var name)) continue;
             var full = VoiceExtractKey.Normalize(name ?? "");
-            if (full.Length == 0) continue;
-            if (owner == null) owner = full;
-            else if (owner != full) { ambiguous = true; return null; } // shared first name → nobody owns it
+            if (full.Length > 0) fullNames.Add(full);
         }
-        return owner;
+        if (fullNames.Count == 0) return null;
+        // The token IS one of the full names ("ESTINIEN" = "Estinien"): that NPC owns it, and the
+        // longer names that only add a surname ("Estinien Wyrmblood") are the same NPC written out
+        // in full (user call 2026-11-15) — they speak with it too. Live finding: Estinien had no
+        // game voice because both names made the token "ambiguous".
+        var normalizedToken = VoiceExtractKey.Normalize(token);
+        if (fullNames.Contains(normalizedToken))
+        {
+            longerNames = fullNames.Where(n => n != normalizedToken).ToList();
+            return normalizedToken;
+        }
+        if (fullNames.Count == 1) return fullNames.First();
+        ambiguous = true; // shared first name, no exact full name → nobody owns it
+        return null;
     }
 }

@@ -49,6 +49,17 @@ public class QwenEngineTests
     }
 
     [Fact]
+    public void ResponseCache_OnLeavesTheWrapperConfig_OffPassesZero()
+    {
+        var data = new EchokrauTtsData();
+        Assert.True(data.ResponseCache);
+        Assert.Equal("", data.ResponseCacheMinutesArg); // not passed: the wrapper's config.json decides
+        data.ResponseCache = false;
+        Assert.Equal("0", data.ResponseCacheMinutesArg);
+        LocAssert.Translated(new[] { "Reuse identical lines for a few minutes (restarts local instance)" });
+    }
+
+    [Fact]
     public void QwenTemperatureArg_IsCultureInvariant()
     {
         // A German client would otherwise send "0,7", which the wrapper's float parser rejects.

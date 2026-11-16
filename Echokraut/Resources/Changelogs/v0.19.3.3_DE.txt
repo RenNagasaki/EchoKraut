@@ -30,9 +30,10 @@ GROSSE NEUERUNGEN
     auch nebenbei dazu: Schon seine erste Zeile wartet kurz (hoechstens 4
     Sekunden) auf eine schnelle Auswahl und spricht dann mit der Spielstimme.
   - Hat ein Charakter im Laufe der Story den Synchronsprecher gewechselt (z. B.
-    Y'shtola ab 6.1), spricht er mit der Stimme, die zu DEINEM Story-Fortschritt
-    passt. Die Liste der Wechsel und die Zuordnung "Sprecher -> NPC" werden zentral
-    gepflegt und mit dem Plugin ausgeliefert.
+    Y'shtola ab 6.1), spricht er mit der Stimme, die zu der Quest passt, die du
+    gerade spielst - auch beim Nachspielen im New Game+. Die Liste der Wechsel
+    und die Zuordnung "Sprecher -> NPC" werden zentral gepflegt und mit dem
+    Plugin ausgeliefert.
   - "Charakter bearbeiten" in der Sprachclip-Verwaltung: Feld "Spielstimme" fuer
     Sonderfaelle ("-" = keine Spielstimme fuer diesen NPC).
   - Mit Spielstimme erzeugte Zeilen bleiben auf deinem PC: Sie fehlen in
@@ -120,6 +121,12 @@ VERBESSERUNGEN
   Der FP16-Haken (XTTS), die beiden Qwen-Optionen sowie Modellgroesse und
   Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine
   gewaehlt ist - in den Backend-Einstellungen und in der Ersteinrichtung.
+
+[Dialog] Optional: Saetze, die ueber zwei Textfenster gehen, werden am Stueck gelesen
+  Endet ein Textfenster mitten im Satz, liest die Stimme den Rest des Satzes
+  (aus dem naechsten Fenster des Spiels) gleich mit, statt mitten im Satz
+  abzubrechen; das naechste Fenster beginnt danach. Standardmaessig aus:
+  Einstellungen -> Allgemein -> "Ueber Textfenster geteilte Saetze zusammenfuehren".
 
 ==============================================================================
 FEHLERBEHEBUNGEN

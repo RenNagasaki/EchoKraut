@@ -257,6 +257,16 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     }
 
     /// <inheritdoc/>
+    public void SetResponseCache(bool enabled)
+    {
+        if (_config.EchokrauTts.ResponseCache == enabled) return;
+
+        _config.EchokrauTts.ResponseCache = enabled;
+        _config.Save();
+        RestartLocalIfRunning($"Response cache set to {(enabled ? "on" : "off")}");
+    }
+
+    /// <inheritdoc/>
     public void SetPocketDecodeSteps(int steps)
     {
         if (_config.EchokrauTts.PocketDecodeSteps == steps) return;
@@ -356,7 +366,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers>
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
     private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
@@ -379,6 +389,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.QwenTemperatureArg,
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,
+            _config.EchokrauTts.ResponseCacheMinutesArg,
         }
     };
 
@@ -455,7 +466,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // installcustomdataek <installRoot> <customModelUrl> <customVoicesUrl> <isWindows> <shouldRestart> <port> <language> <parentPid> <ttsBackend> <xttsFp16>
+    // installcustomdataek <installRoot> <customModelUrl> <customVoicesUrl> <isWindows> <shouldRestart> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes>
     private ProcessStartInfo BuildCustomDataProcessInfo(bool shouldRestart, string installerExe) => new(installerExe)
     {
         UseShellExecute = true,
@@ -476,6 +487,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.QwenTemperatureArg,
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,
+            _config.EchokrauTts.ResponseCacheMinutesArg,
         }
     };
 

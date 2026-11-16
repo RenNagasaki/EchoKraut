@@ -128,6 +128,13 @@ public interface IEchokrauTtsInstanceService
     void SetQwenTemperature(double temperature);
 
     /// <summary>
+    /// Wrapper response cache on/off (<c>--response-cache-minutes 0</c> when off; on leaves the
+    /// wrapper's <c>config.json</c> in charge). Persists; restarts a running/starting local instance.
+    /// No-op when unchanged.
+    /// </summary>
+    void SetResponseCache(bool enabled);
+
+    /// <summary>
     /// Pocket option: sampler decoding steps for the ACTIVE model size (1/4/8, 1 only on 24 layers,
     /// <c>--pocket-decode-steps</c>). Persists;
     /// restarts a running/starting local instance. No-op when unchanged.

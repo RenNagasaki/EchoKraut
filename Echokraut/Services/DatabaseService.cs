@@ -1183,6 +1183,7 @@ public class DatabaseService : IDatabaseService
             {
                 existing.Timestamp = voiceClip.Timestamp;
                 existing.VoiceKey = voiceClip.VoiceKey;
+                existing.CleanedTextChanged = !string.Equals(existing.CleanedText, voiceClip.CleanedText, StringComparison.Ordinal);
                 existing.CleanedText = voiceClip.CleanedText;
                 existing.BodyType = voiceClip.BodyType;
                 existing.HasPlayerPlaceholder = voiceClip.HasPlayerPlaceholder;

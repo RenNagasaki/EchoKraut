@@ -86,3 +86,30 @@ Cross-cutting dialogue state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedW
 - **Speaker tracking is a `ConcurrentDictionary` behind methods.** It used to be a public `HashSet<int>`, written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. `CurrentVoiceMessage`/`IsVoiced` are `volatile` for the same reason.
 - Covered by `DialogStateTests` (per-test instances now — no shared process state, unlike the static version).
 - `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks. Built by `NativeWindowManager` over **every** owned window; see `Windows/CLAUDE.md` → "Clicks in our own windows must not advance the dialogue" for the two ways it silently under-reports.
+
+## Sentence continuation across Talk boxes (`IDialogContinuationService`, option `JoinSplitSentences`, 2026-11-16)
+A Talk box that ends mid-sentence gets the rest of that sentence from the game sheet's next row; the
+next box is spoken without it. Off by default (Settings → General).
+- **Pure parts** in `Helper/Functional/SentenceContinuation.cs`: `SentenceContinuation` (ending
+  classification Open/Ellipsis/Complete, `SplitHead`, `Normalize`, `TailKey`, `Join`, `StripHead`) and
+  `SentenceContinuationIndex` (tail key → head of the next row). Ellipsis endings only join when the next
+  box starts with `...` or lower case. Not stored: different speaker groups (text key without numeric
+  segments), a next row without its own sentence end (one hop only), heads > 300 chars, a gender branch
+  near the box end, tails < 12 normalised chars; a tail with two different continuations is dropped.
+- **Sheets** via `IDialogSheetSource` / `LuminaDialogSheetSource`: `quest/*` + `cut_scene/*` (col 0 key,
+  col 1 text) and `DefaultTalk` (3 boxes per row). Text through `GameSheetText.ExtractTextWithPlayerName`
+  (moved out of `DialogHarvestService`, same placeholders as the harvest). The index is built once per
+  language in the background (`Prepare`, also triggered by the first `Apply`); until then boxes pass through.
+- **Live**: `VoiceMessageProcessor.ProcessSpeechAsync` calls `Apply` **before the first await** (boxes
+  must arrive in display order). Live text is tokenised (`PlayerNameTokenizer`) before the tail lookup,
+  the head gets `SubstitutePlaceholders`; a head that still has a placeholder (name unknown) is not
+  appended. **Appending is stateless, stripping is stateful** (only the box right after a box that really
+  got the head appended loses its start) — a stateless strip would silence text whenever the previous box
+  could not be matched. A box that was only the sentence end becomes empty and is skipped.
+- `OriginalText` (DB key, WAV name) stays the box text; only the spoken/`CleanedText` changes, so the
+  Voice Clip Manager regenerates the joined text. **Cache**: `VoiceMessage.SentenceJoined` +
+  `CleanedTextChanged` (from `LogOrUpdateVoiceClip`, `[NotMapped]` flag on `VoiceClipEntity`) make
+  `TryLoadCachedAudio` regenerate a WAV made before the join. Known gaps: switching the option off keeps
+  the joined WAVs until regenerated; skipping box N early (cancel on advance) still strips box N+1.
+- Tests: `SentenceContinuationTests`, `SentenceContinuationIndexTests`, `DialogContinuationServiceTests`,
+  `LogOrUpdateVoiceClipOrphanTests` (CleanedTextChanged).

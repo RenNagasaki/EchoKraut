@@ -32,7 +32,18 @@ public class InlineReferenceAssemblerTests
         var r = InlineReferenceAssembler.Assemble(new[] { Clip("a", 9), Clip("b", 8), Clip("c", 4) })!;
 
         Assert.Equal(new[] { "a", "c" }, r.ClipIds);
-        Assert.True(r.Seconds <= InlineReferenceAssembler.MaxSeconds);
+        Assert.True(r.Seconds <= InlineReferenceAssembler.DefaultMaxSeconds);
+    }
+
+    [Fact]
+    public void LongerWrapperLimit_TakesTheSecondClip()
+    {
+        // Estinien, 2026-11-15: 7.9 s + 0.3 s pause + 6.94 s = 15.14 s — one clip under the old 15 s,
+        // both under Qwen's 20 s.
+        var clips = new[] { Clip("a", 7.9), Clip("b", 6.94) };
+
+        Assert.Equal(new[] { "a" }, InlineReferenceAssembler.Assemble(clips)!.ClipIds);
+        Assert.Equal(new[] { "a", "b" }, InlineReferenceAssembler.Assemble(clips, 20.0)!.ClipIds);
     }
 
     [Fact]

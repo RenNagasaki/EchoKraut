@@ -185,7 +185,7 @@ undokumentierte `a4`-Schalter in 1.2 deutet auf eine Sonderbehandlung hin). Folg
 - Den **höchsten je erreichten Grenz-Stand je Charakter** (`ContentId` aus `IPlayerState` bzw.
   `PlayerState.ContentId`) in der Plugin-Konfiguration merken und nie absenken. Dann kann NG+ nichts
   kaputtmachen, egal wie das Bitfeld sich verhält.
-- Optional später: im NG+ bewusst die **Epoche des nachgespielten Kapitels** nehmen (die Cutscenes
+- **Umgesetzt 2026-11-15 (User-Entscheidung):** im NG+ die **Epoche des nachgespielten Kapitels** nehmen — über die angenommene Quest, nicht über das Bitfeld; der Höchststand-Speicher ist entfallen. Ursprünglich: optional später (die Cutscenes
   dort laufen ja mit den alten Clips). Das wäre eine eigene Entscheidung; die Regel aus §11.4 sagt
   „späteste erreichte Epoche“.
 
@@ -416,7 +416,7 @@ hinter einem Interface (`IStoryProgress`), damit die Auswahl mit Fakes testbar i
 |---|---|
 | nicht eingeloggt / `PlayerState.IsLoaded == false` | unbekannt → neueste Epoche |
 | `IUnlockState`-Aufruf wirft / Sheet fehlt | unbekannt → neueste Epoche, einmal loggen |
-| New Game+ | gespeicherter Höchststand je `ContentId` gilt (nie absenken) |
+| New Game+ | ~~gespeicherter Höchststand je `ContentId` gilt (nie absenken)~~ → seit 2026-11-15: Patch der angenommenen Quest gilt (Plan §11.4) |
 | Grenze in einem Patch, den der Client nicht kennt | „nicht erreicht“ |
 | Clip ohne Token (2.0/2.1, anderes Schema) | wie bisher älteste Epoche (`00000`) |
 

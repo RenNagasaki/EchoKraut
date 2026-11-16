@@ -113,7 +113,7 @@ public static class ServiceBuilder
             c.GetService<ILogService>()));
 
         container.RegisterFactory<IStoryProgressService>(c => new StoryProgressService(
-            framework, unlockState, playerState, dataManager, configuration, c.GetService<ILogService>()));
+            framework, unlockState, playerState, dataManager, c.GetService<ILogService>()));
 
         container.RegisterFactory<IGameVoiceMappingService>(c => new GameVoiceMappingService(
             c.GetService<ILogService>(),
@@ -128,7 +128,8 @@ public static class ServiceBuilder
             c.GetService<IGameVoiceDataSource>(),
             new Echokraut.Backend.EchokrauTtsBackend(configuration, c.GetService<ILogService>()),
             c.GetService<IGameVoiceMappingService>(),
-            c.GetService<IStoryProgressService>()));
+            c.GetService<IStoryProgressService>(),
+            c.GetService<IEchokrauTtsInstanceService>()));
 
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),
@@ -277,7 +278,15 @@ public static class ServiceBuilder
             c.GetService<IAudioFileService>(),
             c.GetService<Queue.IVoiceMessageQueue>(),
             c.GetService<IDialogStateService>(),
-            c.GetService<ILineSubmissionService>()));
+            c.GetService<ILineSubmissionService>(),
+            c.GetService<IDialogContinuationService>()));
+
+        container.RegisterFactory<IDialogSheetSource>(_ => new LuminaDialogSheetSource(dataManager));
+        container.RegisterFactory<IDialogContinuationService>(c => new DialogContinuationService(
+            c.GetService<IDialogSheetSource>(),
+            c.GetService<IGameObjectService>(),
+            configuration,
+            c.GetService<ILogService>()));
 
         container.RegisterFactory<IAddonCancelService>(c => new AddonCancelService(
             c.GetService<IAudioPlaybackService>(),

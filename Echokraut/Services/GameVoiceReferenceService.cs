@@ -89,6 +89,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private ProbeState _probe = ProbeState.Unknown;
     private bool _asrAvailable;
     private string? _speakerEncoder;
+    // Longest reference the wrapper takes (/health inline_ref_max_seconds); 15 s for an older one.
+    private double _maxReferenceSeconds = InlineReferenceAssembler.DefaultMaxSeconds;
     private DateTime _probedUtc = DateTime.MinValue;
     private int _probeRunning;
     private volatile Task? _probeTask;
@@ -106,6 +108,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly ConcurrentDictionary<string, byte> _seenWithoutToken = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ReferenceLru _lru = new(LruCapacity);
+    private readonly IEchokrauTtsInstanceService _instance;
     private volatile bool _indexBuildRunning;
     private bool _disposed;
 
@@ -118,8 +121,9 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IGameVoiceDataSource data,
         IEchokrauTtsReferenceClient client,
         IGameVoiceMappingService mapping,
-        IStoryProgressService progress)
-        : this(config, log, db, data, client, mapping, progress, () => DateTime.UtcNow)
+        IStoryProgressService progress,
+        IEchokrauTtsInstanceService instance)
+        : this(config, log, db, data, client, mapping, progress, instance, () => DateTime.UtcNow)
     {
     }
 
@@ -131,6 +135,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IEchokrauTtsReferenceClient client,
         IGameVoiceMappingService mapping,
         IStoryProgressService progress,
+        IEchokrauTtsInstanceService instance,
         Func<DateTime> utcNow)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -141,7 +146,9 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         _mapping = mapping ?? throw new ArgumentNullException(nameof(mapping));
         _progress = progress ?? throw new ArgumentNullException(nameof(progress));
         _utcNow = utcNow ?? throw new ArgumentNullException(nameof(utcNow));
+        _instance = instance ?? throw new ArgumentNullException(nameof(instance));
         _mapping.Changed += OnMappingChanged;
+        _instance.OnInstanceReady += OnInstanceReady;
     }
 
     // ── Availability (§5.3) ─────────────────────────────────────────────────
@@ -166,6 +173,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
     public bool IsIndexBuildRunning => _indexBuildRunning;
 
+    internal double MaxReferenceSeconds { get { lock (_probeLock) return _maxReferenceSeconds; } }
+
     public async Task<GameVoiceAvailability> RefreshAvailabilityAsync(EKEventId eventId, CancellationToken ct = default)
     {
         if (!_config.GameVoiceReferenceEnabled || _config.BackendSelection != TTSBackends.EchokrauTTS)
@@ -174,14 +183,47 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         var health = await _client.GetHealthAsync(eventId, ct).ConfigureAwait(false);
         lock (_probeLock)
         {
-            // Only an explicit true counts. A missing field is an older wrapper that would treat
-            // ref_audio as an unknown field — and might write anything it gets to disk.
-            _probe = health?.inline_reference == true ? ProbeState.Supported : ProbeState.Unsupported;
-            _asrAvailable = health?.asr_check == true;
-            _speakerEncoder = health?.speaker_embedding == true ? health.speaker_encoder : null;
-            _probedUtc = _utcNow();
+            if (health == null)
+            {
+                // Not reachable (restarting after an engine switch, still loading) says nothing about
+                // game-voice support: stay Unknown so the next line asks again, instead of the voice
+                // pack for the whole ProbeTtl (live test 2026-11-15: 4 min of voice pack after a restart).
+                _probe = ProbeState.Unknown;
+                _probedUtc = DateTime.MinValue;
+            }
+            else
+            {
+                // Only an explicit true counts. A missing field is an older wrapper that would treat
+                // ref_audio as an unknown field — and might write anything it gets to disk.
+                _probe = health.inline_reference == true ? ProbeState.Supported : ProbeState.Unsupported;
+                _asrAvailable = health.asr_check == true;
+                _speakerEncoder = health.speaker_embedding == true ? health.speaker_encoder : null;
+                var max = health.inline_ref_max_seconds is > 0 and var m ? m : InlineReferenceAssembler.DefaultMaxSeconds;
+                // An engine switch changes the limit: references built for the old one would be rejected or short.
+                if (Math.Abs(max - _maxReferenceSeconds) > 0.001) _lru.Clear();
+                _maxReferenceSeconds = max;
+                _probedUtc = _utcNow();
+            }
         }
         return Report(eventId);
+    }
+
+    /// <summary>
+    /// The local instance (re)started — after an engine switch it is a different engine with its own
+    /// reference limit: forget the probe and the built references and ask /health right away, so the
+    /// first line does not send the old engine's reference (Qwen 20 s → Pocket 400, live test 2026-11-15).
+    /// </summary>
+    private void OnInstanceReady()
+    {
+        if (_disposed) return;
+        lock (_probeLock)
+        {
+            _probe = ProbeState.Unknown;
+            _probedUtc = DateTime.MinValue;
+        }
+        _lru.Clear();
+        if (_config.GameVoiceReferenceEnabled && _config.BackendSelection == TTSBackends.EchokrauTTS)
+            EnsureFreshProbe(new EKEventId(0, TextSource.None));
     }
 
     public void ReportReferenceRejected(EKEventId eventId)
@@ -253,12 +295,15 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             return null;
         }
 
-        var selection = Select(speaker, index);
+        var selection = Select(speaker, index, out var context, out var split);
         if (selection.Count == 0)
         {
             _seenWithoutToken.TryAdd(speaker.Name.Trim(), 0);
             return null;
         }
+        if (split)
+            _log.Info(nameof(TryGetReference),
+                $"Game voice for '{speaker.Name}': {string.Join(", ", selection)} — story {(context?.ToString() ?? "unknown, newest epoch")}", eventId);
 
         var key = LruKey(selection);
         if (_lru.TryGet(key, out var cached)) return cached;
@@ -290,7 +335,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         }
 
         if (scored.Count == 0)
-            return provisional.Count == 0 ? null : InlineReferenceAssembler.Assemble(provisional);
+            return provisional.Count == 0 ? null : InlineReferenceAssembler.Assemble(provisional, MaxReferenceSeconds);
 
         var clips = new List<DecodedReferenceClip>();
         foreach (var (pair, line, _) in scored.OrderByDescending(s => s.Score).Take(GameVoiceRanking.MaxReferences))
@@ -305,7 +350,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             clips.Add(clip);
         }
 
-        var reference = InlineReferenceAssembler.Assemble(clips);
+        var reference = InlineReferenceAssembler.Assemble(clips, MaxReferenceSeconds);
         if (reference != null && !pending) _lru.Put(key, reference);
         return reference;
     }
@@ -405,14 +450,32 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     // ── Speaker → tokens → epochs (§11.1, §11.4) ───────────────────────────
 
     /// <summary>The (token, epoch) pairs a speaker speaks with right now.</summary>
-    internal List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index)
+    internal List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index) =>
+        Select(speaker, index, out _, out _);
+
+    /// <param name="context">Story patch the epochs were chosen for (null = unknown → newest epoch).</param>
+    /// <param name="split">True when at least one token has more than one epoch (a voice-actor change applies).</param>
+    private List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index, out StoryContext? context, out bool split)
     {
         var result = new List<TokenEpoch>();
-        Func<string, bool>? reached = _progress.ReachedPatchKey == null ? null : t => _progress.IsReached(t) == true;
+        context = null;
+        split = false;
+        Func<string, bool>? reached = null;
+        var contextAsked = false;
         foreach (var token in OwnedTokens(speaker, index))
         {
             var epochs = EpochsOf(index, token);
             if (epochs.Count == 0) continue;
+            if (epochs.Count > 1 && !contextAsked)
+            {
+                // Only a token with a voice-actor change needs the story patch (word match on the
+                // accepted quests' texts) — every other NPC skips it.
+                contextAsked = true;
+                split = true;
+                var ctx = _progress.ContextFor(speaker.LineText, speaker.Language);
+                context = ctx;
+                if (ctx != null) reached = t => _progress.IsReached(t, ctx.PatchKey);
+            }
             result.Add(new TokenEpoch(speaker.Language, token, GameVoiceEpochs.Choose(epochs, reached)));
         }
         return result;
@@ -930,6 +993,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     internal LanguageIndex GetOrBuildIndex(ClientLanguage language, CancellationToken ct, EKEventId eventId)
     {
         if (TryGetBuiltIndex(language) is { } ready) return ready;
+        _progress.Prepare(language); // quest texts for the epoch of lines before a quest is accepted
         // Building scans every cutscene sheet (seconds). It runs under its own lock so the live
         // path's TryGetBuiltIndex (dictionary lock only) never waits for it.
         lock (_buildLock)
@@ -995,6 +1059,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         if (_disposed) return;
         _disposed = true;
         _mapping.Changed -= OnMappingChanged;
+        _instance.OnInstanceReady -= OnInstanceReady;
         _cts.Cancel();
         _cts.Dispose();
         ClearMemory();

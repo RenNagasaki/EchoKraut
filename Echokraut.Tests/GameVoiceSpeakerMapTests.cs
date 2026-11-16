@@ -25,13 +25,26 @@ public class GameVoiceSpeakerMapTests
     }
 
     [Fact]
-    public void SharedFirstNameWithDifferentFullNames_IsOwnedByNobody()
+    public void SharedFirstName_TheExactFullNameOwnsTheToken()
     {
-        // "ALISAIE" resolves to rows 3 and 4 whose full names differ → ambiguous, so it can never
-        // lend one character's voice to another (plan §3: same NPC only).
+        // "ALISAIE" resolves to rows 3 and 4; row 3's full name IS the token, row 4 adds a surname →
+        // the same NPC written out in full (live: "Estinien" / "Estinien Wyrmblood"): both speak with it.
         var map = GameVoiceSpeakerMap.Build(new[] { "ALISAIE" }, Names, null, out _);
-        Assert.Empty(map.TokensFor(new[] { "Alisaie" }));
-        Assert.Empty(map.TokensFor(new[] { "Alisaie Leveilleur" }));
+        Assert.Equal("alisaie", map.OwnerOf("ALISAIE"));
+        Assert.Equal(new[] { "alisaie" }, map.TokensFor(new[] { "Alisaie" }));
+        Assert.Equal(new[] { "alisaie" }, map.TokensFor(new[] { "Alisaie Leveilleur" }));
+        Assert.Empty(map.AmbiguousTokens);
+    }
+
+    [Fact]
+    public void SharedFirstNameWithoutExactFullName_IsOwnedByNobody()
+    {
+        // "LEVEILLEUR"-style token hitting two different full names, neither equal to the token →
+        // ambiguous, so it can never lend one character's voice to another (plan §3: same NPC only).
+        var names = new Dictionary<uint, string> { [1] = "Alphinaud Leveilleur", [2] = "Alphinaud Senior" };
+        var map = GameVoiceSpeakerMap.Build(new[] { "ALPHINAUD" }, names, null, out _);
+        Assert.Null(map.OwnerOf("alphinaud"));
+        Assert.Contains("alphinaud", map.AmbiguousTokens);
     }
 
     [Fact]

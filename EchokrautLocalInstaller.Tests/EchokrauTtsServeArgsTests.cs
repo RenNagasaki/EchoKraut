@@ -124,4 +124,24 @@ public class EchokrauTtsServeArgsTests
         Assert.Equal("8", serve.PocketDecodeSteps);
         Assert.Equal("24", serve.PocketLayers);
     }
+
+    [Fact]
+    public void ResponseCacheMinutes_IsForwardedWhenSent_InBothModes()
+    {
+        var wrapper = EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs.Concat(new[] { "0.9", "4", "24", "0" }).ToArray());
+        var list = wrapper.BootstrapArguments(includeParentPid: false);
+        Assert.Equal(new[] { "--response-cache-minutes", "0" }, list.Skip(list.Count - 2));
+
+        // Not sent (older plugin, or cache left on): the wrapper's config.json decides.
+        Assert.DoesNotContain("--response-cache-minutes",
+            EchokrauTtsServeArgs.FromWrapperMode(WrapperArgs.Concat(new[] { "0.9", "4", "24", "" }).ToArray())
+                .BootstrapArguments(includeParentPid: false));
+
+        string[] custom =
+        {
+            "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
+            "pocket", "false", "0.9", "8", "24", "0",
+        };
+        Assert.Equal("0", EchokrauTtsServeArgs.FromCustomDataMode(custom).ResponseCacheMinutes);
+    }
 }

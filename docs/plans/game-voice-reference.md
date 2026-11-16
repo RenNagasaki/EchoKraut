@@ -328,8 +328,14 @@ Außerdem ist `GameVoiceActorSplits.json` ausgeliefert **leer** → Sprecherwech
 - **Zu klären (Recherche zuerst):** wie der Fortschritt zuverlässig zu lesen ist (abgeschlossene
   Hauptszenario-Quests, z. B. `QuestManager.IsQuestComplete` über FFXIVClientStructs) und wie eine
   Clip-Epoche auf Fortschritt abgebildet wird (`audio_base` `vo_voiceman_XXYYY` → Patch/Quest-Bezug).
-- Regel: die **späteste Epoche, deren Beginn der Spieler erreicht hat**; vor der ersten bekannten
-  Grenze → erste Epoche. Fortschritt unbekannt → neueste (bisheriges Verhalten).
+- Regel: die **späteste Epoche, deren Beginn der Story-Patch der Zeile erreicht**; vor der ersten
+  bekannten Grenze → erste Epoche. Patch unbekannt → neueste (bisheriges Verhalten).
+- **Story-Patch der Zeile, nicht der Höchststand des Spielers** (User-Entscheidung 2026-11-15 beim
+  Live-Test): wer 6.0 im New Game+ nachspielt oder eine alte Nebenquest spät macht, hört in den
+  vertonten Cutscenes die alte Stimme — die TTS-Zeilen dazwischen müssen dazu passen, sonst gibt es
+  einen hörbaren Bruch. Reihenfolge: (1) angenommene Quest, deren Text die Zeile ist (Wortvergleich
+  gegen das Quest-Textblatt), (2) angenommene Hauptquest, (3) höchster abgeschlossener Patch. Der
+  frühere „nie absenken“-Speicher je Charakter ist entfallen.
 - Fortschritt ändert sich im Spiel → Auswahl beim nächsten Satz neu (Index hat alle Epochen, kein Neu-Ranking).
 - Gleiche Regel für den Live-Rückfall (schnelle Stufe nur innerhalb der gewählten Epoche → behebt den
   Mangel oben).
@@ -478,9 +484,70 @@ Grenze wird gefunden; Alphinaud/Thancred ergeben **keine** Grenze).
   0,36 gegen 0,28). Rohe Vektoren liegen alle bei ~0,98 Kosinus, erst die Zentrierung macht sie
   brauchbar; der jeweils neueste Patch wirkt immer „anders“ (Aufnahmesession). Zuverlässig ist die
   handgepflegte, zentral ausgelieferte Datei — die Erkennung ist Werkzeug für die Pflege.
+- **Epoche nach dem Story-Patch der Zeile statt nach dem Höchststand** (Live-Test 2026-11-15, User):
+  NG+ und spät nachgeholte alte Quests müssen zur Stimme ihrer Cutscenes passen. `StoryContextResolver`
+  (Zeile → angenommene Quest per Wortvergleich → angenommene MSQ → abgeschlossener Stand),
+  `StoryProgressTable.KeyForQuest`; der „nie absenken“-Speicher `GameVoiceStoryProgress` ist entfernt.
+  Log je Zeile mit Sprecherwechsel: `Game voice for '…': <Token:Epoche> — story <Patch> (<Quelle>)`.
+  Live nachgeschärft: Zeilen VOR der Questannahme (Sequenz 0, NG+-Kapitelstart) fanden keine
+  angenommene Quest → Suche über die Texte ALLER Quests (Wort-Tripel, `LineQuestNotAccepted`),
+  NG+ „Aufbruch zu neuen Horizonten“ → `Pre06100` bestätigt. Patch einer Nebenquest = wo sie
+  freigeschaltet wird (Vorgänger-Kette zur Hauptquest; eine 6.2-Nebenquest nach dem 6.0-Finale zählt
+  als 6.0, User-Entscheidung), Quest-ID nur ohne Kette.
+- **Gleicher Vorname, ein Name ist exakt das Token** (Live-Befund Estinien, User): bisher „mehrdeutig“
+  → keine Spielstimme. Jetzt besitzt der exakte Name das Token, die längeren Namen („Estinien
+  Wyrmblood“) sprechen mit. Betrifft im Datenbestand auch Nero und Sphene.
 - „Probe anhören“ im Pflege-Fenster fehlt (Abspielen aus dem Speicher wäre ein eigener Pfad).
 - Epoche je Token, nicht je NPC: ein NPC mit mehreren Tokens wählt je Token; Splits werden unter dem
   Token oder einem Client-/Englischnamen des Besitzers gefunden.
+
+**Live-Befund 2026-11-15 (Estinien, Qwen 1.7B):** die vorläufige Referenz der schnellen Stufe (ohne
+Whisper, 2 Clips/12,3 s) klang SEHR anders als die endgültige (1 Clip/7,9 s) — der erste Dialog eines
+neuen NPC wirkt wie ein Rückfall. Nach dem Batch tritt die schnelle Stufe nur noch für unbekannte NPCs
+auf; ob sie strenger filtern muss, nach dem Batch-Test entscheiden.
+
+**Live-Test R2 am Windows-PC (2026-11-15, RTX 5090, DE-Client, Qwen 1.7B T 0,7):**
+- **Batch mit Whisper:** 673 Tokens, 667 bewertet, 547 mit Spielstimme, 357 ohne Zuordnung
+  (`harvest/game_voice_unmatched_de.json`), **30:31 min** (Schätzung war 1–2 h). Der Lauf **ohne
+  Whisper wurde nicht gemessen** (User-Entscheidung): die Option spart gegenüber 30 min wenig und wählt
+  schlechter (genau das ist die schnelle Stufe, die live „SEHR anders" klang). Vorschlag: Option
+  streichen, sobald auch XTTS mit Whisper vertretbar lief.
+- **Stimmwechsel mitten in der Zeile** = Qwen sampelt jeden Satz-Chunk unabhängig (255 Zeichen → 2
+  Chunks). Wrapper: `QwenWorker.max_chars_per_chunk = 1000`, eine Zeile = ein Sampling-Lauf.
+- **Streuung je Erzeugung, nicht Referenz:** dieselbe Referenz (identischer `inline:`-Hash) klang mal
+  richtig, mal „komplett falsch". Messung über `/speaker-embedding` (zentriert): kalt nach Neustart
+  0,67–0,75, warm 0,66–0,72 → **kein Anlaufeffekt**. Blinder Hörtest Estinien, je 8 Erzeugungen:
+  T 0,7 + 1 Clip (7,9 s, Stand bis dahin) **2/8 schlecht**; T 0,5 + 1 Clip, T 0,5 + 2 Clips, T 0,7 + 2
+  Clips (15,1 s) **alle gut**. Zwei Clips scheiterten nur an der 15-s-Grenze (7,9 + 0,3 + 6,9 s).
+  → **Grenze je Engine** (User-Entscheidung A): Worker deklariert `max_inline_ref_seconds` (Qwen 20 s,
+  sonst `inline_ref_max_seconds` 15 s — F5s Textbudget ist `22 - ref_s`), `/health
+  inline_ref_max_seconds`, das Plugin baut die Referenz danach (ältere Wrapper: 15 s). Live: Estinien 2
+  Clips, „klappt verdammt gut".
+- **Antwort-Cache als Plugin-Option** (Hörtests brauchen frische Erzeugungen): Checkbox → Installer-Arg
+  → `--response-cache-minutes 0`, angehakt bleibt `config.json` des Wrappers maßgeblich.
+- **Sprecherwechsel-Erkennung mit Qwen** (Batch oben): Vorschläge Amon `06005`, G'raha Tia (Token
+  `mysteryvoice`) `05000`; Y'shtola/Hydaelyn **nicht** erkannt — deckt sich mit der Messung oben.
+- **Sprecherwechsel-Erkennung mit XTTS** (Batch mit Whisper, Index aktuell → nur Erkennung, **7:11 min**):
+  Y'shtola `06100` (Abstand 0,61, 30|13 Patches) und Hydaelyn `06000` (0,35) erkannt, **keine**
+  Alphinaud/Thancred-Grenze — Erwartung erfüllt. Zusätzlich Hythlodaeus `06004` (0,79, nur 3|3 Patches)
+  und „Krieger der Dunkelheit" `05000` (0,32) → anhören. Befund: der NpcName trägt noch den Platzhalter
+  („Krieger[p] der Dunkelheit"). Der `harvest`-Ordner folgt „lokal speichern" (an: `LocalSaves\harvest`,
+  aus: `<Installationsordner>\harvest`) — beim Suchen der Berichte beachten.
+- **UI-Befunde:** (1) nach einem Plugin-Neuladen bleibt der Spielstimmen-Status auf „prüfe den
+  Server…" und der Index-Button gesperrt, bis eine Zeile gesprochen wird; (2) mit einem weiteren
+  Bedienelement im Backend-Tab werden die letzten Checkboxen/Buttons des Spielstimmen-Bereichs nicht
+  mehr gezeichnet (Gegenprobe: Cache-Checkbox entfernt → wieder da). Behoben: Spielstimmen-Bereich als
+  ausklappbarer Bereich oben im Tab „Stimmen“ (User-Entscheidung, kein eigener Tab); der Status fragt
+  `/health` selbst, sobald er „unbekannt“ ist.
+- **Test 1 bestanden:** ein nie getroffener NPC spricht sofort mit Spielstimme.
+- **Nach jedem Engine-Wechsel erst „fremde“ Stimme** (Tataru, G'raha): laut Log gingen die ersten
+  Zeilen OHNE Referenz raus, also Stimmenpaket. Zwei Ursachen: (1) die Probe galt weiter für die alte
+  Engine — Qwen 20 s an Pocket → `400`, Zeile fällt aufs Paket; (2) ein `/health` während des Neustarts
+  (Verbindung verweigert) wurde als „kein Spielstimmen-Support“ gespeichert und erst nach `ProbeTtl`
+  (5 min) neu gefragt — 17:10–17:14 sprach jede Zeile aus dem Paket, auch nach dem Wechsel zu Qwen.
+  Behoben: `OnInstanceReady` → Probe und Referenz-Cache verwerfen, sofort neu fragen; nicht
+  erreichbar = `Unknown` (nächste Zeile fragt wieder), nicht `ServerUnsupported`.
+- Offen außerhalb dieses Tests: Qwen-Betonung (teils kein Satzende, „Ruinen" → „Ruh-Inen").
 
 **Offen:** Live-Test im Spiel (Batch-Laufzeit messen, Fortschritt am echten Charakter prüfen),
 `RemoteUrls.json` nach dem Plugin-Release um `gameVoiceAliasesUrl`/`gameVoiceActorSplitsUrl` ergänzen,

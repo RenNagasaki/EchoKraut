@@ -38,6 +38,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly Queue.IVoiceMessageQueue _queue;
     private readonly IDialogStateService _dialogState;
     private readonly ILineSubmissionService _lineSubmission;
+    private readonly IDialogContinuationService _continuation;
 
     public VoiceMessageProcessor(
         ILogService log,
@@ -57,7 +58,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         IAudioFileService audioFiles,
         Queue.IVoiceMessageQueue queue,
         IDialogStateService dialogState,
-        ILineSubmissionService lineSubmission)
+        ILineSubmissionService lineSubmission,
+        IDialogContinuationService continuation)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
@@ -77,6 +79,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
         _lineSubmission = lineSubmission ?? throw new ArgumentNullException(nameof(lineSubmission));
+        _continuation = continuation ?? throw new ArgumentNullException(nameof(continuation));
+        if (_config.JoinSplitSentences) _ = _continuation.Prepare(_clientState.ClientLanguage);
     }
 
     /// <summary>
@@ -118,6 +122,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         // so this message is then recognised as belonging to a line already left behind.
         var cancelEpoch = _queue.GetEpoch(eventId.TextSource);
 
+        // Before the first await: boxes must reach the continuation in display order, it remembers
+        // what it appended to this box to strip it from the next one. OriginalText stays the box
+        // text (DB key, WAV name); only the spoken text changes.
+        var continuation = _continuation.Apply(textValue, eventId.TextSource, _clientState.ClientLanguage);
+        if (continuation.Changed)
+            _log.Info(nameof(ProcessSpeechAsync),
+                $"Sentence continuation: {(continuation.StrippedHead ? "start already spoken by the previous box" : "")}{(continuation.StrippedHead && continuation.AppendedHead != null ? ", " : "")}{(continuation.AppendedHead != null ? $"appended \"{continuation.AppendedHead}\"" : "")}", eventId);
+
         try
         {
             // Step 1: Check backend availability
@@ -141,7 +153,13 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // Step 2: Clean and normalize text. Chat lines can revise the language (detected from
             // the text) and the speaker, so both come back out of this call.
             var originalText = textValue;
-            var cleaned = await CleanTextAsync(textValue, source, eventId, language, speaker);
+            if (continuation.StrippedHead && string.IsNullOrWhiteSpace(continuation.Text))
+            {
+                _log.Info(nameof(ProcessSpeechAsync), "Box is only the end of the previous box's sentence, already spoken.", eventId);
+                _log.End(nameof(ProcessSpeechAsync), eventId);
+                return;
+            }
+            var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language, speaker);
             language = cleaned.Language;
             speaker = cleaned.Speaker;
             var cleanText = cleaned.Text;
@@ -183,7 +201,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 OnlyRequest = onlyRequest,
                 IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
                 Is3D = is3d,
-                CancelEpoch = cancelEpoch
+                CancelEpoch = cancelEpoch,
+                SentenceJoined = continuation.Changed
             };
 
             if (isDialogue)
@@ -621,6 +640,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             message.CharacterId = character.Id;
             message.NpcBaseId = (uint)npcBaseId;
             message.HasPlayerPlaceholder = persisted.HasPlayerPlaceholder;
+            message.CleanedTextChanged = persisted.CleanedTextChanged;
         }
         catch (Exception ex)
         {
@@ -686,6 +706,17 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(TryLoadCachedAudio),
                     $"Cached clip {voiceMessage.VoiceClipId} was generated from the game voice, which is off. Regenerating.",
+                    eventId);
+                return;
+            }
+
+            // Sentence continuation (JoinSplitSentences): the box is spoken with a different text than
+            // the cached WAV was made from (first time joined, or the joined text changed). The WAV
+            // name only depends on the box text, so the backend overwrites the stale file.
+            if (voiceMessage.SentenceJoined && voiceMessage.CleanedTextChanged && _config.HasLiveGeneration)
+            {
+                _log.Info(nameof(TryLoadCachedAudio),
+                    $"Cached clip {voiceMessage.VoiceClipId} was made without the sentence continuation. Regenerating.",
                     eventId);
                 return;
             }

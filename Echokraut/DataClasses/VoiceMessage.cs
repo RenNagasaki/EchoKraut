@@ -52,6 +52,16 @@ namespace Echokraut.DataClasses
         /// </summary>
         public long CancelEpoch { get; set; }
 
+        /// <summary>
+        /// The spoken text differs from the box text because of a sentence continuation
+        /// (<c>IDialogContinuationService</c>): rest of the sentence appended and/or start stripped.
+        /// A cached WAV of this clip from before the change is stale.
+        /// </summary>
+        public bool SentenceJoined { get; set; }
+
+        /// <summary>The persisted <c>voice_clips.cleaned_text</c> differed from this message's text (set by LogVoiceClip).</summary>
+        public bool CleanedTextChanged { get; set; }
+
         public Stream Stream { get; set; } = null!;
         public Guid StreamId { get; set; }
 

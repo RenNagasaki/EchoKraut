@@ -61,13 +61,20 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `character_instances`, exact client-language name) → English names → tokens they own. A token is
   owned via the alias file (`"Disabled": true` = owned by nobody on purpose) or an exact name match; a
   token whose resolved ids carry **different full names** (shared first name) is owned by nobody
-  (`AmbiguousTokens`) — never "similar" voices. **User override first:**
+  (`AmbiguousTokens`) — never "similar" voices — **unless the token IS one of those full names**
+  (2026-11-15, live: `ESTINIEN` hit "Estinien" ×229 and "Estinien Wyrmblood" ×2 → no game voice):
+  then that name owns it and the longer names (same first name + surname) are the same NPC written
+  out in full and speak with it too (`GameVoiceSpeakerMap._sameNpcNames`; user call). Real data
+  with this shape: Estinien, Nero / Nero tol Scaeva, Sphene / "Sphene actress". **User override first:**
   `Configuration.GameVoiceNpcOverrides["DE|y'shtola"]` (NPC edit window field: empty = automatic,
   `-` = none, else a token).
 - **Sperrlogik (§5.3):** `Availability` = `Disabled` (switch off) / `WrongBackend` (AllTalk) /
-  `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`, or unreachable) /
-  `Available`. Only an explicit `true` counts. Probe cached 5 min, refreshed in the background;
-  `ReportReferenceRejected` (a `/tts` with reference failed) resets it. Logged once per change.
+  `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`) / `Available`. Only an
+  explicit `true` counts. **Unreachable `/health` = `Unknown`, not Unsupported** (a restarting wrapper
+  would otherwise mean 5 min of voice pack). Probe cached 5 min, refreshed in the background;
+  `ReportReferenceRejected` (a `/tts` with reference failed) resets it. **`IEchokrauTtsInstanceService.OnInstanceReady`
+  (every local (re)start, e.g. engine switch) drops probe + LRU and probes at once** — otherwise the first
+  line sends the old engine's reference length (Qwen 20 s → Pocket 400). Logged once per change.
 - **Mapping files (§11.5, `GameVoiceMappingService`):** `GameVoiceAliases.json` and
   `GameVoiceActorSplits.json`, each embedded < remote (`RemoteUrls.gameVoiceAliasesUrl` /
   `gameVoiceActorSplitsUrl`, fetched in the background, failure = embedded) < local file in the plugin
@@ -75,12 +82,31 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   (index is per token). The two RemoteUrls fields go into `RemoteUrls.json` only AFTER the plugin
   release (it is read live from `main`). Splits are deduplicated per name+language before
   `VoiceActorSplits.Build` (which warns on every duplicate).
-- **Epoch by story progress (§11.4, F4 new):** a split entry is found under the token itself or a
-  client/English name of the token's owner (`LanguageIndex.NamesByOwner`). `StoryProgressService`
-  (framework thread, every 10 s + `IUnlockState.Unlock`): `ScenarioTree` rows `T_VERxyz_…` → first
-  quest per patch (+ table for 2.55/3.56/4.56) → `IUnlockState.IsQuestCompleted(gate or first)` →
-  highest reached patch, binary search; stored per content id in `Configuration.GameVoiceStoryProgress`,
-  never lowered (New Game+). `GameVoiceEpochs.Choose`: latest epoch whose start is reached; before
+- **Epoch by the story patch OF THE LINE (§11.4, changed 2026-11-15 after the live test):** a split
+  entry is found under the token itself or a client/English name of the token's owner
+  (`LanguageIndex.NamesByOwner`). The epoch follows the content being played, not the player's
+  furthest progress — a replayed 6.0 chapter (New Game+) or a late 5.x side quest must match the
+  voice of its own voiced cutscenes. `IStoryProgressService.ContextFor(lineText, lang)` →
+  `StoryContextResolver` (pure), comparing word TRIPLES (shingles; JA = character triples; ≥ 2 per
+  line, ≥ 60 % of them in the quest's sheet `quest/<nnn>/<Id>`, cached per quest+language):
+  (1) an accepted quest → `LineQuest`; (2) ANY quest with text — the talk before accepting (sequence
+  0 of an NG+ chapter quest, a side-quest offer) → `LineQuestNotAccepted`, MSQ wins a tie;
+  (3) the accepted MSQ quest → `AcceptedMainScenario`; (4) highest completed patch → `Progress`;
+  null → newest epoch. Step 2 needs `IStoryProgressService.Prepare(lang)` (background, once,
+  started by `GetOrBuildIndex`; log `Quest texts (German): N quest(s), M MSQ, in X s`; MSQ alone
+  was 1053 quests in 0.9 s). Quest → patch: `StoryProgressTable.KeyForQuest` = MSQ row directly,
+  otherwise where it unlocks: the `PreviousQuest[0]` chain (≤ 64 hops) to the MSQ quest it follows —
+  a side quest added in 6.2 but playable after the 6.0 finale counts as 6.0 (user call: story
+  position decides). Only without such a chain `KeyByRowId` (latest patch among MSQ quests with a
+  lower row id; ids are handed out in creation order).
+  `StoryProgressService` (framework thread): completed progress every 10 s + `IUnlockState.Unlock`
+  (binary search over `ScenarioTree` gate/first quests), accepted quests every 1 s
+  (`QuestManager.NormalQuests`, ushort id + 0x10000). **Nothing is stored** — the former
+  `Configuration.GameVoiceStoryProgress` "never lower" was removed (it made NG+ speak with the new
+  voice). `GameVoiceSpeaker.LineText` carries the line (`BackendService` passes `message.Text`;
+  batch/tools pass none → steps 2/3). The context is only asked for a token with > 1 epoch, and
+  then logged once per call: `Game voice for 'Y'shtola': DE:YSHTOLA:Pre06100 — story T_VER600
+  (LineQuest 70…)`. `GameVoiceEpochs.Choose`: latest epoch whose start is reached; before
   the first → first epoch; unknown progress → newest. Clip token `XXYZZ` = expansion/patch/part
   (`06100` = 6.1, `06006` = 6.0 part 6, `06505` = 6.55; `06010` would be 6.0 part 10!). LRU key = the
   selection `DE:yshtola:Post06100 …`, so a progress change picks the other epoch on the next line.

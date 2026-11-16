@@ -27,7 +27,9 @@ public enum GameVoiceAvailability
 /// <param name="Name">Name as shown in game (client language).</param>
 /// <param name="NpcBaseId">ENpcBase id of the live speaker, 0 when unknown.</param>
 /// <param name="Language">Client language — the reference must speak the output language (§2.2).</param>
-public sealed record GameVoiceSpeaker(int CharacterId, string Name, uint NpcBaseId, ClientLanguage Language);
+/// <param name="LineText">The line being spoken: its quest decides the voice-actor epoch (§11.4).
+/// Null (batch, tools) → the accepted main-scenario quest or the completed progress decides.</param>
+public sealed record GameVoiceSpeaker(int CharacterId, string Name, uint NpcBaseId, ClientLanguage Language, string? LineText = null);
 
 /// <summary>
 /// The ONLY place game audio may be used (root <c>CLAUDE.md</c> › hard constraint; plan

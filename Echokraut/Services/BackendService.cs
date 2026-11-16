@@ -430,7 +430,7 @@ public class BackendService : IBackendService, IDisposable
         try
         {
             return await _gameVoice.GetReferenceAsync(
-                new GameVoiceSpeaker(message.CharacterId, message.Speaker.Name ?? "", message.NpcBaseId, message.Language),
+                new GameVoiceSpeaker(message.CharacterId, message.Speaker.Name ?? "", message.NpcBaseId, message.Language, message.Text),
                 message.EventId);
         }
         catch (Exception ex)

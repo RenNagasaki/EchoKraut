@@ -90,6 +90,116 @@ public sealed class StoryProgressTableTests
         Assert.False(t.IsReached("08000", "T_VER700"));  // unknown boundary = not reached
         Assert.True(t.Compare("T_VER700", "T_VER610") > 0);
     }
+
+    [Theory]
+    [InlineData(70062u, "T_VER610")]  // first quest of 6.1
+    [InlineData(70063u, "T_VER610")]  // later 6.1 MSQ quest
+    [InlineData(65906u, "T_VER255")]  // merged 2.55 quest lands in 2.55, not 2.5
+    [InlineData(69893u, "T_VER600")]
+    public void KeyForQuest_MainScenario(uint quest, string key)
+    {
+        var t = Table();
+        Assert.True(t.IsMainScenario(quest));
+        Assert.Equal(key, t.KeyForQuest(quest, _ => 0));
+    }
+
+    [Fact]
+    public void KeyForQuest_SideQuest_FollowsItsPreviousQuests()
+    {
+        // side quest 69901 → 69900 → 69893 (6.0 MSQ); its id lies before 6.1 too → 6.0, whenever it is played
+        var previous = new Dictionary<uint, uint> { [69901] = 69900, [69900] = 69893 };
+        var t = Table();
+        Assert.False(t.IsMainScenario(69901));
+        Assert.Equal("T_VER600", t.KeyForQuest(69901, q => previous.GetValueOrDefault(q)));
+        Assert.Equal("T_VER600", t.KeyForQuest(69950, q => q == 69950 ? 69951u : 69950u)); // cycle ends, id decides
+    }
+
+    [Fact]
+    public void KeyForQuest_SideQuestAddedLater_CountsWhereItUnlocks_IdOnlyWithoutChain()
+    {
+        // created after the first 6.1 quests (id > 70063) but playable after the 6.0 MSQ quest → 6.0
+        var t = Table();
+        Assert.Equal("T_VER600", t.KeyForQuest(70100, q => q == 70100 ? 69893u : 0u));
+        Assert.Equal("T_VER610", t.KeyForQuest(70100, _ => 0));  // no chain: the id decides
+        Assert.Equal("T_VER200", t.KeyForQuest(65570, _ => 0));  // lowest ids: ARR
+        Assert.Null(t.KeyForQuest(65000, _ => 0));               // below every MSQ id, no chain
+    }
+}
+
+/// <summary>Story patch of a line (§11.4): accepted quest, any MSQ quest, accepted MSQ, progress.</summary>
+public sealed class StoryContextResolverTests
+{
+    private static readonly AcceptedQuest Msq700 = new(70396, "T_VER700", true);
+    private static readonly AcceptedQuest Side600 = new(90002, "T_VER600", false);
+    private static readonly AcceptedQuest Msq600 = new(69893, "T_VER600", true);
+
+    private static readonly Dictionary<uint, IReadOnlySet<string>> Texts = new()
+    {
+        [70396] = StoryContextResolver.Shingles("The new continent awaits, and Tural is calling us onward to its golden cities"),
+        [90002] = StoryContextResolver.Shingles("I have studied the aetherial currents of this land for many years, friend"),
+        // sheet text of the 6.0 quest: the player-name macro is gone after ExtractText
+        [69893] = StoryContextResolver.Shingles("If they were indeed made thralls, it seems safe to assume that these entities are of a kind with the Ascians, ."),
+    };
+
+    private static StoryContext? Resolve(string? line, AcceptedQuest[] accepted, params AcceptedQuest[] mainScenario) =>
+        StoryContextResolver.Resolve(line, accepted, q => Texts.TryGetValue(q, out var w) ? w : new HashSet<string>(),
+            mainScenario, "T_VER700");
+
+    [Fact]
+    public void LineOfAnAcceptedSideQuest_TakesThatQuestsPatch()
+    {
+        // the resolved macro (", Alisaie") breaks only the triples around it
+        var ctx = Resolve("I have studied the aetherial currents of this land for many years, Alisaie.", new[] { Msq700, Side600 });
+        Assert.Equal(new StoryContext("T_VER600", StoryContextSource.LineQuest, 90002), ctx);
+    }
+
+    [Fact]
+    public void LineBeforeAcceptingAnMsqQuest_IsFoundInTheMainScenario()
+    {
+        // New Game+ chapter start: the quest is not accepted yet (sequence 0), only side quests are
+        var ctx = Resolve("If they were indeed made thralls, it seems safe to assume that these entities are of a kind with the Ascians, Ren.",
+            new[] { Side600 with { PatchKey = "T_VER700" } }, Msq700, Msq600);
+        Assert.Equal(new StoryContext("T_VER600", StoryContextSource.LineQuestNotAccepted, 69893), ctx);
+    }
+
+    [Fact]
+    public void AcceptedQuest_WinsOverTheMainScenarioSearch() =>
+        Assert.Equal(StoryContextSource.LineQuest,
+            Resolve("I have studied the aetherial currents of this land for many years", new[] { Side600 }, Msq700, Msq600)!.Source);
+
+    [Fact]
+    public void UnmatchedLine_TakesTheAcceptedMainScenarioQuest() =>
+        Assert.Equal(new StoryContext("T_VER700", StoryContextSource.AcceptedMainScenario, 70396),
+            Resolve("Something nobody wrote in any quest at all", new[] { Side600, Msq700 }, Msq600));
+
+    [Fact]
+    public void SharedCommonWords_DoNotMatch() =>
+        // every single word occurs in the 6.0 text, but no triple of them does
+        Assert.Equal(StoryContextSource.Progress,
+            Resolve("the Ascians are safe, it seems, if they made a kind of thralls", Array.Empty<AcceptedQuest>(), Msq600)!.Source);
+
+    [Fact]
+    public void NewGamePlus_AcceptedReplayedQuest_IsLowerThanProgress() =>
+        Assert.Equal("T_VER600", Resolve(null, new[] { Msq600 })!.PatchKey);
+
+    [Fact]
+    public void NoQuest_FallsBackToProgress_OrUnknown()
+    {
+        Assert.Equal(new StoryContext("T_VER700", StoryContextSource.Progress), Resolve("Hello there my friend", Array.Empty<AcceptedQuest>()));
+        Assert.Null(StoryContextResolver.Resolve("x", Array.Empty<AcceptedQuest>(), _ => new HashSet<string>(), Array.Empty<AcceptedQuest>(), null));
+    }
+
+    [Fact]
+    public void ShortLine_DoesNotGuessAQuest() =>
+        Assert.Equal(StoryContextSource.AcceptedMainScenario, Resolve("many years, friend", new[] { Side600, Msq700 })!.Source);
+
+    [Fact]
+    public void Shingles_WordTriples_AndJapaneseCharacterTriples()
+    {
+        Assert.Equal(new[] { "the land of", "land of old" }.ToHashSet(), StoryContextResolver.Shingles("The land, of old!"));
+        Assert.Equal(new[] { "こんに", "んにち", "にちは" }.ToHashSet(), StoryContextResolver.Shingles("こんにちは"));
+        Assert.Empty(StoryContextResolver.Shingles("two words"));
+    }
 }
 
 /// <summary>Epoch choice by progress (§11.4).</summary>
@@ -351,11 +461,11 @@ public sealed class GameVoiceSpeakerMapPhase6Tests
     }
 
     [Fact]
-    public void SharedFirstName_IsAmbiguous()
+    public void SharedFirstName_ExactFullNameWins_NotAmbiguous()
     {
         var map = GameVoiceSpeakerMap.Build(new[] { "alphinaud" }, English, null, out _);
-        Assert.Null(map.OwnerOf("alphinaud"));
-        Assert.Contains("alphinaud", map.AmbiguousTokens);
+        Assert.Equal("alphinaud", map.OwnerOf("alphinaud"));
+        Assert.DoesNotContain("alphinaud", map.AmbiguousTokens);
     }
 }
 

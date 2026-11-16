@@ -39,15 +39,34 @@ public sealed class StoryProgressTable
         ["T_VER456"] = 68720,
     };
 
+    /// <summary>Hops <see cref="KeyForQuest"/> follows along <c>PreviousQuest[0]</c> before giving up.</summary>
+    internal const int MaxPreviousHops = 64;
+
     private readonly List<StoryPatch> _patches;
     private readonly Dictionary<string, int> _indexByKey;
+    private readonly Dictionary<uint, string> _keyByQuest;
 
-    private StoryProgressTable(List<StoryPatch> patches)
+    private StoryProgressTable(List<StoryPatch> patches, Dictionary<uint, string>? keyByQuest = null)
     {
         _patches = patches;
+        _keyByQuest = keyByQuest ?? new Dictionary<uint, string>();
         _indexByKey = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < patches.Count; i++) _indexByKey[patches[i].Key] = i;
+
+        // MSQ row ids ascending, each with the latest story patch among ids up to it (KeyByRowId).
+        var byId = _keyByQuest.OrderBy(pair => pair.Key).ToList();
+        _sortedMsqIds = byId.Select(pair => pair.Key).ToArray();
+        _prefixMaxPatch = new int[byId.Count];
+        var max = -1;
+        for (var i = 0; i < byId.Count; i++)
+        {
+            max = Math.Max(max, _indexByKey.TryGetValue(byId[i].Value, out var p) ? p : -1);
+            _prefixMaxPatch[i] = max;
+        }
     }
+
+    private readonly uint[] _sortedMsqIds;
+    private readonly int[] _prefixMaxPatch;
 
     public static readonly StoryProgressTable Empty = new(new List<StoryPatch>());
 
@@ -79,7 +98,63 @@ public sealed class StoryProgressTable
             .Select(kv => new StoryPatch(kv.Key, kv.Value.SortKey, kv.Value.QuestId, previousQuestOf(kv.Value.QuestId)))
             .OrderBy(p => p.SortKey)
             .ToList();
-        return new StoryProgressTable(patches);
+
+        // Every MSQ quest belongs to the latest patch that starts at or before it in story order
+        // (so the merged 2.55/3.56/4.56 quests land in their own patch, not in x.5).
+        var keyByQuest = new Dictionary<uint, string>();
+        foreach (var row in list)
+        {
+            if (row.QuestId == 0 || !KeyPattern.IsMatch(row.Name ?? "")) continue;
+            string? owner = null;
+            foreach (var patch in patches)
+            {
+                if (patch.SortKey > row.SortKey) break;
+                owner = patch.Key;
+            }
+            if (owner != null) keyByQuest[row.QuestId] = owner;
+        }
+        return new StoryProgressTable(patches, keyByQuest);
+    }
+
+    /// <summary>True when <paramref name="questId"/> is a main-scenario quest of a known patch.</summary>
+    public bool IsMainScenario(uint questId) => _keyByQuest.ContainsKey(questId);
+
+    /// <summary>Every main-scenario quest of a known patch with that patch.</summary>
+    public IReadOnlyDictionary<uint, string> MainScenarioQuests => _keyByQuest;
+
+    /// <summary>
+    /// The story patch a quest belongs to: an MSQ quest directly; any other quest the story point it
+    /// unlocks at — its <c>PreviousQuest[0]</c> chain to the MSQ quest it follows (a side quest added
+    /// in 6.2 but playable after the 6.0 finale counts as 6.0: user call 2026-11-15, the story
+    /// position decides). Only a quest that never reaches the MSQ falls back to
+    /// <see cref="KeyByRowId"/>. Null when neither knows it.
+    /// </summary>
+    public string? KeyForQuest(uint questId, Func<uint, uint> previousQuestOf)
+    {
+        ArgumentNullException.ThrowIfNull(previousQuestOf);
+        if (_keyByQuest.TryGetValue(questId, out var own)) return own;
+
+        var seen = new HashSet<uint>();
+        for (var q = questId; q != 0 && seen.Count <= MaxPreviousHops && seen.Add(q); q = previousQuestOf(q))
+            if (_keyByQuest.TryGetValue(q, out var owner)) return owner;
+
+        // No MSQ quest in its chain: quest row ids are handed out in creation order, so the latest
+        // patch among MSQ quests with a lower id is when it came into the game.
+        return KeyByRowId(questId);
+    }
+
+    /// <summary>Latest story patch among MSQ quests whose row id is at most <paramref name="questId"/>.</summary>
+    internal string? KeyByRowId(uint questId)
+    {
+        var ids = _sortedMsqIds;
+        int lo = 0, hi = ids.Length - 1, found = -1;
+        while (lo <= hi)
+        {
+            var mid = (lo + hi) / 2;
+            if (ids[mid] <= questId) { found = mid; lo = mid + 1; }
+            else hi = mid - 1;
+        }
+        return found < 0 || _prefixMaxPatch[found] < 0 ? null : _patches[_prefixMaxPatch[found]].Key;
     }
 
     /// <summary>
@@ -135,7 +210,7 @@ public sealed class StoryProgressTable
         return _indexByKey[key] <= reachedIndex;
     }
 
-    /// <summary>Story order of two patch keys (for "never lower the stored progress").</summary>
+    /// <summary>Story order of two patch keys (-1 for an unknown key).</summary>
     public int Compare(string a, string b)
     {
         var ia = _indexByKey.TryGetValue(a ?? "", out var x) ? x : -1;

@@ -41,6 +41,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
     private readonly FakeData _data = new();
     private readonly Mock<IEchokrauTtsReferenceClient> _client = new();
+    private readonly Mock<IEchokrauTtsInstanceService> _instance = new();
     private readonly Mock<IDatabaseService> _db = new();
     private readonly Mock<IStoryProgressService> _progress = new();
     private readonly Dictionary<(int Lang, string Token, string Epoch), List<GameVoiceIndexEntity>> _store = new();
@@ -49,6 +50,8 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private EchokrauTtsHealthResponse _health = new() { status = "ok", inline_reference = true, asr_check = true };
     // Story progress as a clip token: null = unknown; a boundary counts as reached when <= it.
     private string? _reached;
+    // Line text → story context of its quest (the accepted quest it belongs to).
+    private readonly Dictionary<string, StoryContext> _lineContexts = new();
 
     public GameVoiceReferenceServiceTests()
     {
@@ -80,8 +83,12 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _db.Setup(d => d.GetInstancesForCharacter(It.IsAny<int>())).Returns(new List<CharacterInstanceEntity>());
 
         _progress.Setup(p => p.ReachedPatchKey).Returns(() => _reached);
-        _progress.Setup(p => p.IsReached(It.IsAny<string>()))
-            .Returns((string t) => _reached == null ? null : string.CompareOrdinal(t, _reached) <= 0);
+        _progress.Setup(p => p.ContextFor(It.IsAny<string?>(), It.IsAny<ClientLanguage>()))
+            .Returns((string? text, ClientLanguage _) =>
+                text != null && _lineContexts.TryGetValue(text, out var ctx) ? ctx
+                : _reached == null ? null : new StoryContext(_reached, StoryContextSource.Progress));
+        _progress.Setup(p => p.IsReached(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns((string t, string key) => string.CompareOrdinal(t, key) <= 0);
 
         _data.EnglishNames[1] = "Y'shtola";
         _data.EnglishNames[2] = "Thancred";
@@ -94,12 +101,19 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         try { Directory.Delete(_configDir, true); } catch { /* best effort */ }
     }
 
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(20);
+        Assert.True(condition());
+    }
+
     private GameVoiceReferenceService Create()
     {
         var log = new Mock<ILogService>().Object;
         var mapping = new GameVoiceMappingService(log, _configDir, null, null);
         _created.Add(mapping);
-        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, mapping, _progress.Object);
+        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, mapping, _progress.Object, _instance.Object);
         _created.Add(svc);
         return svc;
     }
@@ -176,11 +190,35 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UnreachableServer_IsUnsupported()
+    public async Task UnreachableServer_StaysUnknown_AndTheNextLineAsksAgain()
     {
+        // A restarting wrapper is not one without game voices: no ProbeTtl of voice pack.
         _client.Setup(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((EchokrauTtsHealthResponse?)null);
-        Assert.Equal(GameVoiceAvailability.ServerUnsupported, await Create().RefreshAvailabilityAsync(Ev));
+        var svc = Create();
+        Assert.Equal(GameVoiceAvailability.Unknown, await svc.RefreshAvailabilityAsync(Ev));
+
+        _client.Setup(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EchokrauTtsHealthResponse { inline_reference = true });
+        Assert.Null(svc.TryGetReference(Yshtola(), Ev)); // starts the new probe
+        await WaitUntil(() => svc.Availability == GameVoiceAvailability.Available);
+    }
+
+    [Fact]
+    public async Task InstanceReady_ProbesAgain_SoTheNewEnginesLimitApplies()
+    {
+        // Qwen (20 s) → Pocket (15 s): the first line after the switch must not send 20 s.
+        _client.Setup(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EchokrauTtsHealthResponse { inline_reference = true, inline_ref_max_seconds = 20 });
+        var svc = Create();
+        await svc.RefreshAvailabilityAsync(Ev);
+
+        _client.Setup(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new EchokrauTtsHealthResponse { inline_reference = true, inline_ref_max_seconds = 15 });
+        _instance.Raise(i => i.OnInstanceReady += null);
+
+        await WaitUntil(() => svc.MaxReferenceSeconds == 15);
+        _client.Verify(c => c.GetHealthAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -360,6 +398,24 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Epoch_LineOfAReplayedQuest_HearsItsEpoch_NotTheFurthestProgress()
+    {
+        // New Game+ / a late old side quest: the player is past 6.1, but this line belongs to a 6.0
+        // quest → the old actor, matching that quest's voiced cutscenes. Other lines stay new.
+        AddOldAndNewYshtola();
+        _reached = "06100";
+        _lineContexts["Replayed line"] = new StoryContext("06006", StoryContextSource.LineQuest, 70000);
+        var svc = await AvailableService();
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+
+        var replayed = svc.TryGetReference(Yshtola() with { LineText = "Replayed line" }, Ev);
+        var current = svc.TryGetReference(Yshtola() with { LineText = "Some current line" }, Ev);
+
+        Assert.Equal("vo_voiceman_06006_000010", Assert.Single(replayed!.ClipIds));
+        Assert.Equal("vo_voiceman_06100_000010", Assert.Single(current!.ClipIds));
+    }
+
+    [Fact]
     public async Task Epoch_QuickStage_StaysInsideTheChosenEpoch()
     {
         // The Zwischenlösung's flaw: quick stage (newest 10) and refine stage (newest 40) could pick
@@ -399,6 +455,20 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.Equal(8.0, reference.Seconds, 2);
         Assert.Same(reference, svc.TryGetReference(Yshtola(), Ev));
         Assert.Equal(decodesAfterRanking + 1, _data.DecodeCount);
+    }
+
+    [Theory]
+    [InlineData(null, 1)]   // older wrapper, no limit reported: 15 s → 8 + 0.3 + 7.5 s does not fit
+    [InlineData(20.0, 2)]   // Qwen reports 20 s: both clips
+    public async Task TryGetReference_SizesTheReferenceByTheWrapperLimit(double? limit, int clips)
+    {
+        _health = new EchokrauTtsHealthResponse { status = "ok", inline_reference = true, asr_check = true, inline_ref_max_seconds = limit };
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_YSHTOLA", 7.5, Words(8, "z"));
+        var svc = await AvailableService();
+        await svc.RankAsync(Yshtola(), Ev);
+
+        Assert.Equal(clips, svc.TryGetReference(Yshtola(), Ev)!.ClipIds.Count);
     }
 
     [Fact]

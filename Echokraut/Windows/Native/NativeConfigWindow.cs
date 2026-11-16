@@ -381,6 +381,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         // ── Voice Selection section ──────────────────────────────────────────
         SetupVoiceSelection();
+        SetupGameVoicePanel();
 
         // ── Phonetics section ────────────────────────────────────────────────
         SetupPhonetics();
@@ -406,6 +407,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         // Voice Selection nodes
         AddVoiceSelectionNodes();
+        AddGameVoiceNodes();
 
         // Phonetics nodes
         AddPhoneticsNodes();
@@ -972,6 +974,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var removeStuttersCheck = Check(Loc.S("Remove stutters"), w, _config.RemoveStutters,
             v => { _config.RemoveStutters = v; _config.Save(); });
 
+        var joinSentencesCheck = Check(Loc.S("Join sentences split across dialogue boxes"), w, _config.JoinSplitSentences,
+            v => { _config.JoinSplitSentences = v; _config.Save(); });
+        var joinSentencesHint = Label(
+            Loc.S("When a box ends mid-sentence, the rest of the sentence is read along with it and skipped in the next box."), w);
+
         _hideUiCheck = Check(Loc.S("Hide UI in cutscenes"), w, _config.HideUiInCutscenes,
             v => { _config.HideUiInCutscenes = v; _config.Save(); });
 
@@ -1123,6 +1130,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         list.AddNode(shareLinesCheck);
         list.AddNode(shareLinesHint);
         list.AddNode(removeStuttersCheck);
+        list.AddNode(joinSentencesCheck);
+        list.AddNode(joinSentencesHint);
         list.AddNode(_removePunctuationCheck);
         list.AddNode(_hideUiCheck);
 
@@ -1434,8 +1443,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _ekRemoteSectionContent = _ekRemoteNodes.AllNodes;
         _ekRemoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS remote connection"), w,
             _ekRemoteSectionContent, () => _ekRemoteExpanded, v => _ekRemoteExpanded = v);
-
-        BuildGameVoiceSection(list, w);
 
         return list;
     }

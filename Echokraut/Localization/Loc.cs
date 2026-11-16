@@ -80,6 +80,18 @@ public static class Loc
         ["Enabled"] = new() { { DE, "Aktiviert" }, { FR, "Activé" }, { JP, "有効" } },
         ["Use native FFXIV UI"] = new() { { DE, "Native FFXIV-Oberfläche verwenden" }, { FR, "Utiliser l'interface native FFXIV" }, { JP, "ネイティブFFXIV UIを使用" } },
         ["Remove stutters"] = new() { { DE, "Stottern entfernen" }, { FR, "Supprimer les bégaiements" }, { JP, "吃音を除去" } },
+        ["Join sentences split across dialogue boxes"] = new()
+        {
+            { DE, "Über Textfenster geteilte Sätze zusammenführen" },
+            { FR, "Réunir les phrases coupées entre deux bulles de dialogue" },
+            { JP, "ウィンドウをまたぐ文をつなげて読み上げる" },
+        },
+        ["When a box ends mid-sentence, the rest of the sentence is read along with it and skipped in the next box."] = new()
+        {
+            { DE, "Endet ein Textfenster mitten im Satz, wird der Rest des Satzes gleich mitgesprochen und im nächsten Fenster übersprungen." },
+            { FR, "Si une bulle s'arrête au milieu d'une phrase, la fin de la phrase est lue avec elle et sautée dans la bulle suivante." },
+            { JP, "文の途中でウィンドウが終わる場合、文の残りを続けて読み上げ、次のウィンドウではその部分を省略します。" },
+        },
         ["Hide UI in cutscenes"] = new() { { DE, "UI in Zwischensequenzen ausblenden" }, { FR, "Masquer l'interface en cinématique" }, { JP, "カットシーン中にUIを非表示" } },
         ["Remove punctuation (may reduce speech hallucinations)"] = new()
         {
@@ -211,6 +223,7 @@ public static class Loc
         ["{0} (from wrapper version {1})"] = new() { { DE, "{0} (erst ab Wrapper-Version {1})" }, { FR, "{0} (à partir de la version {1} du wrapper)" }, { JP, "{0}（ラッパーのバージョン{1}以降）" } },
         ["Closest match to the reference voice. Needs an NVIDIA graphics card (AMD with ROCm is experimental) and about 4 GB of free VRAM next to the game; keeps the GPU busy while it speaks."] = new() { { DE, "Am nächsten an der Referenzstimme. Braucht eine NVIDIA-Grafikkarte (AMD mit ROCm experimentell) und rund 4 GB freien Grafikspeicher neben dem Spiel; hält die Grafikkarte beim Sprechen voll beschäftigt." }, { FR, "Le plus proche de la voix de référence. Nécessite une carte graphique NVIDIA (AMD avec ROCm expérimental) et environ 4 Go de mémoire vidéo libre à côté du jeu ; occupe pleinement la carte graphique pendant la parole." }, { JP, "参照音声に最も近い声。NVIDIAグラフィックカード（ROCm対応AMDは実験的）と、ゲームとは別に約4GBの空きVRAMが必要。発話中はGPUをほぼ占有します。" } },
         ["Like Qwen 0.6B but sounds better. For strong NVIDIA graphics cards with about 5 GB of free VRAM next to the game."] = new() { { DE, "Wie Qwen 0.6B, klingt aber besser. Für starke NVIDIA-Grafikkarten mit rund 5 GB freiem Grafikspeicher neben dem Spiel." }, { FR, "Comme Qwen 0.6B, mais avec un meilleur rendu. Pour les cartes graphiques NVIDIA puissantes disposant d'environ 5 Go de mémoire vidéo libre à côté du jeu." }, { JP, "Qwen 0.6Bと同様ですが、より自然な音質。ゲームとは別に約5GBの空きVRAMがある高性能なNVIDIAグラフィックカード向け。" } },
+        ["Reuse identical lines for a few minutes (restarts local instance)"] = new() { { DE, "Gleiche Zeilen ein paar Minuten wiederverwenden (startet lokale Instanz neu)" }, { FR, "Réutiliser les répliques identiques pendant quelques minutes (redémarre l'instance locale)" }, { JP, "同じセリフを数分間再利用する（ローカルインスタンスを再起動）" } },
         ["Qwen: calmer delivery (temperature 0.7 instead of 0.9)"] = new() { { DE, "Qwen: ruhigere Betonung (Temperatur 0,7 statt 0,9)" }, { FR, "Qwen : diction plus calme (température 0,7 au lieu de 0,9)" }, { JP, "Qwen：落ち着いた話し方（温度0.9の代わりに0.7）" } },
         ["Runs on the processor, so your graphics card stays with the game, and sounds clearly better than MOSS. One model per language (no Japanese); needs a reasonably fast CPU."] = new() { { DE, "Läuft auf dem Prozessor, die Grafikkarte bleibt also beim Spiel, und klingt deutlich besser als MOSS. Ein Modell je Sprache (kein Japanisch); braucht einen einigermaßen schnellen Prozessor." }, { FR, "Tourne sur le processeur, la carte graphique reste donc au jeu, et sonne nettement mieux que MOSS. Un modèle par langue (pas de japonais) ; nécessite un processeur assez rapide." }, { JP, "CPUで動作するためグラフィックカードはゲームに残り、MOSSより明らかに自然な音質。言語ごとに1モデル（日本語なし）。ある程度高速なCPUが必要。" } },
         ["Pocket TTS: model size"] = new() { { DE, "Pocket TTS: Modellgröße" }, { FR, "Pocket TTS : taille du modèle" }, { JP, "Pocket TTS：モデルサイズ" } },
