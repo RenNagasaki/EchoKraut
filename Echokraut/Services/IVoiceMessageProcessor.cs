@@ -1,4 +1,4 @@
-using Dalamud.Game.ClientState.Objects.Types;
+﻿using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Text.SeStringHandling;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
@@ -18,4 +18,18 @@ public interface IVoiceMessageProcessor
     /// used to enrich Race/Gender via Lodestone lookup when the player isn't currently visible.</param>
     Task ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "");
+
+    /// <summary>
+    /// The same pipeline for a line of the in-game self-test (speaker without game object, source
+    /// <see cref="Echotools.Logging.Enums.TextSource.VoiceTest"/> from <paramref name="eventId"/>).
+    /// The message is never saved to disk or reported to the community database. Returns what was
+    /// handed to the backend (null = stopped earlier, see log) and the character that was
+    /// resolved, so the caller can remove it again.
+    /// </summary>
+    Task<SelfTestSpeech> ProcessSelfTestSpeechAsync(EKEventId eventId, string speakerName, string text);
 }
+
+/// <summary>Outcome of <see cref="IVoiceMessageProcessor.ProcessSelfTestSpeechAsync"/>.</summary>
+/// <param name="Queued">The message handed to the backend, null when the pipeline stopped before.</param>
+/// <param name="Speaker">The character the pipeline resolved or created, null when it stopped before step 3.</param>
+public sealed record SelfTestSpeech(VoiceMessage? Queued, NpcMapData? Speaker);

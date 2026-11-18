@@ -133,11 +133,5 @@ internal class VoiceTestService : IVoiceTestService
         }
     }
 
-    private string GetTestText() => _clientState.ClientLanguage switch
-    {
-        ClientLanguage.German => Constants.TESTMESSAGEDE,
-        ClientLanguage.French => Constants.TESTMESSAGEFR,
-        ClientLanguage.Japanese => Constants.TESTMESSAGEJP,
-        _ => Constants.TESTMESSAGEEN,
-    };
+    private string GetTestText() => Constants.TestMessage(_clientState.ClientLanguage);
 }

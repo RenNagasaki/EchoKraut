@@ -1,4 +1,4 @@
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using Dalamud.Game;
 using Echotools.Logging.Enums;
 
@@ -28,4 +28,7 @@ public interface IDialogContinuationService
     /// next box). Synchronous and cheap; the caller passes the raw box text before any cleaning.
     /// </summary>
     ContinuationResult Apply(string text, TextSource source, ClientLanguage language);
+
+    /// <summary>Boxes of <paramref name="language"/> that end mid-sentence and have a known end; null = index not built yet (self-test).</summary>
+    int? JoinableBoxCount(ClientLanguage language);
 }

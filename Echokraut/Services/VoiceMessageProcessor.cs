@@ -116,6 +116,18 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
     public async Task ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "")
+        => await ProcessCoreAsync(eventId, speaker, speakerName, textValue, worldEnglish, selfTest: false).ConfigureAwait(false);
+
+    public Task<SelfTestSpeech> ProcessSelfTestSpeechAsync(EKEventId eventId, string speakerName, string text)
+        => ProcessCoreAsync(eventId, null, speakerName, text, "", selfTest: true);
+
+    /// <summary>
+    /// The pipeline behind <see cref="ProcessSpeechAsync"/>. <paramref name="selfTest"/> marks the
+    /// message (<see cref="VoiceMessage.IsSelfTest"/>: never saved to disk / Drive) and is otherwise
+    /// the very same path, so the self-test proves what a real line goes through.
+    /// </summary>
+    private async Task<SelfTestSpeech> ProcessCoreAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName,
+        string textValue, string worldEnglish, bool selfTest)
     {
         // Stamped as early as possible — everything below can await, and the player may skip past
         // this line while we're still working on it. Whoever cancels the source bumps the epoch,
@@ -130,6 +142,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             _log.Info(nameof(ProcessSpeechAsync),
                 $"Sentence continuation: {(continuation.StrippedHead ? "start already spoken by the previous box" : "")}{(continuation.StrippedHead && continuation.AppendedHead != null ? ", " : "")}{(continuation.AppendedHead != null ? $"appended \"{continuation.AppendedHead}\"" : "")}", eventId);
 
+        // What the self-test needs to see and to clean up; ProcessSpeechAsync discards it.
+        NpcMapData? resolvedSpeaker = null;
+        SelfTestSpeech Stopped() => new(null, resolvedSpeaker);
+
         try
         {
             // Step 1: Check backend availability
@@ -142,7 +158,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 {
                     _log.Info(nameof(ProcessSpeechAsync), "No backend available yet, skipping!", eventId);
                     _log.End(nameof(ProcessSpeechAsync), eventId);
-                    return;
+                    return Stopped();
                 }
             }
 
@@ -157,7 +173,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), "Box is only the end of the previous box's sentence, already spoken.", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
             var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language, speaker);
             language = cleaned.Language;
@@ -168,13 +184,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Text not speakable after cleaning", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             // Step 3: Get or create NPC data. Never null — INpcDataService.GetAddCharacterMapData
             // returns the freshly-added `data` when it finds no existing mapping, so every path
             // yields a character. (There used to be a null check here; it could not fire.)
             var npcData = await GetOrCreateNpcDataAsync(speaker, speakerName, cleanText, source, eventId, worldEnglish);
+            resolvedSpeaker = npcData;
 
             // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
             // This deliberately happens BEFORE the skip checks below (muted NPC, no voice
@@ -202,7 +219,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
                 Is3D = is3d,
                 CancelEpoch = cancelEpoch,
-                SentenceJoined = continuation.Changed
+                SentenceJoined = continuation.Changed,
+                IsSelfTest = selfTest
             };
 
             if (isDialogue)
@@ -214,13 +232,15 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // audio and so never learn which lines exist. The call is a cheap enqueue that applies
             // the opt-out, the source whitelist and the local suppression set itself; everything
             // else happens on a timer thread.
-            _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, originalText, source, language);
+            // Never for the self-test: its sentence is not a game line.
+            if (!selfTest)
+                _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, originalText, source, language);
 
             // Step 4: Check if NPC/voice is muted
             if (IsNpcMuted(npcData, source, speaker, eventId))
             {
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             // Step 5: Assign voice if needed
@@ -234,14 +254,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), "Skipping voice inference. No Voice set.", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             if (npcData.Voice != null && npcData.Voice.Volume == 0f && !onlyRequest && _config.HasLiveGeneration)
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Voice is muted: {npcData}", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             // Step 6: Calculate final volume
@@ -253,7 +273,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), "Skipping voice inference. Volume is 0.", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             // Step 7: Finish the message shell built at step 3.5
@@ -269,7 +289,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Skipping muted dialogue: {cleanText}", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                return;
+                return Stopped();
             }
 
             // Step 8.5: Cache hit — if we've previously generated this exact clip for this
@@ -284,10 +304,12 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
             // Step 9: Process the voice message
             _backend.ProcessVoiceMessage(voiceMessage);
+            return new SelfTestSpeech(voiceMessage, npcData);
         }
         catch (Exception ex)
         {
             _log.Error(nameof(ProcessSpeechAsync), $"Error while starting voice inference: {ex}", eventId);
+            return Stopped();
         }
     }
 

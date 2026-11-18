@@ -1,4 +1,4 @@
-using Dalamud.Game.Command;
+﻿using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.Windows;
@@ -7,6 +7,7 @@ using Echokraut.Enums;
 using Echotools.Logging.Enums;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
@@ -84,7 +85,8 @@ public partial class Plugin : IDalamudPlugin
         IGameConfig gameConfig,
         IAddonLifecycle addonLifecycle,
         ITextureProvider textureProvider,
-        IUnlockState unlockState)
+        IUnlockState unlockState,
+        ISelfTestRegistry selfTestRegistry)
     {
         NativeLibraryLoader.Initialize(
             Path.GetDirectoryName(pluginInterface.AssemblyLocation.FullName)!);
@@ -143,6 +145,10 @@ public partial class Plugin : IDalamudPlugin
         _windowManager = new NativeWindowManager(_services, _configuration, _addonLifecycle, _commandManager, _clientState, _framework);
         WireEvents();
 
+        // Same checks in Dalamud's self-test window and behind /ektest (plan docs/plans/ingame-self-test.md).
+        var selfTest = _services.GetService<Services.SelfTest.ISelfTestService>();
+        selfTestRegistry.RegisterTestSteps(selfTest.Checks.Select(c => new Services.SelfTest.DalamudSelfTestStep(c, selfTest.LogEntry)));
+
         _framework.Update += OnFrameworkUpdate;
         _pluginInterface.UiBuilder.Draw += _windowManager.Draw;
         _pluginInterface.UiBuilder.OpenConfigUi += _commands.ToggleConfigUi;
@@ -168,6 +174,8 @@ public partial class Plugin : IDalamudPlugin
         _commands.ToggleVoiceClipManagerRequested += _windowManager.ToggleVoiceClipManager;
         _commands.ToggleGameDataToolsRequested += _windowManager.ToggleGameDataTools;
         _commands.CancelAllRequested += _ => _audioPlayback?.ClearQueue();
+        var selfTest = _services.GetService<Services.SelfTest.ISelfTestService>();
+        _commands.SelfTestRequested += all => _ = selfTest.RunAsync(all);
     }
 
     private void HandleStartup()

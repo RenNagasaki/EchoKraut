@@ -1,4 +1,4 @@
-using Echokraut.DataClasses;
+﻿using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using System;
 using System.Collections.Generic;
@@ -14,6 +14,8 @@ public interface ICommandService
     event Action? ToggleVoiceClipManagerRequested;
     event Action? ToggleGameDataToolsRequested;
     event Action<EKEventId>? CancelAllRequested;
+    /// <summary><c>/ektest</c> (false) or <c>/ektest all</c> (true = with the interactive checks).</summary>
+    event Action<bool>? SelfTestRequested;
 
     void ToggleConfigUi();
     void ToggleVoiceClipManagerUi();

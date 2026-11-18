@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
@@ -160,7 +160,8 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                 !Directory.Exists(_configuration.LocalSaveLocation))
                 Directory.CreateDirectory(_configuration.LocalSaveLocation);
 
-            if (_configuration.SaveToLocal && !message.LoadedLocally)
+            // Self-test lines are never kept: no WAV, no Drive upload, no generation row.
+            if (_configuration.SaveToLocal && !message.LoadedLocally && !message.IsSelfTest)
             {
                 if (Directory.Exists(_configuration.LocalSaveLocation))
                 {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
@@ -53,6 +53,13 @@ public sealed record GameVoiceBatchResult(
     int Tokens, int Ranked, int UpToDate, int WithReference, int Unmatched, int Suggestions,
     string? ReportPath, string? SuggestionsPath, TimeSpan Elapsed, bool Cancelled, string? NotRunReason = null);
 
+/// <summary>Outcome of <see cref="IGameVoiceReferenceService.SelfCheckAsync"/>.</summary>
+/// <param name="Tokens">Speaker tokens in the text index.</param>
+/// <param name="Lines">Voiced lines in the text index.</param>
+/// <param name="DecodedClip">Clip id that decoded, null = none of the tried clips did.</param>
+/// <param name="DecodedSeconds">Length of that clip.</param>
+public sealed record GameVoiceSelfCheck(int Tokens, int Lines, string? DecodedClip, double DecodedSeconds);
+
 public interface IGameVoiceReferenceService : IDisposable
 {
     /// <summary>Current state; never blocks (a stale or missing probe is started in the background).</summary>
@@ -99,6 +106,13 @@ public interface IGameVoiceReferenceService : IDisposable
     /// the number the Backend tab shows next to the batch button. Builds the text index if needed.
     /// </summary>
     Task<int> CountOutdatedTokensAsync(ClientLanguage language, CancellationToken ct = default);
+
+    /// <summary>
+    /// In-game self-test: builds the text index and decodes the newest voiced clip that exists, in
+    /// memory only, and throws the PCM away again — nothing is stored, sent or written. Does
+    /// nothing (all zero) while the feature is off: game audio is only ever read after the opt-in.
+    /// </summary>
+    Task<GameVoiceSelfCheck> SelfCheckAsync(ClientLanguage language, CancellationToken ct = default);
 
     /// <summary>Drops all decoded PCM and text indexes held in memory (feature switched off).</summary>
     void ClearMemory();

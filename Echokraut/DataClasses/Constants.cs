@@ -1,4 +1,4 @@
-using Echokraut.Enums;
+﻿using Echokraut.Enums;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -115,5 +115,14 @@ namespace Echokraut.DataClasses
         public const string TESTMESSAGEEN = "How much wood would a woodchuck chuck if a woodchuck could chuck wood?";
         public const string TESTMESSAGEFR = "Les chaussettes de l'archiduchesse sont-elles sèches ? Elles sont sèches, archi-sèches";
         public const string TESTMESSAGEJP = "この竹垣に竹立て掛けたのは竹立て掛けたかったから、竹立て掛けた";
+
+        /// <summary>The voice-test sentence for a client language (voice test button, self-test).</summary>
+        public static string TestMessage(Dalamud.Game.ClientLanguage language) => language switch
+        {
+            Dalamud.Game.ClientLanguage.German => TESTMESSAGEDE,
+            Dalamud.Game.ClientLanguage.French => TESTMESSAGEFR,
+            Dalamud.Game.ClientLanguage.Japanese => TESTMESSAGEJP,
+            _ => TESTMESSAGEEN,
+        };
     }
 }

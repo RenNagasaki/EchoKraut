@@ -131,10 +131,19 @@ The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echoscd
 the submodule pointer here — never edit `echoscd/` in place.
 The rule replaces the blanket ban from v0.19.3.0 (approved 2026-11-08).
 
+The in-game self-test's game-voice check goes through `IGameVoiceReferenceService.SelfCheckAsync`
+(same service, opt-in only, PCM dropped at once) — keep it that way, never decode from the self-test itself.
+
 `VoiceScdPaths` and `VoiceExtractKey` answer *"does FFXIV already voice this line?"* for the
 dialog harvest filter and parse text keys. The only code that reads sample data through them is
 `GameVoiceDataSource` (in memory, via echoscd) — details in `docs/claude/services/game-voice-and-packages.md` ›
 "Game-voice reference"
+
+## In-game self-test
+`/ektest` (`/ektest all` with the interactive steps) and Dalamud's self-test window run the checks in
+`Echokraut/Services/SelfTest/` — the fastest way to verify a build in the game, also on a Free Trial
+character. New features with a game-side part should get a check in `SelfTestCatalog`.
+Plan, coverage and limits: `docs/plans/ingame-self-test.md`.
 
 ## Test-Checkliste
 `Testing/checklist.json` ist die Tester-Checkliste dieser Version (Plugin + EchokrauTTS als eigene

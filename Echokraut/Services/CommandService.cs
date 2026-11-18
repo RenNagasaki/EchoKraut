@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -25,6 +25,7 @@ public class CommandService : ICommandService
     public event Action? ToggleVoiceClipManagerRequested;
     public event Action? ToggleGameDataToolsRequested;
     public event Action<EKEventId>? CancelAllRequested;
+    public event Action<bool>? SelfTestRequested;
     public List<string> CommandKeys { get; private set; } = new();
 
     public CommandService(ICommandManager commandManager, IChatGui chatGui, ILogService log, Configuration config)
@@ -49,6 +50,7 @@ public class CommandService : ICommandService
         _commandManager.AddHandler("/ekconfig", new CommandInfo(OnCommand) { HelpMessage = "Opens the configuration window" });
         _commandManager.AddHandler("/ekfirst", new CommandInfo(OnCommand) { HelpMessage = "Opens the first-time setup window" });
         _commandManager.AddHandler("/ekdata", new CommandInfo(OnCommand) { HelpMessage = "Opens the Game Data Tools window" });
+        _commandManager.AddHandler("/ektest", new CommandInfo(OnCommand) { HelpMessage = "Runs the self-test and writes a report (\"/ektest all\" includes the interactive steps)" });
 
         CommandKeys = _commandManager.Commands.Keys.ToList().FindAll(p => p.StartsWith("/ek"));
         CommandKeys.Sort();
@@ -72,6 +74,9 @@ public class CommandService : ICommandService
                 break;
             case "/ekdata":
                 ToggleGameDataToolsUi();
+                break;
+            case "/ektest":
+                SelfTestRequested?.Invoke(IsAllArgument(args));
                 break;
             case "/ekt":
                 _config.Enabled = !_config.Enabled;
@@ -122,6 +127,9 @@ public class CommandService : ICommandService
         if (!string.IsNullOrWhiteSpace(activationType) && !string.IsNullOrWhiteSpace(activationText))
             PrintText("", $"{activationText} {activationType} voicing");
     }
+
+    internal static bool IsAllArgument(string? args) =>
+        string.Equals(args?.Trim(), "all", StringComparison.OrdinalIgnoreCase);
 
     public void ToggleConfigUi()
     {
@@ -179,5 +187,6 @@ public class CommandService : ICommandService
         _commandManager.RemoveHandler("/ektchat");
         _commandManager.RemoveHandler("/ekfirst");
         _commandManager.RemoveHandler("/ekdata");
+        _commandManager.RemoveHandler("/ektest");
     }
 }

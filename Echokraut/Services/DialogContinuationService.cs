@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
 using Dalamud.Game;
@@ -74,6 +74,9 @@ public sealed class DialogContinuationService : IDialogContinuationService
             return new ContinuationResult(text ?? "", null, false);
         }
     }
+
+    public int? JoinableBoxCount(ClientLanguage language) =>
+        _indexes.TryGetValue(language, out var index) ? index.Count : null;
 
     private ContinuationResult ApplyTalk(string text, ClientLanguage language)
     {

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -833,6 +833,30 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     /// <summary>File name of the matching report in <c>harvest/</c> (the maintenance window reads it).</summary>
     public static string UnmatchedReportFile(ClientLanguage language) =>
         $"game_voice_unmatched_{LanguageCode(language).ToLowerInvariant()}.json";
+
+    /// <summary>How many of the newest clips the self-test tries before it reports "none decodes".</summary>
+    internal const int SelfCheckDecodeAttempts = 25;
+
+    public Task<GameVoiceSelfCheck> SelfCheckAsync(ClientLanguage language, CancellationToken ct = default)
+    {
+        if (!_config.GameVoiceReferenceEnabled) return Task.FromResult(new GameVoiceSelfCheck(0, 0, null, 0));
+        return Task.Run(() =>
+        {
+            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var tokens = index.Text.Tokens.Count();
+            foreach (var line in index.LinesByBase.Values
+                         .OrderByDescending(l => l.AudioBase, StringComparer.Ordinal)
+                         .Take(SelfCheckDecodeAttempts))
+            {
+                ct.ThrowIfCancellationRequested();
+                // Decoded in memory and dropped right here: only its length leaves this method.
+                var pcm = _data.TryDecodeVoice(line.AudioBase, language);
+                if (pcm != null && pcm.FrameCount > 0)
+                    return new GameVoiceSelfCheck(tokens, index.Text.LineCount, line.AudioBase, pcm.Seconds);
+            }
+            return new GameVoiceSelfCheck(tokens, index.Text.LineCount, null, 0);
+        }, ct);
+    }
 
     public async Task<int> CountOutdatedTokensAsync(ClientLanguage language, CancellationToken ct = default)
     {

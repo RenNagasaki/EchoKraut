@@ -21,6 +21,18 @@
           ]
         },
         {
+          "title": "In-game self-test",
+          "items": [
+            {"id": "selftest-run", "text": "\"/ektest\" runs and ends with a summary in chat", "hint": "Logged in, any zone. Chat must show \"Self-test started.\", then \"Self-test: N passed, N failed, N skipped. Report: <path>\" within about a minute. With a working engine nothing may fail.", "critical": true, "new": true},
+            {"id": "selftest-report", "text": "The report file exists and matches the chat", "hint": "Open selftest-latest.json in the plugin config folder (pluginConfigs/Echokraut/selftest). One entry per check, same counts as in chat, Pass/Fail/Skipped as text.", "new": true},
+            {"id": "selftest-audible", "text": "The test sentence is heard once and leaves no traces", "hint": "During \"/ektest\" the test sentence plays once. Afterwards: no NPC \"Echokraut Selftest\" in the Voice Clip Manager, no folder of that name in the save location, nothing new on Google Drive.", "critical": true, "new": true},
+            {"id": "selftest-none-mode", "text": "In None mode the engine checks are skipped, not failed", "hint": "Set the backend to None and run \"/ektest\": backend, voices, generation and pipeline must count as skipped.", "new": true},
+            {"id": "selftest-interactive", "text": "\"/ektest all\" asks for the three interactive steps", "hint": "Chat shows an instruction per step. Talking to an NPC, a speech bubble (bubbles on) and a /say line (chat voicing + own messages + say on) each pass as soon as the line plays; a step whose voicing is off is skipped.", "new": true},
+            {"id": "selftest-dalamud-window", "text": "The checks also appear in Dalamud's self-test window", "hint": "Open Dalamud's self-test window (Dalamud dev menu). The Echokraut steps are listed and pass; interactive ones show their instruction in the window.", "new": true},
+            {"id": "selftest-gamevoice", "text": "With game voices on, the game-voice check passes", "hint": "Game voice reference enabled, EchokrauTTS with inline references: the check reports tokens, voiced lines and one decoded clip. Switched off: skipped, and nothing about game audio in the log.", "new": true}
+          ]
+        },
+        {
           "title": "Community dialogue database (Echolines)",
           "items": [
             { "id": "cdb-switch-wizard", "text": "The setup wizard offers the sharing switch, on by default", "hint": "Run the first-time wizard to its last page. The checkbox must be there, ticked, with the sentence explaining what is sent." },

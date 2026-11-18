@@ -376,6 +376,13 @@ public static class ServiceBuilder
             c.GetService<ITextProcessingService>(),
             c.GetService<ILuminaService>()));
 
+        container.RegisterFactory<SelfTest.ISelfTestService>(c => new SelfTest.SelfTestService(
+            SelfTest.SelfTestCatalog.Build(c, configuration, clientState, framework),
+            c.GetService<ICommandService>(),
+            c.GetService<ILogService>(),
+            System.IO.Path.Combine(pluginInterface.GetPluginConfigDirectory(), "selftest"),
+            () => clientState.ClientLanguage.ToString()));
+
         return container;
     }
 }

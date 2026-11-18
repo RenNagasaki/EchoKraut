@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -864,6 +864,46 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
         Assert.Null(result.SuggestionsPath);
         _client.Verify(c => c.SpeakerEmbeddingAsync(It.IsAny<EKEventId>(), It.IsAny<short[]>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    // ── In-game self-test ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SelfCheck_Disabled_ReadsNoGameAudio()
+    {
+        _config.GameVoiceReferenceEnabled = false;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+
+        var check = await Create().SelfCheckAsync(ClientLanguage.English);
+
+        Assert.Equal(new GameVoiceSelfCheck(0, 0, null, 0), check);
+        Assert.Equal(0, _data.DecodeCount);
+    }
+
+    [Fact]
+    public async Task SelfCheck_DecodesTheNewestClipThatExists()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_07000_000010_THANCRED", 5, Words(8, "t"), decodable: false);
+
+        var check = await Create().SelfCheckAsync(ClientLanguage.English);
+
+        Assert.Equal(2, check.Lines);
+        Assert.Equal(2, check.Tokens);
+        Assert.NotNull(check.DecodedClip);
+        Assert.Contains("06006", check.DecodedClip);
+        Assert.Equal(8, check.DecodedSeconds, 1);
+    }
+
+    [Fact]
+    public async Task SelfCheck_NothingDecodes_ReportsNoClip()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"), decodable: false);
+
+        var check = await Create().SelfCheckAsync(ClientLanguage.English);
+
+        Assert.Equal(1, check.Lines);
+        Assert.Null(check.DecodedClip);
     }
 
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>

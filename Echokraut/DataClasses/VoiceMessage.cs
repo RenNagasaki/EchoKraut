@@ -1,4 +1,4 @@
-using Dalamud.Game;
+﻿using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Types;
 using Echokraut.Enums;
 using Echotools.Logging.DataClasses;
@@ -102,6 +102,12 @@ namespace Echokraut.DataClasses
         /// written but invisible to the manager UI.
         /// </summary>
         public bool HasPlayerPlaceholder { get; set; }
+
+        /// <summary>
+        /// Spoken by the in-game self-test (<c>IVoiceMessageProcessor.ProcessSelfTestSpeechAsync</c>):
+        /// played like any line, but never written to disk, uploaded or logged as a generation.
+        /// </summary>
+        public bool IsSelfTest { get; set; }
 
         public string GetDebugInfo()
         {

@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Threading.Tasks;
 using Dalamud.Game;
 using Echokraut.DataClasses;
@@ -36,6 +36,17 @@ public class DialogContinuationServiceTests
         var service = new DialogContinuationService(_sheets.Object, _gameObjects.Object, _config, new Mock<ILogService>().Object);
         await service.Prepare(ClientLanguage.English);
         return service;
+    }
+
+    [Fact]
+    public async Task JoinableBoxCount_NullUntilBuilt_ThenTheIndexSize()
+    {
+        var service = new DialogContinuationService(_sheets.Object, _gameObjects.Object, _config, new Mock<ILogService>().Object);
+        Assert.Null(service.JoinableBoxCount(ClientLanguage.English));
+
+        await service.Prepare(ClientLanguage.English);
+
+        Assert.Equal(1, service.JoinableBoxCount(ClientLanguage.English));
     }
 
     [Fact]

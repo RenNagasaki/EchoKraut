@@ -1,4 +1,4 @@
-================================================================================
+﻿================================================================================
 ECHOKRAUT CHANGELOG
 v0.19.3.3
 ================================================================================
@@ -127,6 +127,17 @@ VERBESSERUNGEN
   (aus dem naechsten Fenster des Spiels) gleich mit, statt mitten im Satz
   abzubrechen; das naechste Fenster beginnt danach. Standardmaessig aus:
   Einstellungen -> Allgemein -> "Ueber Textfenster geteilte Saetze zusammenfuehren".
+
+[Hilfe] Selbsttest: im Spiel pruefen, ob alles funktioniert
+  "/ektest" prueft deine Einrichtung in wenigen Sekunden, ohne Questfortschritt:
+  Charakter, Spieldaten, Datenbank, Verbindung zur Sprach-Engine, Stimmen, einen
+  erzeugten und abgespielten Testsatz und - falls eingeschaltet - das
+  Zusammenfuehren geteilter Saetze und die Spielstimmen. Das Ergebnis steht im
+  Chat und als Berichtsdatei; "/ektest all" ergaenzt drei Schritte, in denen du
+  einen NPC ansprichst, auf eine Sprechblase wartest und in /sagen schreibst.
+  Dieselben Schritte gibt es auch im Selbsttest-Fenster von Dalamud. Der Testsatz
+  wird nicht gespeichert und hinterlaesst keine Eintraege.
+
 
 ==============================================================================
 FEHLERBEHEBUNGEN
