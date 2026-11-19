@@ -47,7 +47,7 @@ sonarqube:
     - export PATH="$PATH:$HOME/.dotnet/tools"
     - dotnet sonarscanner begin /key:"$SONAR_PROJECT_KEY" /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN" /d:sonar.exclusions="OtterGui/**,KamiToolKit/**,Echotools/**,EchokrautLocalInstaller/**"
     - dotnet build
-    - dotnet test --no-build || true
+    - dotnet test --no-build --filter "Category!=Live"
     - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
 mirror-to-github:

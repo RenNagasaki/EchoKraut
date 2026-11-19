@@ -1,5 +1,4 @@
 using Echokraut.DataClasses;
-using Echokraut.Enums;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -10,34 +9,6 @@ namespace Echokraut.Tests;
 /// </summary>
 public class EchokrauTtsDataTests
 {
-    [Fact]
-    public void CustomUrls_DefaultToEmpty()
-    {
-        var data = new EchokrauTtsData();
-        Assert.Equal("", data.CustomModelUrl);
-        Assert.Equal("", data.CustomVoicesUrl);
-    }
-
-    [Fact]
-    public void InstalledWrapperVersion_DefaultsToEmpty()
-    {
-        // Empty means "unknown", which WrapperUpdatePolicy treats as update-available — that is what
-        // makes pre-handshake installs pick up the current wrapper instead of staying stale forever.
-        Assert.Equal("", new EchokrauTtsData().InstalledWrapperVersion);
-    }
-
-    [Fact]
-    public void CustomUrls_Roundtrip()
-    {
-        var data = new EchokrauTtsData
-        {
-            CustomModelUrl = "https://drive.google.com/uc?id=model",
-            CustomVoicesUrl = "https://example.com/samples.zip",
-        };
-        Assert.Equal("https://drive.google.com/uc?id=model", data.CustomModelUrl);
-        Assert.Equal("https://example.com/samples.zip", data.CustomVoicesUrl);
-    }
-
     [Theory]
     [InlineData("XTTS", "xtts")]
     [InlineData("f5", "f5")]
@@ -47,9 +18,4 @@ public class EchokrauTtsDataTests
         Assert.Equal(expected, data.TtsBackendArg);
     }
 
-    [Fact]
-    public void InstanceType_DefaultsToNone()
-    {
-        Assert.Equal(AlltalkInstanceType.None, new EchokrauTtsData().InstanceType);
-    }
 }

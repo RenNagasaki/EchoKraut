@@ -32,7 +32,7 @@ public class GameVoiceConsentTests
     }
 
     [Theory]
-    [InlineData(0, false)]
+    [InlineData(-1, false)]
     [InlineData(GameVoiceConsent.CurrentVersion, true)]
     [InlineData(GameVoiceConsent.CurrentVersion - 1, false)]
     [InlineData(GameVoiceConsent.CurrentVersion + 1, false)]

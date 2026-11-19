@@ -5,6 +5,10 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
+/// <summary>
+/// Live checks that the URLs in <c>RemoteUrls.json</c> answer. Excluded from the default run — see <see cref="Live"/>.
+/// </summary>
+[Trait("Category", Live.Category)]
 public class RemoteUrlsReachabilityTests : IDisposable
 {
     private static readonly string RepoJsonPath = TestPaths.RemoteUrlsJsonPath;
@@ -35,7 +39,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         }
     }
 
-    [Fact]
+    [LiveFact]
     public async Task EchokrauTtsReleasesUrl_ReturnsAReleaseTheUpdateCheckCanUse()
     {
         // Validates the whole "Check for updates" chain against the real repo: the API URL points at
@@ -63,7 +67,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(release.DownloadUrl));
     }
 
-    [Fact]
+    [LiveFact]
     public async Task AllUrls_ReturnSuccessStatusCode()
     {
         var allUrls = new List<string>
@@ -89,7 +93,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         }
     }
 
-    [Fact]
+    [LiveFact]
     public async Task XttsModelUrls_AreDownloadable()
     {
         foreach (var url in _data.XttsModelUrls)
@@ -104,7 +108,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         }
     }
 
-    [Fact]
+    [LiveFact]
     public async Task VoiceNameUrls_ReturnValidJson()
     {
         foreach (var (lang, url) in _data.VoiceNameUrls)
@@ -120,7 +124,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         }
     }
 
-    [Fact]
+    [LiveFact]
     public async Task NpcDataUrls_ReturnValidJson()
     {
         var urls = new[] { _data.NpcRacesUrl, _data.NpcGendersUrl, _data.EmoticonsUrl };
@@ -138,7 +142,7 @@ public class RemoteUrlsReachabilityTests : IDisposable
         }
     }
 
-    [Fact]
+    [LiveFact]
     public async Task GoogleDriveUrls_AreReachable()
     {
         var driveUrls = new[] { _data.VoicesUrl, _data.Voices2Url };

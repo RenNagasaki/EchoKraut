@@ -1,8 +1,6 @@
 using System;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
 using Echokraut.Services;
@@ -19,12 +17,13 @@ namespace Echokraut.Tests;
 /// <summary>
 /// Live integration tests against the Lodestone (eu.finalfantasyxiv.com).
 /// Opt-in via LODESTONE_TEST_NAME + LODESTONE_TEST_WORLD — set them either as shell env vars
-/// or in a repo-root <c>.env</c> file (copy from <c>.example.env</c>). Without values the
-/// tests pass trivially so CI without network access doesn't fail.
+/// or in a repo-root <c>.env</c> file (copy from <c>.example.env</c>). Without values (or without
+/// network) the tests are reported as skipped. Excluded from the default run — see <see cref="Live"/>.
 ///
 /// Quickest path: copy <c>.example.env</c> to <c>.env</c> at the repo root, fill in name + world,
 /// run <c>dotnet test --filter "FullyQualifiedName~LodestoneServiceIntegrationTests"</c>.
 /// </summary>
+[Trait("Category", Live.Category)]
 public class LodestoneServiceIntegrationTests : IDisposable
 {
     private const string EnvName = "LODESTONE_TEST_NAME";
@@ -62,66 +61,20 @@ public class LodestoneServiceIntegrationTests : IDisposable
         _lodestone = new LodestoneService(log.Object, _db);
     }
 
-    [Fact]
-    public async Task DEBUG_RawHtmlFetch_ShowsWhatLodestoneReturns()
-    {
-        var env = GetEnv();
-        if (env == null)
-        {
-            _output.WriteLine("Skipping DEBUG: env vars not set.");
-            return;
-        }
-
-        var (name, world) = env.Value;
-        var url = $"https://eu.finalfantasyxiv.com/lodestone/character/?q={HttpUtility.UrlEncode(name)}&worldname={HttpUtility.UrlEncode(world)}";
-        _output.WriteLine($"GET {url}");
-
-        using var http = new HttpClient();
-        http.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "Mozilla/5.0 (compatible; Echokraut/1.0; +https://github.com/RenNagasaki/Echokraut)");
-        var resp = await http.GetAsync(url);
-        _output.WriteLine($"Status: {(int)resp.StatusCode} {resp.StatusCode}");
-        var body = await resp.Content.ReadAsStringAsync();
-        _output.WriteLine($"Body length: {body.Length}");
-
-        // Print the section of HTML that should contain results
-        var entryIdx = body.IndexOf("entry__link", StringComparison.OrdinalIgnoreCase);
-        var noResultIdx = body.IndexOf("No matches", StringComparison.OrdinalIgnoreCase);
-        _output.WriteLine($"'entry__link' index: {entryIdx}");
-        _output.WriteLine($"'No matches' index: {noResultIdx}");
-        if (entryIdx >= 0)
-        {
-            var snippet = body.Substring(Math.Max(0, entryIdx - 50), Math.Min(800, body.Length - entryIdx + 50));
-            _output.WriteLine($"Snippet around 'entry__link':\n{snippet}");
-        }
-    }
-
     public void Dispose()
     {
         _db.Dispose();
         _connection.Dispose();
     }
 
-    private (string name, string world)? GetEnv()
-    {
-        var name = Environment.GetEnvironmentVariable(EnvName);
-        var world = Environment.GetEnvironmentVariable(EnvWorld);
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(world))
-            return null;
-        return (name!, world!);
-    }
+    // [LiveFact(EnvName, EnvWorld)] skips the test when either variable is missing.
+    private static (string name, string world) GetEnv() =>
+        (Environment.GetEnvironmentVariable(EnvName)!, Environment.GetEnvironmentVariable(EnvWorld)!);
 
-    [Fact]
+    [LiveFact(EnvName, EnvWorld)]
     public async Task Lodestone_LookupAsync_ResolvesKnownCharacterFromEnv()
     {
-        var env = GetEnv();
-        if (env == null)
-        {
-            _output.WriteLine($"Skipping: set {EnvName} + {EnvWorld} env vars to run live test.");
-            return;
-        }
-
-        var (name, world) = env.Value;
+        var (name, world) = GetEnv();
         var result = await _lodestone.LookupAsync(name, world, CancellationToken.None);
 
         Assert.NotNull(result);
@@ -134,17 +87,10 @@ public class LodestoneServiceIntegrationTests : IDisposable
         Assert.NotEqual(Genders.None, result.Gender);
     }
 
-    [Fact]
+    [LiveFact(EnvName, EnvWorld)]
     public async Task Lodestone_LookupAsync_NegativeCachesMisses()
     {
-        var env = GetEnv();
-        if (env == null)
-        {
-            _output.WriteLine($"Skipping: set {EnvName} + {EnvWorld} env vars to run live test.");
-            return;
-        }
-
-        var (_, world) = env.Value;
+        var (_, world) = GetEnv();
         // A name with random characters that almost certainly doesn't exist.
         var fakeName = $"Zzzz Nonexistent_{Guid.NewGuid():N}".Substring(0, 20);
         var result = await _lodestone.LookupAsync(fakeName, world, CancellationToken.None);
@@ -157,17 +103,10 @@ public class LodestoneServiceIntegrationTests : IDisposable
         Assert.False(cached!.Found);
     }
 
-    [Fact]
+    [LiveFact(EnvName, EnvWorld)]
     public async Task Lodestone_LookupAsync_SecondCallUsesCache()
     {
-        var env = GetEnv();
-        if (env == null)
-        {
-            _output.WriteLine($"Skipping: set {EnvName} + {EnvWorld} env vars to run live test.");
-            return;
-        }
-
-        var (name, world) = env.Value;
+        var (name, world) = GetEnv();
 
         var first = await _lodestone.LookupAsync(name, world, CancellationToken.None);
         Assert.NotNull(first);

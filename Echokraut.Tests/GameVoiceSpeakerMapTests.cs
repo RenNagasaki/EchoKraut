@@ -89,4 +89,32 @@ public class GameVoiceSpeakerMapTests
         Assert.Empty(map.TokensFor(new[] { "Abelie" }));
         Assert.Single(map.TokensFor(new[] { "G'raha Tia" }));
     }
+
+    // Disabled / ambiguous tokens in the speaker map (§11.5).
+    private static readonly Dictionary<uint, string> English = new()
+    {
+        [1] = "Y'shtola", [2] = "Alphinaud", [3] = "Alphinaud Leveilleur", [4] = "Thancred",
+    };
+
+    [Fact]
+    public void DisabledAlias_OwnsNothing_LaterEntryWins()
+    {
+        var map = GameVoiceSpeakerMap.Build(new[] { "yshtola", "thancred" }, English, new[]
+        {
+            new GameVoiceAliasEntry { ShortName = "YSHTOLA", Disabled = true },
+            new GameVoiceAliasEntry { ShortName = "THANCRED", Disabled = true },
+            new GameVoiceAliasEntry { ShortName = "THANCRED", NpcName = "Thancred" },
+        }, out _);
+        Assert.Null(map.OwnerOf("yshtola"));
+        Assert.Contains("yshtola", map.DisabledTokens);
+        Assert.Equal("thancred", map.OwnerOf("thancred"));
+    }
+
+    [Fact]
+    public void SharedFirstName_ExactFullNameWins_NotAmbiguous()
+    {
+        var map = GameVoiceSpeakerMap.Build(new[] { "alphinaud" }, English, null, out _);
+        Assert.Equal("alphinaud", map.OwnerOf("alphinaud"));
+        Assert.DoesNotContain("alphinaud", map.AmbiguousTokens);
+    }
 }

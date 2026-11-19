@@ -26,6 +26,10 @@ macOS (Apple Silicon, set up 2026-11-08):
   `?`/`:` invalid in file names) use `[WindowsFact]`/`[WindowsTheory]`
   (`Echokraut.Tests/WindowsOnlyAttributes.cs`) and show up as skipped on macOS/Linux. Use them for
   new tests of that kind; the plugin itself only runs on Windows/Wine.
+- **Live tests** (real remote services: `RemoteUrlsReachabilityTests`, `LodestoneServiceIntegrationTests`)
+  carry `[Trait("Category", Live.Category)]` + `[LiveFact(envVars…)]` (`Echokraut.Tests/LiveTestAttributes.cs`):
+  skipped without network or without their env vars. verify.js and CI run `--filter "Category!=Live"`;
+  run them on purpose with `dotnet test --filter "Category=Live"`. CI no longer ignores red tests (`|| true` removed).
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`

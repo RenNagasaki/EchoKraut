@@ -50,6 +50,14 @@ public class StringKeyedComparableTests
     }
 
     [Fact]
+    public void PhoneticCorrection_DifferentCorrection_NotEqual()
+    {
+        // Equality covers both texts, not only the key — same original, other correction is a different entry.
+        Assert.False(new PhoneticCorrection("C'ami", "Kami")
+            .Equals(new PhoneticCorrection("C'ami", "Kammi")));
+    }
+
+    [Fact]
     public void BackendVoiceItem_CompareTo_StaysCaseSensitive()
     {
 #pragma warning disable CS0618 // obsolete, migration-only — its frozen ordering is exactly what we assert
