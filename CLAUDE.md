@@ -92,6 +92,8 @@ KamiToolKit/             — Git submodule (DO NOT EDIT)
 Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI components
   Logging/               — ILogService, EchoEventId, TextSource
   UI/                    — Reusable native UI nodes (PaginationBar, etc.)
+  Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
+                           standalone UI builds against echotools' own KamiToolKit submodule
 OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)
 echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd) — SCD reader (MS-ADPCM only),
                            decoder, resampler, signal metrics, text filter, voice-actor splits (netstandard2.0)
