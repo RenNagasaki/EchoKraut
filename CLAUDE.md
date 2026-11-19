@@ -110,8 +110,8 @@ echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd
 
 ## Detailed Documentation
 - **Services & business logic**: `Echokraut/Services/CLAUDE.md` — overview + table pointing to the per-area files under `docs/claude/services/` (those never load by themselves; read the matching one before working in that area)
-- **UI layer (Native)**: `Echokraut/Windows/CLAUDE.md`
-- **Data models & config**: `Echokraut/DataClasses/CLAUDE.md`
+- **UI layer (Native)**: `Echokraut/Windows/CLAUDE.md` — rules + table pointing to the per-area files under `docs/claude/windows/` (never load by themselves)
+- **Data models & config**: `Echokraut/DataClasses/CLAUDE.md` — table pointing to `docs/claude/dataclasses/` (engine config, schema history)
 - **Dalamud plugin conventions**: `../CLAUDE.md` (parent directory)
 
 ## Git Remotes
