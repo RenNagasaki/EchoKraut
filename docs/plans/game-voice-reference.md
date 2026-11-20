@@ -549,7 +549,7 @@ auf; ob sie strenger filtern muss, nach dem Batch-Test entscheiden.
   erreichbar = `Unknown` (nächste Zeile fragt wieder), nicht `ServerUnsupported`.
 - Offen außerhalb dieses Tests: Qwen-Betonung (teils kein Satzende, „Ruinen" → „Ruh-Inen").
 
-**Offen:** Live-Test im Spiel (Batch-Laufzeit messen, Fortschritt am echten Charakter prüfen),
+**Live-Test im Spiel abgeschlossen (User, 2026-11-16).** **Offen:**
 `RemoteUrls.json` nach dem Plugin-Release um `gameVoiceAliasesUrl`/`gameVoiceActorSplitsUrl` ergänzen,
 Minfilia (4 Klanggruppen, Ryne heißt in 5.0 auch „Minfilia“) und Matoya (`04500` anders, `05400` wieder
 alt) anhören und entscheiden; EN/FR/JA-Recherche.
