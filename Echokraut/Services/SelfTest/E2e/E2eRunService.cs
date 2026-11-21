@@ -133,8 +133,10 @@ public sealed class E2eRunService : IE2eRunService
             Request = request,
             StartedUtc = now,
             UpdatedUtc = now,
-            // The config the plugin runs on stays an E2E config until restore.ps1 deletes state.json.
+            // The config the plugin runs on stays an E2E config until a restore (restore stage or
+            // restore.ps1). Its backup comes along so a later run's restore stage can put it back.
             ConfigIsE2e = previous?.ConfigIsE2e == true,
+            BackupDir = previous?.ConfigIsE2e == true ? previous.BackupDir : null,
         };
         if (state.ConfigIsE2e) state.Marks[Stages.PreconditionsStage.PreviousConfigIsE2eMark] = "true";
         StartRun(state);
@@ -164,7 +166,7 @@ public sealed class E2eRunService : IE2eRunService
                 v => _suppressSaveOnDispose = v);
 
             var fresh = state.StageResults.Count == 0 && state.RunningStage == null;
-            var planned = _stages.Where(s => state.Request.Includes(s.Id)).Select(s => s.Id).ToList();
+            var planned = _stages.Where(s => state.Request.Includes(s.Id, s.ExplicitOnly)).Select(s => s.Id).ToList();
             if (fresh)
             {
                 Info(E2eLogFormat.Stage(state.Id, "run", "start", string.Join(",", planned), remote));
@@ -180,9 +182,9 @@ public sealed class E2eRunService : IE2eRunService
             Save(state);
 
             var aborted = AbortingResult(state) != null;
-            foreach (var stage in _stages.Where(s => state.Request.Includes(s.Id)))
+            foreach (var stage in _stages.Where(s => state.Request.Includes(s.Id, s.ExplicitOnly)))
             {
-                if (aborted) break;
+                if (aborted && !stage.RunsAfterAbort) continue;
                 if (state.ResultOf(stage.Id) != null) continue;
 
                 current = stage.Id;

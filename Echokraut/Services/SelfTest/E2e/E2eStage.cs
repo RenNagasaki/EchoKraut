@@ -54,5 +54,11 @@ public abstract class E2eStage
     /// <summary>Any outcome other than Pass ends the run at once (preconditions, backup, reset).</summary>
     public virtual bool AbortsRunUnlessPass => false;
 
+    /// <summary>Runs only when the request lists it by id; a request without a stage list leaves it out (restore).</summary>
+    public virtual bool ExplicitOnly => false;
+
+    /// <summary>Still runs after a stage ended the run (restore: a half-done run must not keep the E2E config).</summary>
+    public virtual bool RunsAfterAbort => false;
+
     public abstract Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct);
 }

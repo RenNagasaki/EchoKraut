@@ -22,6 +22,9 @@ namespace Echokraut.Windows.Native;
 /// Step 1: Configure — instance-specific settings + Back/Next.
 /// Step 2: Finish — summary + I Understand button.
 /// All nodes are created in OnSetup; visibility managed in OnUpdate.
+/// The flow (step, choices, install, connection test, finish) lives in
+/// <see cref="IFirstTimeWizardController"/>; this window only binds its nodes to it. Finishing raises
+/// the controller's <c>Completed</c>, which <c>NativeWindowManager</c> handles (closes this window).
 /// </summary>
 public sealed unsafe class NativeFirstTimeWindow : NativeAddon
 {
@@ -31,17 +34,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
     private readonly IBackendService _backend;
     private readonly IFramework _framework;
     private readonly IBatchModeService _batchMode;
-    private readonly Action _onComplete;
-
-    private int _wizardStep;
-
-    // Remote connection test state. The Step-1 Next button is gated on a successful
-    // CheckReady against the *current* base URL; if the user edits the URL after a
-    // successful test, _remoteTestUrlSnapshot stops matching _config.Alltalk.BaseUrl and
-    // the user is forced to retest.
-    private bool _remoteTestSucceeded;
-    private string _remoteTestUrlSnapshot = string.Empty;
-    private bool _remoteTestRunning;
+    private readonly IFirstTimeWizardController _wizard;
 
     // ── Step 0: Welcome ───────────────────────────────────────── ─────────
     private TextNode? _welcomeTitle;
@@ -125,7 +118,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         IBackendService backend,
         IFramework framework,
         IBatchModeService batchMode,
-        Action onComplete)
+        IFirstTimeWizardController wizard)
     {
         _config = config;
         _alltalkInstance = alltalkInstance;
@@ -133,11 +126,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         _backend = backend;
         _framework = framework;
         _batchMode = batchMode;
-        _onComplete = onComplete;
+        _wizard = wizard;
     }
+
+    protected override void OnFinalize(AtkUnitBase* addon) => _wizard.ReportWindowOpen(false);
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        _wizard.ReportWindowOpen(true);
+
         var pos = ContentStartPosition;
         var size = ContentSize;
         var w = size.X;
@@ -179,40 +176,20 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // engine's InstanceType. None mode is engine-independent; the engine choice only matters
         // for Local/Remote.
         _engineLabel = Lbl(Loc.S("Choose your TTS engine:"), w);
-        _engineAlltalkBtn = Btn("AllTalk", w / 2 - 4, () =>
-        {
-            _config.BackendSelection = TTSBackends.Alltalk;
-            _config.Save();
-        });
-        _engineEkBtn = Btn("EchokrauTTS", w / 2 - 4, () =>
-        {
-            _config.BackendSelection = TTSBackends.EchokrauTTS;
-            _config.Save();
-        });
+        _engineAlltalkBtn = Btn("AllTalk", w / 2 - 4, () => _wizard.ChooseEngine(TTSBackends.Alltalk));
+        _engineEkBtn = Btn("EchokrauTTS", w / 2 - 4, () => _wizard.ChooseEngine(TTSBackends.EchokrauTTS));
         _engineRow = new HorizontalListNode { Size = new Vector2(w, 26), ItemSpacing = 4 };
         _engineRow.AddNode(_engineAlltalkBtn);
         _engineRow.AddNode(_engineEkBtn);
         _engineSep = Sep(w);
 
-        _choiceLocalBtn = Btn(Loc.S("Local TTS"), w, () =>
-        {
-            SetActiveInstanceType(AlltalkInstanceType.Local);
-            _wizardStep = 1;
-        });
+        _choiceLocalBtn = Btn(Loc.S("Local TTS"), w, () => _wizard.ChooseMode(AlltalkInstanceType.Local));
         _choiceLocalDesc = Lbl(Loc.S("Runs on your GPU or CPU — best quality, requires ~20GB disk space"), w);
 
-        _choiceRemoteBtn = Btn(Loc.S("Remote Server"), w, () =>
-        {
-            SetActiveInstanceType(AlltalkInstanceType.Remote);
-            _wizardStep = 1;
-        });
+        _choiceRemoteBtn = Btn(Loc.S("Remote Server"), w, () => _wizard.ChooseMode(AlltalkInstanceType.Remote));
         _choiceRemoteDesc = Lbl(Loc.S("Connect to a server running your chosen TTS engine (yours or someone else's)"), w);
 
-        _choiceNoneBtn = Btn(Loc.S("Audio Files Only"), w, () =>
-        {
-            SetActiveInstanceType(AlltalkInstanceType.None);
-            _wizardStep = 1;
-        });
+        _choiceNoneBtn = Btn(Loc.S("Audio Files Only"), w, () => _wizard.ChooseMode(AlltalkInstanceType.None));
         _choiceNoneDesc = Lbl(Loc.S("No generation — use pre-made audio from friends or Google Drive"), w);
 
         list.AddNode(_welcomeTitle);
@@ -229,7 +206,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         list.AddNode(_choiceNoneDesc);
 
         // ── Step 1: Configure ────────────────────────────────────────────
-        _backButton1 = Btn(Loc.S("Back"), 80, () => { _wizardStep = 0; });
+        _backButton1 = Btn(Loc.S("Back"), 80, _wizard.Back);
         list.AddNode(_backButton1);
 
         // Dynamic header — title shows the chosen mode, subtitle is constant context.
@@ -241,7 +218,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         list.AddNode(_step1Sep);
 
         // Local instance
-        _localNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance);
+        _localNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance,
+            _wizard.SetInstallRoot, () => _ = _wizard.StartInstall());
         _localEssentialNodes = _localNodes.EssentialNodes;
         _localAdvancedNodes = _localNodes.AdvancedNodes;
         _localPostAdvancedNodes = _localNodes.PostAdvancedNodes;
@@ -270,7 +248,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // Wizard: only the engines the release being installed actually contains. Nothing here can
         // unlock a newer one, so a blocked entry would be dead weight (Backend tab shows them).
         _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance,
-            _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false);
+            _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false,
+            setInstallRoot: _wizard.SetInstallRoot, startInstall: () => _ = _wizard.StartInstall());
         _ekLocalAllNodes = _ekLocalNodes.AllNodes;
         foreach (var n in _ekLocalAllNodes) list.AddNode(n);
 
@@ -282,7 +261,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // No instance
         _noInstanceWarning = Lbl(Loc.S("No audio will be generated. Use pre-made audio from friends or Google Drive."), w);
         _noInstancePathInput = Inp(Loc.S("Local audio directory"), w, 260, _config.LocalSaveLocation,
-            v => { _config.LocalSaveLocation = v; _config.Save(); });
+            _wizard.SetLocalSaveLocation);
         _noInstanceGdCheck = Chk(Loc.S("Download from Google Drive"), w, _config.GoogleDriveDownload,
             v => { _config.GoogleDriveDownload = v; _config.Save(); });
         _noInstanceGdLinkInput = Inp(Loc.S("Google Drive share link"), w, 100, _config.GoogleDriveShareLink,
@@ -293,11 +272,11 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         list.AddNode(_noInstanceGdCheck);
         list.AddNode(_noInstanceGdLinkInput);
 
-        _nextButton = Btn(Loc.S("Next"), 80, () => { _wizardStep = 2; });
+        _nextButton = Btn(Loc.S("Next"), 80, () => _wizard.Next());
         list.AddNode(_nextButton);
 
         // ── Step 2: Finish ───────────────────────────────────────────────
-        _backButton2 = Btn(Loc.S("Back"), 80, () => { _wizardStep = 1; });
+        _backButton2 = Btn(Loc.S("Back"), 80, _wizard.Back);
         _finishTitle = Lbl(Loc.S("You're all set!"), w, 14);
         // Multi-line summary node: rebuilt each frame in OnUpdate so its content
         // tracks Configuration / install state / remote test result live. Generous
@@ -316,18 +295,12 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // what is sent and what is not instead of only praising the feature.
         _shareLinesCheck = Chk(Loc.S("Help complete the community dialogue database"), w,
             _config.ShareLinesWithCommunityDb,
-            v => { _config.ShareLinesWithCommunityDb = v; _config.Save(); });
+            _wizard.SetShareLines);
         _shareLinesHint = Lbl(
             Loc.S("Sends the dialogue line, its language and the NPC. Never your character name."), w);
 
         _finishHelp = Lbl(Loc.S("Use /ek in chat to open the full configuration window."), w);
-        _finishButton = Btn(Loc.S("I Understand"), 200, () =>
-        {
-            _config.FirstTime = false;
-            _config.Save();
-            _onComplete();
-            Close();
-        });
+        _finishButton = Btn(Loc.S("I Understand"), 200, () => _wizard.Finish());
 
         list.AddNode(_backButton2);
         list.AddNode(_finishTitle);
@@ -353,7 +326,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
     {
         ScreenClampHelper.ClampToScreen(addon, Size);
 
-        var step = _wizardStep;
+        var step = _wizard.Step;
         // Engine-aware: the mode/summary/gates follow the ACTIVE engine's InstanceType, not
         // AllTalk's (BLK-1 / GAP-3). `isEk` selects which engine's Step-1 sections show.
         var isEk = _config.BackendSelection == TTSBackends.EchokrauTTS;
@@ -464,13 +437,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         // backend they're configuring is being touched by a running op.
         SetVisible(_nextButton, s1);
         // Gate against the ACTIVE engine's install/URL, not AllTalk's (GAP-3).
-        var activeBaseUrl = isEk ? _config.EchokrauTts.BaseUrl : _config.Alltalk.BaseUrl;
-        var activeLocalInstall = isEk ? _config.EchokrauTts.LocalInstall : _config.Alltalk.LocalInstall;
-        var remoteUrlMatches = string.Equals(_remoteTestUrlSnapshot, activeBaseUrl, StringComparison.Ordinal);
-        var canNext = !batchActive && ((isLocal && activeLocalInstall)
-            || (isRemote && _remoteTestSucceeded && remoteUrlMatches)
-            || isNone);
-        Dim(_nextButton, canNext);
+        Dim(_nextButton, _wizard.CanAdvance);
 
         // ── Step 2 visibility ────────────────────────────────────────────
         var s2 = step == 2;
@@ -518,47 +485,22 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
 
     private void TestConnection()
     {
-        if (_remoteTestRunning) return;
+        if (_wizard.RemoteTestRunning) return;
 
-        // Route to the ACTIVE engine's remote result label + base URL. CheckReady creates and
-        // pings the active backend (BackendService.CheckReady); both AllTalk and EchokrauTTS
-        // return the "Ready" success token, so the exact-match check below works uniformly.
+        // Route to the ACTIVE engine's remote result label; the controller tests the active backend.
         var isEk = _config.BackendSelection == TTSBackends.EchokrauTTS;
         var resultLabel = isEk ? _ekRemoteNodes?.ConnectionResultLabel : _remoteNodes?.ConnectionResultLabel;
         if (resultLabel == null) return;
 
-        _remoteTestRunning = true;
-        // Tentatively invalidate prior result — even before the request starts, the
-        // user has signalled they want a fresh verdict.
-        _remoteTestSucceeded = false;
-        var urlAtStart = isEk ? _config.EchokrauTts.BaseUrl : _config.Alltalk.BaseUrl;
         resultLabel.String = Loc.S("Testing...");
-
-        // ContinueWith fires on a thread-pool thread; bounce to the framework thread
-        // before touching ATK nodes (label string + KamiToolKit node state aren't
-        // thread-safe — they must be mutated on the main game thread).
-        _backend.CheckReady(new EKEventId(0, TextSource.None)).ContinueWith(t => _framework.RunOnFrameworkThread(() =>
+        // ContinueWith fires on a thread-pool thread; bounce to the framework thread before touching
+        // ATK nodes (they must be mutated on the main game thread).
+        _wizard.TestConnectionAsync().ContinueWith(t => _framework.RunOnFrameworkThread(() =>
         {
-            _remoteTestRunning = false;
-
-            if (t.IsFaulted)
-            {
-                _remoteTestSucceeded = false;
-                _remoteTestUrlSnapshot = string.Empty;
-                resultLabel.String =
-                    string.Format(Loc.S("Error: {0}"), t.Exception?.InnerException?.Message ?? string.Empty);
-                return;
-            }
-
-            // CheckReady returns the backend's ready body on success ("Ready") and a
-            // human-readable error message on failure. "Ready" is the only success token.
-            var result = t.Result ?? string.Empty;
-            var success = string.Equals(result.Trim(), "Ready", StringComparison.OrdinalIgnoreCase);
-            _remoteTestSucceeded = success;
-            _remoteTestUrlSnapshot = success ? urlAtStart : string.Empty;
-            resultLabel.String = success
+            var result = t.Result;
+            resultLabel.String = result.Success
                 ? Loc.S("Connection successful")
-                : string.Format(Loc.S("Error: {0}"), result);
+                : string.Format(Loc.S("Error: {0}"), result.Message);
         }));
     }
 
@@ -593,8 +535,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
             case AlltalkInstanceType.Remote:
                 var baseUrl = isEk ? _config.EchokrauTts.BaseUrl : _config.Alltalk.BaseUrl;
                 lines.Add($"{Loc.S("Server URL")}: {baseUrl}");
-                var remoteOk = _remoteTestSucceeded
-                    && string.Equals(_remoteTestUrlSnapshot, baseUrl, StringComparison.Ordinal);
+                var remoteOk = _wizard.RemoteTestSucceeded
+                    && string.Equals(_wizard.RemoteTestUrlSnapshot, baseUrl, StringComparison.Ordinal);
                 lines.Add($"{Loc.S("Connection")}: " +
                     (remoteOk ? Loc.S("Connection successful") : Loc.S("Not yet tested")));
                 break;
@@ -612,20 +554,6 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
     }
 
 
-
-    /// <summary>
-    /// Writes the Local/Remote/None choice to the ACTIVE engine's InstanceType (mirrors
-    /// NativeConfigWindow.SetActiveInstanceType) so the wizard configures whichever engine the
-    /// Step-0 selector picked.
-    /// </summary>
-    private void SetActiveInstanceType(AlltalkInstanceType type)
-    {
-        if (_config.BackendSelection == TTSBackends.EchokrauTTS)
-            _config.EchokrauTts.InstanceType = type;
-        else
-            _config.Alltalk.InstanceType = type;
-        _config.Save();
-    }
 
     private static TextNode Lbl(string text, float width, int fontSize = 12) => new()
     {

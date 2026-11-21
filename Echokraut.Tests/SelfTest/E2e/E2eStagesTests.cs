@@ -16,7 +16,7 @@ using static Echokraut.Tests.SelfTest.SelfTestFixtures;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
-/// <summary>PreconditionsStage, ChecksStage, BackupStage, ResetStage, ChatHookSpikeStage.</summary>
+/// <summary>PreconditionsStage, ChecksStage, BackupStage, ResetStage, RestoreStage, ChatHookSpikeStage.</summary>
 public class E2eStagesTests
 {
     private static readonly Func<string, (bool, string)> AnyPathValid = _ => (true, "");
@@ -251,6 +251,151 @@ public class E2eStagesTests
         var r = await Backup(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".dll"), _ => false)
             .RunAsync(BackupCtx(E2eStateStoreTests.State()), CancellationToken.None);
         Assert.Contains("not found", r.Detail);
+    }
+
+    // --- restore (phase A; the ctor part is in E2eStartupResetTests) ----------------------------
+
+    private RestoreStage Restore(string dll, string configDir, Func<int, bool>? portOpen = null,
+        Action<string, DateTime>? touch = null) =>
+        new(new E2eSelfReload(_ek.Object, _at.Object, new Configuration(), dll,
+            (p, _) => Task.FromResult((portOpen ?? (_ => false))(p)),
+            () => new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc), touch ?? ((_, _) => { }),
+            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5)), configDir);
+
+    /// <summary>A pluginConfigs folder with a one-file backup + manifest; returns (configDir, backupDir).</summary>
+    private static (string ConfigDir, string BackupDir) RestoreFixture(string root)
+    {
+        var configDir = Path.Combine(root, "Echokraut");
+        var backup = Path.Combine(root, "Echokraut-e2e", "backup-1");
+        Directory.CreateDirectory(configDir);
+        Directory.CreateDirectory(backup);
+        var file = Path.Combine(backup, "Echokraut.json");
+        File.WriteAllText(file, "{}");
+        File.WriteAllText(Path.Combine(backup, E2eStartupReset.ManifestFileName),
+            $"{{\"id\":\"r1\",\"createdUtc\":\"2026-11-22T10:00:00Z\",\"files\":[{{\"path\":\"Echokraut.json\",\"sha256\":\"{E2eStartupReset.Sha256(file)}\",\"size\":2}}]}}");
+        return (configDir, backup);
+    }
+
+    private static string TempRoot() => Path.Combine(Path.GetTempPath(), "ek-e2e-restore-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task Restore_RealConfigAlready_Skips()
+    {
+        var r = await Restore("x.dll", "cfg").RunAsync(BackupCtx(E2eStateStoreTests.State()), CancellationToken.None);
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        _ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Restore_PhaseA_StopsEngineTouchesDllAsRestorePending_RevertsWithoutReload()
+    {
+        var root = TempRoot();
+        var dll = Path.Combine(root, "Echokraut.dll");
+        try
+        {
+            var (configDir, backup) = RestoreFixture(root);
+            File.WriteAllText(dll, "");
+            var state = E2eStateStoreTests.State();
+            state.Phase = E2ePhase.Stages;
+            state.ConfigIsE2e = true;
+            state.BackupDir = backup;
+            E2ePhase phaseAtTouch = default;
+            bool? suppressAtTouch = null;
+
+            var r = await Restore(dll, configDir, touch: (_, _) => { phaseAtTouch = state.Phase; suppressAtTouch = _suppress; })
+                .RunAsync(BackupCtx(state), CancellationToken.None);
+
+            _ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+            Assert.Equal(E2ePhase.RestorePending, phaseAtTouch);
+            Assert.True(suppressAtTouch);
+            Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+            Assert.Contains("No reload", r.Detail);
+            Assert.Equal(E2ePhase.Stages, state.Phase);
+            Assert.False(_suppress);
+            Assert.False(state.Marks.ContainsKey(E2eStartupReset.RestoreRequestedMark));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Restore_BackupChanged_FailsBeforeStoppingTheEngine()
+    {
+        var root = TempRoot();
+        try
+        {
+            var (configDir, backup) = RestoreFixture(root);
+            File.WriteAllText(Path.Combine(backup, "Echokraut.json"), "changed");
+            var state = E2eStateStoreTests.State();
+            state.ConfigIsE2e = true;
+            state.BackupDir = backup;
+
+            var r = await Restore("x.dll", configDir).RunAsync(BackupCtx(state), CancellationToken.None);
+
+            Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+            Assert.Contains("SHA-256", r.Detail);
+            _ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Restore_AfterTheCtorRestored_Passes()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.RestoreDone;
+        state.BackupDir = "backup-1";
+        state.Marks[E2eStartupReset.RestoreFilesMark] = "5";
+
+        var r = await Restore("x.dll", "cfg").RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("5 files restored", r.Detail);
+    }
+
+    [Theory]
+    [InlineData(E2ePhase.RestoreStarted, "resumes on the next plugin load")]
+    [InlineData(E2ePhase.Stages, "E2E config untouched")]
+    public async Task Restore_CtorFailed_Fails(E2ePhase phase, string expected)
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = phase;
+        state.ConfigIsE2e = true;
+        state.Marks[E2eStartupReset.RestoreErrorMark] = "IOException: x";
+
+        var r = await Restore("x.dll", "cfg").RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains(expected, r.Detail);
+    }
+
+    [Fact]
+    public async Task Restore_ReloadedButCtorDidNotAct_FailsAndReverts()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.RestorePending;
+        state.ConfigIsE2e = true;
+        state.Marks[E2eStartupReset.RestoreRequestedMark] = "r1";
+
+        var r = await Restore("x.dll", "cfg").RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal(E2ePhase.Stages, state.Phase);
+        Assert.False(state.Marks.ContainsKey(E2eStartupReset.RestoreRequestedMark));
+    }
+
+    [Fact]
+    public void Restore_IsOptInAndRunsAfterAnAbort()
+    {
+        var stage = Restore("x.dll", "cfg");
+        Assert.True(stage.ExplicitOnly);
+        Assert.True(stage.RunsAfterAbort);
+        Assert.False(stage.AbortsRunUnlessPass);
     }
 
     [Fact]

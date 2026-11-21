@@ -25,6 +25,7 @@ public class NativeWindowManager : IWindowManager
     private readonly IFramework _framework;
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
+    private readonly IFirstTimeWizardController _wizard;
 
     public bool IsFirstTimeOpen => _firstTimeWindow.IsOpen;
     public bool IsChangelogOpen => _changelogWindow.IsOpen;
@@ -116,6 +117,8 @@ public class NativeWindowManager : IWindowManager
         };
         _voiceClipManagerWindow.SetDetailWindow(_voiceClipDetailWindow);
 
+        _wizard = services.GetService<IFirstTimeWizardController>();
+        _wizard.Completed += OnWizardCompleted;
         _firstTimeWindow = new NativeFirstTimeWindow(
             config,
             services.GetService<IAlltalkInstanceService>(),
@@ -123,16 +126,7 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IBackendService>(),
             framework,
             services.GetService<IBatchModeService>(),
-            () =>
-            {
-                // Brand-new installs land on this branch when the user finishes the wizard.
-                // Bump LastSeenChangelogVersion to current so the changelog popup doesn't
-                // immediately follow the wizard with notes about features the user already
-                // starts with — they have nothing to "catch up" on. Existing users (who
-                // never see the wizard a second time) keep their stored marker.
-                _changelog.MarkAllSeen();
-                _configWindow.Toggle();
-            })
+            _wizard)
         {
             InternalName = "EchokrautFirstTime",
             Title = Loc.S("First Time Setup"),
@@ -215,6 +209,18 @@ public class NativeWindowManager : IWindowManager
 
     public void ToggleConfig() => _configWindow.Toggle();
     public void ToggleFirstTime() => _firstTimeWindow.Toggle();
+
+    private void OnWizardCompleted()
+    {
+        // Brand-new installs land here when the user finishes the wizard. Bump
+        // LastSeenChangelogVersion to current so the changelog popup doesn't immediately follow
+        // the wizard with notes about features the user already starts with — they have nothing
+        // to "catch up" on. Existing users (who never see the wizard a second time) keep their
+        // stored marker.
+        _changelog.MarkAllSeen();
+        _firstTimeWindow.Close();
+        _configWindow.Toggle();
+    }
     public void ToggleVoiceClipManager() => _voiceClipManagerWindow.Toggle();
     public void ToggleGameDataTools()
     {
@@ -229,6 +235,7 @@ public class NativeWindowManager : IWindowManager
 
     public void Dispose()
     {
+        _wizard.Completed -= OnWizardCompleted;
         // Close all native windows first to start the (async, framework-thread) ATK detach,
         // THEN dispose. NativeAddon.Dispose() internally calls Close() too but immediately
         // continues with managed cleanup — without explicit close-first, a still-attached

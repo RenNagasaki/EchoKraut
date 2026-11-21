@@ -385,6 +385,14 @@ public static class ServiceBuilder
             () => clientState.ClientLanguage.ToString(),
             c.GetService<SelfTest.ISelfTestRunGate>()));
 
+        // First-time wizard flow: the window binds to it, the E2E stage first-time drives it.
+        container.RegisterFactory<IFirstTimeWizardController>(c => new FirstTimeWizardController(
+            configuration,
+            c.GetService<IAlltalkInstanceService>(),
+            c.GetService<IEchokrauTtsInstanceService>(),
+            c.GetService<IBackendService>(),
+            c.GetService<IBatchModeService>()));
+
         // One test run at a time: /ektest and the E2E run share the gate.
         container.RegisterFactory<SelfTest.ISelfTestRunGate>(_ => new SelfTest.SelfTestRunGate());
 

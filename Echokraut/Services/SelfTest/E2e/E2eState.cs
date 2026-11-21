@@ -15,6 +15,12 @@ public enum E2ePhase
     WipeStarted,
     ResetDone,
     Stages,
+    /// <summary>Restore phase A asked for the reload; the next ctor puts the backup back.</summary>
+    RestorePending,
+    /// <summary>The ctor began wiping the E2E config; a failed restore resumes from here on the next load.</summary>
+    RestoreStarted,
+    /// <summary>The real config is back (<see cref="E2eState.ConfigIsE2e"/> false).</summary>
+    RestoreDone,
     Finished,
     Aborted,
 }

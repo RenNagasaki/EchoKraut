@@ -17,6 +17,7 @@ public class E2eRequestTests
         Assert.Equal(6, r.Engines.Count);
         Assert.Null(r.Stages);
         Assert.True(r.Includes("anything"));
+        Assert.False(r.Includes("restore", explicitOnly: true));
     }
 
     [Fact]
@@ -32,6 +33,7 @@ public class E2eRequestTests
         Assert.Equal("https://tts.example.net", r.RemoteUrl);
         Assert.True(r.Includes("CHECKS"));
         Assert.False(r.Includes("reload"));
+        Assert.True(r.Includes("CHECKS", explicitOnly: true));
     }
 
     [Theory]

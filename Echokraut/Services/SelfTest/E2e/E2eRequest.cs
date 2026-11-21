@@ -26,9 +26,12 @@ public sealed record E2eRequest(
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>True when the stage is part of this run (<see cref="Stages"/> null = all).</summary>
-    public bool Includes(string stageId) =>
-        Stages == null || Stages.Contains(stageId, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// True when the stage is part of this run (<see cref="Stages"/> null = all, except
+    /// <paramref name="explicitOnly"/> stages, which must be listed).
+    /// </summary>
+    public bool Includes(string stageId, bool explicitOnly = false) =>
+        Stages == null ? !explicitOnly : Stages.Contains(stageId, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Parses and validates the request file. Never throws.</summary>
     public static (E2eRequest? Request, string? Error) Parse(string json)

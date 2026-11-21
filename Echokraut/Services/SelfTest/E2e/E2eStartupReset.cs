@@ -27,6 +27,13 @@ namespace Echokraut.Services.SelfTest.E2e;
 ///   backup).</item>
 /// </list>
 /// The stages report what happened on the next run-service start (they read the phase and marks).
+/// <para>
+/// The <c>restore</c> stage uses the same slot in the other direction (<see cref="E2ePhase.RestorePending"/>,
+/// <see cref="RestoreRequestedMark"/>): check every backup file against <c>manifest.json</c> first (a mismatch
+/// touches nothing), then wipe the E2E config like the reset, copy the backup back, check every copy →
+/// restore-done, <see cref="E2eState.ConfigIsE2e"/> false. A failure after the wipe stays at restore-started and
+/// resumes on the next load; <c>restore.ps1</c> (game closed) stays the fallback.
+/// </para>
 /// </summary>
 public static class E2eStartupReset
 {
@@ -36,6 +43,11 @@ public static class E2eStartupReset
     public const string ResetErrorMark = "reset-error";
     /// <summary>Number of files in the backup (for the stage detail).</summary>
     public const string BackupFilesMark = "backup-files";
+    /// <summary>Set by restore phase A to the run id; the ctor refuses to restore without it.</summary>
+    public const string RestoreRequestedMark = "restore-requested-id";
+    public const string RestoreErrorMark = "restore-error";
+    /// <summary>Number of files put back (for the stage detail).</summary>
+    public const string RestoreFilesMark = "restore-files";
     public const string SelfTestFolderName = "selftest";
     public const string ManifestFileName = "manifest.json";
     public const string RestoreScriptName = "restore.ps1";
@@ -54,6 +66,8 @@ public static class E2eStartupReset
         BackupFailed,
         WipeFailed,
         ResetDone,
+        RestoreFailed,
+        RestoreDone,
     }
 
     /// <param name="isDev">Dalamud's <c>IsDev</c>: an installed plugin never touches a file.</param>
@@ -69,20 +83,22 @@ public static class E2eStartupReset
             if (!isDev) return Outcome.Nothing;
             var store = new E2eStateStore(E2eStateStore.DirectoryFor(configDirectory));
             var state = store.Load();
-            if (state is not { IsOpen: true }
-                || state.Phase is not (E2ePhase.ResetPending or E2ePhase.BackupDone or E2ePhase.WipeStarted))
+            if (state is not { IsOpen: true }) return Outcome.Nothing;
+            var restore = state.Phase is E2ePhase.RestorePending or E2ePhase.RestoreStarted;
+            if (!restore && state.Phase is not (E2ePhase.ResetPending or E2ePhase.BackupDone or E2ePhase.WipeStarted))
                 return Outcome.Nothing;
 
             var now = (utcNow ?? (() => DateTime.UtcNow))();
             var remote = state.Request?.RemoteUrl;
-            if (!state.Marks.TryGetValue(ResetRequestedMark, out var requestedBy) || requestedBy != state.Id)
+            var (mark, what) = restore ? (RestoreRequestedMark, "restore") : (ResetRequestedMark, "reset");
+            if (!state.Marks.TryGetValue(mark, out var requestedBy) || requestedBy != state.Id)
             {
-                warn(E2eLogFormat.Stage(state.Id, "reset", "progress", "state.json asks for a reset this run did not request - no file touched.", remote));
+                warn(E2eLogFormat.Stage(state.Id, what, "progress", $"state.json asks for a {what} this run did not request - no file touched.", remote));
                 return Outcome.Refused;
             }
             if (now - state.UpdatedUtc > E2eRunService.StaleAfter)
             {
-                warn(E2eLogFormat.Stage(state.Id, "reset", "progress", $"state.json last written {state.UpdatedUtc:u}, stale - no file touched.", remote));
+                warn(E2eLogFormat.Stage(state.Id, what, "progress", $"state.json last written {state.UpdatedUtc:u}, stale - no file touched.", remote));
                 return Outcome.Refused;
             }
 
@@ -91,6 +107,10 @@ public static class E2eStartupReset
                 state.UpdatedUtc = now;
                 store.Save(state);
             }
+
+            if (restore)
+                return Restore(state, Save, configFile, configDirectory, info, warn,
+                    copyFile ?? ((s, d) => File.Copy(s, d, overwrite: true)));
 
             if (state.Phase == E2ePhase.ResetPending)
             {
@@ -141,6 +161,81 @@ public static class E2eStartupReset
             warn($"{E2eLogFormat.Prefix} - reset failed before touching a file: {ex.GetType().Name}: {ex.Message}");
             return Outcome.Refused;
         }
+    }
+
+    private static Outcome Restore(E2eState state, Action save, string configFile, string configDirectory,
+        Action<string> info, Action<string> warn, Action<string, string> copyFile)
+    {
+        var remote = state.Request?.RemoteUrl;
+        List<(string Source, string Target, string Sha256)> files;
+        try
+        {
+            files = VerifiedBackup(state.BackupDir, configDirectory);
+        }
+        catch (Exception ex)
+        {
+            // Nothing touched yet: the plugin loads the E2E config again and the stage reports the error.
+            state.Marks[RestoreErrorMark] = $"{ex.GetType().Name}: {ex.Message}";
+            state.Marks.Remove(RestoreRequestedMark);
+            state.Phase = E2ePhase.Stages;
+            save();
+            warn(E2eLogFormat.Stage(state.Id, "restore", "progress", $"backup check failed, nothing touched: {ex.Message}", remote));
+            return Outcome.RestoreFailed;
+        }
+
+        state.Phase = E2ePhase.RestoreStarted;
+        save();
+        try
+        {
+            Wipe(configFile, configDirectory);
+            foreach (var (source, target, hash) in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                copyFile(source, target);
+                if (Sha256(target) != hash)
+                    throw new IOException($"SHA-256 of the restored {Path.GetFileName(target)} differs from the backup.");
+            }
+            state.ConfigIsE2e = false;
+            state.Marks.Remove(RestoreErrorMark);
+            state.Marks[RestoreFilesMark] = files.Count.ToString(CultureInfo.InvariantCulture);
+            state.Phase = E2ePhase.RestoreDone;
+            save();
+            info(E2eLogFormat.Stage(state.Id, "restore", "progress", $"{files.Count} files restored from {state.BackupDir}, hashes match", remote));
+            return Outcome.RestoreDone;
+        }
+        catch (Exception ex)
+        {
+            state.Marks[RestoreErrorMark] = $"{ex.GetType().Name}: {ex.Message}";
+            save(); // stays restore-started: the next load resumes; restore.ps1 is the fallback
+            warn(E2eLogFormat.Stage(state.Id, "restore", "progress", $"restore failed, resumes on the next load: {ex.Message}", remote));
+            return Outcome.RestoreFailed;
+        }
+    }
+
+    /// <summary>
+    /// Every manifest entry of <paramref name="backupDir"/> with its target under <c>pluginConfigs\</c>, each backup
+    /// file checked against its hash. Throws on a missing manifest, a missing or changed file, or a path that
+    /// leaves <c>pluginConfigs\</c>.
+    /// </summary>
+    internal static List<(string Source, string Target, string Sha256)> VerifiedBackup(string? backupDir, string configDirectory)
+    {
+        if (string.IsNullOrEmpty(backupDir) || !Directory.Exists(backupDir))
+            throw new DirectoryNotFoundException($"Backup folder {backupDir ?? "(none)"} not found.");
+        var manifest = ReadManifest(backupDir) ?? throw new FileNotFoundException($"{ManifestFileName} missing in {backupDir}.");
+        var root = Path.GetFullPath(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(configDirectory))!);
+        var rootPrefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+        var files = new List<(string, string, string)>();
+        foreach (var entry in manifest.Files)
+        {
+            var target = Path.GetFullPath(Path.Combine(root, entry.Path));
+            if (Path.IsPathRooted(entry.Path) || !target.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"Manifest path {entry.Path} leaves the plugin config folder.");
+            var source = Path.Combine(backupDir, entry.Path);
+            if (!File.Exists(source)) throw new FileNotFoundException($"Backup file {entry.Path} is missing.");
+            if (Sha256(source) != entry.Sha256) throw new IOException($"Backup file {entry.Path} does not match its SHA-256.");
+            files.Add((source, target, entry.Sha256));
+        }
+        return files;
     }
 
     /// <summary>The files phase B backs up: the config file and the config folder without <c>selftest\</c>.</summary>

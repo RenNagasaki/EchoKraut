@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Starts an in-game E2E run (plan docs/plans/ingame-e2e.md): PC-side preconditions, then the request.
-# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote]
+# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore]
+# --restore appends the opt-in stage "restore": the run ends on the real config again (needs --stages).
 # Prints the run id on the last line; follow it with tools/e2e/watch.sh <id>.
 source "$(dirname "$0")/lib.sh"
 
-id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1
+id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -12,9 +13,15 @@ while [[ $# -gt 0 ]]; do
     --engines) engines="$2"; shift 2 ;;
     --root) root="$2"; shift 2 ;;
     --no-remote) use_remote=0; shift ;;
+    --restore) restore=1; shift ;;
     *) echo "unknown option $1" >&2; exit 64 ;;
   esac
 done
+
+if [[ $restore == 1 ]]; then
+  [[ -n "$stages" ]] || { echo "--restore needs --stages (a run without a stage list leaves the opt-in restore out)" >&2; exit 64; }
+  stages="$stages,restore"
+fi
 
 remote=""
 if [[ $use_remote == 1 ]]; then

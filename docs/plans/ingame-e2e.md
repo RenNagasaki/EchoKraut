@@ -1,7 +1,7 @@
 # In-game E2E run
 
 Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); steps 3-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); steps 4-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -167,6 +167,15 @@ and `preconditions` requires no Talk addon to be open.
   `Dalamud.Injector` run; deletes `pluginConfigs\Echokraut.json` and `pluginConfigs\Echokraut\` **except
   `selftest\`**, including `-wal`/`-shm`; copies the backup back; checks the manifest hashes [L2]. The
   user runs it by hand with the game closed. The plugin never deletes backups.
+- **Live restore (added 2026-11-21, no game restart):** opt-in stage `restore` (`RestoreStage`, only when
+  listed; also runs after an aborting stage). Phase A shares `E2eSelfReload` with `backup`: check every
+  backup file against the manifest (bad → fail, nothing touched), stop the E2E engine, port free,
+  `SuppressSaveOnDispose`, `phase = restore-pending` + `restore-requested-id`, touch the DLL. The next ctor
+  (`E2eStartupReset`) checks the hashes again, wipes the E2E config (except `selftest\`), copies the backup
+  back, checks every copy → `restore-done`, `ConfigIsE2e = false`; a failure after the wipe stays at
+  `restore-started` and resumes on the next load. A new request carries `BackupDir` over while the config is
+  an E2E one, so a restore can run as its own request: `tools/e2e/restore.sh --live`; or as the last stage:
+  `start.sh --stages … --restore`. `restore.ps1` with the game closed stays the fallback.
 
 ### Watching from the Mac
 `tools/e2e/watch.sh`: `ssh gaming-pc` + uploaded `tail-ektest.ps1`
@@ -224,6 +233,31 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   `/e2e-restore`). `restore-latest.ps1` restores only while `state.json` says `ConfigIsE2e`, and then runs the
   `restore.ps1` in `BackupDir`. Once state.json is gone it never restores an older backup.
 - Restore proven 2026-11-21 via `/e2e-restore`: 5 files back, every SHA-256 matches, state.json deleted.
+
+### Build step 3 — result (2026-11-21, game run 5/0/0)
+- `IFirstTimeWizardController` / `FirstTimeWizardController` (Services/, DI). The window reports open/closed
+  (`ReportWindowOpen` from `OnSetup`/`OnFinalize`) because `NativeWindowManager` is created after the run
+  service and is not in the container. `Completed` is handled by `NativeWindowManager` (MarkAllSeen, close,
+  config window). `Next`/`Finish` check their own condition (a dimmed node still gets its click).
+  Builders take optional `setInstallRoot`/`startInstall`; the Backend tab passes none.
+- Stage `first-time` (`FirstTimeStage`) + `IE2eInstallHost`/`E2eInstallHost` (empty root with marker only,
+  `ShareLinesWithCommunityDb` from the backed-up JSON, listener exe via `GetExtendedTcpTable`). Install
+  predicate: one inactive poll is tolerated (all flags are false between `MarkInstalled` and
+  `InstanceRunning = true`), two in a row = failed; never active within 30 s = failed.
+- Stage `checks:local` = `ChecksStage` with `needs first-time`. Catalog order now: preconditions, checks,
+  chat-hook, backup, reset, first-time, checks:local (the non-destructive ones before the backup).
+- Game run `20261121-180037` (3/1/1): backup, reset pass; install to `E:\EkE2E` done in 396 s, but
+  `first-time` failed on the listener check: on Windows the venv `python.exe` is only a launcher, the
+  process on 8765 is uv's base interpreter under `%APPDATA%\uv\python\…` (same command line, parent =
+  `E:\EkE2E\echokrautts\.venv\Scripts\python.exe`). Fix: `ListenerExecutable` returns the parent's path
+  when it has the listener's file name (`LauncherOrSelf`; parent PID via `CreateToolhelp32Snapshot`).
+- Rerun `20261121-193522`: **5/0/0**. first-time 431 s (install 406 s), listener
+  `E:\EkE2E\echokrautts\.venv\Scripts\python.exe`, 260 voices, wrapper 0.0.1.9; checks:local 8 pass /
+  2 skip (sentence-continuation and game-voice are off on a fresh config), generation ~18 s for the first
+  bytes on the fresh install.
+- Found on the side: a voiced chat line with 3D audio crashed the game (`GameObject.Position` read on the
+  BASS poller's timer thread → Dalamud "Not on main thread!"). Fixed with `SpeakerPositionCache`
+  (filled on the framework thread), see `Services/CLAUDE.md` › `IAudioPlaybackService`.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

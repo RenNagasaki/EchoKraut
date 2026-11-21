@@ -312,8 +312,11 @@ public static class NativeEchokrauTtsBuilder
     /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper
     /// would bring (the update button is next to them), the first-time wizard does not.
     /// </param>
+    /// <param name="setInstallRoot">The wizard passes its controller's action; null = write the config directly (Backend tab).</param>
+    /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
     public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
-        IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true)
+        IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true,
+        Action<string>? setInstallRoot = null, Action? startInstall = null)
     {
         var nodes = new LocalInstanceNodes
         {
@@ -329,7 +332,7 @@ public static class NativeEchokrauTtsBuilder
 
         nodes.InstallPathInput = Input(Loc.S("Local install path (no spaces or dashes)"), width, 128,
             config.TtsInstallRoot,
-            v => { config.TtsInstallRoot = v; config.Save(); });
+            setInstallRoot ?? (v => { config.TtsInstallRoot = v; config.Save(); }));
 
         nodes.ValidationLabel = new TextNode
         {
@@ -522,13 +525,14 @@ public static class NativeEchokrauTtsBuilder
         // Stop/Install do blocking I/O (graceful-shutdown HTTP POST with a timeout + process kill),
         // so run them off the UI thread — otherwise the game freezes for up to a few seconds. The
         // UI reflects progress via the per-frame Update() reading the instance flags.
-        nodes.InstallButton = Button(config.EchokrauTts.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install"), 100, () =>
+        nodes.InstallButton = Button(config.EchokrauTts.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install"), 100,
+            startInstall ?? (() =>
             Task.Run(() =>
             {
                 if (instance.InstanceRunning || instance.InstanceStarting)
                     instance.StopInstance(new EKEventId(0, TextSource.Backend));
                 instance.Install();
-            }));
+            })));
         var installMaxW = new[] { Loc.S("Install"), Loc.S("Reinstall"), Loc.S("Installing...") }
             .Max(s => nodes.InstallButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (installMaxW > nodes.InstallButton.Width)

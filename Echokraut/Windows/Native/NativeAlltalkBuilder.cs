@@ -115,7 +115,10 @@ public static class NativeAlltalkBuilder
     }
 
     /// <summary>Creates the local instance UI nodes. Order matches the ImGui version.</summary>
-    public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config, IAlltalkInstanceService alltalkInstance)
+    /// <param name="setInstallRoot">The wizard passes its controller's action; null = write the config directly (Backend tab).</param>
+    /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
+    public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config, IAlltalkInstanceService alltalkInstance,
+        Action<string>? setInstallRoot = null, Action? startInstall = null)
     {
         var nodes = new LocalInstanceNodes();
 
@@ -132,7 +135,7 @@ public static class NativeAlltalkBuilder
         // Install path (shared TTS install root)
         nodes.InstallPathInput = Input(Loc.S("Local install path (no spaces or dashes)"), width, 128,
             config.TtsInstallRoot,
-            v => { config.TtsInstallRoot = v; config.Save(); });
+            setInstallRoot ?? (v => { config.TtsInstallRoot = v; config.Save(); }));
 
         // Validation label — shown when path is empty
         nodes.ValidationLabel = new TextNode
@@ -183,13 +186,14 @@ public static class NativeAlltalkBuilder
             });
 
         // Install/Reinstall — size to fit longest dynamic label
-        nodes.InstallButton = Button(config.Alltalk.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install"), 100, () =>
+        nodes.InstallButton = Button(config.Alltalk.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install"), 100,
+            startInstall ?? (() =>
             Task.Run(() =>
             {
                 if (alltalkInstance.InstanceRunning || alltalkInstance.InstanceStarting)
                     alltalkInstance.StopInstance(new EKEventId(0, TextSource.Backend));
                 alltalkInstance.Install();
-            }));
+            })));
         var installMaxW = new[] { Loc.S("Install"), Loc.S("Reinstall"), Loc.S("Installing...") }
             .Max(s => nodes.InstallButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (installMaxW > nodes.InstallButton.Width)

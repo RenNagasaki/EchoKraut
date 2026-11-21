@@ -61,6 +61,10 @@ public sealed class E2eRunServiceTests : IDisposable
         public override IReadOnlyList<string> Needs { get; }
         public override bool AbortsRunUnlessPass { get; }
         public override TimeSpan Timeout => TimeSpan.FromSeconds(5);
+        public bool Explicit { get; init; }
+        public bool AfterAbort { get; init; }
+        public override bool ExplicitOnly => Explicit;
+        public override bool RunsAfterAbort => AfterAbort;
         public int Runs;
 
         public override Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
@@ -109,6 +113,61 @@ public sealed class E2eRunServiceTests : IDisposable
         Assert.Contains(_lines, l => l.StartsWith("EKTEST r1 done 1/0/1 ") && l.EndsWith("e2e-r1.json"));
         Assert.True(File.Exists(_store.ReportPath("r1")));
         Assert.Null(_gate.Owner);
+    }
+
+    [Fact]
+    public async Task ExplicitOnlyStage_LeftOutWithoutStageList_RunsWhenListed()
+    {
+        var a = new FakeStage("a", SelfTestResult.Pass(""));
+        var restore = new FakeStage("restore", SelfTestResult.Pass("")) { Explicit = true };
+        var service = Create(true, a, restore);
+        Request(id: "r1");
+        service.PollOnce();
+        await Await(service);
+        Assert.Equal(0, restore.Runs);
+
+        Request("r2", "[\"restore\"]");
+        service.PollOnce();
+        await Await(service);
+        Assert.Equal(1, restore.Runs);
+        Assert.Equal(1, a.Runs);
+    }
+
+    [Fact]
+    public async Task RunsAfterAbortStage_StillRunsWhenAnEarlierStageEndedTheRun()
+    {
+        var pre = new FakeStage("preconditions", SelfTestResult.Fail("no"), aborts: true);
+        var mid = new FakeStage("checks", SelfTestResult.Pass(""));
+        var restore = new FakeStage("restore", SelfTestResult.Pass("")) { Explicit = true, AfterAbort = true };
+        var service = Create(true, pre, mid, restore);
+        Request("r1", "[\"preconditions\",\"checks\",\"restore\"]");
+
+        service.PollOnce();
+        await Await(service);
+
+        Assert.Equal(0, mid.Runs);
+        Assert.Equal(1, restore.Runs);
+        Assert.Equal(E2ePhase.Aborted, _store.Load()!.Phase);
+    }
+
+    [Fact]
+    public async Task NewRequest_AfterAnE2eConfig_CarriesItsBackupDir()
+    {
+        var previous = E2eStateStoreTests.State();
+        previous.Phase = E2ePhase.Finished;
+        previous.ConfigIsE2e = true;
+        previous.BackupDir = @"C:\b\backup-1";
+        previous.UpdatedUtc = _now;
+        _store.Save(previous);
+        var seen = (string?)null;
+        var stage = new FakeStage("restore", (ctx, _) => { seen = ctx.State.BackupDir; return Task.FromResult(SelfTestResult.Pass("")); }) { Explicit = true };
+        var service = Create(true, stage);
+        Request("r2", "[\"restore\"]");
+
+        service.PollOnce();
+        await Await(service);
+
+        Assert.Equal(@"C:\b\backup-1", seen);
     }
 
     [Fact]

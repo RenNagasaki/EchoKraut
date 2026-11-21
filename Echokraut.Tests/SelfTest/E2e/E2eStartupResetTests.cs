@@ -145,6 +145,7 @@ public sealed class E2eStartupResetTests : IDisposable
     [InlineData(E2ePhase.Requested)]
     [InlineData(E2ePhase.ResetDone)]
     [InlineData(E2ePhase.Stages)]
+    [InlineData(E2ePhase.RestoreDone)]
     [InlineData(E2ePhase.Finished)]
     public void OtherPhases_Nothing(E2ePhase phase)
     {
@@ -155,6 +156,99 @@ public sealed class E2eStartupResetTests : IDisposable
 
     [Fact]
     public void NoState_Nothing() => Assert.Equal(E2eStartupReset.Outcome.Nothing, Run());
+
+    // --- restore (same ctor slot, other direction) --------------------------------------------
+
+    /// <summary>Real files → reset (backup + wipe) → an E2E config on disk → restore requested.</summary>
+    private E2eState ResetThenRequestRestore()
+    {
+        Pending();
+        Assert.Equal(E2eStartupReset.Outcome.ResetDone, Run());
+        File.WriteAllText(ConfigFile, "{\"FirstTime\":true}");
+        File.WriteAllText(Path.Combine(ConfigDir, "echokraut.db"), "e2e-db");
+        File.WriteAllText(Path.Combine(ConfigDir, "echokraut.db-shm"), "e2e-shm");
+        var s = Store.Load()!;
+        s.Phase = E2ePhase.RestorePending;
+        s.Marks[E2eStartupReset.RestoreRequestedMark] = s.Id;
+        s.UpdatedUtc = Now.AddMinutes(-1);
+        Store.Save(s);
+        _info.Clear();
+        return s;
+    }
+
+    [Fact]
+    public void Restore_PutsTheBackupBack_KeepsSelftest_ClearsConfigIsE2e()
+    {
+        ResetThenRequestRestore();
+
+        Assert.Equal(E2eStartupReset.Outcome.RestoreDone, Run());
+
+        Assert.Equal("{\"FirstTime\":false}", File.ReadAllText(ConfigFile));
+        Assert.Equal("db", File.ReadAllText(Path.Combine(ConfigDir, "echokraut.db")));
+        Assert.Equal("wal", File.ReadAllText(Path.Combine(ConfigDir, "echokraut.db-wal")));
+        Assert.Equal("a", File.ReadAllText(Path.Combine(ConfigDir, "sub", "a.txt")));
+        Assert.False(File.Exists(Path.Combine(ConfigDir, "echokraut.db-shm")));
+        Assert.True(File.Exists(Path.Combine(ConfigDir, "selftest", "selftest-latest.json")));
+        var state = Store.Load()!;
+        Assert.Equal(E2ePhase.RestoreDone, state.Phase);
+        Assert.False(state.ConfigIsE2e);
+        Assert.Equal("4", state.Marks[E2eStartupReset.RestoreFilesMark]);
+        Assert.Contains("EKTEST r1 restore progress 4 files restored", _info[0]);
+    }
+
+    [Fact]
+    public void Restore_BackupFileChanged_TouchesNothing()
+    {
+        var s = ResetThenRequestRestore();
+        File.WriteAllText(Path.Combine(s.BackupDir!, "Echokraut", "sub", "a.txt"), "tampered");
+
+        Assert.Equal(E2eStartupReset.Outcome.RestoreFailed, Run());
+
+        Assert.Equal("{\"FirstTime\":true}", File.ReadAllText(ConfigFile)); // E2E config untouched
+        var state = Store.Load()!;
+        Assert.Equal(E2ePhase.Stages, state.Phase);
+        Assert.True(state.ConfigIsE2e);
+        Assert.Contains("SHA-256", state.Marks[E2eStartupReset.RestoreErrorMark]);
+        Assert.False(state.Marks.ContainsKey(E2eStartupReset.RestoreRequestedMark));
+    }
+
+    [Fact]
+    public void Restore_CopyFailsAfterTheWipe_StaysStarted_NextLoadResumes()
+    {
+        ResetThenRequestRestore();
+
+        Assert.Equal(E2eStartupReset.Outcome.RestoreFailed, Run(copy: (_, d) => File.WriteAllText(d, "corrupt")));
+        var state = Store.Load()!;
+        Assert.Equal(E2ePhase.RestoreStarted, state.Phase);
+        Assert.True(state.ConfigIsE2e);
+
+        Assert.Equal(E2eStartupReset.Outcome.RestoreDone, Run());
+        Assert.Equal("{\"FirstTime\":false}", File.ReadAllText(ConfigFile));
+        Assert.False(Store.Load()!.Marks.ContainsKey(E2eStartupReset.RestoreErrorMark));
+    }
+
+    [Fact]
+    public void Restore_WithoutItsRequestMark_NoFileTouched()
+    {
+        var s = ResetThenRequestRestore();
+        s.Marks.Remove(E2eStartupReset.RestoreRequestedMark);
+        Store.Save(s);
+
+        Assert.Equal(E2eStartupReset.Outcome.Refused, Run());
+        Assert.Equal("{\"FirstTime\":true}", File.ReadAllText(ConfigFile));
+    }
+
+    [Fact]
+    public void VerifiedBackup_ManifestPathLeavingPluginConfigs_Throws()
+    {
+        var backup = Path.Combine(_root, "Echokraut-e2e", "backup-x");
+        Directory.CreateDirectory(backup);
+        File.WriteAllText(Path.Combine(backup, E2eStartupReset.ManifestFileName),
+            "{\"id\":\"r1\",\"createdUtc\":\"2026-11-22T10:00:00Z\",\"files\":[{\"path\":\"../evil.txt\",\"sha256\":\"00\",\"size\":1}]}");
+
+        var ex = Assert.Throws<IOException>(() => E2eStartupReset.VerifiedBackup(backup, ConfigDir));
+        Assert.Contains("leaves", ex.Message);
+    }
 
     [Fact]
     public void RestoreScript_IsAsciiAndGuardsTheGame()
