@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -69,6 +70,34 @@ public abstract class E2eStage
 
     /// <summary>Still runs after a stage ended the run (restore: a half-done run must not keep the E2E config).</summary>
     public virtual bool RunsAfterAbort => false;
+
+    /// <summary>
+    /// "needs X (outcome)" when a dependency is not met, null when the stage may run. Default: every
+    /// stage in <see cref="Needs"/> passed. A stage whose dependency is decided at run time (scenarios →
+    /// the last passed <c>engine:*</c> part) overrides it.
+    /// </summary>
+    public virtual string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs);
+
+    /// <summary>"needs X (outcome)" for the first of <paramref name="needs"/> that did not pass.</summary>
+    protected static string? FirstUnmet(E2eState state, IEnumerable<string> needs)
+    {
+        foreach (var need in needs)
+        {
+            var r = state.ResultOf(need);
+            if (r == null) return $"needs {need} (not run)";
+            if (r.Outcome != SelfTestOutcome.Pass) return $"needs {need} ({E2eLogFormat.Kind(r.Outcome)})";
+        }
+        return null;
+    }
+
+    /// <summary>"x passed, y failed, z skipped" over the parts a stage reported, plus the failed part ids.</summary>
+    protected static (string Summary, IReadOnlyList<string> Failed, int Passed) SummarizeParts(
+        IReadOnlyCollection<(string Id, SelfTestOutcome Outcome)> parts)
+    {
+        var failed = parts.Where(o => o.Outcome == SelfTestOutcome.Fail).Select(o => o.Id).ToList();
+        var passed = parts.Count(o => o.Outcome == SelfTestOutcome.Pass);
+        return ($"{passed} passed, {failed.Count} failed, {parts.Count - passed - failed.Count} skipped", failed, passed);
+    }
 
     public abstract Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct);
 }

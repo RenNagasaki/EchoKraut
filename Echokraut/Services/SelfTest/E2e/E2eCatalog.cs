@@ -10,7 +10,7 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 4: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, scenarios, restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 4: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, scenarios, restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -37,11 +37,30 @@ public static class E2eCatalog
                 checks.FirstOrDefault(k => k.Id == "backend"), new E2eInstallHost(),
                 a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion),
             new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
+            new EngineStage(c.GetService<IEchokrauTtsInstanceService>(), config,
+                new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
+                    c.GetService<INpcDataService>()),
+                checks.FirstOrDefault(k => k.Id == "generation"), checks.FirstOrDefault(k => k.Id == "pipeline"),
+                SystemDriveFree),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(),
                 c.GetService<IAlltalkInstanceService>(), config, dll), pluginInterface.GetPluginConfigDirectory()),
         };
+    }
+
+    /// <summary>Free bytes on the Windows system drive (uv's package cache), null when unknown.</summary>
+    private static long? SystemDriveFree()
+    {
+        try
+        {
+            var root = System.IO.Path.GetPathRoot(System.Environment.SystemDirectory);
+            return string.IsNullOrEmpty(root) ? null : new System.IO.DriveInfo(root).AvailableFreeSpace;
+        }
+        catch (System.Exception)
+        {
+            return null;
+        }
     }
 
     private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,

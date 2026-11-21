@@ -28,14 +28,13 @@ public sealed class FirstTimeStage : E2eStage
     private readonly IFirstTimeWizardController _wizard;
     private readonly Configuration _config;
     private readonly IEchokrauTtsInstanceService _engine;
-    private readonly IBackendService _backend;
-    private readonly INpcDataService _npcData;
     private readonly ICommandService _commands;
     private readonly SelfTestCheck? _backendCheck;
     private readonly IE2eInstallHost _host;
     private readonly Func<Action, Task> _onFramework;
     private readonly string _pluginVersion;
     private readonly TimeSpan _poll;
+    private readonly E2eEngineWait _wait;
     private readonly TimeSpan _stepPause;
     private readonly TimeSpan _installWait;
     private readonly TimeSpan _windowWait;
@@ -50,14 +49,13 @@ public sealed class FirstTimeStage : E2eStage
         _wizard = wizard;
         _config = config;
         _engine = engine;
-        _backend = backend;
-        _npcData = npcData;
         _commands = commands;
         _backendCheck = backendCheck;
         _host = host;
         _onFramework = onFramework;
         _pluginVersion = pluginVersion;
         _poll = pollInterval ?? TimeSpan.FromSeconds(2);
+        _wait = new E2eEngineWait(engine, backend, npcData, _poll);
         _stepPause = stepPause ?? TimeSpan.FromSeconds(1);
         _installWait = installWait ?? InstallWait;
         _windowWait = windowWait ?? WindowWait;
@@ -102,7 +100,7 @@ public sealed class FirstTimeStage : E2eStage
         // 4. Install (the controller runs stop + install on the thread pool; a console window opens [L5]).
         ctx.Progress("install started");
         await _wizard.StartInstall().ConfigureAwait(false);
-        var installError = await WaitForReadyAsync(ctx, ct).ConfigureAwait(false);
+        var installError = await _wait.WaitForReadyAsync(ctx, "install", _installWait, ct).ConfigureAwait(false);
         if (installError != null) return SelfTestResult.Fail(installError);
 
         // 5. The engine that answers is the one just installed, not a leftover [BLK-2].
@@ -113,7 +111,7 @@ public sealed class FirstTimeStage : E2eStage
         ctx.Progress($"port {port} served by {exe}");
 
         // 6. Voices [H5]: RefreshBackend blocks (HTTP), we are on the thread pool.
-        var voices = await WaitForVoicesAsync(ct).ConfigureAwait(false);
+        var voices = await _wait.WaitForVoicesAsync(_voicesWait, ct).ConfigureAwait(false);
         if (voices == 0) return SelfTestResult.Fail($"No enabled voice within {_voicesWait.TotalSeconds:0} s after RefreshBackend.");
         ctx.Progress($"{voices} enabled voice(s)");
 
@@ -152,87 +150,6 @@ public sealed class FirstTimeStage : E2eStage
         if (!_config.EchokrauTts.LocalInstall) problems.Add("LocalInstall false");
         if (!_engine.InstanceRunning) problems.Add("instance not running");
         return problems;
-    }
-
-    /// <summary>What the install poll sees; one per poll.</summary>
-    internal readonly record struct InstallSnapshot(bool Installing, bool Starting, bool Running, string Status, bool Reachable);
-
-    internal enum InstallVerdict { Waiting, Ready, Failed }
-
-    /// <summary>
-    /// The install predicate [H3]. Ready = running and the engine answers. Failed = a <c>Failed…</c>
-    /// status, an engine that never became active within the grace time, or an engine that went inactive
-    /// on two polls in a row (one inactive poll is the gap between <c>MarkInstalled</c> and
-    /// <c>InstanceRunning = true</c>).
-    /// </summary>
-    internal static InstallVerdict Judge(InstallSnapshot s, bool seenActive, int inactivePolls, bool graceOver)
-    {
-        if (s.Running && s.Reachable) return InstallVerdict.Ready;
-        if (s.Status.StartsWith("Failed", StringComparison.OrdinalIgnoreCase)
-            || s.Status.Contains("not configured", StringComparison.OrdinalIgnoreCase))
-            return InstallVerdict.Failed;
-        var active = s.Installing || s.Starting || s.Running;
-        if (!active && seenActive && inactivePolls >= 2) return InstallVerdict.Failed;
-        if (!active && !seenActive && graceOver) return InstallVerdict.Failed;
-        return InstallVerdict.Waiting;
-    }
-
-    private async Task<string?> WaitForReadyAsync(E2eContext ctx, CancellationToken ct)
-    {
-        var started = DateTime.UtcNow;
-        var seenActive = false;
-        var inactivePolls = 0;
-        var lastStatus = "";
-        var lastProgress = DateTime.MinValue;
-        while (true)
-        {
-            var running = _engine.InstanceRunning;
-            var reachable = false;
-            if (running)
-            {
-                _backend.InvalidateReachabilityCache();
-                reachable = await _backend.IsBackendReachableAsync().ConfigureAwait(false);
-            }
-            var s = new InstallSnapshot(_engine.Installing, _engine.InstanceStarting, running, _engine.CurrentInstallStatus ?? "", reachable);
-            var active = s.Installing || s.Starting || s.Running;
-            seenActive |= active;
-            inactivePolls = active ? 0 : inactivePolls + 1;
-            var elapsed = DateTime.UtcNow - started;
-
-            // At most one line per 10 s or per status change.
-            if (s.Status != lastStatus || DateTime.UtcNow - lastProgress >= TimeSpan.FromSeconds(10))
-            {
-                ctx.Progress($"install {elapsed.TotalSeconds:0} s: {(s.Status.Length > 0 ? s.Status : "-")} ({_engine.CurrentInstallProgress:P0})");
-                lastStatus = s.Status;
-                lastProgress = DateTime.UtcNow;
-            }
-
-            switch (Judge(s, seenActive, inactivePolls, elapsed >= TimeSpan.FromSeconds(30)))
-            {
-                case InstallVerdict.Ready: return null;
-                case InstallVerdict.Failed:
-                    return $"Install failed after {elapsed.TotalSeconds:0} s: {(s.Status.Length > 0 ? s.Status : "engine stopped without a status")}.";
-            }
-            if (elapsed >= _installWait) return $"Install not ready after {_installWait.TotalMinutes:0} min (status: {s.Status}).";
-            await Task.Delay(_poll, ct).ConfigureAwait(false);
-        }
-    }
-
-    private async Task<int> WaitForVoicesAsync(CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + _voicesWait;
-        var lastRefresh = DateTime.MinValue;
-        while (true)
-        {
-            if (DateTime.UtcNow - lastRefresh >= TimeSpan.FromSeconds(10))
-            {
-                _backend.RefreshBackend();
-                lastRefresh = DateTime.UtcNow;
-            }
-            var enabled = _npcData.GetEchokrautVoices().Count(v => v.IsEnabled);
-            if (enabled > 0 || DateTime.UtcNow >= deadline) return enabled;
-            await Task.Delay(_poll, ct).ConfigureAwait(false);
-        }
     }
 
     /// <summary>One wizard action on the framework thread, then a short pause so the window can be followed.</summary>

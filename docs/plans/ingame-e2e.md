@@ -1,7 +1,7 @@
 # In-game E2E run
 
 Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); steps 5-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); **step 5 done** (game run 16/0/3); steps 6-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -110,7 +110,7 @@ changes hop through `IFramework.RunOnFrameworkThread`. `StopInstance`, `Install`
 | 3 | `first-time` | 2 | wait for the wizard (`IsFirstTimeOpen`, 30 s, toggle it if `HandleStartup` missed the login [L6]); drive `FirstTimeWizardController`: EchokrauTTS → Local → install root = `installRoot` (an existing folder with marker is emptied first — every run is a fresh install, D4; marker `EkE2E.marker` written **before** `Install` [M7]) → `LocalSaveLocation = <installRoot>\LocalSaves` (E2E-only, the wizard has no such field — deviation from a real newcomer) → community-DB checkbox = value from the backed-up JSON [M3] → Install → wait ready (progress lines; a console window opens over the game [L5]) → the process on port 8765 lives under `installRoot` [BLK-2] → `RefreshBackend`, wait ≥ 1 enabled voice [H5] → Next → Finish. ~1 s pause between steps so the window can be followed | `!IsFirstTimeOpen`, `LastSeenChangelogVersion == PluginVersion`, `BackendSelection == EchokrauTTS`, `InstanceType == Local`, `TtsInstallRoot == installRoot`, `LocalSaveLocation` under it, `LocalInstall`, `InstanceRunning`, `BackendCheck` Pass [H2] |
 | 4 | `checks:local` | 3 | all non-interactive checks of `SelfTestCatalog` on the fresh install [M1] | no Fail |
 | 5 | `engine:<id>` (one per engine) | 3 | engines from `AvailableEngines` at run time, `minVersion` vs `InstalledWrapperVersion`; a requested id missing from the catalog or too new → skip with that reason [M10]. `SwitchTtsBackend(id)`, `StartInstance()` if not running, wait ready (model download), `RefreshBackend` + ≥ 1 voice, then `GenerationCheck` + `PipelineCheck` | generation + pipeline Pass |
-| 6 | `scenarios` | last passed `engine:*` (none → skip) [M4]; **until step 5: `checks:local`** (+ refuses unless `ConfigIsE2e`) | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
+| 6 | `scenarios` | `checks:local` + last passed `engine:*` with that engine active again (none → skip) [M4]; without the `engine` stage in the run only `checks:local` (+ refuses unless `ConfigIsE2e`) | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
 | 7 | `remote` | 2 | **fixed order** [BLK-3]: `StopInstance` (off-thread), wait until no local process is tracked and port 8765 is closed, only then `InstanceType = Remote` + `BaseUrl = remoteUrl` through one shared switch method (also used by the Backend tab) + `RefreshBackend` + ≥ 1 voice [H5]; `BackendCheck`, `GenerationCheck`, `PipelineCheck`, `checks:remote` (all automatic checks again) [M1]. Game voice: set `GameVoiceReferenceEnabled` + current consent version (starting the run is the user's opt-in, decision D2), `GameVoiceCheck`, then **one generation for a voiced NPC through `IGameVoiceReferenceService`**, assert `ReferenceSource == GameVoice`, row deleted by id [H7] | each Pass |
 | 8 | `cleanup` | — | always (rules above): delete `createdIds`, no `Echokraut Selftest` rows left, options back from `touchedOptions` (game-voice opt-in off again), write `e2e-<id>.json`, `EKTEST … done`, chat warning "plugin runs on the E2E config until restore.ps1" | DB clean |
 
@@ -294,6 +294,34 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   5/0/0 in 70 s (continuation pair "Mit Ezel II.", queue 1,2,3, epoch 0 → 1 while PendingGeneration, mute,
   FC line played + WAV saved and removed); `restore` put back all 5 files with matching SHA-256,
   `state.json` `ConfigIsE2e: false`. `echokraut.db` can not be re-hashed from outside while the plugin holds it.
+
+### Build step 5 — result (2026-11-22)
+- One stage `engine` (`EngineStage`), each engine reported as `engine:<id>` through `ReportPart` (like
+  `scenarios`): the catalog is built before any request, the engine list comes from the request and
+  `AvailableEngines` at run time. Not in the catalog / `minVersion` above `InstalledWrapperVersion` → skip with
+  the reason [M10]; no enabled voice → skip; failed start, ready wait (30 min) or a failed generation/pipeline
+  check → fail. Refuses on the real config (`ConfigIsE2e`), it would change the user's engine choice.
+- Waits shared with `first-time`: `E2eEngineWait` (ready predicate `Judge`, voices) — pulled out of `FirstTimeStage`.
+- After the loop the last passed engine is switched back on when the loop ended on another one; the mark
+  `engine-active` is set only once an engine is ready. `scenarios` overrides the new `E2eStage.UnmetNeed`: with
+  `engine` in the run it needs the last passed `engine:*` **and** that id in `engine-active`; without it
+  `checks:local` as before.
+- **System drive (Risks › model caches):** models go under the install root (bootstrap sets `HF_HOME`,
+  `HF_HUB_CACHE`, `TTS_HOME` to `models/`), but **uv's package cache (`%LOCALAPPDATA%\uv\cache`, 24 GB on the
+  gaming PC) and uv's Python (`%APPDATA%\uv\python`) stay on `C:`** — the bootstrap sets no `UV_CACHE_DIR`.
+  Three venv groups (classic: xtts/f5/pocket, qwen, moss); a first qwen or moss venv can add several GB of
+  wheels there. `C:` had 14 GB free. Guard in the plugin: below 5 GB free on the system drive the loop skips
+  every further engine; each switch logs the free space. The real fix (cache under the install root) belongs to
+  the wrapper repo, not done here.
+- **Game run `20261122-002606`** (`--stages preconditions,backup,reset,first-time,checks:local,engine,scenarios
+  --restore`, all six engines requested): **16/0/3**. first-time 401 s (wrapper 0.0.1.9, 260 voices), checks:local
+  8/0/2. Engine catalog of the installed wrapper 0.0.1.9 lists only `xtts`, `f5`, `moss` → `qwen-1.7b`,
+  `qwen-0.6b`, `pocket` skipped "not in the engine catalog" [M10] (they need a newer wrapper release). xtts 18 s
+  (first bytes 0.4 s), f5 72 s (17 s, restart + model load), moss 52 s (1.0 s); engine stage 142 s, active at the
+  end: moss. Before wrapper 0.0.2.0 the bootstrap installs every engine up front, so no switch downloaded
+  anything: `C:` stayed at 14.0 GB free, uv cache 24.2 GB. The `C:` risk remains for a wrapper ≥ 0.0.2.0 (per-engine
+  install on the first switch). scenarios 5/0/0 on moss; restore put back all 5 files (SHA-256 ok),
+  `state.json` `ConfigIsE2e: false`.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

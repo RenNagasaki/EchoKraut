@@ -11,8 +11,9 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <summary>
 /// Stage 6 (plan › Stages): real-pipeline scenarios, each reported on its own as
 /// <c>scenarios:&lt;id&gt;</c>. Never on the real config [BLK-5]: it needs <c>checks:local</c> (and through
-/// it the reset) and refuses unless state.json says the config is an E2E one. Build step 4 runs it on the
-/// engine the first-time install left running; step 5 moves the need to the last passed <c>engine:*</c> [M4].
+/// it the reset) and refuses unless state.json says the config is an E2E one. With the <c>engine</c> stage in
+/// the run it needs the last passed <c>engine:*</c> part, and that engine active again [M4]; without it, the
+/// engine the first-time install left running (<c>checks:local</c>).
 /// Auto-advance is off for the stage [M2]; every option is restored after each scenario (safety net for a
 /// scenario that threw) and at the end.
 /// </summary>
@@ -31,6 +32,17 @@ public sealed class ScenariosStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => ["checks:local"];
+
+    public override string? UnmetNeed(E2eState state)
+    {
+        if (FirstUnmet(state, Needs) is { } unmet) return unmet;
+        if (!state.Request.Includes(EngineStage.StageId)) return null;
+        if (EngineStage.LastPassed(state) is not { } last) return $"needs a passed {EngineStage.PartPrefix}* (none passed)";
+        var id = last.Substring(EngineStage.PartPrefix.Length);
+        return state.Marks.GetValueOrDefault(EngineStage.ActiveEngineMark) == id
+            ? null
+            : $"needs {last} active again (switch back failed)";
+    }
     public override TimeSpan Timeout => _scenarios.Aggregate(TimeSpan.FromSeconds(30), (sum, s) => sum + s.Timeout);
 
     public static string PartId(E2eScenario scenario) => $"{StageId}:{scenario.Id}";
@@ -72,9 +84,7 @@ public sealed class ScenariosStage : E2eStage
             if (!ct.IsCancellationRequested) RestoreOptions(ctx);
         }
 
-        var failed = outcomes.Where(o => o.Outcome == SelfTestOutcome.Fail).Select(o => o.Id).ToList();
-        var passed = outcomes.Count(o => o.Outcome == SelfTestOutcome.Pass);
-        var summary = $"{passed} passed, {failed.Count} failed, {outcomes.Count - passed - failed.Count} skipped";
+        var (summary, failed, passed) = SummarizeParts(outcomes);
         if (failed.Count > 0) return SelfTestResult.Fail($"{summary}: {string.Join(", ", failed)}.");
         return passed > 0 ? SelfTestResult.Pass(summary + ".") : SelfTestResult.Skip(summary + ".");
     }

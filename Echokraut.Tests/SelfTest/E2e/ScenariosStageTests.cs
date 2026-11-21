@@ -43,7 +43,7 @@ public class ScenariosStageTests
     }
 
     [Fact]
-    public void Needs_ChecksLocal_UntilTheEngineLoopExists()
+    public void Needs_ChecksLocal_AsTheStaticDependency()
     {
         Assert.Equal(new[] { "checks:local" }, new ScenariosStage([], _config).Needs);
     }

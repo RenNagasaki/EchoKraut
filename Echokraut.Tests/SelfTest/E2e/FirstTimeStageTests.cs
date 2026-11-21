@@ -11,6 +11,7 @@ using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Stages;
 using Moq;
 using Xunit;
+using static Echokraut.Services.SelfTest.E2e.E2eEngineWait;
 using static Echokraut.Services.SelfTest.E2e.Stages.FirstTimeStage;
 
 namespace Echokraut.Tests.SelfTest.E2e;

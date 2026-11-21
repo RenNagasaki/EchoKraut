@@ -242,17 +242,8 @@ public sealed class E2eRunService : IE2eRunService
         state.StageResults.FirstOrDefault(r => r.Outcome != SelfTestOutcome.Pass
             && _stages.Any(s => s.Id == r.Id && s.AbortsRunUnlessPass));
 
-    /// <summary>"needs X (outcome)" for the first dependency that did not pass; null when all did.</summary>
-    internal static string? MissingNeed(E2eState state, E2eStage stage)
-    {
-        foreach (var need in stage.Needs)
-        {
-            var r = state.ResultOf(need);
-            if (r == null) return $"needs {need} (not run)";
-            if (r.Outcome != SelfTestOutcome.Pass) return $"needs {need} ({E2eLogFormat.Kind(r.Outcome)})";
-        }
-        return null;
-    }
+    /// <summary>"needs X (outcome)" for the first dependency that is not met; null when all are.</summary>
+    internal static string? MissingNeed(E2eState state, E2eStage stage) => stage.UnmetNeed(state);
 
     private void Finish(E2eState state, bool aborted)
     {
