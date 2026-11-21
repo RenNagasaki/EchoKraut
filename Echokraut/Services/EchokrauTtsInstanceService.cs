@@ -1,4 +1,4 @@
-using Echotools.Logging.Services;
+﻿using Echotools.Logging.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.DataClasses;
@@ -140,6 +140,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private Task? _instanceThread;
     private Process? _instanceProcess;
     private volatile bool _instanceProcessIsRunning;
+    // Port the tracked local process was started with. StopInstance aims /shutdown at it, never at
+    // BaseUrl: after a switch to Remote, BaseUrl names the remote server (which must not be shut down).
+    private int? _launchedPort;
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog)
@@ -511,6 +514,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
 
             if (shouldRestart) InstanceStarting = true;
+            _launchedPort = Port();
             _instanceProcess = new Process { StartInfo = BuildCustomDataProcessInfo(shouldRestart, installerExe) };
             _instanceProcess.Start();
             _instanceProcessIsRunning = true;
@@ -695,6 +699,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var readyFile = Path.Join(Path.GetDirectoryName(installerExe), ReadyFileName);
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
 
+            _launchedPort = Port();
             _instanceProcess = new Process { StartInfo = BuildProcessInfo(mode, installerExe) };
             _instanceProcess.Start();
             _instanceProcessIsRunning = true;
@@ -736,6 +741,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
+    /// <summary>
+    /// Where <see cref="StopInstance"/> sends <c>/shutdown</c>: always the loopback port the local
+    /// process was started with — the plugin only ever stops a wrapper it launched itself.
+    /// </summary>
+    internal static string LocalShutdownUrl(int port, string shutdownPath) =>
+        $"http://127.0.0.1:{port}/{shutdownPath.TrimStart('/')}";
+
     public void StopInstance(EKEventId eventId)
     {
         try
@@ -749,7 +761,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             try
             {
                 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-                http.PostAsync(_config.EchokrauTts.BaseUrl.TrimEnd('/') + _config.EchokrauTts.ShutdownPath,
+                http.PostAsync(LocalShutdownUrl(_launchedPort ?? DefaultPort, _config.EchokrauTts.ShutdownPath),
                     new StringContent("")).GetAwaiter().GetResult();
             }
             catch { /* server may already be down — fall through to kill */ }
@@ -766,6 +778,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _instanceProcess?.Dispose();
             _instanceProcess = null;
             _instanceThread = null;
+            _launchedPort = null;
             InstanceStopping = false;
         }
         catch (Exception ex)

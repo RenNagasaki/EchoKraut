@@ -67,6 +67,7 @@ public partial class Plugin : IDalamudPlugin
     private readonly IAddonCutSceneSelectStringHelper _addonCutSceneSelectStringHelper;
     private readonly IAddonBubbleHelper _addonBubbleHelper;
     private readonly IChatTalkHelper _chatTalkHelper;
+    private readonly Services.SelfTest.E2e.IE2eRunService _e2e;
 
     public Plugin(
         IDalamudPluginInterface pluginInterface,
@@ -107,7 +108,7 @@ public partial class Plugin : IDalamudPlugin
         _services = ServiceBuilder.BuildServices(
             log, gameConfig, clientState, objectTable, commandManager,
             chatGui, condition, _configuration, framework, dataManager,
-            addonLifecycle, sigScanner, gameInteropProvider, pluginInterface, playerState, unlockState);
+            addonLifecycle, sigScanner, gameInteropProvider, pluginInterface, playerState, unlockState, gameGui);
 
         _log          = _services.GetService<ILogService>();
         _voiceProcessor = _services.GetService<IVoiceMessageProcessor>();
@@ -118,6 +119,7 @@ public partial class Plugin : IDalamudPlugin
         _echokrauTtsInstance = _services.GetService<IEchokrauTtsInstanceService>();
         _commands       = _services.GetService<ICommandService>();
         _gameObjects    = _services.GetService<IGameObjectService>();
+        _e2e            = _services.GetService<Services.SelfTest.E2e.IE2eRunService>();
 
         var npcData = _services.GetService<INpcDataService>();
         npcData.RefreshSelectables(_configuration.EchokrautVoices);
@@ -218,6 +220,9 @@ public partial class Plugin : IDalamudPlugin
         // If we caught a plugin reload mid-session run them now; otherwise OnLogin picks up.
         if (_clientState.IsLoggedIn)
             RunDataMigrationsIfLoggedIn();
+
+        // Resumes an E2E run that a reload interrupted (dev loads only; plan docs/plans/ingame-e2e.md).
+        _e2e.Start();
     }
 
     /// <summary>
@@ -364,6 +369,7 @@ public partial class Plugin : IDalamudPlugin
     private unsafe void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework fw)
     {
         RefreshLocalPlayerThrottled();
+        _e2e.Tick();
 
         if (_camera == null)
         {
@@ -405,6 +411,8 @@ public partial class Plugin : IDalamudPlugin
     public void Dispose()
     {
         _log.Info(nameof(Dispose), "Echokraut shutting down", new EKEventId(0, TextSource.None));
+        // First: a running E2E stage must stop writing state.json before the next instance reads it.
+        try { _e2e.Dispose(); } catch { }
         _framework.Update -= OnFrameworkUpdate;
         _pluginInterface.UiBuilder.Draw -= _windowManager.Draw;
         _pluginInterface.UiBuilder.OpenConfigUi -= _commands.ToggleConfigUi;

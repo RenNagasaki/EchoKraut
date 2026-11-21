@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -78,17 +78,28 @@ public static class SelfTestRunner
 {
     public static async Task<SelfTestReportEntry> RunCheckAsync(SelfTestCheck check, CancellationToken ct)
     {
+        var (result, durationMs) = await RunWithTimeoutAsync(check.RunAsync, check.Timeout, ct).ConfigureAwait(false);
+        return new SelfTestReportEntry(check.Id, check.Name, result.Outcome, result.Detail, durationMs);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="run"/> with a timeout. Exceptions, the timeout and cancellation through
+    /// <paramref name="ct"/> become a failed result — it never throws. Shared by checks and E2E stages.
+    /// </summary>
+    public static async Task<(SelfTestResult Result, long DurationMs)> RunWithTimeoutAsync(
+        Func<CancellationToken, Task<SelfTestResult>> run, TimeSpan timeout, CancellationToken ct)
+    {
         var started = Environment.TickCount64;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(check.Timeout);
+        cts.CancelAfter(timeout);
         SelfTestResult result;
         try
         {
-            result = await check.RunAsync(cts.Token).ConfigureAwait(false);
+            result = await run(cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            result = SelfTestResult.Fail($"Timed out after {check.Timeout.TotalSeconds:0} s.");
+            result = SelfTestResult.Fail($"Timed out after {timeout.TotalSeconds:0} s.");
         }
         catch (OperationCanceledException)
         {
@@ -98,7 +109,6 @@ public static class SelfTestRunner
         {
             result = SelfTestResult.Fail($"{ex.GetType().Name}: {ex.Message}");
         }
-        return new SelfTestReportEntry(check.Id, check.Name, result.Outcome, result.Detail,
-            Environment.TickCount64 - started);
+        return (result, Environment.TickCount64 - started);
     }
 }

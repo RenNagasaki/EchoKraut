@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -18,6 +18,7 @@ public sealed class SelfTestServiceTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ek-selftest-" + Guid.NewGuid().ToString("N"));
     private readonly Mock<ICommandService> _commands = new();
     private readonly List<string> _chat = new();
+    private readonly SelfTestRunGate _gate = new();
     private DateTime _now = new(2026, 11, 18, 12, 0, 0, DateTimeKind.Utc);
 
     public SelfTestServiceTests()
@@ -32,7 +33,7 @@ public sealed class SelfTestServiceTests : IDisposable
     }
 
     private SelfTestService Create(params SelfTestCheck[] checks) =>
-        new(checks, _commands.Object, Log().Object, _dir, () => "German", () => _now);
+        new(checks, _commands.Object, Log().Object, _dir, () => "German", _gate, () => _now);
 
     [Fact]
     public void Checks_InteractiveOnesRunLast_OrderOtherwiseKept()
@@ -134,6 +135,21 @@ public sealed class SelfTestServiceTests : IDisposable
         Assert.Null(second);
         Assert.Equal(1, check.Runs);
         Assert.False(service.IsRunning);
+    }
+
+    [Fact]
+    public async Task Run_WhileAnE2eRunHoldsTheGate_ReturnsNullAndRunsNothing()
+    {
+        var check = FakeCheck.Returning("a", SelfTestResult.Pass(""));
+        var service = Create(check);
+        _gate.TryEnter("e2e r1");
+
+        var report = await service.RunAsync(false);
+
+        Assert.Null(report);
+        Assert.Equal(0, check.Runs);
+        Assert.False(service.IsRunning);
+        Assert.Contains(_chat, c => c.Contains("E2E"));
     }
 
     [Fact]

@@ -152,6 +152,11 @@ BUG FIXES
   dropdown now follows both, and it always offers the voice the NPC is actually
   assigned - even one the race/gender filter would hide.
 
+[Backend] Switching to a remote EchokrauTTS no longer shuts that server down
+  Switching from a local to a remote EchokrauTTS while the local one was still
+  running sent the "shut down" request to the remote server instead of the
+  local one. Stopping now always goes to the local server on this PC.
+
 [Backend] Switching the engine shuts the old one down
   Switching between AllTalk and EchokrauTTS left the previous engine running, so
   it kept its model in graphics memory and still reported itself as running.

@@ -1,0 +1,243 @@
+# In-game E2E run
+
+Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
+(finding ids in brackets). **Build step 1 done 2026-11-21** (see "Build step 1 — result" below); steps 2-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
+
+## Goal
+One run that the user starts over ssh and then leaves alone: it resets the plugin to a brand-new user,
+walks the first-time wizard, installs EchokrauTTS on `E:\EkE2E`, cycles through several EchokrauTTS
+sub-engines, sends the existing checks and new real-pipeline scenarios through them, switches to the
+user's private remote instance and ends with a JSON report plus restore instructions. Progress is
+visible only through log lines that a watcher on the Mac follows. **No step may need the user** (no
+interactive `talk`), and **no step steers the character or clicks game UI** (no `InteractWithObject`,
+no walking, no auto-advance click — botting).
+
+Not part of this plan: starting the game / auto-login, lip sync (`.claude/next-prompt-lipsync.md`),
+judging the sentence continuation (`.claude/next-session-prompt.md`), AllTalk, speech bubbles.
+
+## Facts this plan relies on (checked 2026-11-21)
+| Fact | Source |
+|---|---|
+| Dalamud loads the dev build from `<path>\Echotools\Dalamud\Echokraut\Echokraut\bin\x64\Debug\Echokraut.dll` with `AutomaticReloading: true`; the watcher reacts to `LastWrite` on the DLL (500 ms debounce), reloads only in state Loaded/LoadError/UnloadError | `dalamudConfig.json`, Dalamud `LocalDevPlugin` |
+| Reload order: old `Dispose` (saves config `Plugin.cs:430`, DB `ClearAllPools`, wrapper `Kill`) runs before the new ctor | Dalamud, `DatabaseService.cs:2270` |
+| Nothing before `GetPluginConfig()` (`Plugin.cs:103`) reads the config or opens the DB (only `NativeLibraryLoader.Initialize`, `Loc.Init`); Dalamud reads `Echokraut.json` only on that call; missing file → `new Configuration()` | `Plugin.cs:91-107` |
+| `E:` has ~93 GiB free, `E:\EkE2E` does not exist yet | `Get-PSDrive E` |
+| `pluginConfigs\Echokraut\` holds `echokraut.db` (+ `-wal`/`-shm`), `addonconfig.json`, `echolines-sent.txt`, `game_voice_aliases.json`, `selftest\` | listing |
+| Dalamud log: `%APPDATA%\XIVLauncher\dalamud.log` (~12 MB, rotates to `dalamud.old.log`) | listing |
+| Fresh `Configuration`: `FirstTime = true`, `TtsInstallRoot = C:\LocalTTS`, **`LocalSaveLocation = C:\LocalTTS\LocalSaves`**, **`ShareLinesWithCommunityDb = true`**, `JoinSplitSentences = false`, `VoiceBattleDialogue` on | `Configuration.cs:35,65,136,140,153,195` |
+| No startup probe finds `C:\LocalTTS` on a fresh config: `TtsInstallDetection` has no callers, auto-start needs `!FirstTime && LocalInstall` | `Plugin.cs:200-205,330-336` |
+| The install itself sets `FirstTime = false` (`MarkInstalled`) — not a proof the wizard ran | `EchokrauTtsInstanceService.cs:580` |
+| `StopInstance` returns at once unless **this** plugin instance started the process, and POSTs `/shutdown` to `EchokrauTts.BaseUrl` — the field Local and Remote share | `EchokrauTtsInstanceService.cs:743,752` |
+| Default local port 8765 (`BaseUrl http://127.0.0.1:8765`) — the real engine's port too | `EchokrauTtsData.cs:19` |
+| Wizard logic sits in button lambdas of `NativeFirstTimeWindow` (step 0 engine + mode, step 1 settings, step 2 finish) and `NativeEchokrauTtsBuilder.BuildLocalInstance` (path input, engine dropdown, Install/Start/Stop). The Local step has **no** `LocalSaveLocation` field | the two files |
+| Install API: `Install()`, `Installing`, `CurrentInstallStatus`/`Progress`, `OnInstanceReady` (not raised on failure or on a repeat switch), `SwitchTtsBackend(id)`, `AvailableEngines` (runtime catalog from the wrapper's `engines.json`, embedded fallback) | `IEchokrauTtsInstanceService` |
+| `StopInstance` and `RefreshBackend` block for seconds (HTTP + kill) | `EchokrauTtsInstanceService`, `BackendService` |
+| Queue cancel = per-source epoch (`GetEpoch`, bumped on cancel) | `VoiceMessageQueue.cs:209-244` |
+| Sentence continuation runs **only for `TextSource.AddonTalk`**; the self-test path uses `VoiceTest` | `DialogContinuationService.cs:66` |
+| Chat: `ChatTalkHelper` on `IChatGui.ChatMessage`, FC needs `VoiceChatFreeCompany`, own sender matched to `LocalPlayer`; it goes through `ProcessSpeechAsync` (`selfTest: false`) → DB character, clip rows, WAV, Drive upload, Lodestone lookup | `ChatTalkHelper.cs:59-181`, `AudioPlaybackService.cs:164` |
+| Wrapper install opens a console window (`UseShellExecute = true`) | `EchokrauTtsInstanceService.cs:374` |
+| Private EchokrauTTS: `https://ttsren.desmana-mooneye.ts.net`, Tailscale only (`tag:private`), no API key | `private/<redacted>-cluster/k8s/echotools/CLAUDE.md` |
+
+## Design
+
+### Pieces
+| Piece | Where | Job |
+|---|---|---|
+| `IE2eRunService` / `E2eRunService` | `Services/SelfTest/E2e/` | polls the request file, owns the run state machine, writes state + report, logs `EKTEST` lines |
+| `E2eStage` (abstract) + one class per stage | `Services/SelfTest/E2e/Stages/` | `Id`, `Needs`, `Timeout`, `RunAsync(ctx, ct)` → `SelfTestResult` (existing Pass/Fail/Skip type) |
+| `E2eStartupReset` | `Services/SelfTest/E2e/` | phase B, runs in the `Plugin` ctor between `Loc.Init` and `GetPluginConfig`. Static on purpose: it runs before DI exists [L7]; file ops behind a small `IFileSystem`-style seam so it is tested against a temp folder; logs through `IPluginLog` (no `ILogService` yet) [M8] |
+| `IFirstTimeWizardController` / `FirstTimeWizardController` | `Services/` | the wizard's flow, pulled out of the window (below) |
+| Mac scripts | `tools/e2e/` (`start.sh`, `watch.sh`, `fetch-report.sh`) | preconditions, upload the request, follow the log, fetch the report |
+| PowerShell side | `tools/e2e/*.ps1` (scp'd, never inlined) | preconditions, port check, log tail |
+
+Existing self-test checks (`BackendCheck`, `VoicesCheck`, `GenerationCheck`, `PipelineCheck`,
+`ContinuationCheck`, `GameVoiceCheck`, …) are reused inside stages, not copied.
+
+### Trigger and gate
+- Request file `pluginConfigs\Echokraut-e2e\request.json` (deviates from the brief's
+  `pluginConfigs/Echokraut/selftest/` because the reset wipes that folder [L1]), checked every 2 s from
+  the framework tick (one `File.Exists`), read and **deleted** at once (a crash cannot re-trigger it).
+- Content:
+  `{ "id": "20261122-1", "installRoot": "E:\\EkE2E", "engines": ["qwen-1.7b","qwen-0.6b","xtts","f5","pocket","moss"], "remoteUrl": "https://…", "stages": null }`
+  (`stages: null` = all; `engines` default = all six). `remoteUrl` comes from a local file on the Mac (`~/.config/echokraut-e2e.json`,
+  in no repo) — the private host name never lands in the public plugin repo [L1].
+- **Only on a dev load** (`IDalamudPluginInterface.IsDev`). An installed plugin ignores `request.json`
+  **and `state.json`** and logs one warning [M8]. Phase B checks `IsDev` and that `state.id` matches
+  before touching a file.
+- One run at a time; `/ektest` refuses while an E2E run is going and vice versa.
+
+### Run state across reloads
+`Echokraut-e2e\state.json` = `{ id, request, phase, stageResults[], backupDir, createdIds[], touchedOptions{} }`,
+written **atomically** (temp file + `File.Move` overwrite) after every stage and sub-step [BLK-4].
+Phases: `requested` → `reset-pending` → `backup-done` → `wipe-started` → `reset-done` → `stages…` → `finished|aborted`.
+- On every load the service reads it: an unfinished run resumes at `phase`. A stage that was running
+  when the plugin unloaded (crash, scp deploy, reload) is **restarted**, never counted [M6].
+- A run whose state was last written more than 6 h ago is closed as `aborted` [L4].
+- `createdIds` (character ids, clip row ids, WAV paths) and `touchedOptions` (old value per config
+  option a stage changed) let `cleanup` undo exactly what the run did [M5].
+
+### Log format (what the watcher greps)
+`EKTEST <id> <stage> start|pass|fail|skip <detail>` (fail → `Warning`), `EKTEST <id> <stage> progress <text>`
+for long stages (at most one line per 10 s or per status change). Final line
+`EKTEST <id> done <passed>/<failed>/<skipped> <reportPath>`. English (log text). Details pass a scrubber
+that replaces the remote host with `<remote>` — exception messages carry host names [M9]. Chat gets a
+localized start line, a summary line and the restore warning (DE/FR/JP in `Loc`) [L8].
+
+### Abort and dependency rules [BLK-1]
+- Any outcome other than `pass` of `preconditions`, `backup` or `reset` (including timeout and skip)
+  **ends the run at once**. Up to then the real config is untouched or restorable.
+- Every stage from `first-time` on needs `reset`. Other dependencies as in the table; a failed or skipped
+  dependency → `skip` with `"needs <stage> (<outcome>)"`. Independent stages still run.
+- `cleanup` touches config and DB only when `phase >= reset-done`; otherwise it writes the report only.
+- Waiting is always a **polled predicate** (every 2 s) with a ready and a failed condition, fail fast;
+  the timeout is the last resort. Ready = `InstanceRunning` and `/health` answers; failed =
+  `!Installing && !InstanceStarting && !InstanceRunning` after the start, or a status starting with
+  `Failed`. `OnInstanceReady` alone is never awaited [H3].
+
+### Threading [H4]
+Stage bodies run on the thread pool. Only node/ATK work, object-table reads and the controller's step
+changes hop through `IFramework.RunOnFrameworkThread`. `StopInstance`, `Install`, `SwitchTtsBackend`,
+`RefreshBackend` always run off the framework thread. Never `.Wait()`/`.Result` inside a
+`RunOnFrameworkThread` lambda.
+
+## Stages
+| # | Id | Needs | What | Pass when |
+|---|---|---|---|---|
+| 0 | `preconditions` | — | **ssh** (`start.sh`): game running; `E:` ≥ 60 GB free; `C:` free ≥ 2 × DB size [L3]; `remoteUrl` answers from the gaming PC (Tailscale); no `request.json` pending. **Plugin**: logged in; `IsDev`; no Talk/BattleTalk addon open, not in a cutscene or duty (ideally in an inn room) [M2]; root guard (below); current config is **not** itself an E2E config (`TtsInstallRoot` = request root, or an earlier `state.json` at `reset-done` without restore) [BLK-4] | all true |
+| 1 | `backup` | 0 | **Phase A** (running plugin, real config): stop the real local engine (off-thread), then require port 8765 to be free (`Get-NetTCPConnection` empty, `/health` fails) — a wrapper this plugin did not start stays up otherwise [BLK-2]; set `SuppressSaveOnDispose` [H6]; `phase = reset-pending`; touch own DLL → reload (60 s timeout → fail, real config untouched) [M6]. **Phase B** (next ctor, from `reset-pending` without `backupDir` only): copy `pluginConfigs\Echokraut.json` + `pluginConfigs\Echokraut\` (without `selftest\`) to `Echokraut-e2e\backup-<UTC>\`, write `manifest.json` (SHA-256 per file), re-read and compare, **write `restore.ps1` now** [BLK-4], `phase = backup-done` | every hash matches |
+| 2 | `reset` | 1 | still phase B: `phase = wipe-started`; delete `Echokraut.json` and everything in `pluginConfigs\Echokraut\` except `selftest\` (a `wipe-started` load resumes the wipe and never backs up again); check `Echokraut.json` is absent right before `GetPluginConfig`; `phase = reset-done`. Then the normal ctor runs → fresh `Configuration`, new DB | `FirstTime`, DB has 0 characters / 0 clips |
+| 3 | `first-time` | 2 | wait for the wizard (`IsFirstTimeOpen`, 30 s, toggle it if `HandleStartup` missed the login [L6]); drive `FirstTimeWizardController`: EchokrauTTS → Local → install root = `installRoot` (an existing folder with marker is emptied first — every run is a fresh install, D4; marker `EkE2E.marker` written **before** `Install` [M7]) → `LocalSaveLocation = <installRoot>\LocalSaves` (E2E-only, the wizard has no such field — deviation from a real newcomer) → community-DB checkbox = value from the backed-up JSON [M3] → Install → wait ready (progress lines; a console window opens over the game [L5]) → the process on port 8765 lives under `installRoot` [BLK-2] → `RefreshBackend`, wait ≥ 1 enabled voice [H5] → Next → Finish. ~1 s pause between steps so the window can be followed | `!IsFirstTimeOpen`, `LastSeenChangelogVersion == PluginVersion`, `BackendSelection == EchokrauTTS`, `InstanceType == Local`, `TtsInstallRoot == installRoot`, `LocalSaveLocation` under it, `LocalInstall`, `InstanceRunning`, `BackendCheck` Pass [H2] |
+| 4 | `checks:local` | 3 | all non-interactive checks of `SelfTestCatalog` on the fresh install [M1] | no Fail |
+| 5 | `engine:<id>` (one per engine) | 3 | engines from `AvailableEngines` at run time, `minVersion` vs `InstalledWrapperVersion`; a requested id missing from the catalog or too new → skip with that reason [M10]. `SwitchTtsBackend(id)`, `StartInstance()` if not running, wait ready (model download), `RefreshBackend` + ≥ 1 voice, then `GenerationCheck` + `PipelineCheck` | generation + pipeline Pass |
+| 6 | `scenarios` | last passed `engine:*` (none → skip) [M4] | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
+| 7 | `remote` | 2 | **fixed order** [BLK-3]: `StopInstance` (off-thread), wait until no local process is tracked and port 8765 is closed, only then `InstanceType = Remote` + `BaseUrl = remoteUrl` through one shared switch method (also used by the Backend tab) + `RefreshBackend` + ≥ 1 voice [H5]; `BackendCheck`, `GenerationCheck`, `PipelineCheck`, `checks:remote` (all automatic checks again) [M1]. Game voice: set `GameVoiceReferenceEnabled` + current consent version (starting the run is the user's opt-in, decision D2), `GameVoiceCheck`, then **one generation for a voiced NPC through `IGameVoiceReferenceService`**, assert `ReferenceSource == GameVoice`, row deleted by id [H7] | each Pass |
+| 8 | `cleanup` | — | always (rules above): delete `createdIds`, no `Echokraut Selftest` rows left, options back from `touchedOptions` (game-voice opt-in off again), write `e2e-<id>.json`, `EKTEST … done`, chat warning "plugin runs on the E2E config until restore.ps1" | DB clean |
+
+`E:\EkE2E` stays after the run.
+
+### Root guard (hard stop in `preconditions`) [M7]
+`installRoot`: rooted path on drive `E:`, no UNC, no `\\?\`; passes `NativeAlltalkBuilder.ValidateInstallPath`
+(no spaces or dashes); after resolving junctions/symlinks (`Directory.ResolveLinkTarget`) and
+case-insensitively it neither equals nor overlaps the backed-up config's `TtsInstallRoot`,
+`LocalSaveLocation` or `Alltalk.LocalInstallPath`; an existing folder only with `EkE2E.marker` in it.
+
+### Reload (stage 1)
+The plugin sets its own DLL's `LastWriteTimeUtc` and then does nothing more. Fallback if the watcher
+does not fire (spike in build step 1): `start.sh` waits for `EKTEST <id> backup reload-requested` and
+touches the DLL over ssh. An scp deploy during a run also reloads — covered by "resume at phase, restart
+the running stage".
+
+### `StopInstance` URL fix (part of build step 1) [BLK-3]
+`StopInstance` posts `/shutdown` to `http://127.0.0.1:{Port()}`, never to `BaseUrl`. Today a user who
+switches Local → Remote while a local wrapper is tracked shuts down the remote server (no key). Real
+bug fix with a unit test and a `BUG FIXES` bullet in v0.19.3.3 EN/DE [L10].
+
+### First-time wizard controller (stage 3)
+`NativeFirstTimeWindow` (672 lines) and `NativeEchokrauTtsBuilder.BuildLocalInstance` hold the flow in
+lambdas. Pulled out into `FirstTimeWizardController`:
+- state: `Step` (0/1/2), `RemoteTestSucceeded` + URL snapshot;
+- actions: `ChooseEngine(TTSBackends)`, `ChooseMode(AlltalkInstanceType)`, `SetInstallRoot(path)`,
+  `SetLocalSaveLocation(path)`, `SetShareLines(bool)`, `StartInstall()` (stop if running **and**
+  `Install()`, both inside `Task.Run`), `TestConnectionAsync()`, `Next()`, `Back()`, `Finish()`
+  (`FirstTime = false`, save, raises `Completed`);
+- the window binds its buttons to these and reads `Step` in `OnUpdate`; the finish callback becomes the
+  `Completed` event (no setter wiring).
+The E2E stage calls the **same** actions. The window does not know about the run. The Backend tab keeps
+its direct service calls.
+
+### Chat scenario (`chat-fc`)
+`IChatGui.Print(new XivChatEntry { Type = XivChatType.FreeCompany, Name = <own name>, Message = "<test text>" })`
+— printed into the local chat log only, never sent to the server. For the scenario only: `VoiceChat`,
+`VoiceChatPlayer`, `VoiceChatFreeCompany` on (in `touchedOptions`). It goes through the **real**
+pipeline (not self-test): the own player's DB character, clip rows and the WAV (under
+`<installRoot>\LocalSaves`) go into `createdIds` and are deleted in cleanup; Drive upload is off on a
+fresh config. Pass = a `Chat` message with the test text reaches the queue and plays (real FC chat may
+arrive at the same time — matched by text). Build step 1 checks first whether a printed entry passes the
+`ChatMessage` event at all; if not, D3.
+
+### Auto-advance [M2]
+Auto-advance clicks an open Talk window. The run switches it off for its duration (`touchedOptions`),
+and `preconditions` requires no Talk addon to be open.
+
+### Report and restore
+- `Echokraut-e2e\e2e-<id>.json`: version, language, start/end, request (without `remoteUrl`), per stage
+  outcome/detail/duration, backup folder. A test searches the whole serialized report for the host [M9].
+- `restore.ps1` (written in phase B, before the wipe): refuses while `ffxiv_dx11`, `XIVLauncher` or
+  `Dalamud.Injector` run; deletes `pluginConfigs\Echokraut.json` and `pluginConfigs\Echokraut\` **except
+  `selftest\`**, including `-wal`/`-shm`; copies the backup back; checks the manifest hashes [L2]. The
+  user runs it by hand with the game closed. The plugin never deletes backups.
+
+### Watching from the Mac
+`tools/e2e/watch.sh`: `ssh gaming-pc` + uploaded `tail-ektest.ps1`
+(`Get-Content dalamud.log -Wait -Tail 0 | Select-String 'EKTEST <id>'`), re-opens on rotation (file
+shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
+
+## Build steps (each ends with a run in the game)
+1. **Skeleton + spikes + URL fix.** `E2eRunService` (request, gate, state, log format, report),
+   `preconditions` + a `checks` stage, Mac scripts, `StopInstance` fix. Spikes: DLL self-touch reload,
+   `IChatGui.Print` through the chat hook (watch the hook's log line only; the line is not voiced since
+   FC voicing stays off). Run: non-destructive (only existing self-test checks).
+2. **Backup + reset + reload** (stages 1, 2, `restore.ps1`, phase states). Run: reset, then restore by hand —
+   the first destructive run; restore proven before anything builds on it.
+3. **Wizard controller + first-time + checks:local** (refactor + tests). Run: up to stage 4.
+4. **Scenarios** (stage 6) — after the reset, never on the real config [BLK-5]. Run: up to 6 (with one engine).
+5. **Engine loop** (stage 5). Run: up to 6.
+6. **Remote + game voice** (stage 7). Run: complete.
+7. Docs: this plan → status, `docs/plans/ingame-self-test.md` › Automation, `Services/CLAUDE.md` row,
+   `Testing/checklist.json` item for the E2E run.
+
+### Build step 1 — result (2026-11-21)
+- Code: `Services/SelfTest/E2e/` (`E2eRunService`, `E2eRequest`, `E2eState`/`E2eStateStore`, `E2eLogFormat`,
+  `E2eRootGuard`, `E2eGameProbe`, `E2eCatalog`, stages `preconditions`, `checks`, `chat-hook`, `reload`);
+  `ISelfTestRunGate` shared with `/ektest`; scripts `tools/e2e/` (`start.sh`, `watch.sh`, `fetch-report.sh`,
+  `lib.sh`, `preconditions.ps1`, `submit-request.ps1`, `tail-ektest.ps1`). Reports land in `.claude/e2e-reports/`.
+- `chat-hook` and `reload` are build-step-1 spikes; `chat-hook` probes with `Echo` when FC voicing is on
+  (never voiced), else with `FreeCompany`.
+- Runs `20261121-s1a` (3/0/1) and `20261121-s1b` (2/0/0): checks 9/0/1 on the real config.
+- **Spike reload: works.** Setting the DLL's `LastWriteTimeUtc` reloads within ~1.3 s (`Reason = Reload`), and
+  the new instance resumed the run from `state.json` (restart of the running stage proven). No ssh
+  fallback needed. A deploy by **rename** (`Move-Item` over the DLL) does **not** reload; copy over it or touch it.
+- **Spike chat: works.** An entry printed with `IChatGui.Print` passes `IChatGui.ChatMessage` (sender = own
+  name) — D3's fallback is not needed. Verified with `Echo`; `FreeCompany` itself follows in step 4 (FC
+  voicing is off on the reset config).
+
+## Tests (xUnit, `Echokraut.Tests/`)
+Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
+paths, junction, UNC, `\\?\`, spaces, folder without marker); `E2eStartupReset` against a temp folder
+(backup, manifest, hash mismatch → no wipe, wipe keeps `selftest\`, `wipe-started` resumes without a
+second backup, not `IsDev` / id mismatch → no file touched); state machine (atomic write, resume +
+restart of the running stage, stale state → aborted, abort rule for stages 0-2, dependency skip,
+cleanup without reset → report only); log line format + host scrubber; `FirstTimeWizardController`
+(every action, step transitions, remote URL snapshot, `StartInstall` does not stop synchronously,
+`Finish` raises `Completed`); `StopInstance` posts to `127.0.0.1:{port}`; each stage with mocked services
+(pass/fail/skip paths); report serialization without the host anywhere.
+
+## Risks
+- **Install time**: wrapper + Python env + models: stage 3 timeout 60 min, engine stages 30 min each,
+  with progress lines so a stall shows.
+- **VRAM**: game + one engine. The real engine is stopped in stage 1; stage 7 stops the E2E engine.
+  `qwen-1.7b` needs ~5 GB next to the game.
+- **Model caches outside `E:`**: if a sub-engine downloads models into the user profile (HF cache on `C:`),
+  the run fills `C:`. Check in build step 5 (wrapper side, `echokrautts`).
+- **Game crash mid-run**: state shows where; backup and `restore.ps1` exist from phase B on.
+- **Remote `/shutdown`**: whether the remote wrapper accepts it without a key is not checked (echokrautts
+  repo); the URL fix makes the question moot for the plugin.
+
+## Decisions (user, 2026-11-21)
+- **D1 Engines:** all six — `qwen-1.7b`, `qwen-0.6b`, `xtts`, `f5`, `pocket`, `moss` (still filtered at run
+  time by catalog and wrapper version; `pocket` has no Japanese model).
+- **D2 Game-voice opt-in:** always on in the E2E run; starting the run is the user's explicit opt-in.
+  Only the user's own instance, the same NPC, in memory, through `IGameVoiceReferenceService` (hard
+  constraint unchanged). Switched off again in cleanup.
+- **D3 Chat fallback:** if `IChatGui.Print` does not pass the chat hook, the scenario hands the entry
+  straight to `ChatTalkHelper`'s processing (everything after the hook is still covered; the detail says so).
+- **D4 Second run:** `E:\EkE2E` is emptied first (only with the marker) — every run is a fresh install.
+- **D5 Character:** the main character (whichever is logged in); `chat-fc` uses its name, only locally.
+- **D6 Reset scope:** everything in `pluginConfigs\Echokraut\` except `selftest\` (incl.
+  `echolines-sent.txt`, `game_voice_aliases.json`, `addonconfig.json`).
+- **D7 Changelog:** E2E code and wizard refactor `(no changelog: dev-only E2E run)`; the `StopInstance`
+  fix gets a `BUG FIXES` bullet in v0.19.3.3 EN/DE.
+
+Closed by the review: startup probe of `C:\LocalTTS` (none), Dispose save (wipe before load **and**
+`SuppressSaveOnDispose`, as the brief asks), reload trigger (self-touch, ssh fallback).

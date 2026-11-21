@@ -165,6 +165,11 @@ FEHLERBEHEBUNGEN
   tatsaechlich zugewiesene Stimme steht immer zur Auswahl - auch wenn der
   Rassen-/Geschlechterfilter sie sonst ausblenden wuerde.
 
+[Backend] Wechsel auf ein entferntes EchokrauTTS schaltet diesen Server nicht mehr ab
+  Wer von einem lokalen auf ein entferntes EchokrauTTS umgestellt hat, waehrend
+  das lokale noch lief, schickte die Abschalt-Anfrage an den entfernten Server
+  statt an den lokalen. Gestoppt wird jetzt immer der lokale Server auf diesem PC.
+
 [Backend] Beim Wechsel der Engine wird die alte abgeschaltet
   Beim Wechsel zwischen AllTalk und EchokrauTTS lief die vorherige Engine weiter,
   belegte weiter Grafikspeicher und meldete sich weiter als laufend.

@@ -54,11 +54,13 @@ public sealed class SelfTestService : ISelfTestService
     private readonly ILogService _log;
     private readonly Func<string> _language;
     private readonly Func<DateTime> _utcNow;
-    private int _running;
+    private readonly ISelfTestRunGate _gate;
+    internal const string GateOwner = "self-test";
 
     public SelfTestService(IReadOnlyList<SelfTestCheck> checks, ICommandService commands, ILogService log,
-        string reportDirectory, Func<string> language, Func<DateTime>? utcNow = null)
+        string reportDirectory, Func<string> language, ISelfTestRunGate gate, Func<DateTime>? utcNow = null)
     {
+        _gate = gate ?? throw new ArgumentNullException(nameof(gate));
         Checks = checks.OrderBy(c => c.Interactive).ToList(); // stable: keeps the order within each group
         _commands = commands ?? throw new ArgumentNullException(nameof(commands));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -68,14 +70,16 @@ public sealed class SelfTestService : ISelfTestService
     }
 
     public IReadOnlyList<SelfTestCheck> Checks { get; }
-    public bool IsRunning => Volatile.Read(ref _running) == 1;
+    public bool IsRunning => _gate.Owner == GateOwner;
     public string ReportDirectory { get; }
 
     public async Task<SelfTestReport?> RunAsync(bool includeInteractive, CancellationToken ct = default)
     {
-        if (Interlocked.Exchange(ref _running, 1) == 1)
+        if (!_gate.TryEnter(GateOwner))
         {
-            _commands.PrintText("", Loc.S("The self-test is already running."));
+            _commands.PrintText("", _gate.Owner == GateOwner
+                ? Loc.S("The self-test is already running.")
+                : Loc.S("An E2E run is going; the self-test waits until it has finished."));
             return null;
         }
         try
@@ -103,7 +107,7 @@ public sealed class SelfTestService : ISelfTestService
         }
         finally
         {
-            Volatile.Write(ref _running, 0);
+            _gate.Exit(GateOwner);
         }
     }
 

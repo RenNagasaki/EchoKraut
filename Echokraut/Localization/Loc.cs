@@ -992,5 +992,8 @@ public static class Loc
         ["Write a line in /say."] = new() { { DE, "Schreib eine Zeile in /sagen." }, { FR, "Écrivez une ligne dans /dire." }, { JP, "/say で1行発言してください。" } },
         ["Self-test started."] = new() { { DE, "Selbsttest gestartet." }, { FR, "Autotest lancé." }, { JP, "セルフテストを開始しました。" } },
         ["The self-test is already running."] = new() { { DE, "Der Selbsttest läuft bereits." }, { FR, "L'autotest est déjà en cours." }, { JP, "セルフテストはすでに実行中です。" } },
+        ["An E2E run is going; the self-test waits until it has finished."] = new() { { DE, "Ein E2E-Lauf ist im Gange; der Selbsttest wartet, bis er fertig ist." }, { FR, "Un test E2E est en cours ; l'autotest attend qu'il soit terminé." }, { JP, "E2Eテストの実行中です。終了するまでセルフテストは待機します。" } },
+        ["E2E run started."] = new() { { DE, "E2E-Lauf gestartet." }, { FR, "Test E2E lancé." }, { JP, "E2Eテストを開始しました。" } },
+        ["E2E run finished."] = new() { { DE, "E2E-Lauf beendet." }, { FR, "Test E2E terminé." }, { JP, "E2Eテストが終了しました。" } },
     };
 }
