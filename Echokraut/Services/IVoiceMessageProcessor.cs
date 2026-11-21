@@ -20,8 +20,10 @@ public interface IVoiceMessageProcessor
         string worldEnglish = "");
 
     /// <summary>
-    /// The same pipeline for a line of the in-game self-test (speaker without game object, source
-    /// <see cref="Echotools.Logging.Enums.TextSource.VoiceTest"/> from <paramref name="eventId"/>).
+    /// The same pipeline for a line of the in-game self-test (speaker without game object). The source
+    /// is the one of <paramref name="eventId"/>: <see cref="Echotools.Logging.Enums.TextSource.VoiceTest"/>
+    /// for the checks, <see cref="Echotools.Logging.Enums.TextSource.AddonTalk"/> for the E2E scenarios
+    /// that need the Talk-only rules (sentence continuation, NPC mute).
     /// The message is never saved to disk or reported to the community database. Returns what was
     /// handed to the backend (null = stopped earlier, see log) and the character that was
     /// resolved, so the caller can remove it again.

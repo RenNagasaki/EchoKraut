@@ -3,11 +3,14 @@ using System.Linq;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Services.Queue;
+using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 3: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 4: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, scenarios, restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -34,9 +37,30 @@ public static class E2eCatalog
                 checks.FirstOrDefault(k => k.Id == "backend"), new E2eInstallHost(),
                 a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion),
             new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
+            Scenarios(c, config, framework, clientState, chatGui, gameObjects),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(),
                 c.GetService<IAlltalkInstanceService>(), config, dll), pluginInterface.GetPluginConfigDirectory()),
         };
+    }
+
+    private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,
+        IClientState clientState, IChatGui chatGui, IGameObjectService gameObjects)
+    {
+        var queue = c.GetService<IVoiceMessageQueue>();
+        var playback = c.GetService<IAudioPlaybackService>();
+        var npcData = c.GetService<INpcDataService>();
+        var db = c.GetService<IDatabaseService>();
+        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
+            c.GetService<ILogService>());
+        return new ScenariosStage(
+        [
+            new ContinuationScenario(config, c.GetService<IDialogContinuationService>(), playback, speaker),
+            new QueueOrderScenario(config, queue, playback, speaker),
+            new EpochCancelScenario(config, queue, playback, speaker),
+            new MuteScenario(config, npcData, playback, speaker),
+            new ChatFcScenario(config, chatGui, framework, gameObjects, queue, playback, npcData, db,
+                c.GetService<IAudioFileService>(), speaker),
+        ], config);
     }
 }

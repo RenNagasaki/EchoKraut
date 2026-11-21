@@ -214,4 +214,40 @@ public class SentenceContinuationIndexTests
     [InlineData("", "")]
     public void SpeakerGroup_DropsNumericSegments(string key, string expected) =>
         Assert.Equal(expected, SentenceContinuationIndex.SpeakerGroup(key));
+
+    [Fact]
+    public void Sample_IsTheFirstJoinablePairWithoutPlaceholders()
+    {
+        var withName = OpenBox + " " + TalkTextHelper.PlaceholderFirstName;
+        var index = Build(
+            [new SheetLine("", withName), new SheetLine("", "before nightfall. Then we rest.")],
+            [new SheetLine("", OpenBox), new SheetLine("", "before nightfall. Then we rest.")]);
+
+        Assert.Equal(new ContinuationPair(OpenBox, "before nightfall. Then we rest.", "before nightfall."), index.Sample);
+    }
+
+    [Fact]
+    public void Sample_SkipsAPairWhoseSecondBoxIsOnlyTheHead()
+    {
+        var index = Build([new SheetLine("", OpenBox), new SheetLine("", "before nightfall.")]);
+        Assert.Equal(1, index.Count);
+        Assert.Null(index.Sample);
+    }
+
+    [Fact]
+    public void Sample_SkipsATailThatTurnedAmbiguous()
+    {
+        var index = Build(
+            [new SheetLine("", OpenBox), new SheetLine("", "before nightfall. Then we rest.")],
+            [new SheetLine("", OpenBox), new SheetLine("", "by tomorrow. Then we rest.")]);
+        Assert.Null(index.Sample);
+    }
+
+    [Fact]
+    public void Sample_SkipsAGenderBranch()
+    {
+        var gendered = TalkTextHelper.MakeGenderPlaceholder("he", "she") + " said: before nightfall. Then we rest.";
+        var index = Build([new SheetLine("", OpenBox), new SheetLine("", gendered)]);
+        Assert.Null(index.Sample);
+    }
 }

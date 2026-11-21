@@ -442,4 +442,27 @@ public sealed class E2eRunServiceTests : IDisposable
         Assert.Null(E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a"])));
         Assert.Equal("needs b (skip)", E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a", "b"])));
     }
+
+    [Fact]
+    public async Task ReportPart_IsStoredScrubbedAndLoggedAsItsOwnOutcome()
+    {
+        var stage = new FakeStage("scenarios", (ctx, _) =>
+        {
+            ctx.ReportPart(new E2eStageReport("scenarios:a", SelfTestOutcome.Pass, "fine", 3));
+            ctx.ReportPart(new E2eStageReport("scenarios:b", SelfTestOutcome.Fail, $"host {Host} down", 4));
+            return Task.FromResult(SelfTestResult.Fail("1 failed"));
+        });
+        var service = Create(true, stage);
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        var state = _store.Load()!;
+        Assert.Equal(new[] { "scenarios:a", "scenarios:b", "scenarios" }, state.StageResults.Select(r => r.Id));
+        Assert.DoesNotContain(Host, state.StageResults[1].Detail);
+        Assert.Contains("EKTEST r1 scenarios:a pass fine", _lines);
+        Assert.Contains("EKTEST r1 scenarios:b fail host <remote> down", _warnings);
+        Assert.Contains(_lines, l => l.StartsWith("EKTEST r1 done 1/2/0 "));
+    }
 }

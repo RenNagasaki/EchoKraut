@@ -158,6 +158,9 @@ public static class SentenceContinuation
     private static bool IsCjk(char c) => c >= '　' && c <= '鿿' || c >= '＀' && c <= '￯';
 }
 
+/// <summary>Two consecutive boxes: <paramref name="First"/> ends mid-sentence, <paramref name="Head"/> (the start of <paramref name="Second"/>) ends that sentence.</summary>
+public sealed record ContinuationPair(string First, string Second, string Head);
+
 /// <summary>One text row of a game dialogue sheet, in sheet order.</summary>
 /// <param name="Key">Text key (column 0), e.g. <c>TEXT_CLSGLA001_00177_THANCRED_000_10</c>; empty when the sheet has none.</param>
 /// <param name="Text">Text as <see cref="GameSheetText.ExtractTextWithPlayerName"/> returns it (placeholders kept).</param>
@@ -171,11 +174,27 @@ public readonly record struct SheetLine(string Key, string Text);
 /// </summary>
 public sealed class SentenceContinuationIndex
 {
+    /// <summary>Longest pair (both boxes together) <see cref="Sample"/> takes: a short pair keeps the E2E run's generation fast.</summary>
+    internal const int MaxSampleChars = 400;
+
+    private const int MaxSampleCandidates = 64;
+
     private readonly Dictionary<string, string?> _heads;
 
-    private SentenceContinuationIndex(Dictionary<string, string?> heads) => _heads = heads;
+    private SentenceContinuationIndex(Dictionary<string, string?> heads, ContinuationPair? sample)
+    {
+        _heads = heads;
+        Sample = sample;
+    }
 
-    public static SentenceContinuationIndex Empty { get; } = new(new Dictionary<string, string?>());
+    public static SentenceContinuationIndex Empty { get; } = new(new Dictionary<string, string?>(), null);
+
+    /// <summary>
+    /// One joinable pair of consecutive boxes for the E2E run's continuation scenario: no player or
+    /// gender placeholder in either box, the second box goes on after the head (it is not swallowed
+    /// whole), the first box's tail is unambiguous. Null when the sheets have none.
+    /// </summary>
+    public ContinuationPair? Sample { get; }
 
     /// <summary>Usable entries (ambiguous tails excluded).</summary>
     public int Count
@@ -193,6 +212,7 @@ public sealed class SentenceContinuationIndex
     {
         ArgumentNullException.ThrowIfNull(sheets);
         var heads = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var candidates = new List<(string TailKey, ContinuationPair Pair)>();
         foreach (var rows in sheets)
         {
             for (var r = 0; r + 1 < rows.Count; r++)
@@ -217,10 +237,27 @@ public sealed class SentenceContinuationIndex
                         heads[key] = null;
                 }
                 else heads[key] = head.Head;
+
+                if (candidates.Count < MaxSampleCandidates && IsSampleCandidate(a.Text, b.Text, head))
+                    candidates.Add((key, new ContinuationPair(a.Text, b.Text, head.Head)));
             }
         }
-        return new SentenceContinuationIndex(heads);
+        // A tail can turn ambiguous after its first pair was seen: pick only from tails that stayed unique.
+        ContinuationPair? sample = null;
+        foreach (var (tail, pair) in candidates)
+        {
+            if (!heads.TryGetValue(tail, out var known) || known != pair.Head) continue;
+            sample = pair;
+            break;
+        }
+        return new SentenceContinuationIndex(heads, sample);
     }
+
+    private static bool IsSampleCandidate(string first, string second, SentenceHead head) =>
+        head.Rest.Length > 0
+        && first.Length + second.Length <= MaxSampleChars
+        && !TalkTextHelper.ContainsPlayerPlaceholder(first) && !TalkTextHelper.ContainsPlayerPlaceholder(second)
+        && !TalkTextHelper.ContainsGenderPlaceholder(first) && !TalkTextHelper.ContainsGenderPlaceholder(second);
 
     /// <summary>The rest of the sentence for a box with this text (player name tokenised), null when none or ambiguous.</summary>
     public string? HeadFor(string? boxText) =>

@@ -27,6 +27,15 @@ internal static class PlaybackWatch
         }
     }
 
+    /// <summary>The first entry in any state (also finished ones still retained) that matches <paramref name="match"/>.</summary>
+    public static VoiceMessageEntry? FindEntry(IVoiceMessageQueue queue, Func<VoiceMessageEntry, bool> match)
+    {
+        foreach (var state in Enum.GetValues<VoiceMessageState>())
+            foreach (var entry in queue.GetEntriesByState(state))
+                if (match(entry)) return entry;
+        return null;
+    }
+
     /// <summary>Until <paramref name="entry"/> is no longer the one playing.</summary>
     public static async Task WaitUntilFinishedAsync(IVoiceMessageQueue queue, VoiceMessageEntry entry, CancellationToken ct)
     {
@@ -111,20 +120,9 @@ public sealed class PipelineCheck : SelfTestCheck
         {
             if (speech?.Queued is { } queued && ct.IsCancellationRequested)
                 _playback.StopPlaying(queued);
-            RemoveTraces(speech?.Speaker);
+            SelfTestTraces.RemoveCharacter(_db, _npcData, speech?.Speaker, SpeakerName);
             _log.End(nameof(PipelineCheck), eventId);
         }
-    }
-
-    /// <summary>Deletes the throwaway character and its voice clip rows.</summary>
-    private void RemoveTraces(NpcMapData? speaker)
-    {
-        if (speaker == null || speaker.Name != SpeakerName) return; // never touch a real character
-        var character = _db.FindCharacter(speaker.Name, speaker.Gender, speaker.Race, (int)speaker.Language);
-        if (character != null)
-            foreach (var clip in _db.GetVoiceClipsForCharacter(character.Id))
-                _db.DeleteVoiceClip(clip.Id);
-        _npcData.RemoveCharacter(speaker);
     }
 }
 

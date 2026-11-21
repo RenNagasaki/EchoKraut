@@ -78,6 +78,9 @@ public sealed class DialogContinuationService : IDialogContinuationService
     public int? JoinableBoxCount(ClientLanguage language) =>
         _indexes.TryGetValue(language, out var index) ? index.Count : null;
 
+    public ContinuationPair? SamplePair(ClientLanguage language) =>
+        _indexes.TryGetValue(language, out var index) ? index.Sample : null;
+
     private ContinuationResult ApplyTalk(string text, ClientLanguage language)
     {
         lock (_pendingLock)

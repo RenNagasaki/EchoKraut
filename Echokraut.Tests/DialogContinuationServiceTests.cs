@@ -39,6 +39,17 @@ public class DialogContinuationServiceTests
     }
 
     [Fact]
+    public async Task SamplePair_NullUntilBuilt_ThenTheIndexSample()
+    {
+        var service = new DialogContinuationService(_sheets.Object, _gameObjects.Object, _config, new Mock<ILogService>().Object);
+        Assert.Null(service.SamplePair(ClientLanguage.English));
+
+        await service.Prepare(ClientLanguage.English);
+
+        Assert.Equal(new ContinuationPair(BoxA, BoxB, "before nightfall."), service.SamplePair(ClientLanguage.English));
+    }
+
+    [Fact]
     public async Task JoinableBoxCount_NullUntilBuilt_ThenTheIndexSize()
     {
         var service = new DialogContinuationService(_sheets.Object, _gameObjects.Object, _config, new Mock<ILogService>().Object);

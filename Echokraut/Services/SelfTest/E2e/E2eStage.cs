@@ -11,13 +11,16 @@ public sealed class E2eContext
     private readonly Action _save;
     private readonly Action<string> _progress;
     private readonly Action<bool> _suppressSaveOnDispose;
+    private readonly Action<E2eStageReport> _report;
 
-    public E2eContext(E2eState state, Action save, Action<string> progress, Action<bool>? suppressSaveOnDispose = null)
+    public E2eContext(E2eState state, Action save, Action<string> progress, Action<bool>? suppressSaveOnDispose = null,
+        Action<E2eStageReport>? report = null)
     {
         State = state;
         _save = save;
         _progress = progress;
         _suppressSaveOnDispose = suppressSaveOnDispose ?? (_ => { });
+        _report = report ?? (r => { State.StageResults.Add(r); _save(); });
     }
 
     public E2eState State { get; }
@@ -34,6 +37,13 @@ public sealed class E2eContext
     /// is what phase B backs up, nothing a stage changed in memory may land in it.
     /// </summary>
     public void SuppressSaveOnDispose(bool value) => _suppressSaveOnDispose(value);
+
+    /// <summary>
+    /// Reports one part of a stage as a result of its own (<c>scenarios:continuation</c> …): it lands in
+    /// <see cref="E2eState.StageResults"/> and the report, is saved at once and gets its own
+    /// <c>EKTEST … pass|fail|skip</c> line. A restarted stage skips the parts it already reported.
+    /// </summary>
+    public void ReportPart(E2eStageReport part) => _report(part);
 }
 
 /// <summary>

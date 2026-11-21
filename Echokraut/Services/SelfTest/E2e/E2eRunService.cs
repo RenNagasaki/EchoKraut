@@ -163,7 +163,8 @@ public sealed class E2eRunService : IE2eRunService
         {
             var ctx = new E2eContext(state, () => Save(state),
                 text => Info(E2eLogFormat.Stage(state.Id, current ?? "run", "progress", text, remote)),
-                v => _suppressSaveOnDispose = v);
+                v => _suppressSaveOnDispose = v,
+                part => ReportPart(state, part));
 
             var fresh = state.StageResults.Count == 0 && state.RunningStage == null;
             var planned = _stages.Where(s => state.Request.Includes(s.Id, s.ExplicitOnly)).Select(s => s.Id).ToList();
@@ -224,6 +225,16 @@ public sealed class E2eRunService : IE2eRunService
         {
             if (_gateOwner != null) _gate.Exit(_gateOwner);
         }
+    }
+
+    /// <summary>A part of a stage (ctx.ReportPart): stored, saved and logged like a stage outcome.</summary>
+    private void ReportPart(E2eState state, E2eStageReport part)
+    {
+        var remote = state.Request.RemoteUrl;
+        state.StageResults.Add(part with { Detail = E2eLogFormat.Scrub(part.Detail, remote) });
+        Save(state);
+        var line = E2eLogFormat.Outcome(state.Id, part.Id, part.Outcome, part.Detail, remote);
+        if (part.Outcome == SelfTestOutcome.Fail) Warn(line); else Info(line);
     }
 
     /// <summary>The first result of a stage that ends the run on anything but Pass, if it did not pass.</summary>

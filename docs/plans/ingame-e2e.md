@@ -1,7 +1,7 @@
 # In-game E2E run
 
 Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); steps 4-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); steps 5-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -110,7 +110,7 @@ changes hop through `IFramework.RunOnFrameworkThread`. `StopInstance`, `Install`
 | 3 | `first-time` | 2 | wait for the wizard (`IsFirstTimeOpen`, 30 s, toggle it if `HandleStartup` missed the login [L6]); drive `FirstTimeWizardController`: EchokrauTTS → Local → install root = `installRoot` (an existing folder with marker is emptied first — every run is a fresh install, D4; marker `EkE2E.marker` written **before** `Install` [M7]) → `LocalSaveLocation = <installRoot>\LocalSaves` (E2E-only, the wizard has no such field — deviation from a real newcomer) → community-DB checkbox = value from the backed-up JSON [M3] → Install → wait ready (progress lines; a console window opens over the game [L5]) → the process on port 8765 lives under `installRoot` [BLK-2] → `RefreshBackend`, wait ≥ 1 enabled voice [H5] → Next → Finish. ~1 s pause between steps so the window can be followed | `!IsFirstTimeOpen`, `LastSeenChangelogVersion == PluginVersion`, `BackendSelection == EchokrauTTS`, `InstanceType == Local`, `TtsInstallRoot == installRoot`, `LocalSaveLocation` under it, `LocalInstall`, `InstanceRunning`, `BackendCheck` Pass [H2] |
 | 4 | `checks:local` | 3 | all non-interactive checks of `SelfTestCatalog` on the fresh install [M1] | no Fail |
 | 5 | `engine:<id>` (one per engine) | 3 | engines from `AvailableEngines` at run time, `minVersion` vs `InstalledWrapperVersion`; a requested id missing from the catalog or too new → skip with that reason [M10]. `SwitchTtsBackend(id)`, `StartInstance()` if not running, wait ready (model download), `RefreshBackend` + ≥ 1 voice, then `GenerationCheck` + `PipelineCheck` | generation + pipeline Pass |
-| 6 | `scenarios` | last passed `engine:*` (none → skip) [M4] | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
+| 6 | `scenarios` | last passed `engine:*` (none → skip) [M4]; **until step 5: `checks:local`** (+ refuses unless `ConfigIsE2e`) | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
 | 7 | `remote` | 2 | **fixed order** [BLK-3]: `StopInstance` (off-thread), wait until no local process is tracked and port 8765 is closed, only then `InstanceType = Remote` + `BaseUrl = remoteUrl` through one shared switch method (also used by the Backend tab) + `RefreshBackend` + ≥ 1 voice [H5]; `BackendCheck`, `GenerationCheck`, `PipelineCheck`, `checks:remote` (all automatic checks again) [M1]. Game voice: set `GameVoiceReferenceEnabled` + current consent version (starting the run is the user's opt-in, decision D2), `GameVoiceCheck`, then **one generation for a voiced NPC through `IGameVoiceReferenceService`**, assert `ReferenceSource == GameVoice`, row deleted by id [H7] | each Pass |
 | 8 | `cleanup` | — | always (rules above): delete `createdIds`, no `Echokraut Selftest` rows left, options back from `touchedOptions` (game-voice opt-in off again), write `e2e-<id>.json`, `EKTEST … done`, chat warning "plugin runs on the E2E config until restore.ps1" | DB clean |
 
@@ -258,6 +258,42 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
 - Found on the side: a voiced chat line with 3D audio crashed the game (`GameObject.Position` read on the
   BASS poller's timer thread → Dalamud "Not on main thread!"). Fixed with `SpeakerPositionCache`
   (filled on the framework thread), see `Services/CLAUDE.md` › `IAudioPlaybackService`.
+
+### Build step 4 — result (2026-11-21)
+- Stage `scenarios` (`ScenariosStage`) with sub-scenarios in `Services/SelfTest/E2e/Scenarios/`: `continuation`,
+  `queue-order`, `epoch-cancel`, `mute`, `chat-fc`. Each is reported on its own as `scenarios:<id>` through
+  `E2eContext.ReportPart` (own `EKTEST` line, own entry in state/report; a restarted stage skips parts already
+  reported). The stage itself passes when no part failed (all skipped → skip).
+- **Dependency until step 5:** `Needs = checks:local` (and through it first-time/reset), plus a guard
+  `ConfigIsE2e` → skip "never on the real one" [BLK-5]. It runs on the engine the first-time install left
+  running. Step 5 moves the need to the last passed `engine:*` [M4].
+- **No new overload:** `ProcessSelfTestSpeechAsync` already takes the source from the `EKEventId`; the
+  scenarios pass `AddonTalk` where the Talk-only rules matter (continuation, mute). Shared sender
+  `E2eSelfTestSpeaker` (framework thread, throwaway speaker `Echokraut Selftest`, `SelfTestTraces` cleanup —
+  pulled out of `PipelineCheck`).
+- `continuation`: pair from `SentenceContinuationIndex.Sample` (`IDialogContinuationService.SamplePair`): first
+  unambiguous pair without player/gender placeholder, box 2 goes on after the head, both ≤ 400 chars. Lines
+  are cancelled after the assert (AddonTalk outside a dialog is not played anyway).
+- `mute` = the **NPC mute** (`NpcMapData.IsEnabled`, saved like the UI does), Talk source; the per-instance
+  dialogue mute needs a game object's base id and is not covered.
+- `epoch-cancel`: cancel through `IAudioPlaybackService.ClearQueue(VoiceTest)` (the advance path), then
+  `IsObsolete` + 15 s silence.
+- `chat-fc`: `VoiceChat`/`VoiceChatPlayer`/`VoiceChatFreeCompany` on, matched by text + `Chat` source; own
+  character (only if new), clip row and WAV go into `createdIds` first and the scenario removes them itself
+  right away — an id stays listed only if its removal did not happen (crash), for stage 8. No cleanup stage yet.
+- Options: `E2eOptions` (`Set` records the old value once as JSON in `touchedOptions`, `Restore`). The stage
+  turns auto-advance off for its duration [M2], restores leftovers at start, everything else after each
+  scenario and all at the end.
+- `continuation` judges the **spoken** text: the same two boxes first go through the pipeline with the option
+  off (baseline), then on; joined box 1 = baseline 1 plus more, joined box 2 = a shorter end of baseline 2. A
+  raw-head compare fails, because cleaning rewrites the head ("Mit Ezel II." is spoken "Mit Ezel zweiter").
+- `queue-order` orders by each held entry's `StartedPlayingAt`, not by polling `GetCurrentlyPlaying` (a short
+  line can start and end between two polls; the unit test flaked under load).
+- **Game runs (gaming PC, German client, remote reachable):** `20261121-235532` 10/2/0 — `continuation` failed
+  on the raw-head compare above, the other four passed. After the fix `20261122-000855` **12/0/0**: scenarios
+  5/0/0 in 70 s (continuation pair "Mit Ezel II.", queue 1,2,3, epoch 0 → 1 while PendingGeneration, mute,
+  FC line played + WAV saved and removed); `restore` put back all 5 files with matching SHA-256,
+  `state.json` `ConfigIsE2e: false`. `echokraut.db` can not be re-hashed from outside while the plugin holds it.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

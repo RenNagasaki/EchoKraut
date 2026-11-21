@@ -1,5 +1,6 @@
 ﻿using System.Threading.Tasks;
 using Dalamud.Game;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 
 namespace Echokraut.Services;
@@ -31,4 +32,7 @@ public interface IDialogContinuationService
 
     /// <summary>Boxes of <paramref name="language"/> that end mid-sentence and have a known end; null = index not built yet (self-test).</summary>
     int? JoinableBoxCount(ClientLanguage language);
+
+    /// <summary>Two consecutive joinable boxes without placeholders (E2E continuation scenario); null = index not built or none.</summary>
+    ContinuationPair? SamplePair(ClientLanguage language);
 }
