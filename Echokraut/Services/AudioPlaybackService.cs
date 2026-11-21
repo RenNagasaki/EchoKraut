@@ -10,6 +10,9 @@ using Echokraut.Services.Queue;
 using ManagedBass;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Objects.Types;
 using System.IO;
 using System.Numerics;
 using System.Threading;
@@ -28,6 +31,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
     // PlayStream's onStreamCreated callback) and read/removed in OnSourceEnded, which BASS fires
     // on a thread-pool thread. A plain Dictionary can corrupt its buckets under that overlap.
     private readonly ConcurrentDictionary<Guid, VoiceMessage> _currentlyPlayingDictionary = new();
+    private readonly SpeakerPositionCache _speakerPositions = new();
     private readonly CancellationTokenSource _cancellationTokenSource;
     private readonly Task _playbackTask;
 
@@ -82,8 +86,14 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         _playbackTask = Task.Run(() => PlaybackLoopAsync(_cancellationTokenSource.Token));
     }
 
+    /// <summary>Framework thread only (Plugin's framework update).</summary>
     public void UpdateListenerState(Vector3 position, float frX, float frY, float frZ, float toX, float toY, float toZ)
-        => _audioEngine.UpdateFromGameState(position, frX, frY, frZ, toX, toY, toZ);
+    {
+        _speakerPositions.Refresh(_currentlyPlayingDictionary
+            .Where(kv => kv.Value.Is3D)
+            .Select(kv => new KeyValuePair<Guid, IGameObject?>(kv.Key, kv.Value.SpeakerFollowObj)));
+        _audioEngine.UpdateFromGameState(position, frX, frY, frZ, toX, toY, toZ);
+    }
 
     public void Update3DFactors(float audibleRange)
     {
@@ -322,10 +332,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
             if (message.Is3D)
             {
-                _audioEngine.SetSourcePoller(message.StreamId, () => new Vector3D(
-                    message.SpeakerFollowObj?.Position.X ?? 0,
-                    message.SpeakerFollowObj?.Position.Y ?? 0,
-                    message.SpeakerFollowObj?.Position.Z ?? 0));
+                // The poller runs on a timer thread: it may only read the cache, never the game object.
+                var streamId = message.StreamId;
+                _audioEngine.SetSourcePoller(streamId, () => _speakerPositions.Get(streamId));
             }
 
             _ = _lipSync.TryLipSync(message);

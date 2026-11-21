@@ -227,7 +227,7 @@ public sealed class Live3DAudioEngine : IDisposable
     public double GetVolume(Guid id) => _sources.TryGetValue(id, out var s) ? s.Volume : 0;
 
     public void SetSourcePosition(Guid id, Vector3D pos) { if (_sources.TryGetValue(id, out var s)) s.Set3DSourcePosition(pos); }
-    public void SetSourcePoller(Guid id, Func<Vector3D> provider, int intervalMs = 8)
+    public void SetSourcePoller(Guid id, Func<Vector3D?> provider, int intervalMs = 8)
     {
         intervalMs = Math.Min(intervalMs, _listenerIntervalMs);
         if (_sources.TryGetValue(id, out var s)) s.Set3DSourcePoller(provider, intervalMs);
@@ -340,7 +340,7 @@ public sealed class Live3DAudioEngine : IDisposable
         SyncProcedure? _endSync;
         volatile float _volume;
         Timer? _pollTimer;
-        Func<Vector3D>? _positionProvider;
+        Func<Vector3D?>? _positionProvider;
         volatile Vector3D _srcPos;
         Vector3D _lastPos = null!;
         long _lastTicks;
@@ -386,7 +386,7 @@ public sealed class Live3DAudioEngine : IDisposable
                       int bufferMs, int readChunkMs,
                       bool leaveOpen, bool autoDetectWavHeader,
                       double initialVolume, Vector3D initialPos,
-                      Func<Vector3D>? posProvider, int pollIntervalMs, bool use3d = true)
+                      Func<Vector3D?>? posProvider, int pollIntervalMs, bool use3d = true)
         {
             _engine = engine;
             _id = id;
@@ -1001,7 +1001,7 @@ public sealed class Live3DAudioEngine : IDisposable
                 Bass.ChannelSet3DPosition(_h, _smoothPos, null, velMetersPerSec);
         }
 
-        public void Set3DSourcePoller(Func<Vector3D> positionProvider, int intervalMs = 15)
+        public void Set3DSourcePoller(Func<Vector3D?> positionProvider, int intervalMs = 15)
         {
             _positionProvider = positionProvider ?? throw new ArgumentNullException(nameof(positionProvider));
             _pollTimer?.Dispose();
@@ -1011,7 +1011,18 @@ public sealed class Live3DAudioEngine : IDisposable
         void PollPosition()
         {
             if (State != PlaybackState.Playing || _positionProvider == null) return;
-            Set3DSourcePosition(_positionProvider());
+            // Timer callback: an exception escaping here is unhandled and ends the game process.
+            try
+            {
+                if (_positionProvider() is { } pos) Set3DSourcePosition(pos);
+            }
+            catch (Exception ex)
+            {
+                _pollTimer?.Dispose();
+                _pollTimer = null;
+                _engine._log.Error(nameof(PollPosition), $"3D position poller stopped: {ex.Message}",
+                                   new EKEventId(0, TextSource.None));
+            }
         }
 
         void OnEndSync(int handle, int channel, int data, IntPtr user)

@@ -143,6 +143,12 @@ VERBESSERUNGEN
 FEHLERBEHEBUNGEN
 ==============================================================================
 
+[Audio] Kein Spielabsturz mehr bei 3D-Sprachzeilen
+  Mit eingeschaltetem 3D-Audio konnte eine vorgelesene Chatzeile (und andere
+  3D-Zeilen) das Spiel sofort beenden: Die Sprecherposition wurde ausserhalb des
+  Haupt-Threads des Spiels gelesen, was das aktuelle Dalamud verbietet. Die
+  Positionen werden jetzt im Haupt-Thread gelesen.
+
 [Installation] Lokale EchokrauTTS-Installation funktioniert unter Linux
   Unter Linux (XIVLauncher) brachen lokale Installation und Start nach
   Sekundenbruchteilen ab. Der Installer laeuft dort in Wine neben dem Spiel und

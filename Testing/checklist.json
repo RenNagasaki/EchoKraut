@@ -108,6 +108,7 @@
             { "id": "3d-dist", "text": "Distance matters: farther away is quieter" },
             { "id": "3d-range-start", "text": "The audible range setting survives a restart", "hint": "Set the range, restart the game, and compare how far away a voice is still audible — without touching the slider again. It used to fall back to the engine default on every start." },
             { "id": "3d-no-doppler", "text": "A moving speaker does not change the voice's pitch", "hint": "Move the slider once, then listen to a walking NPC or move yourself while a line plays: the voice must not warble or detune." },
+            {"id": "3d-chat-no-crash", "text": "A voiced chat line with 3D audio on does not crash the game", "hint": "3D audio on, chat voicing + own messages + say on. Write a /say line and let it play while you walk around: the voice follows you and the game keeps running.", "critical": true, "new": true},
             { "id": "3d-off", "text": "With 3D audio disabled, playback is clean and centred" }
           ]
         },

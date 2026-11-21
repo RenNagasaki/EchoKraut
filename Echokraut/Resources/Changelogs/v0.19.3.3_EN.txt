@@ -133,6 +133,11 @@ IMPROVEMENTS
 BUG FIXES
 ==============================================================================
 
+[Audio] No more game crash on 3D voice lines
+  With 3D audio on, a voiced chat line (and other 3D lines) could close the
+  game right away: the speaker position was read outside the game's main thread,
+  which the current Dalamud forbids. Positions are now read on the main thread.
+
 [Install] Local EchokrauTTS install works on Linux
   On Linux (XIVLauncher) the local install and start failed within a split
   second. The installer runs inside Wine next to the game and could not start
