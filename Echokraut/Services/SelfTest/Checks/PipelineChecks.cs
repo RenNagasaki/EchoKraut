@@ -40,6 +40,9 @@ internal static class PlaybackWatch
 /// log, cache lookup, backend, queue and BASS playback — with a sentence of our own instead of a
 /// game line, so no quest progress is needed. Everything it creates (character row, voice clip
 /// row) is removed afterwards; the audio is never saved (<see cref="VoiceMessage.IsSelfTest"/>).
+/// The pipeline is started on the framework thread like the addon helpers do: it reads the object
+/// table (<c>LocalPlayer</c>), which Dalamud only allows there (first in-game run, 2026-11-21:
+/// "Not on main thread!" from the thread pool).
 /// </summary>
 public sealed class PipelineCheck : SelfTestCheck
 {
@@ -53,11 +56,12 @@ public sealed class PipelineCheck : SelfTestCheck
     private readonly IDatabaseService _db;
     private readonly INpcDataService _npcData;
     private readonly IClientState _clientState;
+    private readonly IFramework _framework;
     private readonly ILogService _log;
 
     public PipelineCheck(Configuration config, IVoiceMessageProcessor processor, IVoiceMessageQueue queue,
         IAudioPlaybackService playback, IDatabaseService db, INpcDataService npcData, IClientState clientState,
-        ILogService log)
+        IFramework framework, ILogService log)
     {
         _config = config;
         _processor = processor;
@@ -66,6 +70,7 @@ public sealed class PipelineCheck : SelfTestCheck
         _db = db;
         _npcData = npcData;
         _clientState = clientState;
+        _framework = framework;
         _log = log;
     }
 
@@ -82,10 +87,13 @@ public sealed class PipelineCheck : SelfTestCheck
         SelfTestSpeech? speech = null;
         try
         {
-            speech = await _processor.ProcessSelfTestSpeechAsync(eventId, SpeakerName,
-                Constants.TestMessage(_clientState.ClientLanguage)).ConfigureAwait(false);
+            var text = Constants.TestMessage(_clientState.ClientLanguage);
+            speech = await _framework.RunOnFrameworkThread(
+                () => _processor.ProcessSelfTestSpeechAsync(eventId, SpeakerName, text)).ConfigureAwait(false);
             if (speech.Queued is not { } message)
-                return SelfTestResult.Fail(speech.Speaker == null
+                return SelfTestResult.Fail(speech.Error != null
+                    ? $"The pipeline threw {speech.Error}"
+                    : speech.Speaker == null
                     ? "The pipeline stopped before resolving a speaker (backend unavailable or text not speakable, see log)."
                     : $"The pipeline stopped before the backend (voice \"{speech.Speaker.voice}\", see log: muted, no voice or volume 0).");
 

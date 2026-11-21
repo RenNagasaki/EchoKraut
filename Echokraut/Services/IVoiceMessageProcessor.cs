@@ -32,4 +32,5 @@ public interface IVoiceMessageProcessor
 /// <summary>Outcome of <see cref="IVoiceMessageProcessor.ProcessSelfTestSpeechAsync"/>.</summary>
 /// <param name="Queued">The message handed to the backend, null when the pipeline stopped before.</param>
 /// <param name="Speaker">The character the pipeline resolved or created, null when it stopped before step 3.</param>
-public sealed record SelfTestSpeech(VoiceMessage? Queued, NpcMapData? Speaker);
+/// <param name="Error">The exception that stopped the pipeline (type: message), null when it stopped by a rule or ran through.</param>
+public sealed record SelfTestSpeech(VoiceMessage? Queued, NpcMapData? Speaker, string? Error = null);

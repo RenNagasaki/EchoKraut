@@ -29,7 +29,7 @@ public static class SelfTestCatalog
             new VoicesCheck(config, npcData),
             new GenerationCheck(config, backend, npcData, clientState, log),
             new PipelineCheck(config, c.GetService<IVoiceMessageProcessor>(), queue,
-                c.GetService<IAudioPlaybackService>(), c.GetService<IDatabaseService>(), npcData, clientState, log),
+                c.GetService<IAudioPlaybackService>(), c.GetService<IDatabaseService>(), npcData, clientState, framework, log),
             new ContinuationCheck(config, c.GetService<IDialogContinuationService>(), clientState),
             new GameVoiceCheck(config, c.GetService<IGameVoiceReferenceService>(), clientState),
 

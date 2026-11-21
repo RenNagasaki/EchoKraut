@@ -28,6 +28,8 @@ public class PipelineCheckTests
     private readonly Mock<IDatabaseService> _db = new();
     private readonly Mock<INpcDataService> _npcData = new();
     private readonly Mock<IClientState> _clientState = new();
+    private readonly Mock<IFramework> _framework = new();
+    private bool _onFrameworkThread;
 
     private readonly NpcMapData _speaker = new(ObjectKind.None)
     {
@@ -38,6 +40,13 @@ public class PipelineCheckTests
     {
         PlaybackWatch.PollInterval = TimeSpan.FromMilliseconds(1);
         _clientState.SetupGet(c => c.ClientLanguage).Returns(ClientLanguage.English);
+        _framework.Setup(f => f.RunOnFrameworkThread(It.IsAny<Func<Task<SelfTestSpeech>>>()))
+            .Returns((Func<Task<SelfTestSpeech>> func) =>
+            {
+                _onFrameworkThread = true;
+                try { return func(); }
+                finally { _onFrameworkThread = false; }
+            });
         _db.Setup(d => d.FindCharacter(_speaker.Name, _speaker.Gender, _speaker.Race, (int)ClientLanguage.English))
             .Returns(new CharacterEntity { Id = 42 });
         _db.Setup(d => d.GetVoiceClipsForCharacter(42, It.IsAny<int>(), It.IsAny<int>()))
@@ -45,11 +54,14 @@ public class PipelineCheckTests
     }
 
     private PipelineCheck Create() => new(_config, _processor.Object, _queue.Object, _playback.Object, _db.Object,
-        _npcData.Object, _clientState.Object, Log().Object);
+        _npcData.Object, _clientState.Object, _framework.Object, Log().Object);
 
-    private void Processes(VoiceMessage? queued, NpcMapData? speaker) =>
+    /// <summary>The processor answers only when called inside the framework-thread callback (like the object table).</summary>
+    private void Processes(VoiceMessage? queued, NpcMapData? speaker, string? error = null) =>
         _processor.Setup(p => p.ProcessSelfTestSpeechAsync(It.IsAny<EKEventId>(), PipelineCheck.SpeakerName, Constants.TESTMESSAGEEN))
-            .ReturnsAsync(new SelfTestSpeech(queued, speaker));
+            .Returns(() => _onFrameworkThread
+                ? Task.FromResult(new SelfTestSpeech(queued, speaker, error))
+                : throw new InvalidOperationException("Not on main thread!"));
 
     /// <summary>The queue reports the message playing for <paramref name="polls"/> polls, then nothing.</summary>
     private void PlaysFor(VoiceMessage message, int polls)
@@ -113,6 +125,32 @@ public class PipelineCheckTests
 
         Assert.Equal(SelfTestOutcome.Fail, result.Outcome);
         Assert.Contains("before the backend", result.Detail);
+        _npcData.Verify(n => n.RemoveCharacter(_speaker), Times.Once);
+    }
+
+    [Fact]
+    public async Task Pipeline_IsStartedOnTheFrameworkThread()
+    {
+        var message = new VoiceMessage { Speaker = _speaker, VoiceClipId = 5, Text = "x" };
+        Processes(message, _speaker);
+        PlaysFor(message, 1);
+
+        var result = await Create().RunAsync(CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, result.Outcome);
+        _framework.Verify(f => f.RunOnFrameworkThread(It.IsAny<Func<Task<SelfTestSpeech>>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task PipelineThrew_FailsWithTheError_NotWithAGuess()
+    {
+        Processes(null, _speaker, "InvalidOperationException: Not on main thread!");
+
+        var result = await Create().RunAsync(CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, result.Outcome);
+        Assert.Contains("Not on main thread!", result.Detail);
+        Assert.DoesNotContain("muted", result.Detail);
         _npcData.Verify(n => n.RemoveCharacter(_speaker), Times.Once);
     }
 

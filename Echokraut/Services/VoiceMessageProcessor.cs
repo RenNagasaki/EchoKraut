@@ -144,7 +144,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
         // What the self-test needs to see and to clean up; ProcessSpeechAsync discards it.
         NpcMapData? resolvedSpeaker = null;
-        SelfTestSpeech Stopped() => new(null, resolvedSpeaker);
+        SelfTestSpeech Stopped(string? error = null) => new(null, resolvedSpeaker, error);
 
         try
         {
@@ -309,7 +309,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         catch (Exception ex)
         {
             _log.Error(nameof(ProcessSpeechAsync), $"Error while starting voice inference: {ex}", eventId);
-            return Stopped();
+            return Stopped($"{ex.GetType().Name}: {ex.Message}");
         }
     }
 

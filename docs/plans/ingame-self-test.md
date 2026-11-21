@@ -44,6 +44,10 @@ so drawing there is allowed. No third state: "skipped" shows as Pass in the wind
   - `AudioPlaybackService.OnSourceEnded` does not save it → no WAV, no Drive upload, no generation row.
 - The pipeline check deletes the throwaway character `Echokraut Selftest` and its voice-clip rows
   afterwards (cascade covers contexts). It never deletes a character with another name.
+- **Threading**: the check starts the pipeline via `IFramework.RunOnFrameworkThread`, like the addon
+  helpers. `ProcessCoreAsync` reads `ObjectTable.LocalPlayer`, which throws "Not on main thread!" from
+  the thread pool (first in-game run 2026-11-21, `pipeline` was red for that reason only). An exception
+  in the pipeline comes back as `SelfTestSpeech.Error` and is shown in the result, not guessed at.
 - Game audio: `SelfCheckAsync` lives in `GameVoiceReferenceService` (still the only reader), runs only
   after the opt-in, decodes in memory and drops the PCM at once — only its length leaves the method.
 
