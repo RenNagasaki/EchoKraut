@@ -1,19 +1,22 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
+using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echotools.Logging.DataClasses;
 using Moq;
 using Xunit;
 using static Echokraut.Tests.SelfTest.SelfTestFixtures;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
-/// <summary>PreconditionsStage, ChecksStage, ReloadSpikeStage.</summary>
+/// <summary>PreconditionsStage, ChecksStage, BackupStage, ResetStage, ChatHookSpikeStage.</summary>
 public class E2eStagesTests
 {
     private static readonly Func<string, (bool, string)> AnyPathValid = _ => (true, "");
@@ -111,50 +114,6 @@ public class E2eStagesTests
         Assert.EndsWith(": backend.", r.Detail);
     }
 
-    [Fact]
-    public async Task Reload_FirstPass_NotesTouchesAndFailsWithoutReload()
-    {
-        var dll = Path.GetTempFileName();
-        try
-        {
-            var now = new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc);
-            string? touched = null;
-            var stage = new ReloadSpikeStage(dll, now.AddMinutes(-5), "Boot", () => now,
-                (path, _) => touched = path, TimeSpan.FromMilliseconds(10));
-            var state = E2eStateStoreTests.State();
-
-            var r = await stage.RunAsync(Ctx(state), CancellationToken.None);
-
-            Assert.Equal(dll, touched);
-            Assert.Equal(1, _saves);               // saved before the touch
-            Assert.Contains("reload-requested", _progress);
-            Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-            Assert.False(state.Marks.ContainsKey(ReloadSpikeStage.RequestedMark));
-        }
-        finally
-        {
-            File.Delete(dll);
-        }
-    }
-
-    [Fact]
-    public async Task Reload_AfterTheReload_Passes()
-    {
-        var requested = new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc);
-        var state = E2eStateStoreTests.State();
-        state.Marks[ReloadSpikeStage.RequestedMark] = requested.ToString("O");
-        var touched = false;
-        var stage = new ReloadSpikeStage("nope.dll", requested.AddSeconds(1.5), "Reload", touch: (_, _) => touched = true);
-
-        var r = await stage.RunAsync(Ctx(state), CancellationToken.None);
-
-        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Contains("1.5 s", r.Detail);
-        Assert.Contains("Reload", r.Detail);
-        Assert.False(touched);
-        Assert.False(state.Marks.ContainsKey(ReloadSpikeStage.RequestedMark));
-    }
-
     [Theory]
     [InlineData(false, Dalamud.Game.Text.XivChatType.FreeCompany)]
     [InlineData(true, Dalamud.Game.Text.XivChatType.Echo)]
@@ -164,11 +123,192 @@ public class E2eStagesTests
         Assert.Equal(expected, ChatHookSpikeStage.ProbeType(config));
     }
 
+    // --- backup ---------------------------------------------------------------------------
+
+    private bool? _suppress;
+    private readonly Mock<IEchokrauTtsInstanceService> _ek = new();
+    private readonly Mock<IAlltalkInstanceService> _at = new();
+
+    private E2eContext BackupCtx(E2eState state) =>
+        new(state, () => _saves++, _progress.Add, v => _suppress = v);
+
+    private BackupStage Backup(string dll, Func<int, bool> portOpen, Action<string, DateTime>? touch = null,
+        Configuration? config = null) =>
+        new(_ek.Object, _at.Object, config ?? new Configuration(), dll, (p, _) => Task.FromResult(portOpen(p)),
+            () => new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc), touch ?? ((_, _) => { }),
+            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5));
+
     [Fact]
-    public async Task Reload_DllMissing_Fails()
+    public async Task Backup_PhaseA_StopsEngineSuppressesSaveTouchesDll_RevertsWithoutReload()
     {
-        var stage = new ReloadSpikeStage(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".dll"), DateTime.UtcNow, "Boot");
-        var r = await stage.RunAsync(Ctx(), CancellationToken.None);
+        var dll = Path.GetTempFileName();
+        try
+        {
+            var state = E2eStateStoreTests.State();
+            string? touched = null;
+            E2ePhase phaseAtTouch = default;
+            bool? suppressAtTouch = null;
+            var stage = Backup(dll, _ => false, (p, _) => { touched = p; phaseAtTouch = state.Phase; suppressAtTouch = _suppress; });
+
+            var r = await stage.RunAsync(BackupCtx(state), CancellationToken.None);
+
+            _ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+            _at.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+            Assert.Equal(dll, touched);
+            Assert.Equal(E2ePhase.ResetPending, phaseAtTouch);
+            Assert.True(suppressAtTouch);
+            Assert.Contains("reload-requested", _progress);
+            // no reload came: everything back
+            Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+            Assert.Contains("No reload", r.Detail);
+            Assert.Equal(E2ePhase.Requested, state.Phase);
+            Assert.False(_suppress);
+            Assert.False(state.Marks.ContainsKey(E2eStartupReset.ResetRequestedMark));
+        }
+        finally
+        {
+            File.Delete(dll);
+        }
+    }
+
+    [Fact]
+    public async Task Backup_PortStillInUse_FailsWithoutTouching()
+    {
+        var dll = Path.GetTempFileName();
+        try
+        {
+            var touched = false;
+            var state = E2eStateStoreTests.State();
+            var r = await Backup(dll, p => p == BackupStage.DefaultEnginePort, (_, _) => touched = true)
+                .RunAsync(BackupCtx(state), CancellationToken.None);
+
+            Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+            Assert.Contains("8765", r.Detail);
+            Assert.False(touched);
+            Assert.Equal(E2ePhase.Requested, state.Phase);
+            Assert.Null(_suppress);
+        }
+        finally
+        {
+            File.Delete(dll);
+        }
+    }
+
+    [Fact]
+    public void Backup_Ports_IncludeTheConfiguredLocalPort()
+    {
+        var config = new Configuration();
+        config.EchokrauTts.BaseUrl = "http://127.0.0.1:9001";
+        Assert.Equal(new[] { 8765, 9001 }, Backup("x.dll", _ => false, config: config).Ports());
+        config.EchokrauTts.BaseUrl = "https://tts.example.net";
+        Assert.Equal(new[] { 8765 }, Backup("x.dll", _ => false, config: config).Ports());
+    }
+
+    [Fact]
+    public async Task Backup_AfterPhaseB_PassesWithoutStopping()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.ResetDone;
+        state.BackupDir = "backup-1";
+        state.Marks[E2eStartupReset.BackupFilesMark] = "7";
+
+        var r = await Backup("nope.dll", _ => true).RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("7 files", r.Detail);
+        _ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Backup_PhaseBFailed_Fails()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Marks[E2eStartupReset.BackupErrorMark] = "IOException: SHA-256 differs";
+
+        var r = await Backup("nope.dll", _ => false).RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("SHA-256", r.Detail);
+    }
+
+    [Fact]
+    public async Task Backup_ReloadedButPhaseBDidNotAct_FailsAndReverts()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.ResetPending;
+        state.Marks[E2eStartupReset.ResetRequestedMark] = "r1";
+
+        var r = await Backup("nope.dll", _ => false).RunAsync(BackupCtx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal(E2ePhase.Requested, state.Phase);
+        Assert.False(state.Marks.ContainsKey(E2eStartupReset.ResetRequestedMark));
+    }
+
+    [Fact]
+    public async Task Backup_DllMissing_Fails()
+    {
+        var r = await Backup(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".dll"), _ => false)
+            .RunAsync(BackupCtx(E2eStateStoreTests.State()), CancellationToken.None);
         Assert.Contains("not found", r.Detail);
+    }
+
+    [Fact]
+    public void BackupAndReset_EndTheRunUnlessPass()
+    {
+        Assert.True(Backup("x.dll", _ => false).AbortsRunUnlessPass);
+        Assert.True(new ResetStage(new Configuration(), new Mock<IDatabaseService>().Object).AbortsRunUnlessPass);
+    }
+
+    // --- reset ----------------------------------------------------------------------------
+
+    private static ResetStage Reset(bool firstTime, int characters, int clips)
+    {
+        var db = new Mock<IDatabaseService>();
+        db.Setup(d => d.GetAllCharacters()).Returns(Enumerable.Range(0, characters)
+            .Select(_ => new Echokraut.DataClasses.Database.CharacterEntity()).ToList());
+        db.Setup(d => d.GetVoiceClipCount(null, null, null, null)).Returns(clips);
+        return new ResetStage(new Configuration { FirstTime = firstTime }, db.Object);
+    }
+
+    [Fact]
+    public async Task Reset_FreshConfigAndEmptyDb_PassesAndMovesToStages()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.ResetDone;
+
+        var r = await Reset(true, 0, 0).RunAsync(Ctx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(E2ePhase.Stages, state.Phase);
+        Assert.Equal(1, _saves);
+    }
+
+    [Fact]
+    public async Task Reset_LeftoversInConfigOrDb_Fail()
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = E2ePhase.ResetDone;
+
+        var r = await Reset(false, 2, 3).RunAsync(Ctx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        foreach (var expected in new[] { "FirstTime", "2 characters", "3 voice clips" }) Assert.Contains(expected, r.Detail);
+        Assert.Equal(E2ePhase.ResetDone, state.Phase);
+    }
+
+    [Theory]
+    [InlineData(E2ePhase.WipeStarted, true)]
+    [InlineData(E2ePhase.BackupDone, false)]
+    public async Task Reset_WipeNotFinished_Fails(E2ePhase phase, bool withError)
+    {
+        var state = E2eStateStoreTests.State();
+        state.Phase = phase;
+        if (withError) state.Marks[E2eStartupReset.ResetErrorMark] = "IOException: locked";
+
+        var r = await Reset(true, 0, 0).RunAsync(Ctx(state), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains(withError ? "locked" : "did not finish", r.Detail);
     }
 }

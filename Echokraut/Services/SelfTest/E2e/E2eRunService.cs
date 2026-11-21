@@ -21,6 +21,9 @@ public interface IE2eRunService : IDisposable
 {
     bool IsRunning { get; }
 
+    /// <summary>Set by backup phase A: the plugin's Dispose must not save the config before phase B.</summary>
+    bool SuppressSaveOnDispose { get; }
+
     /// <summary>Once per plugin load, after startup: resumes an unfinished run (or closes a stale one).</summary>
     void Start();
 
@@ -66,6 +69,9 @@ public sealed class E2eRunService : IE2eRunService
     }
 
     public bool IsRunning => CurrentRun is { IsCompleted: false };
+
+    private volatile bool _suppressSaveOnDispose;
+    public bool SuppressSaveOnDispose => _suppressSaveOnDispose;
 
     /// <summary>The running (or last) run; tests await it.</summary>
     internal Task? CurrentRun { get; private set; }
@@ -154,7 +160,8 @@ public sealed class E2eRunService : IE2eRunService
         try
         {
             var ctx = new E2eContext(state, () => Save(state),
-                text => Info(E2eLogFormat.Stage(state.Id, current ?? "run", "progress", text, remote)));
+                text => Info(E2eLogFormat.Stage(state.Id, current ?? "run", "progress", text, remote)),
+                v => _suppressSaveOnDispose = v);
 
             var fresh = state.StageResults.Count == 0 && state.RunningStage == null;
             var planned = _stages.Where(s => state.Request.Includes(s.Id)).Select(s => s.Id).ToList();
@@ -168,7 +175,8 @@ public sealed class E2eRunService : IE2eRunService
                 // A stage that was running when the plugin unloaded is restarted, never counted.
                 Info(E2eLogFormat.Stage(state.Id, "run", "resume", state.RunningStage ?? "next stage", remote));
             }
-            if (state.Phase < E2ePhase.Stages) state.Phase = E2ePhase.Stages;
+            // The phase is the reset's (requested → reset-pending → … → reset-done); the reset stage moves
+            // it to Stages. A run without backup/reset stays at requested until it finishes.
             Save(state);
 
             var aborted = AbortingResult(state) != null;

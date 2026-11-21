@@ -1,7 +1,7 @@
 # In-game E2E run
 
 Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build step 1 done 2026-11-21** (see "Build step 1 — result" below); steps 2-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); steps 3-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -201,6 +201,29 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
 - **Spike chat: works.** An entry printed with `IChatGui.Print` passes `IChatGui.ChatMessage` (sender = own
   name) — D3's fallback is not needed. Verified with `Echo`; `FreeCompany` itself follows in step 4 (FC
   voicing is off on the reset config).
+
+### Build step 2 — result (2026-11-21)
+- Code: `E2eStartupReset` (phase B, static, called in `Plugin` ctor between `Loc.Init` and `GetPluginConfig`,
+  logs through `IPluginLog`), `E2eRestoreScript` (restore.ps1, ASCII/CRLF, finds every path from
+  `$PSScriptRoot`), stages `BackupStage` (phase A) + `ResetStage`; `ReloadSpikeStage` removed (its touch
+  logic lives in `BackupStage`). `IE2eRunService.SuppressSaveOnDispose` gates `_configuration.Save()` in
+  `Plugin.Dispose`. Catalog order: preconditions, backup, reset, checks, chat-hook.
+- Phase handshake: phase A sets `reset-pending` + mark `reset-requested-id = <id>`; phase B acts only on
+  that mark, on a dev load and on a state younger than 6 h. Errors land in marks (`backup-error` → phase
+  back to `requested`, nothing wiped; `reset-error` → stays `wipe-started`, resumes on the next load) and
+  the restarted stages report them. The run service no longer bumps the phase to `stages` at run start
+  (it overwrote `reset-pending`); `ResetStage` moves it there after its pass.
+- Port check: TCP connect to `127.0.0.1:8765` (+ the configured loopback port), polled up to 20 s after
+  `StopInstance` (EchokrauTTS + AllTalk). `ssh`-side `Get-NetTCPConnection` not needed.
+- Run `20261121-s2a` (`--stages preconditions,backup,reset`): **3/0/0**. Reload ~1 s after the touch,
+  5 files backed up (`Echokraut.json`, `addonconfig.json`, `echokraut.db`, `echolines-sent.txt`,
+  `game_voice_aliases.json`), wiped, fresh config + empty DB confirmed. `-wal`/`-shm` are not in the
+  backup because the old Dispose closes the DB, SQLite checkpoints and deletes them.
+- Restore entry points: Start-menu shortcut "Echokraut E2E Restore" (`tools/e2e/install-restore-shortcut.ps1`,
+  runs `~\eke2e-tools\restore-latest.ps1`, waits for Enter) and `tools/e2e/restore.sh` from the Mac (skill
+  `/e2e-restore`). `restore-latest.ps1` restores only while `state.json` says `ConfigIsE2e`, and then runs the
+  `restore.ps1` in `BackupDir`. Once state.json is gone it never restores an older backup.
+- Restore proven 2026-11-21 via `/e2e-restore`: 5 files back, every SHA-256 matches, state.json deleted.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

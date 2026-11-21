@@ -101,6 +101,12 @@ public partial class Plugin : IDalamudPlugin
 
         Localization.Loc.Init(clientState.ClientLanguage);
 
+        // E2E backup + reset, phase B (dev loads only; acts only when state.json asks for it). Must run
+        // before GetPluginConfig and before anything opens the DB (plan docs/plans/ingame-e2e.md › Stages 1-2).
+        Services.SelfTest.E2e.E2eStartupReset.RunIfPending(pluginInterface.IsDev,
+            pluginInterface.ConfigFile.FullName, pluginInterface.GetPluginConfigDirectory(),
+            line => log.Information("{Line:l}", line), line => log.Warning("{Line:l}", line));
+
         _configuration = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         _configuration.Initialize(pluginInterface);
         pluginInterface.UiBuilder.DisableCutsceneUiHide = !_configuration.HideUiInCutscenes;
@@ -435,7 +441,9 @@ public partial class Plugin : IDalamudPlugin
         try { _addonBubbleHelper.Dispose(); } catch { }
         try { _chatTalkHelper.Dispose(); } catch { }
 
-        try { _configuration.Save(); } catch { }
+        // Backup phase A: the config on disk is what the next ctor backs up — no save on top of it.
+        if (!_e2e.SuppressSaveOnDispose)
+            try { _configuration.Save(); } catch { }
         try { _windowManager.Dispose(); } catch { }
         try { _commands.Dispose(); } catch { }
         _services.Dispose();

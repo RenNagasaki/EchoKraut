@@ -10,12 +10,14 @@ public sealed class E2eContext
 {
     private readonly Action _save;
     private readonly Action<string> _progress;
+    private readonly Action<bool> _suppressSaveOnDispose;
 
-    public E2eContext(E2eState state, Action save, Action<string> progress)
+    public E2eContext(E2eState state, Action save, Action<string> progress, Action<bool>? suppressSaveOnDispose = null)
     {
         State = state;
         _save = save;
         _progress = progress;
+        _suppressSaveOnDispose = suppressSaveOnDispose ?? (_ => { });
     }
 
     public E2eState State { get; }
@@ -26,6 +28,12 @@ public sealed class E2eContext
 
     /// <summary>Logs <c>EKTEST &lt;id&gt; &lt;stage&gt; progress &lt;text&gt;</c>.</summary>
     public void Progress(string text) => _progress(text);
+
+    /// <summary>
+    /// While true the plugin's Dispose does not save the config (backup phase A [H6]): the file on disk
+    /// is what phase B backs up, nothing a stage changed in memory may land in it.
+    /// </summary>
+    public void SuppressSaveOnDispose(bool value) => _suppressSaveOnDispose(value);
 }
 
 /// <summary>
