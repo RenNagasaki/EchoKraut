@@ -71,6 +71,12 @@ public abstract class E2eStage
     /// <summary>Still runs after a stage ended the run (restore: a half-done run must not keep the E2E config).</summary>
     public virtual bool RunsAfterAbort => false;
 
+    /// <summary>Part of every run, whatever the request lists (cleanup).</summary>
+    public virtual bool AlwaysRuns => false;
+
+    /// <summary>True when this stage belongs to a run of <paramref name="request"/>.</summary>
+    public bool IsIn(E2eRequest request) => AlwaysRuns || request.Includes(Id, ExplicitOnly);
+
     /// <summary>
     /// "needs X (outcome)" when a dependency is not met, null when the stage may run. Default: every
     /// stage in <see cref="Needs"/> passed. A stage whose dependency is decided at run time (scenarios →

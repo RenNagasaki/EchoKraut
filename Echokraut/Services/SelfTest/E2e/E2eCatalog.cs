@@ -11,7 +11,7 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, scenarios, remote, checks:remote, restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, scenarios, remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -51,6 +51,9 @@ public static class E2eCatalog
             // Every automatic check once more, on the remote [M1]: needs only the switch, not every remote part
             // (a remote without game-voice support must not hide the rest).
             new ChecksStage("checks:remote", checks, [RemoteStage.SwitchPart]),
+            // Always (stage 8), also after an abort; before restore, which puts the real DB back.
+            new CleanupStage(config, c.GetService<IDatabaseService>(), c.GetService<INpcDataService>(),
+                c.GetService<IGameVoiceReferenceService>()),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };

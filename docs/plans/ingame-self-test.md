@@ -77,9 +77,13 @@ The checks above also run unattended from the Mac as part of the E2E run (`IE2eR
   `first-time` (wizard via `FirstTimeWizardController`, fresh EchokrauTTS install under the root), `checks:local`,
   `engine` (`engine:<id>` per sub-engine), `scenarios` (`scenarios:<id>`: continuation, queue-order, epoch-cancel,
   mute, chat-fc), `remote` (`remote:switch|backend|generation|pipeline|game-voice|game-voice-generation`),
-  `checks:remote` (all automatic checks again on the remote) and the opt-in `restore` (only when listed, e.g.
-  `start.sh --stages … --restore`; also runs after an aborting stage).
+  `checks:remote` (all automatic checks again on the remote), `cleanup` (**always**, also when `--stages` leaves it
+  out and after an abort: leftover `createdIds` — WAV only under the root, clip rows, characters — and every
+  `Echokraut Selftest` character removed, `touchedOptions` restored, game-voice opt-in off; on the real config it
+  only reports) and the opt-in `restore` (only when listed, e.g. `start.sh --stages … --restore`; also runs after an
+  aborting stage).
 - After `reset` the plugin runs on the E2E config until a restore — always end a destructive run with `--restore`
-  or `restore.sh`.
+  or `restore.sh`. A run that ends on the E2E config says so: `EKTEST <id> run warn …` right before the `done`
+  line, plus a chat line.
 - A VPN does not reduce the ban risk of running Dalamud (bans are per account; same PC and hardware); a
   separate account is the actual separation.

@@ -1,10 +1,10 @@
 # In-game E2E run
 
-Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22; plan 2026-11-21, revised after review
+Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22, stage 8 `cleanup` built 2026-11-22 (no game run yet); plan 2026-11-21, revised after review
 `docs/reviews/ingame-e2e-review-2026-11-21.md` (finding ids in brackets). Results per step in "Build step N — result"
 below; last game runs `20261122-010433` (20/2/5) and `20261122-011737` (9/2/1). Open: `remote:game-voice` fails
-`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; stage 8 `cleanup` is not built;
-the engine loop has not run on a wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; stage 8 `cleanup` has not run in
+the game yet; the engine loop has not run on a wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -115,7 +115,7 @@ changes hop through `IFramework.RunOnFrameworkThread`. `StopInstance`, `Install`
 | 5 | `engine:<id>` (one per engine) | 3 | engines from `AvailableEngines` at run time, `minVersion` vs `InstalledWrapperVersion`; a requested id missing from the catalog or too new → skip with that reason [M10]. `SwitchTtsBackend(id)`, `StartInstance()` if not running, wait ready (model download), `RefreshBackend` + ≥ 1 voice, then `GenerationCheck` + `PipelineCheck` | generation + pipeline Pass |
 | 6 | `scenarios` | `checks:local` + last passed `engine:*` with that engine active again (none → skip) [M4]; without the `engine` stage in the run only `checks:local` (+ refuses unless `ConfigIsE2e`) | `continuation`: `JoinSplitSentences = true`, await `Prepare(lang)`, pick two consecutive sheet boxes without a player placeholder from the index, send both as self-test speech **with an `AddonTalk` event id** (new overload of `ProcessSelfTestSpeechAsync` that keeps the source) → box 1 has the head of box 2 appended, box 2 lost it (assert on `SelfTestSpeech.Queued.Text`) [H1]. `queue-order`: 3 self-test messages play in send order, matched by their own message references, not global order [M2]. `epoch-cancel`: cancel the source while one is queued → dropped, nothing plays. `mute`: mute a self-test text → not queued; unmute. `chat-fc` (below). Options restored from `touchedOptions`, created ids recorded | each sub-scenario reported on its own |
 | 7 | `remote` | 2 | **fixed order** [BLK-3]: `StopInstance` (off-thread), wait until no local process is tracked and port 8765 is closed, only then `InstanceType = Remote` + `BaseUrl = remoteUrl` through one shared switch method (also used by the Backend tab) + `RefreshBackend` + ≥ 1 voice [H5]; `BackendCheck`, `GenerationCheck`, `PipelineCheck`, `checks:remote` (all automatic checks again) [M1]. Game voice: set `GameVoiceReferenceEnabled` + current consent version (starting the run is the user's opt-in, decision D2), `GameVoiceCheck`, then **one generation for a voiced NPC through `IGameVoiceReferenceService`**, assert `ReferenceSource == GameVoice`, row deleted by id [H7] | each Pass |
-| 8 | `cleanup` | — | always (rules above): delete `createdIds`, no `Echokraut Selftest` rows left, options back from `touchedOptions` (game-voice opt-in off again), write `e2e-<id>.json`, `EKTEST … done`, chat warning "plugin runs on the E2E config until restore.ps1" | DB clean |
+| 8 | `cleanup` | — | **built** (result below). always (rules above): delete `createdIds`, no `Echokraut Selftest` rows left, options back from `touchedOptions` (game-voice opt-in off again), write `e2e-<id>.json`, `EKTEST … done`, chat warning "plugin runs on the E2E config until restore.ps1" | DB clean |
 
 `E:\EkE2E` stays after the run.
 
@@ -354,6 +354,23 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   game-voice result, `checks:remote` 8/0/2. Restore put back all 5 files both times, `state.json` `ConfigIsE2e: false`.
   Neither report nor any `EKTEST` line contains the remote host.
 - Open: the game-voice generation part has not run against a real server yet (needs the remote wrapper update).
+
+### Stage 8 `cleanup` — result (2026-11-22, built, no game run yet)
+- `CleanupStage` (`Stages/CleanupStage.cs`), in `E2eCatalog` after `checks:remote`, **before** `restore` (restore puts
+  the real DB back; deleting there would hit it). New `E2eStage.AlwaysRuns` + `IsIn(request)`: the run service takes
+  the stage even when the request's stage list leaves it out; `RunsAfterAbort` too. A resumed run after the restore
+  reload sees its result and does not run it again.
+- Only with `ConfigIsE2e` **and** `phase >= reset-done`; otherwise it touches nothing: pass "report only", or fail
+  when state still lists created ids / touched options (they cannot come from an E2E config then).
+- Order: every `touchedOptions` entry back (`E2eOptions.Restore`), game-voice opt-in forced off if still on, save,
+  `ClearMemory`; then `createdIds` — `wav:` (deleted only under `installRoot`, otherwise kept), `clip:` rows,
+  `character:<name>` (every row with that name, its clip rows, the cache entry through `INpcDataService.RemoveCharacter`);
+  then every `Echokraut Selftest` character. Pass = nothing still listed and no `Echokraut Selftest` row left.
+  Scenarios and remote keep removing their own traces right away; the stage only catches what a crash or unload left.
+- Report `e2e-<id>.json` and the `done` line stay in the run service's `Finish` (they must also cover the restore
+  that runs after cleanup). Deviation from the table: the warning comes from `Finish`, not the stage — only when the
+  run ends with `ConfigIsE2e` (no restore, or a failed one): `EKTEST <id> run warn …` before the `done` line (the
+  watcher stops there) and a localized chat line after the summary.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

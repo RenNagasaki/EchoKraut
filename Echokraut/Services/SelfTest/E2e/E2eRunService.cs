@@ -167,7 +167,7 @@ public sealed class E2eRunService : IE2eRunService
                 part => ReportPart(state, part));
 
             var fresh = state.StageResults.Count == 0 && state.RunningStage == null;
-            var planned = _stages.Where(s => state.Request.Includes(s.Id, s.ExplicitOnly)).Select(s => s.Id).ToList();
+            var planned = _stages.Where(s => s.IsIn(state.Request)).Select(s => s.Id).ToList();
             if (fresh)
             {
                 Info(E2eLogFormat.Stage(state.Id, "run", "start", string.Join(",", planned), remote));
@@ -183,7 +183,7 @@ public sealed class E2eRunService : IE2eRunService
             Save(state);
 
             var aborted = AbortingResult(state) != null;
-            foreach (var stage in _stages.Where(s => state.Request.Includes(s.Id, s.ExplicitOnly)))
+            foreach (var stage in _stages.Where(s => s.IsIn(state.Request)))
             {
                 if (aborted && !stage.RunsAfterAbort) continue;
                 if (state.ResultOf(stage.Id) != null) continue;
@@ -253,8 +253,16 @@ public sealed class E2eRunService : IE2eRunService
             state.Phase, state.Request.ForReport(), state.StageResults, state.BackupDir);
         var path = WriteReport(report, state.Request.RemoteUrl);
         Save(state);
+        // Stage 8: the config stays an E2E one until a restore (restore stage or restore.ps1).
+        // Before the done line: the watcher stops reading there.
+        if (state.ConfigIsE2e)
+            Warn(E2eLogFormat.Stage(state.Id, "run", "warn",
+                $"The plugin runs on the E2E config until restore (tools/e2e/restore.sh --live, or restore.ps1 in {state.BackupDir} with the game closed).",
+                state.Request.RemoteUrl));
         Info(E2eLogFormat.Done(state.Id, report.Passed, report.Failed, report.Skipped, path ?? "(report not written)"));
         _commands.PrintText("", $"{Loc.S("E2E run finished.")} {report.Passed}/{report.Failed}/{report.Skipped} ({state.Id})");
+        if (state.ConfigIsE2e)
+            _commands.PrintText("", Loc.S("The plugin runs on the E2E config until it is restored (restore.sh --live or restore.ps1)."));
     }
 
     internal static string SerializeReport(E2eReport report, string? remoteUrl) =>

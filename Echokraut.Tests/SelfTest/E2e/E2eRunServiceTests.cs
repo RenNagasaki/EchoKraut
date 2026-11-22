@@ -63,6 +63,8 @@ public sealed class E2eRunServiceTests : IDisposable
         public override TimeSpan Timeout => TimeSpan.FromSeconds(5);
         public bool Explicit { get; init; }
         public bool AfterAbort { get; init; }
+        public bool Always { get; init; }
+        public override bool AlwaysRuns => Always;
         public override bool ExplicitOnly => Explicit;
         public override bool RunsAfterAbort => AfterAbort;
         public int Runs;
@@ -148,6 +150,50 @@ public sealed class E2eRunServiceTests : IDisposable
         Assert.Equal(0, mid.Runs);
         Assert.Equal(1, restore.Runs);
         Assert.Equal(E2ePhase.Aborted, _store.Load()!.Phase);
+    }
+
+    [Fact]
+    public async Task AlwaysRunsStage_RunsWhenTheStageListLeavesItOut_AndAfterAnAbort()
+    {
+        var pre = new FakeStage("preconditions", SelfTestResult.Fail("no"), aborts: true);
+        var cleanup = new FakeStage("cleanup", SelfTestResult.Pass("clean")) { Always = true, AfterAbort = true };
+        var service = Create(true, pre, cleanup);
+        Request("r1", "[\"preconditions\"]");
+
+        service.PollOnce();
+        await Await(service);
+
+        Assert.Equal(1, cleanup.Runs);
+        Assert.Contains("EKTEST r1 run start preconditions,cleanup", _lines);
+    }
+
+    [Fact]
+    public async Task FinishOnAnE2eConfig_WarnsBeforeTheDoneLine_AndInChat()
+    {
+        var stage = new FakeStage("reset", (ctx, _) => { ctx.State.ConfigIsE2e = true; return Task.FromResult(SelfTestResult.Pass("")); });
+        var service = Create(true, stage);
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        var warn = _lines.FindIndex(l => l.StartsWith("EKTEST r1 run warn The plugin runs on the E2E config until restore"));
+        var done = _lines.FindIndex(l => l.StartsWith("EKTEST r1 done "));
+        Assert.InRange(warn, 0, done - 1);
+        _commands.Verify(c => c.PrintText("", It.Is<string>(t => t.Contains("restore.sh --live"))), Times.Once);
+    }
+
+    [Fact]
+    public async Task FinishOnTheRealConfig_NoRestoreWarning()
+    {
+        var service = Create(true, new FakeStage("a", SelfTestResult.Pass("")));
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        Assert.DoesNotContain(_lines, l => l.Contains(" run warn "));
+        _commands.Verify(c => c.PrintText("", It.Is<string>(t => t.Contains("restore.sh --live"))), Times.Never);
     }
 
     [Fact]

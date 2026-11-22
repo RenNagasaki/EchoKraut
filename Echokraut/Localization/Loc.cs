@@ -995,5 +995,6 @@ public static class Loc
         ["An E2E run is going; the self-test waits until it has finished."] = new() { { DE, "Ein E2E-Lauf ist im Gange; der Selbsttest wartet, bis er fertig ist." }, { FR, "Un test E2E est en cours ; l'autotest attend qu'il soit terminé." }, { JP, "E2Eテストの実行中です。終了するまでセルフテストは待機します。" } },
         ["E2E run started."] = new() { { DE, "E2E-Lauf gestartet." }, { FR, "Test E2E lancé." }, { JP, "E2Eテストを開始しました。" } },
         ["E2E run finished."] = new() { { DE, "E2E-Lauf beendet." }, { FR, "Test E2E terminé." }, { JP, "E2Eテストが終了しました。" } },
+        ["The plugin runs on the E2E config until it is restored (restore.sh --live or restore.ps1)."] = new() { { DE, "Das Plugin läuft bis zur Wiederherstellung auf der E2E-Konfiguration (restore.sh --live oder restore.ps1)." }, { FR, "Le plugin fonctionne avec la configuration E2E jusqu'à sa restauration (restore.sh --live ou restore.ps1)." }, { JP, "復元するまで、プラグインはE2E設定で動作します（restore.sh --live または restore.ps1）。" } },
     };
 }
