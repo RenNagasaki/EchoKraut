@@ -76,6 +76,8 @@ public static class SentenceContinuation
             // A terminator inside a word ("3.5", "e.g") is not a sentence end; CJK needs no space.
             var atBoundary = end + 1 >= t.Length || char.IsWhiteSpace(t[end + 1]) || IsCjk(t[i]);
             if (!atBoundary) { i = end; continue; }
+            // "war ... verstörend." / "it was... odd.": a pause inside the sentence, not its end.
+            if (IsEllipsis(t, i, end) && NextWordStartsLowerCase(t, end + 1)) { i = end; continue; }
             return new SentenceHead(t[..(end + 1)].Trim(), t[(end + 1)..].Trim(), leading, true);
         }
         return new SentenceHead(t, "", leading, false);
@@ -146,6 +148,87 @@ public static class SentenceContinuation
         return text[i..].Trim();
     }
 
+    /// <summary>
+    /// Index right after the <paramref name="normalizedChars"/>-th letter or digit of <paramref name="text"/>
+    /// (0 for 0); -1 when the text has fewer. Maps a <see cref="Normalize"/> position back onto the text.
+    /// </summary>
+    public static int PositionAfter(string text, int normalizedChars)
+    {
+        if (normalizedChars <= 0) return 0;
+        var seen = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (!char.IsLetterOrDigit(text[i])) continue;
+            if (++seen == normalizedChars) return i + 1;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Where box <paramref name="box"/> ends inside a row (normalised <paramref name="rowNormalized"/>)
+    /// when it starts at normalised position <paramref name="offset"/>; null when the box is not that part of the row.
+    /// </summary>
+    public static int? EndInRow(string rowNormalized, int offset, string? box)
+    {
+        var n = Normalize(box);
+        if (n.Length == 0 || offset < 0 || offset + n.Length > rowNormalized.Length) return null;
+        return string.CompareOrdinal(rowNormalized, offset, n, 0, n.Length) == 0 ? offset + n.Length : null;
+    }
+
+    /// <summary>
+    /// The game split one sheet row over several Talk boxes and the box shown last ends after
+    /// <paramref name="spokenChars"/> normalised characters of <paramref name="row"/>: the rest of the open
+    /// sentence from the row itself. Null when the row ends there, the box ends a sentence (or an ellipsis the
+    /// row does not go on from) or the rest is too long. The row's own punctuation decides, not the box's:
+    /// the live text has <c>...</c> already turned into <c>.</c>.
+    /// </summary>
+    public static RowContinuation? ContinueInRow(string row, int spokenChars)
+    {
+        var p = PositionAfter(row, spokenChars);
+        if (p < 0 || Normalize(row[p..]).Length == 0) return null;
+
+        // The box broke inside a word ("Vor-" / "bereitungen"): the head goes on without a space.
+        var midWord = p > 0 && char.IsLetterOrDigit(row[p]);
+        var ending = SentenceEnding.Open;
+        if (!midWord)
+        {
+            // The punctuation behind the box's last word belongs to that box ("zusammen." / "Freunde ...").
+            while (p < row.Length && !char.IsLetterOrDigit(row[p]) && !IsOpeningPunctuation(row[p])) p++;
+            ending = EndingOf(row[..p]);
+            if (ending == SentenceEnding.Complete) return null;
+        }
+
+        var head = SplitHead(row[p..]);
+        if (!midWord && !Continues(ending, head)) return null;
+        if (head.Head.Length == 0 || head.Head.Length > MaxHeadChars) return null;
+        return new RowContinuation(head.Head, midWord, spokenChars + Normalize(head.Head).Length);
+    }
+
+    /// <summary><see cref="Join"/>, or for a box that broke inside a word: the word put back together (hyphen dropped).</summary>
+    public static string Join(string current, string head, bool midWord)
+    {
+        if (!midWord) return Join(current, head);
+        return current.TrimEnd().TrimEnd('-', '­', '‐') + head;
+    }
+
+    private static bool IsEllipsis(string t, int from, int to)
+    {
+        var dots = 0;
+        for (var k = from; k <= to; k++)
+        {
+            if (t[k] == '…') return true;
+            if (t[k] == '.') dots++;
+        }
+        return dots >= 3;
+    }
+
+    private static bool NextWordStartsLowerCase(string t, int from)
+    {
+        var k = from;
+        while (k < t.Length && char.IsWhiteSpace(t[k])) k++;
+        return k < t.Length && char.IsLetter(t[k]) && char.IsLower(t[k]);
+    }
+
     private static bool StartsLowerCase(string text)
     {
         foreach (var c in text)
@@ -157,6 +240,12 @@ public static class SentenceContinuation
 
     private static bool IsCjk(char c) => c >= '　' && c <= '鿿' || c >= '＀' && c <= '￯';
 }
+
+/// <summary>Rest of the open sentence inside one sheet row, see <see cref="SentenceContinuation.ContinueInRow"/>.</summary>
+/// <param name="Head">Text to append (placeholders kept).</param>
+/// <param name="MidWord">The box broke inside a word: join without a space.</param>
+/// <param name="SpokenChars">Normalised characters of the row spoken once the head is appended.</param>
+public sealed record RowContinuation(string Head, bool MidWord, int SpokenChars);
 
 /// <summary>Two consecutive boxes: <paramref name="First"/> ends mid-sentence, <paramref name="Head"/> (the start of <paramref name="Second"/>) ends that sentence.</summary>
 public sealed record ContinuationPair(string First, string Second, string Head);
@@ -179,15 +268,31 @@ public sealed class SentenceContinuationIndex
 
     private const int MaxSampleCandidates = 64;
 
+    /// <summary>
+    /// Shorter rows always fit into one Talk box (a German box holds ~260 characters), so the game
+    /// never splits them. Measured 2026-11-22: ~44k of 529k quest/cut_scene rows are longer (DE).
+    /// </summary>
+    internal const int MinPagedRowChars = 200;
+
     private readonly Dictionary<string, string?> _heads;
 
-    private SentenceContinuationIndex(Dictionary<string, string?> heads, ContinuationPair? sample)
+    // Start of a long row (first TailChars normalised chars, as hash) -> rows, UTF-8: ~12 MB instead of ~25 MB (DE).
+    private readonly Dictionary<int, List<byte[]>> _pagedRows;
+
+    private SentenceContinuationIndex(Dictionary<string, string?> heads, Dictionary<int, List<byte[]>> pagedRows,
+        int pagedRowCount, ContinuationPair? sample)
     {
         _heads = heads;
+        _pagedRows = pagedRows;
+        PagedRowCount = pagedRowCount;
         Sample = sample;
     }
 
-    public static SentenceContinuationIndex Empty { get; } = new(new Dictionary<string, string?>(), null);
+    public static SentenceContinuationIndex Empty { get; } =
+        new(new Dictionary<string, string?>(), new Dictionary<int, List<byte[]>>(), 0, null);
+
+    /// <summary>Rows long enough for the game to split them over several boxes (<see cref="PagedRowFor"/>).</summary>
+    public int PagedRowCount { get; }
 
     /// <summary>
     /// One joinable pair of consecutive boxes for the E2E run's continuation scenario: no player or
@@ -213,8 +318,13 @@ public sealed class SentenceContinuationIndex
         ArgumentNullException.ThrowIfNull(sheets);
         var heads = new Dictionary<string, string?>(StringComparer.Ordinal);
         var candidates = new List<(string TailKey, ContinuationPair Pair)>();
+        var pagedRows = new Dictionary<int, List<byte[]>>();
+        var pagedRowCount = 0;
         foreach (var rows in sheets)
         {
+            foreach (var row in rows)
+                if (AddPagedRow(pagedRows, row.Text)) pagedRowCount++;
+
             for (var r = 0; r + 1 < rows.Count; r++)
             {
                 var (a, b) = (rows[r], rows[r + 1]);
@@ -250,7 +360,46 @@ public sealed class SentenceContinuationIndex
             sample = pair;
             break;
         }
-        return new SentenceContinuationIndex(heads, sample);
+        return new SentenceContinuationIndex(heads, pagedRows, pagedRowCount, sample);
+    }
+
+    private static bool AddPagedRow(Dictionary<int, List<byte[]>> pagedRows, string? text)
+    {
+        if (text == null || text.Length < MinPagedRowChars) return false;
+        var n = SentenceContinuation.Normalize(text);
+        if (n.Length <= SentenceContinuation.TailChars) return false;
+        var key = StartKey(n);
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (!pagedRows.TryGetValue(key, out var list)) pagedRows[key] = list = new List<byte[]>(1);
+        foreach (var known in list)
+            if (known.AsSpan().SequenceEqual(bytes)) return false;   // same line in several sheets
+        list.Add(bytes);
+        return true;
+    }
+
+    private static int StartKey(string normalized) =>
+        string.GetHashCode(normalized.AsSpan(0, SentenceContinuation.TailChars), StringComparison.Ordinal);
+
+    /// <summary>
+    /// The sheet row this box is the first page of (the game split the row over several boxes): the
+    /// box text is a real start of the row. Null when no row starts like that, the box is the whole
+    /// row, or two rows with different texts start like that (guessing would speak the wrong one).
+    /// </summary>
+    public string? PagedRowFor(string? boxText)
+    {
+        var n = SentenceContinuation.Normalize(boxText);
+        if (n.Length < SentenceContinuation.TailChars || !_pagedRows.TryGetValue(StartKey(n), out var list)) return null;
+        string? found = null;
+        string? foundNormalized = null;
+        foreach (var bytes in list)
+        {
+            var row = Encoding.UTF8.GetString(bytes);
+            var rn = SentenceContinuation.Normalize(row);
+            if (rn.Length <= n.Length || !rn.StartsWith(n, StringComparison.Ordinal)) continue;
+            if (found == null) { found = row; foundNormalized = rn; }
+            else if (rn != foundNormalized) return null;
+        }
+        return found;
     }
 
     private static bool IsSampleCandidate(string first, string second, SentenceHead head) =>

@@ -33,6 +33,13 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
     private readonly IGameObjectService _gameObjects;
     private readonly ITextProcessingService _textProcessing;
     private readonly ISoundHelper _soundHelper;
+    private readonly IFramework _framework;
+
+    /// <summary>
+    /// Wait before advancing a box that has nothing left to speak: the box has only just appeared,
+    /// and a click while it is still being written out only completes the text.
+    /// </summary>
+    internal static readonly TimeSpan AlreadySpokenAdvanceDelay = TimeSpan.FromMilliseconds(800);
 
     public static Vector2 AddonPos { get; private set; }
     public static float AddonWidth { get; private set; }
@@ -60,7 +67,8 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         IGameObjectService gameObjects,
         ITextProcessingService textProcessing,
         ISoundHelper soundHelper,
-        IDialogStateService dialogState)
+        IDialogStateService dialogState,
+        IFramework framework)
     {
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
@@ -76,6 +84,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
 
         HookIntoFrameworkUpdate();
         _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
+        _framework = framework ?? throw new ArgumentNullException(nameof(framework));
 
     }
 
@@ -284,6 +293,23 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
     public void Click(EKEventId eventId)
     {
         ClickHelper.ClickDialogue(_log, Address, eventId);
+    }
+
+    public void AdvanceAlreadySpoken(EKEventId eventId)
+    {
+        if (!_configuration.AutoAdvanceTextAfterSpeechCompleted) return;
+
+        var box = lastValue;
+        _ = Task.Delay(AlreadySpokenAdvanceDelay).ContinueWith(_ => _framework.RunOnFrameworkThread(() =>
+        {
+            // The player may have advanced or closed it in the meantime: never click the next box.
+            if (!wasTalking || !lastValue.Equals(box))
+            {
+                _log.Debug(nameof(AdvanceAlreadySpoken), "Box changed, not advancing", eventId);
+                return;
+            }
+            Click(eventId);
+        }), TaskScheduler.Default);
     }
 
     public void Dispose()

@@ -109,6 +109,80 @@ public class SentenceContinuationTests
     public void StripHead_DifferentStart_ReturnsNull(string text) =>
         Assert.Null(SentenceContinuation.StripHead(text, SentenceContinuation.Normalize("before nightfall")));
 
+    [Theory]
+    [InlineData("war ... verstörend. Dann gingen wir.", "war ... verstörend.")]
+    [InlineData("it was… odd. We left.", "it was… odd.")]
+    [InlineData("it was... Odd. We left.", "it was...")]
+    public void SplitHead_EllipsisBeforeALowerCaseWord_IsAPauseNotTheEnd(string text, string head) =>
+        Assert.Equal(head, SentenceContinuation.SplitHead(text).Head);
+
+    [Theory]
+    [InlineData("Ab, c-d.", 0, 0)]
+    [InlineData("Ab, c-d.", 2, 2)]
+    [InlineData("Ab, c-d.", 3, 5)]
+    [InlineData("Ab, c-d.", 4, 7)]
+    [InlineData("Ab, c-d.", 5, -1)]
+    public void PositionAfter_MapsNormalizedCountsBackOntoTheText(string text, int normalized, int expected) =>
+        Assert.Equal(expected, SentenceContinuation.PositionAfter(text, normalized));
+
+    [Fact]
+    public void EndInRow_MatchesOnlyThatPartOfTheRow()
+    {
+        var row = SentenceContinuation.Normalize("One two. Three four five.");
+
+        Assert.Equal(6, SentenceContinuation.EndInRow(row, 0, "One, two!"));
+        Assert.Equal(15, SentenceContinuation.EndInRow(row, 6, "three four"));
+        Assert.Null(SentenceContinuation.EndInRow(row, 6, "four five"));
+        Assert.Null(SentenceContinuation.EndInRow(row, 15, "five and more"));
+    }
+
+    private const string UriangerRow = "Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick war ... verstörend.";
+
+    [Fact]
+    public void ContinueInRow_OpenBox_GetsTheRestOfTheSentenceIncludingAPause()
+    {
+        var box = "Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick";
+
+        var next = SentenceContinuation.ContinueInRow(UriangerRow, SentenceContinuation.Normalize(box).Length);
+
+        Assert.NotNull(next);
+        Assert.Equal("war ... verstörend.", next!.Head);
+        Assert.False(next.MidWord);
+        Assert.Equal(SentenceContinuation.Normalize(UriangerRow).Length, next.SpokenChars);
+    }
+
+    [Fact]
+    public void ContinueInRow_BoxEndsASentence_IsNull() =>
+        Assert.Null(SentenceContinuation.ContinueInRow("We rest here. Tomorrow we ride.", SentenceContinuation.Normalize("We rest here").Length));
+
+    [Fact]
+    public void ContinueInRow_RowEndsThere_IsNull() =>
+        Assert.Null(SentenceContinuation.ContinueInRow("We rest here", SentenceContinuation.Normalize("We rest here").Length));
+
+    [Fact]
+    public void ContinueInRow_EllipsisBeforeACapital_IsNull() =>
+        Assert.Null(SentenceContinuation.ContinueInRow("Sorry, friends ... I have news. Good news.", SentenceContinuation.Normalize("Sorry, friends").Length));
+
+    [Fact]
+    public void ContinueInRow_EllipsisBeforeLowerCase_GoesOn()
+    {
+        var next = SentenceContinuation.ContinueInRow("I thought ... that you knew. Never mind.", SentenceContinuation.Normalize("I thought").Length);
+
+        Assert.Equal("that you knew.", next!.Head);
+    }
+
+    [Fact]
+    public void ContinueInRow_BreakInsideAWord_JoinsWithoutSpace()
+    {
+        var row = "Sie sagt, dass alle Vorbereitungen abgeschlossen seien! Wir brechen auf.";
+
+        var next = SentenceContinuation.ContinueInRow(row, SentenceContinuation.Normalize("Sie sagt, dass alle Vor").Length);
+
+        Assert.True(next!.MidWord);
+        Assert.Equal("bereitungen abgeschlossen seien!", next.Head);
+        Assert.Equal("Sie sagt, dass alle Vorbereitungen abgeschlossen seien!", SentenceContinuation.Join("Sie sagt, dass alle Vor-", next.Head, midWord: true));
+    }
+
     [Fact]
     public void TailKey_ShortBox_IsNull() =>
         Assert.Null(SentenceContinuation.TailKey("Yes,"));
@@ -249,5 +323,57 @@ public class SentenceContinuationIndexTests
         var gendered = TalkTextHelper.MakeGenderPlaceholder("he", "she") + " said: before nightfall. Then we rest.";
         var index = Build([new SheetLine("", OpenBox), new SheetLine("", gendered)]);
         Assert.Null(index.Sample);
+    }
+
+    private const string LongRow =
+        "Als wir vorsichtig durch die zerstörten Gebäude schlichen, sahen wir im Herzen der Hauptstadt Heerscharen von Garlearn, die, wie von Geisterhand gesteuert, stumm am Umbau des Kaiserpalastes arbeiteten. Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick war ... verstörend.";
+
+    private const string LongRowFirstPage =
+        "Als wir vorsichtig durch die zerstörten Gebäude schlichen, sahen wir im Herzen der Hauptstadt Heerscharen von Garlearn, die, wie von Geisterhand gesteuert, stumm am Umbau des Kaiserpalastes arbeiteten. Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick";
+
+    [Fact]
+    public void PagedRowFor_FirstPageOfALongRow_IsThatRow()
+    {
+        var index = Build([new SheetLine("TEXT_A_URIANGER_000_014", LongRow)]);
+
+        Assert.Equal(LongRow, index.PagedRowFor(LongRowFirstPage));
+        Assert.Equal(1, index.PagedRowCount);
+        Assert.Equal(0, index.Count);
+    }
+
+    [Fact]
+    public void PagedRowFor_WholeRowOrOtherText_IsNull()
+    {
+        var index = Build([new SheetLine("", LongRow)]);
+
+        Assert.Null(index.PagedRowFor(LongRow));
+        Assert.Null(index.PagedRowFor("Als wir vorsichtig durch die zerstörten Gebäude gingen, war alles still."));
+        Assert.Null(index.PagedRowFor("Als wir"));
+    }
+
+    [Fact]
+    public void PagedRowFor_ShortRows_AreNotStored()
+    {
+        var index = Build([new SheetLine("", OpenBox + " before nightfall. Then we rest.")]);
+
+        Assert.Equal(0, index.PagedRowCount);
+    }
+
+    [Fact]
+    public void PagedRowFor_SameRowInTwoSheets_IsStoredOnce()
+    {
+        var index = Build([new SheetLine("", LongRow)], [new SheetLine("", LongRow)]);
+
+        Assert.Equal(1, index.PagedRowCount);
+        Assert.Equal(LongRow, index.PagedRowFor(LongRowFirstPage));
+    }
+
+    [Fact]
+    public void PagedRowFor_TwoRowsGoingOnDifferently_IsNull()
+    {
+        var other = LongRowFirstPage + " der Mauern war beeindruckend.";
+        var index = Build([new SheetLine("", LongRow), new SheetLine("", other)]);
+
+        Assert.Null(index.PagedRowFor(LongRowFirstPage));
     }
 }

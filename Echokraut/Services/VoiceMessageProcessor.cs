@@ -40,6 +40,9 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly ILineSubmissionService _lineSubmission;
     private readonly IDialogContinuationService _continuation;
 
+    /// <inheritdoc/>
+    public event Action<EKEventId>? AlreadySpoken;
+
     public VoiceMessageProcessor(
         ILogService log,
         ITextProcessingService textProcessing,
@@ -173,6 +176,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             {
                 _log.Info(nameof(ProcessSpeechAsync), "Box is only the end of the previous box's sentence, already spoken.", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
+                // No audio, so no playback end advances the box — its owner has to.
+                if (!selfTest) AlreadySpoken?.Invoke(eventId);
                 return Stopped();
             }
             var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language, speaker);

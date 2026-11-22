@@ -131,7 +131,11 @@ VERBESSERUNGEN
 [Dialog] Optional: Saetze, die ueber zwei Textfenster gehen, werden am Stueck gelesen
   Endet ein Textfenster mitten im Satz, liest die Stimme den Rest des Satzes
   (aus dem naechsten Fenster des Spiels) gleich mit, statt mitten im Satz
-  abzubrechen; das naechste Fenster beginnt danach. Standardmaessig aus:
+  abzubrechen; das naechste Fenster beginnt danach. Das gilt auch fuer lange
+  Zeilen, die das Spiel auf mehrere Fenster verteilt, und eine Pause ("...")
+  mitten im Satz schneidet ihn nicht mehr ab. Ein Fenster, das nur noch das
+  schon gelesene Satzende enthaelt, wird uebersprungen (bei automatischem
+  Weiterblaettern). Standardmaessig aus:
   Einstellungen -> Allgemein -> "Ueber Textfenster geteilte Saetze zusammenfuehren".
 
 [Hilfe] Selbsttest: im Spiel pruefen, ob alles funktioniert

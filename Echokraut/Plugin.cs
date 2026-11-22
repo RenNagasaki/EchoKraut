@@ -174,6 +174,7 @@ public partial class Plugin : IDalamudPlugin
     private void WireEvents()
     {
         _audioPlayback.AutoAdvanceRequested += eventId => _addonTalkHelper.Click(eventId);
+        _voiceProcessor.AlreadySpoken += _addonTalkHelper.AdvanceAlreadySpoken;
         var dialogState = _services.GetService<IDialogStateService>();
         _audioPlayback.CurrentMessageChanged += msg => dialogState.CurrentVoiceMessage = msg;
 

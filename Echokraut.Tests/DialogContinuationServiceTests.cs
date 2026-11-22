@@ -182,4 +182,79 @@ public class DialogContinuationServiceTests
 
         Assert.Equal(BoxA, service.Apply(BoxA, TextSource.AddonTalk, ClientLanguage.English).Text);
     }
+
+    private const string GrahaRow =
+        "Wenn jemand Informationen zum Weltuntergang hat, dann jene, die ihr ganzes Leben dem Sammeln von Wissen widmen. Und für meinen Geschmack hat der ehrenwerte Fourchenault unser Hilfsgesuch etwas zu heftig abgeschmettert. Genauer betrachtet wirkt die Reaktion Sharlayans schlicht überzogen. Es blieb der Eindruck, man habe etwas zu verbergen.";
+
+    private const string GrahaPage1 =
+        "Wenn jemand Informationen zum Weltuntergang hat, dann jene, die ihr ganzes Leben dem Sammeln von Wissen widmen. Und für meinen Geschmack hat der ehrenwerte Fourchenault unser Hilfsgesuch etwas zu heftig abgeschmettert. Genauer betrachtet wirkt die Reaktion Sharlayans schlicht";
+
+    [Fact]
+    public async Task RowSplitByTheGame_FirstPageGetsTheSentenceEnd_SecondPageLosesIt()
+    {
+        Sheet(new SheetLine("TEXT_AKTKMA101_04357_GRAHATIA_000_019", GrahaRow));
+        var service = await Ready();
+
+        var a = service.Apply(GrahaPage1, TextSource.AddonTalk, ClientLanguage.English);
+        var b = service.Apply("überzogen. Es blieb der Eindruck, man habe etwas zu verbergen.", TextSource.AddonTalk, ClientLanguage.English);
+
+        Assert.Equal(GrahaPage1 + " überzogen.", a.Text);
+        Assert.Equal("überzogen.", a.AppendedHead);
+        Assert.Equal("Es blieb der Eindruck, man habe etwas zu verbergen.", b.Text);
+        Assert.True(b.StrippedHead);
+    }
+
+    [Fact]
+    public async Task RowSplitByTheGame_LivePunctuationNormalised_StillJoinsThePause()
+    {
+        const string row = "Als wir vorsichtig durch die zerstörten Gebäude schlichen, sahen wir im Herzen der Hauptstadt Heerscharen von Garlearn, die stumm am Umbau des Kaiserpalastes arbeiteten. Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick war ... verstörend.";
+        const string page1 = "Als wir vorsichtig durch die zerstörten Gebäude schlichen, sahen wir im Herzen der Hauptstadt Heerscharen von Garlearn, die stumm am Umbau des Kaiserpalastes arbeiteten. Welchem Zweck diese Arbeiten dienten, vermochten wir nicht zu sagen, aber der Anblick";
+        Sheet(new SheetLine("", row));
+        var service = await Ready();
+
+        var a = service.Apply(page1, TextSource.AddonTalk, ClientLanguage.English);
+        // AddonTalkHelper turns "..." into "." before the continuation sees the box.
+        var b = service.Apply("war . verstörend.", TextSource.AddonTalk, ClientLanguage.English);
+
+        Assert.Equal("war ... verstörend.", a.AppendedHead);
+        Assert.Equal("", b.Text);
+        Assert.True(b.StrippedHead);
+    }
+
+    [Fact]
+    public async Task RowOverThreePages_SecondPageIsFoundThroughTheFirst()
+    {
+        var p1 = "This is the first part of a very long line that the game cannot fit into a single box, so it goes on";
+        var p2 = "into a second box. And then the speaker keeps talking for quite a while longer, until the box is full and";
+        var p3 = "the third box ends the sentence. Done.";
+        Sheet(new SheetLine("", p1 + " " + p2 + " " + p3));
+        var service = await Ready();
+
+        var a = service.Apply(p1, TextSource.AddonTalk, ClientLanguage.English);
+        var b = service.Apply(p2, TextSource.AddonTalk, ClientLanguage.English);
+        var c = service.Apply(p3, TextSource.AddonTalk, ClientLanguage.English);
+
+        Assert.Equal("into a second box.", a.AppendedHead);
+        Assert.Equal("And then the speaker keeps talking for quite a while longer, until the box is full and the third box ends the sentence.", b.Text);
+        Assert.Equal("the third box ends the sentence.", b.AppendedHead);
+        Assert.Equal("Done.", c.Text);
+    }
+
+    [Fact]
+    public async Task RowSplitAtASentenceEnd_NothingAppended_NextPageStillFollowed()
+    {
+        var p1 = "This is the first part of a very long line that the game cannot fit into a single box, because the speaker has a lot to say today, and it ends here.";
+        var p2 = "The second box starts a new sentence and stops in the middle of";
+        var p3 = "it. Then it is over.";
+        Sheet(new SheetLine("", p1 + " " + p2 + " " + p3));
+        var service = await Ready();
+
+        var a = service.Apply(p1, TextSource.AddonTalk, ClientLanguage.English);
+        var b = service.Apply(p2, TextSource.AddonTalk, ClientLanguage.English);
+        var c = service.Apply(p3, TextSource.AddonTalk, ClientLanguage.English);
+
+        Assert.False(a.Changed);
+        Assert.Equal("it.", b.AppendedHead);
+        Assert.Equal("Then it is over.", c.Text);
+    }
 }

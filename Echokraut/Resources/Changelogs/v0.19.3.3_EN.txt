@@ -121,7 +121,10 @@ IMPROVEMENTS
 [Dialogue] Optional: sentences split across two dialogue boxes are read as one
   When a box ends in the middle of a sentence, the voice now reads the rest of
   that sentence along with it (taken from the game's next box) instead of
-  stopping mid-sentence, and the next box starts after it. Off by default:
+  stopping mid-sentence, and the next box starts after it. This also covers
+  long lines the game spreads over several boxes, and a pause ("...") inside a
+  sentence no longer cuts it short. A box that holds only an already read
+  sentence end is skipped (with auto-advance on). Off by default:
   Settings -> General -> "Join sentences split across dialogue boxes".
 
 [Help] Self-test: check in the game that everything works

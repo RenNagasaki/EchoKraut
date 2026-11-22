@@ -12,6 +12,12 @@ namespace Echokraut.Services;
 public interface IVoiceMessageProcessor
 {
     /// <summary>
+    /// A Talk box was dropped because its whole text was already spoken with the previous box
+    /// (sentence continuation). Nothing plays, so nothing advances it after playback.
+    /// </summary>
+    event System.Action<EKEventId>? AlreadySpoken;
+
+    /// <summary>
     /// Process a speech event and queue it for voice generation.
     /// </summary>
     /// <param name="worldEnglish">Optional English world name (server) for player speakers from chat,
