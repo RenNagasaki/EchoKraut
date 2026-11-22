@@ -1,10 +1,11 @@
 # In-game E2E run
 
-Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22, stage 8 `cleanup` built 2026-11-22 (no game run yet); plan 2026-11-21, revised after review
+Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22, stage 8 `cleanup` built and run in the game 2026-11-22;
+plan 2026-11-21, revised after review
 `docs/reviews/ingame-e2e-review-2026-11-21.md` (finding ids in brackets). Results per step in "Build step N — result"
-below; last game runs `20261122-010433` (20/2/5) and `20261122-011737` (9/2/1). Open: `remote:game-voice` fails
-`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; stage 8 `cleanup` has not run in
-the game yet; the engine loop has not run on a wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+below; last game run `20261122-014414` (18/2/1, with `cleanup`). Open: `remote:game-voice` fails
+`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; the engine loop has not run on a
+wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -355,7 +356,7 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   Neither report nor any `EKTEST` line contains the remote host.
 - Open: the game-voice generation part has not run against a real server yet (needs the remote wrapper update).
 
-### Stage 8 `cleanup` — result (2026-11-22, built, no game run yet)
+### Stage 8 `cleanup` — result (2026-11-22, game run 18/2/1)
 - `CleanupStage` (`Stages/CleanupStage.cs`), in `E2eCatalog` after `checks:remote`, **before** `restore` (restore puts
   the real DB back; deleting there would hit it). New `E2eStage.AlwaysRuns` + `IsIn(request)`: the run service takes
   the stage even when the request's stage list leaves it out; `RunsAfterAbort` too. A resumed run after the restore
@@ -371,6 +372,16 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   that runs after cleanup). Deviation from the table: the warning comes from `Finish`, not the stage — only when the
   run ends with `ConfigIsE2e` (no restore, or a failed one): `EKTEST <id> run warn …` before the `done` line (the
   watcher stops there) and a localized chat line after the summary.
+- **Game run `20261122-014414`** (`preconditions,backup,reset,first-time,checks:local,scenarios,remote,checks:remote
+  --restore`): **18/2/1**. The run service planned `…,checks:remote,cleanup,restore` although the request did not list
+  `cleanup` (`AlwaysRuns` works). `cleanup pass` right before `restore start`: 0 created ids, 0 `Echokraut Selftest`
+  characters, no options to restore, game-voice opt-in off — scenarios and remote had already removed their own traces.
+  Restore put back all 5 files (hashes match), `state.json` `ConfigIsE2e: false`, **no `run warn` line**. The two fails
+  are the known `remote:game-voice` `ServerUnsupported` (+ the stage `remote` it belongs to); the skip is
+  `remote:game-voice-generation`. Neither report nor any `EKTEST` line contains the remote host.
+- The first try `20261122-013349` (17/2/1) ran without `cleanup`: the dev-load DLL on the PC was a build from before
+  stage 8 (no `CleanupStage` type in it). After a deploy of 4671222 the rerun above. Before an E2E run, check that the
+  dev-load DLL contains the newest stage (`Select-String -Encoding ascii -Pattern <StageClass>` on the DLL).
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
