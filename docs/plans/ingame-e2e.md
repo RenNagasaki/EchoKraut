@@ -1,7 +1,10 @@
 # In-game E2E run
 
-Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); **step 5 done** (game run 16/0/3); **step 6 built** (game run 20/2/5, game-voice generation waits for a remote wrapper with `inline_reference`); step 7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22; plan 2026-11-21, revised after review
+`docs/reviews/ingame-e2e-review-2026-11-21.md` (finding ids in brackets). Results per step in "Build step N — result"
+below; last game runs `20261122-010433` (20/2/5) and `20261122-011737` (9/2/1). Open: `remote:game-voice` fails
+`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; stage 8 `cleanup` is not built;
+the engine loop has not run on a wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
