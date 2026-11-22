@@ -36,6 +36,36 @@ internal static class PlaybackWatch
         return null;
     }
 
+    /// <summary>Polls <see cref="FindEntry"/> until an entry matches (the caller's timeout ends it).</summary>
+    public static async Task<VoiceMessageEntry> WaitForEntryAsync(IVoiceMessageQueue queue,
+        Func<VoiceMessageEntry, bool> match, CancellationToken ct)
+    {
+        while (true)
+        {
+            if (FindEntry(queue, match) is { } entry) return entry;
+            await Task.Delay(PollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Null once <paramref name="entry"/> played and finished; else why it did not play.</summary>
+    public static async Task<string?> WaitPlayedAsync(IVoiceMessageQueue queue, VoiceMessageEntry entry, string what,
+        CancellationToken ct)
+    {
+        while (true)
+        {
+            if (queue.GetCurrentlyPlaying() is { } current && current.Id == entry.Id)
+            {
+                await WaitUntilFinishedAsync(queue, current, ct).ConfigureAwait(false);
+                return null;
+            }
+            if (entry.IsTerminal)
+                return entry.StartedPlayingAt != null
+                    ? null
+                    : $"The {what} ended {entry.State} without playing{(entry.Error != null ? $": {entry.Error.Message}" : "")}.";
+            await Task.Delay(PollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Until <paramref name="entry"/> is no longer the one playing.</summary>
     public static async Task WaitUntilFinishedAsync(IVoiceMessageQueue queue, VoiceMessageEntry entry, CancellationToken ct)
     {

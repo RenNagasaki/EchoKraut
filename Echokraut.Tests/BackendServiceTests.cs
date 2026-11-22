@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.Backend;
 using Echokraut.DataClasses;
@@ -474,6 +475,63 @@ public class BackendServiceTests
             new Mock<IGameVoiceReferenceService>().Object);
 
         Assert.False(svc.IsBackendAvailable());
+    }
+
+    // ── Shared Local/Remote/None switch (Backend tab + E2E remote stage) ─────────
+
+    private static BackendService SwitchService(Configuration config, Mock<IEchokrauTtsInstanceService> ek,
+        Mock<IAlltalkInstanceService> at) =>
+        new(new Mock<IVoiceMessageQueue>().Object, new Mock<ILogService>().Object, config, at.Object, ek.Object,
+            new Mock<INpcDataService>().Object, new Mock<IAudioFileService>().Object, new Mock<IDatabaseService>().Object,
+            new Mock<IAudioPlaybackService>().Object, new Mock<IGameVoiceReferenceService>().Object);
+
+    [Fact]
+    public async Task SwitchInstanceType_LocalToRemote_StopsTheLocalInstanceBeforeWritingTheMode()
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.Local;
+        var ek = new Mock<IEchokrauTtsInstanceService>();
+        AlltalkInstanceType? typeAtStop = null;
+        ek.Setup(e => e.StopInstance(It.IsAny<EKEventId>())).Callback(() => typeAtStop = config.EchokrauTts.InstanceType);
+        using var svc = SwitchService(config, ek, new Mock<IAlltalkInstanceService>());
+
+        await svc.SwitchInstanceTypeAsync(AlltalkInstanceType.Remote, "https://tts.example.org", new EKEventId(0, TextSource.None));
+
+        Assert.Equal(AlltalkInstanceType.Local, typeAtStop);
+        Assert.Equal(AlltalkInstanceType.Remote, config.EchokrauTts.InstanceType);
+        Assert.Equal("https://tts.example.org", config.EchokrauTts.BaseUrl);
+    }
+
+    [Fact]
+    public async Task SwitchInstanceType_NotLeavingLocal_StopsNothing_AndKeepsTheUrl()
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+        config.EchokrauTts.BaseUrl = "https://tts.example.org";
+        var ek = new Mock<IEchokrauTtsInstanceService>();
+        using var svc = SwitchService(config, ek, new Mock<IAlltalkInstanceService>());
+
+        await svc.SwitchInstanceTypeAsync(AlltalkInstanceType.None, null, new EKEventId(0, TextSource.None));
+
+        ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+        Assert.Equal(AlltalkInstanceType.None, config.EchokrauTts.InstanceType);
+        Assert.Equal("https://tts.example.org", config.EchokrauTts.BaseUrl);
+    }
+
+    [Fact]
+    public async Task SwitchInstanceType_AllTalk_StopsAndWritesTheAllTalkSide()
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.Alltalk };
+        config.Alltalk.InstanceType = AlltalkInstanceType.Local;
+        var ek = new Mock<IEchokrauTtsInstanceService>();
+        var at = new Mock<IAlltalkInstanceService>();
+        using var svc = SwitchService(config, ek, at);
+
+        await svc.SwitchInstanceTypeAsync(AlltalkInstanceType.Remote, null, new EKEventId(0, TextSource.None));
+
+        at.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+        ek.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+        Assert.Equal(AlltalkInstanceType.Remote, config.Alltalk.InstanceType);
     }
 
     // ── Game-voice reference gate (plan game-voice-reference §5.3) ──────────────

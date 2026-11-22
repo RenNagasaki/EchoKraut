@@ -114,6 +114,14 @@ public interface IGameVoiceReferenceService : IDisposable
     /// </summary>
     Task<GameVoiceSelfCheck> SelfCheckAsync(ClientLanguage language, CancellationToken ct = default);
 
+    /// <summary>
+    /// E2E run (plan ingame-e2e › Stages row 7 [H7]): the client-language name of a voiced NPC whose
+    /// own token has the most voiced lines and only one voice-actor epoch — the name resolves back to
+    /// that token, so a line spoken under it gets the game voice of the same NPC. Reads only the text
+    /// index (no audio). Null while the feature is off or when no NPC qualifies.
+    /// </summary>
+    Task<string?> SampleVoicedNpcNameAsync(ClientLanguage language, CancellationToken ct = default);
+
     /// <summary>Drops all decoded PCM and text indexes held in memory (feature switched off).</summary>
     void ClearMemory();
 }

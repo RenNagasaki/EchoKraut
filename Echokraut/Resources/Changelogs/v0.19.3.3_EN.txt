@@ -113,6 +113,11 @@ IMPROVEMENTS
   size / decoding steps now only appear while their engine is selected, in
   the Backend settings and in the first-time setup.
 
+[Backend] Switching away from "Local TTS" stops the local engine
+  Choosing "Remote Server" or "Audio Files Only" in the Backend settings now
+  stops the local EchokrauTTS/AllTalk instance first, so it no longer keeps
+  graphics memory and a console window busy in the background.
+
 [Dialogue] Optional: sentences split across two dialogue boxes are read as one
   When a box ends in the middle of a sentence, the voice now reads the rest of
   that sentence along with it (taken from the game's next box) instead of

@@ -906,6 +906,49 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.Null(check.DecodedClip);
     }
 
+    [Fact]
+    public async Task SampleVoicedNpcName_Disabled_ReturnsNull()
+    {
+        _config.GameVoiceReferenceEnabled = false;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+
+        Assert.Null(await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Equal(0, _data.DecodeCount);
+    }
+
+    [Fact]
+    public async Task SampleVoicedNpcName_PicksTheNpcWithTheMostLines_WithoutDecoding()
+    {
+        // Audio bases must differ: the key's speaker is not part of it, a repeated number is dropped.
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_GRAHA", 5, Words(8, "g"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_THANCRED", 8, Words(8, "u"));
+
+        Assert.Equal("Thancred", await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Equal(0, _data.DecodeCount);
+    }
+
+    [Fact]
+    public async Task SampleVoicedNpcName_SkipsAnNpcWithAVoiceActorChange()
+    {
+        // Two epochs: which one speaks depends on the story context.
+        WriteSplits(Splits6100);
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "z"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000020_YSHTOLA", 8, Words(8, "x"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+
+        Assert.Equal("Thancred", await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+    }
+
+    [Fact]
+    public async Task SampleVoicedNpcName_TokenWithoutOwner_ReturnsNull()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_NOBODYKNOWN", 8, Words(8, "n"));
+
+        Assert.Null(await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+    }
+
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
     {
         public void Report(T value) => onReport(value);

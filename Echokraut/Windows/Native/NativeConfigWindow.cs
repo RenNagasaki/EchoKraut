@@ -1474,15 +1474,13 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         return layoutChanged;
     }
 
-    /// <summary>Write the Local/Remote/None mode onto the currently-selected engine + save.</summary>
-    private void SetActiveInstanceType(AlltalkInstanceType type)
-    {
-        if (_config.BackendSelection == TTSBackends.EchokrauTTS)
-            _config.EchokrauTts.InstanceType = type;
-        else
-            _config.Alltalk.InstanceType = type;
-        _config.Save();
-    }
+    /// <summary>
+    /// Write the Local/Remote/None mode onto the currently-selected engine + save, through the switch
+    /// the E2E run uses too: leaving Local stops the local instance first (on the thread pool, the
+    /// buttons pick up the new mode in OnUpdate once it is written).
+    /// </summary>
+    private void SetActiveInstanceType(AlltalkInstanceType type) =>
+        _ = _backend.SwitchInstanceTypeAsync(type, null, new EKEventId(0, TextSource.Backend));
 
     /// <summary>
     /// Build a mode-switcher button styled to look like a small radio. <b>The selected mode is the

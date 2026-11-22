@@ -54,12 +54,13 @@ public sealed class E2eSelfTestSpeaker
     public string TestText => DataClasses.Constants.TestMessage(Language);
 
     /// <param name="source">VoiceTest for plain lines; AddonTalk for the Talk-only rules (continuation, NPC mute).</param>
-    public async Task<SelfTestSpeech> SendAsync(TextSource source, string text)
+    /// <param name="speakerName">Null = the throwaway speaker; a real NPC name only for the game-voice part of <c>remote</c>.</param>
+    public async Task<SelfTestSpeech> SendAsync(TextSource source, string text, string? speakerName = null)
     {
         var started = _log.Start(nameof(E2eSelfTestSpeaker), source);
         var eventId = new EKEventId(started.Id, started.TextSource);
         return await _framework.RunOnFrameworkThread(
-            () => _processor.ProcessSelfTestSpeechAsync(eventId, PipelineCheck.SpeakerName, text)).ConfigureAwait(false);
+            () => _processor.ProcessSelfTestSpeechAsync(eventId, speakerName ?? PipelineCheck.SpeakerName, text)).ConfigureAwait(false);
     }
 
     /// <summary>Deletes the throwaway character and its clip rows (never a real character).</summary>

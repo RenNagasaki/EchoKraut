@@ -120,6 +120,34 @@ public class BackendService : IBackendService, IDisposable
         return false;                                             // None
     }
 
+    public async Task SwitchInstanceTypeAsync(AlltalkInstanceType type, string? baseUrl, EKEventId eventId)
+    {
+        var ek = _config.BackendSelection == TTSBackends.EchokrauTTS;
+        if (_config.ActiveInstanceType == AlltalkInstanceType.Local && type != AlltalkInstanceType.Local)
+        {
+            // StopInstance returns at once unless this plugin started the process; it blocks for seconds otherwise.
+            await Task.Run(() =>
+            {
+                if (ek) _echokrauTtsInstance.StopInstance(eventId);
+                else _alltalkInstance.StopInstance(eventId);
+            }).ConfigureAwait(false);
+        }
+
+        if (ek)
+        {
+            _config.EchokrauTts.InstanceType = type;
+            if (baseUrl != null) _config.EchokrauTts.BaseUrl = baseUrl;
+        }
+        else
+        {
+            _config.Alltalk.InstanceType = type;
+            if (baseUrl != null) _config.Alltalk.BaseUrl = baseUrl;
+        }
+        _config.Save();
+        InvalidateReachabilityCache();
+        _log.Info(nameof(SwitchInstanceTypeAsync), $"{_config.BackendSelection} instance type: {type}", eventId);
+    }
+
     public void RefreshBackend()
     {
         if (!CanConnectActive()) return;

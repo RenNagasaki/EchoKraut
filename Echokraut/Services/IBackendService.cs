@@ -64,6 +64,15 @@ public interface IBackendService
     void RefreshBackend();
     void SetBackendType(TTSBackends backendType);
 
+    /// <summary>
+    /// Local / Remote / None for the active engine — the one switch the Backend tab and the E2E run
+    /// share (plan ingame-e2e › Stages row 7 [BLK-3]). Fixed order: leaving Local first stops the
+    /// local instance this plugin started (blocking, so on the thread pool), only then the mode (and
+    /// <paramref name="baseUrl"/>, when given) is written and saved. It does not refresh the voices —
+    /// callers that need them run <see cref="RefreshBackend"/> off the framework thread.
+    /// </summary>
+    Task SwitchInstanceTypeAsync(AlltalkInstanceType type, string? baseUrl, EKEventId eventId);
+
     /// <summary>Called by NpcDataHelper when a new character mapping is created.</summary>
     void NotifyCharacterMapped();
 }

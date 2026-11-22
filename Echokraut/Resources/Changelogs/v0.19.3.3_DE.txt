@@ -122,6 +122,12 @@ VERBESSERUNGEN
   Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine
   gewaehlt ist - in den Backend-Einstellungen und in der Ersteinrichtung.
 
+[Backend] Wechsel weg von "Lokale TTS" beendet die lokale Engine
+  Wer in den Backend-Einstellungen "Remote-Server" oder "Nur Audiodateien"
+  waehlt, beendet jetzt zuerst die lokale EchokrauTTS-/AllTalk-Instanz - sie
+  belegt danach keinen Grafikspeicher und kein Konsolenfenster mehr im
+  Hintergrund.
+
 [Dialog] Optional: Saetze, die ueber zwei Textfenster gehen, werden am Stueck gelesen
   Endet ein Textfenster mitten im Satz, liest die Stimme den Rest des Satzes
   (aus dem naechsten Fenster des Spiels) gleich mit, statt mitten im Satz

@@ -858,6 +858,30 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         }, ct);
     }
 
+    public Task<string?> SampleVoicedNpcNameAsync(ClientLanguage language, CancellationToken ct = default)
+    {
+        if (!_config.GameVoiceReferenceEnabled) return Task.FromResult<string?>(null);
+        return Task.Run(() =>
+        {
+            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var candidates = index.Text.Tokens
+                .Where(t => index.Speakers.OwnerOf(t) != null)
+                .OrderByDescending(t => index.Text.LinesFor(t).Count)
+                .ThenBy(t => t, StringComparer.Ordinal);
+            foreach (var token in candidates)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (EpochsOf(index, token).Count != 1) continue; // a voice-actor change needs the story context
+                if (!index.NamesByOwner.TryGetValue(index.Speakers.OwnerOf(token)!, out var names) || names.Count == 0) continue;
+                var name = names[0];
+                // Round trip: the name must resolve to exactly this NPC's tokens, and this one among them.
+                if (OwnedTokens(new GameVoiceSpeaker(0, name, 0, language), index).Contains(token, StringComparer.Ordinal))
+                    return name;
+            }
+            return (string?)null;
+        }, ct);
+    }
+
     public async Task<int> CountOutdatedTokensAsync(ClientLanguage language, CancellationToken ct = default)
     {
         var index = await Task.Run(() => GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None)), ct).ConfigureAwait(false);

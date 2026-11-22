@@ -92,7 +92,7 @@ public sealed class ChatFcScenario : E2eScenario
             message = entry.Message;
             Record(ctx, message, newCharacter, name);
 
-            if (await WaitPlayedAsync(entry, ct).ConfigureAwait(false) is { } notPlayed)
+            if (await PlaybackWatch.WaitPlayedAsync(_queue, entry, "chat line", ct).ConfigureAwait(false) is { } notPlayed)
                 return SelfTestResult.Fail(notPlayed);
 
             var saved = "no WAV (loaded from cache)";
@@ -155,24 +155,6 @@ public sealed class ChatFcScenario : E2eScenario
             await Task.Delay(PlaybackWatch.PollInterval, ct).ConfigureAwait(false);
         }
         return null;
-    }
-
-    /// <summary>Null once the entry played and finished; else why it did not play.</summary>
-    private async Task<string?> WaitPlayedAsync(VoiceMessageEntry entry, CancellationToken ct)
-    {
-        while (true)
-        {
-            if (_queue.GetCurrentlyPlaying() is { } current && current.Id == entry.Id)
-            {
-                await PlaybackWatch.WaitUntilFinishedAsync(_queue, current, ct).ConfigureAwait(false);
-                return null;
-            }
-            if (entry.IsTerminal)
-                return entry.StartedPlayingAt != null
-                    ? null
-                    : $"The chat line ended {entry.State} without playing{(entry.Error != null ? $": {entry.Error.Message}" : "")}.";
-            await Task.Delay(PlaybackWatch.PollInterval, ct).ConfigureAwait(false);
-        }
     }
 
     private static async Task<bool> WaitForFileAsync(string path, CancellationToken ct)

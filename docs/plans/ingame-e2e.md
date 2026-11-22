@@ -1,7 +1,7 @@
 # In-game E2E run
 
 Status: plan, 2026-11-21, revised after review `docs/reviews/ingame-e2e-review-2026-11-21.md`
-(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); **step 5 done** (game run 16/0/3); steps 6-7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+(finding ids in brackets). **Build steps 1-2 done 2026-11-21** (see "Build step 1/2 — result" below); **step 3 done** (game run 5/0/0); **step 4 done** (game run 12/0/0); **step 5 done** (game run 16/0/3); **step 6 built** (game run 20/2/5, game-voice generation waits for a remote wrapper with `inline_reference`); step 7 open. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
@@ -37,7 +37,7 @@ judging the sentence continuation (`.claude/next-session-prompt.md`), AllTalk, s
 | Sentence continuation runs **only for `TextSource.AddonTalk`**; the self-test path uses `VoiceTest` | `DialogContinuationService.cs:66` |
 | Chat: `ChatTalkHelper` on `IChatGui.ChatMessage`, FC needs `VoiceChatFreeCompany`, own sender matched to `LocalPlayer`; it goes through `ProcessSpeechAsync` (`selfTest: false`) → DB character, clip rows, WAV, Drive upload, Lodestone lookup | `ChatTalkHelper.cs:59-181`, `AudioPlaybackService.cs:164` |
 | Wrapper install opens a console window (`UseShellExecute = true`) | `EchokrauTtsInstanceService.cs:374` |
-| Private EchokrauTTS: `https://ttsren.desmana-mooneye.ts.net`, Tailscale only (`tag:private`), no API key | `private/<redacted>-cluster/k8s/echotools/CLAUDE.md` |
+| Private EchokrauTTS: reachable only over the tailnet, no API key; its URL lives in `~/.config/echokraut-e2e.json` on the Mac (in no repo) | infra repo |
 
 ## Design
 
@@ -322,6 +322,35 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   anything: `C:` stayed at 14.0 GB free, uv cache 24.2 GB. The `C:` risk remains for a wrapper ≥ 0.0.2.0 (per-engine
   install on the first switch). scenarios 5/0/0 on moss; restore put back all 5 files (SHA-256 ok),
   `state.json` `ConfigIsE2e: false`.
+
+### Build step 6 — result (2026-11-22)
+- Shared switch `IBackendService.SwitchInstanceTypeAsync(type, baseUrl, eventId)`: leaving Local stops the local
+  instance (thread pool), then mode + `BaseUrl` are written and saved. The Backend tab's Local/Remote/None buttons
+  use it too — a user-visible change (the local engine no longer keeps running after "Remote Server"): IMPROVEMENTS
+  bullet in v0.19.3.3 EN/DE, checklist item `be-mode-stops-local`.
+- Stage `remote` (`RemoteStage`, needs `reset`, refuses on the real config, skips without `remoteUrl`), parts
+  `remote:switch` (`E2eSelfReload.StopEnginesAsync` = stop + port free, nothing tracked, then the switch, then
+  ≥ 1 voice), `remote:backend|generation|pipeline` (a failed switch skips all, a failed backend the game voice),
+  `remote:game-voice` (`GameVoiceCheck` after the D2 opt-in: `GameVoiceReferenceEnabled`, `GameVoiceConsentVersion`,
+  `GameVoiceConsentUtc` via `E2eOptions`), `remote:game-voice-generation` (`E2eGameVoiceGeneration`). The opt-in is
+  switched off again at the end of the stage (+ `ClearMemory`), not only in the future cleanup stage.
+- Game-voice generation: the NPC comes from `IGameVoiceReferenceService.SampleVoicedNpcNameAsync` (text index only,
+  no audio: owned token with the most lines, exactly one voice-actor epoch, name → token round trip checked), then
+  `RankAsync`, then a self-test line under that NPC's own name (never saved, never on Drive) through the real
+  pipeline; pass = `ReferenceSource == GameVoice`; its clip row and (when new) the character are deleted by id
+  (`createdIds` while it runs). Game audio stays inside the service (hard constraint unchanged).
+- `checks:remote` is its own `ChecksStage` after `remote` with `needs remote:switch` (a part id): a remote without
+  game-voice support must not hide the other checks. Catalog order: … engine, scenarios, remote, checks:remote, restore.
+- **Game run `20261122-010433`** (full chain, `--restore`): **20/2/5**. first-time pass (wrapper 0.0.1.9, 260 voices),
+  checks:local 8/0/2, engine xtts/f5/moss pass (qwen-1.7b, qwen-0.6b, pocket not in the 0.0.1.9 catalog), scenarios
+  5/0/0, `remote:switch` (332 voices), backend, generation (first bytes 5.1 s), pipeline pass; **`remote:game-voice`
+  fail `ServerUnsupported`**: the private remote's `/health` has no `inline_reference` (older wrapper, xtts on cuda) —
+  the plugin judges correctly, the remote needs a wrapper with inline references. `checks:remote` was skipped (it
+  still needed the whole stage) → fixed to `remote:switch`.
+- **Rerun `20261122-011737`** (`preconditions,backup,reset,remote,checks:remote --restore`, no install): 9/2/1, same
+  game-voice result, `checks:remote` 8/0/2. Restore put back all 5 files both times, `state.json` `ConfigIsE2e: false`.
+  Neither report nor any `EKTEST` line contains the remote host.
+- Open: the game-voice generation part has not run against a real server yet (needs the remote wrapper update).
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
