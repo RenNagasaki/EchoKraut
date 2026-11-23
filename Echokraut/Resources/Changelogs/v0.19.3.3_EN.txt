@@ -127,6 +127,13 @@ IMPROVEMENTS
   sentence end is skipped (with auto-advance on). Off by default:
   Settings -> General -> "Join sentences split across dialogue boxes".
 
+[Community] Lines shown over several dialogue boxes are marked
+  When "Help complete the community dialogue database" is on, long lines that
+  the game spreads over several dialogue boxes are now marked as such - from
+  the Game Data Tools harvest by their length, while playing exactly (only with
+  "Join sentences split across dialogue boxes" on). A line sent before gets the mark sent once more; nothing else
+  about what is shared changes.
+
 [Help] Self-test: check in the game that everything works
   "/ektest" checks your setup in a few seconds without any quest progress:
   character, game data, database, connection to the voice engine, voices, a

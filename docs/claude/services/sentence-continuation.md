@@ -38,6 +38,9 @@ next box is spoken without it. Off by default (Settings → General).
   `AlreadySpoken` and `AddonTalkHelper.AdvanceAlreadySpoken` clicks it after 800 ms (a click while the
   box is still writing only completes the text), only with auto-advance on and only while that very box
   is still shown (player may have advanced it meanwhile). Wired in `Plugin.WireEvents`.
+- **Echolines**: every result of the paged-row path carries `PagedRow` (the whole row, tokenised); the
+  processor reports that row with the "paged" flag (`database.md` › Echolines). Row-pair joins and a box
+  that is the whole row leave it null.
 - `OriginalText` (DB key, WAV name) stays the box text; only the spoken/`CleanedText` changes, so the
   Voice Clip Manager regenerates the joined text. **Cache**: `VoiceMessage.SentenceJoined` +
   `CleanedTextChanged` (from `LogOrUpdateVoiceClip`, `[NotMapped]` flag on `VoiceClipEntity`) make

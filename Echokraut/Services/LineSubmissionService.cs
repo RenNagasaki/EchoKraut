@@ -92,7 +92,7 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
 
     /// <inheritdoc/>
     public void Report(NpcMapData speaker, uint npcBaseId, string originalText, TextSource source,
-        ClientLanguage language)
+        ClientLanguage language, bool paged = false)
     {
         try
         {
@@ -110,7 +110,7 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
             var lang = EcholinesRules.LanguageCode(language);
             var npc = speaker.Name ?? string.Empty;
             var hash = TalkTextHelper.VoiceMessageToFileName(text);
-            var key = EcholinesRules.SuppressionKey(lang, npc, hash);
+            var key = EcholinesRules.SuppressionKey(lang, npc, hash, paged);
 
             lock (_sentLock)
             {
@@ -118,7 +118,7 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
             }
 
             _pending.Enqueue(EcholinesLine.Create(lang, npc, speaker.Gender.ToString(),
-                speaker.Race.ToString(), npcBaseId, text, source.ToString()));
+                speaker.Race.ToString(), npcBaseId, text, source.ToString(), paged));
 
             if (_pending.Count >= BatchSize)
                 ThreadPool.QueueUserWorkItem(_ => FlushSafely());
@@ -206,7 +206,7 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
         _log.Debug(nameof(LogBatch), $"Echolines {what}: sending {batch.Count} line(s).", eventId);
 
         foreach (var line in batch)
-            _log.Debug(nameof(LogBatch), $"  [{line.Source}] {line.Lang} | {line.Npc} | {line.Text}", eventId);
+            _log.Debug(nameof(LogBatch), $"  [{line.Source}{(line.Paged ? ", paged" : "")}] {line.Lang} | {line.Npc} | {line.Text}", eventId);
     }
 
     /// <summary>Blocking wrapper for the live path, which already runs on a timer thread.</summary>
@@ -358,7 +358,8 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
                 ((Enums.NpcRaces)(clip.Character?.Race ?? 0)).ToString(),
                 clip.NpcBaseId > 0 ? (uint)clip.NpcBaseId : 0u,
                 text,
-                source.ToString()));
+                source.ToString(),
+                EcholinesRules.LikelyPaged(source, text)));
         }
 
         return lines;
@@ -415,7 +416,7 @@ public sealed class LineSubmissionService : ILineSubmissionService, IDisposable
         {
             var keys = new List<string>(batch.Count);
             foreach (var line in batch)
-                keys.Add(EcholinesRules.SuppressionKey(line.Lang, line.Npc, line.Hash));
+                keys.Add(EcholinesRules.SuppressionKey(line.Lang, line.Npc, line.Hash, line.Paged));
 
             File.AppendAllLines(_sentFilePath, keys);
         }

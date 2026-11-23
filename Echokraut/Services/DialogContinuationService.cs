@@ -141,7 +141,8 @@ public sealed class DialogContinuationService : IDialogContinuationService
 
     private ContinuationResult ContinuePage(string text, string row, int spoken, string playerName, bool stripped)
     {
-        var unchanged = new ContinuationResult(text, null, stripped);
+        // FindPage only yields rows longer than the box, so every result from here is a page of `row`.
+        var unchanged = new ContinuationResult(text, null, stripped, row);
         if (SentenceContinuation.ContinueInRow(row, spoken) is not { } next)
         {
             // Box ends a sentence mid-row: nothing to append, but the next page is still this row.
@@ -150,7 +151,7 @@ public sealed class DialogContinuationService : IDialogContinuationService
         }
         var result = Append(text, next.Head, next.MidWord, playerName, stripped);
         Track(row, result == null ? spoken : next.SpokenChars);
-        return result ?? unchanged;
+        return result is { } joined ? joined with { PagedRow = row } : unchanged;
     }
 
     private void Track(string row, int spoken)

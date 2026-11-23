@@ -9,7 +9,10 @@ namespace Echokraut.Services;
 /// <param name="Text">Text to speak (may be empty when the whole box was the previous box's sentence end).</param>
 /// <param name="AppendedHead">Rest of the sentence taken from the next box, null = nothing appended.</param>
 /// <param name="StrippedHead">The box started with the sentence end the previous box already spoke.</param>
-public readonly record struct ContinuationResult(string Text, string? AppendedHead, bool StrippedHead)
+/// <param name="PagedRow">The whole sheet row (player name as placeholder) this box was found to be a
+/// page of — the game split that row over several boxes. Null when the box is not a page of a longer
+/// row or could not be matched. Reported to Echolines with the "paged" flag.</param>
+public readonly record struct ContinuationResult(string Text, string? AppendedHead, bool StrippedHead, string? PagedRow = null)
 {
     public bool Changed => AppendedHead != null || StrippedHead;
 }

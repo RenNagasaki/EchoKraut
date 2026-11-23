@@ -202,6 +202,9 @@ public class DialogContinuationServiceTests
         Assert.Equal("überzogen.", a.AppendedHead);
         Assert.Equal("Es blieb der Eindruck, man habe etwas zu verbergen.", b.Text);
         Assert.True(b.StrippedHead);
+        // Both boxes are pages of the row: reported to Echolines as the whole row, flagged paged.
+        Assert.Equal(GrahaRow, a.PagedRow);
+        Assert.Equal(GrahaRow, b.PagedRow);
     }
 
     [Fact]
@@ -238,6 +241,7 @@ public class DialogContinuationServiceTests
         Assert.Equal("And then the speaker keeps talking for quite a while longer, until the box is full and the third box ends the sentence.", b.Text);
         Assert.Equal("the third box ends the sentence.", b.AppendedHead);
         Assert.Equal("Done.", c.Text);
+        Assert.Equal(p1 + " " + p2 + " " + p3, c.PagedRow);
     }
 
     [Fact]
@@ -254,7 +258,30 @@ public class DialogContinuationServiceTests
         var c = service.Apply(p3, TextSource.AddonTalk, ClientLanguage.English);
 
         Assert.False(a.Changed);
+        // Nothing appended, but the box is still a page of the row.
+        Assert.Equal(p1 + " " + p2 + " " + p3, a.PagedRow);
         Assert.Equal("it.", b.AppendedHead);
         Assert.Equal("Then it is over.", c.Text);
+    }
+
+    [Fact]
+    public async Task BoxThatIsTheWholeRow_IsNoPage()
+    {
+        Sheet(new SheetLine("", GrahaRow));
+        var service = await Ready();
+
+        Assert.Null(service.Apply(GrahaRow, TextSource.AddonTalk, ClientLanguage.English).PagedRow);
+    }
+
+    [Fact]
+    public async Task RowPairJoin_IsNoPage()
+    {
+        // BoxA/BoxB are two rows (a row ends open, the next ends the sentence) — no row was split.
+        var service = await Ready();
+
+        var a = service.Apply(BoxA, TextSource.AddonTalk, ClientLanguage.English);
+
+        Assert.NotNull(a.AppendedHead);
+        Assert.Null(a.PagedRow);
     }
 }

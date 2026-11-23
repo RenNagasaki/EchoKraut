@@ -85,6 +85,18 @@ format, limits and consensus rules are quoted in `docs/` of that repo, not resta
     harvest. Skipping costs data and nothing downstream could detect it; restarting only costs time.
   - **Only an unfiltered harvest submits.** A quest-type-filtered run is a partial picture, and
     shipping it as if it were complete is worse than shipping nothing.
+- **"Paged" flag** (`EcholinesLine.Paged`, wire `paged`, only written when true; 2026-11-23): the game
+  shows long `quest/*`/`cut_scene/*` rows over several Talk boxes, the harvest reports them whole, live
+  only the box texts — so the whole row never got a live vote. Server keeps it sticky and catches it up
+  on known lines (server repo › `PagedFlagTests`).
+  - **Harvest/import**: `EcholinesRules.LikelyPaged` = `AddonTalk` and > `PagedGuessMinChars` (300; DE
+    box ≈ 260 chars, JA boxes hold fewer → only misses, never invents). A guess; the sheet has no marker.
+  - **Live**: certain. `ContinuationResult.PagedRow` (set by `DialogContinuationService.ContinuePage`,
+    i.e. `PagedRowFor`/`EndInRow` matched a row longer than the box) → `VoiceMessageProcessor` step 3.5b
+    reports the box AND the whole row (`paged: true`). Only with `JoinSplitSentences` on — the index is
+    not built otherwise.
+  - **Suppression key** gets a `\0paged` suffix only when flagged: old keys in `echolines-sent.txt`
+    stay valid, and a line already sent without the flag goes out exactly once more with it.
 - **`installId` is created on first use**, not in the config initialiser — an existing config must not
   silently gain one before the user has seen the switch.
 - **One switch, two places, one value**: `Configuration.ShareLinesWithCommunityDb`, default on, in the

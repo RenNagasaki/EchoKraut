@@ -27,8 +27,11 @@ public interface ILineSubmissionService
     /// <param name="npcBaseId">The speaker's game-data id, or 0 when there is no game object (a
     /// narrator line, or a speaker that could not be resolved). The server stores it as an extra
     /// handle on the line; it says nothing about the player.</param>
+    /// <param name="paged">The game shows this line over several Talk windows (live: the whole sheet
+    /// row a box was found to be a page of). Sent as a flag; also part of the "already sent" key, so a
+    /// line sent earlier without it goes out once more with it.</param>
     void Report(NpcMapData speaker, uint npcBaseId, string originalText, TextSource source,
-        ClientLanguage language);
+        ClientLanguage language, bool paged = false);
 
     /// <summary>
     /// Send whatever is buffered now instead of waiting for the timer. Used on shutdown so a session's

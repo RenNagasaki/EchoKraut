@@ -238,8 +238,15 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // the opt-out, the source whitelist and the local suppression set itself; everything
             // else happens on a timer thread.
             // Never for the self-test: its sentence is not a game line.
+            // A box the sentence continuation found to be a page of a longer sheet row also reports
+            // that whole row, flagged "paged": the harvest knows the row only as a guess, and the
+            // window texts alone never vote for the row's own key.
             if (!selfTest)
+            {
                 _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, originalText, source, language);
+                if (continuation.PagedRow is { } pagedRow)
+                    _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, pagedRow, source, language, paged: true);
+            }
 
             // Step 4: Check if NPC/voice is muted
             if (IsNpcMuted(npcData, source, speaker, eventId))

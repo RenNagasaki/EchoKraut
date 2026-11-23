@@ -138,6 +138,15 @@ VERBESSERUNGEN
   Weiterblaettern). Standardmaessig aus:
   Einstellungen -> Allgemein -> "Ueber Textfenster geteilte Saetze zusammenfuehren".
 
+[Community] Zeilen ueber mehrere Textfenster werden gekennzeichnet
+  Ist "Hilf mit, die Gemeinschafts-Dialogdatenbank zu vervollstaendigen" an,
+  werden lange Zeilen, die das Spiel auf mehrere Textfenster verteilt, jetzt
+  als solche markiert - aus dem Harvest der Game Data Tools nach ihrer Laenge,
+  beim Spielen genau (nur mit "Ueber Textfenster geteilte Saetze
+  zusammenfuehren"). Eine schon gesendete Zeile wird einmal
+  mit der Markierung nachgesendet; sonst aendert sich nichts daran, was geteilt
+  wird.
+
 [Hilfe] Selbsttest: im Spiel pruefen, ob alles funktioniert
   "/ektest" prueft deine Einrichtung in wenigen Sekunden, ohne Questfortschritt:
   Charakter, Spieldaten, Datenbank, Verbindung zur Sprach-Engine, Stimmen, einen

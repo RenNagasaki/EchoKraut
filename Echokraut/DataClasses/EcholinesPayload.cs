@@ -51,6 +51,16 @@ public sealed class EcholinesLine
     public string Source { get; set; } = "";
 
     /// <summary>
+    /// The game shows this line over several Talk windows (a long <c>quest/*</c>/<c>cut_scene/*</c>
+    /// row). Only sent when true: absent means "not known", and the server keeps the flag once set.
+    /// Harvest: a length guess (<see cref="Helper.Functional.EcholinesRules.LikelyPaged"/>); live: the
+    /// sentence continuation found the box to be a page of this row, which is certain.
+    /// </summary>
+    [JsonPropertyName("paged")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Paged { get; set; }
+
+    /// <summary>
     /// The one way to build a reportable line. Both paths that produce them — the live dialogue
     /// hook and the harvest bulk import — go through here, because both would otherwise compute
     /// <see cref="Hash"/> themselves. That hash IS the line's identity: if the two ever derived it
@@ -60,7 +70,7 @@ public sealed class EcholinesLine
     /// <param name="tokenisedText">Text with the player's name ALREADY replaced. Hashing an
     /// untokenised line would put a character name into the key.</param>
     public static EcholinesLine Create(string lang, string npc, string gender, string race,
-        uint npcBaseId, string tokenisedText, string source) => new()
+        uint npcBaseId, string tokenisedText, string source, bool paged = false) => new()
     {
         Lang = lang,
         Npc = npc,
@@ -70,6 +80,7 @@ public sealed class EcholinesLine
         Text = tokenisedText,
         Hash = Helper.Functional.TalkTextHelper.VoiceMessageToFileName(tokenisedText),
         Source = source,
+        Paged = paged,
     };
 }
 

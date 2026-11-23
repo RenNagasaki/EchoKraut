@@ -38,9 +38,30 @@ public static class EcholinesRules
     /// languages is still worth reporting once each (the server's consensus is per language).
     /// <para>This set means "this installation already sent it", <b>not</b> "we know this line" — it
     /// is unrelated to whether the line exists in the local database or has audio.</para>
+    /// <para><paramref name="paged"/> is part of the key on purpose, and only as a suffix when set:
+    /// a line already sent without the flag must go out once more WITH it (the server catches the
+    /// flag up on a line it knows), and keys written before the flag existed stay valid.</para>
     /// </summary>
-    public static string SuppressionKey(string lang, string npc, string hash)
-        => $"{lang}\u0000{npc}\u0000{hash}";
+    public static string SuppressionKey(string lang, string npc, string hash, bool paged = false)
+        => paged ? $"{lang}\u0000{npc}\u0000{hash}\u0000paged" : $"{lang}\u0000{npc}\u0000{hash}";
+
+    /// <summary>
+    /// Harvested line length above which the game is assumed to split it over several Talk windows.
+    /// One DE window holds about 260 characters, so 300 is well clear of a full single window;
+    /// JA windows hold fewer characters, so there the guess only misses rows, it never invents one.
+    /// Deliberately not <see cref="SentenceContinuation"/>'s 200 (that is a candidate filter for the
+    /// live lookup, where the box text itself decides; here nothing else checks the guess).
+    /// </summary>
+    public const int PagedGuessMinChars = 300;
+
+    /// <summary>
+    /// Harvest-side guess: is this stored line one the game shows over several Talk windows? Only
+    /// <see cref="TextSource.AddonTalk"/> pages (bubbles and battle talk do not), and only by length —
+    /// the sheet carries no page marker. Measured on the tokenised text; a placeholder is a few
+    /// characters longer than a typical name, which does not move a 300-character threshold.
+    /// </summary>
+    public static bool LikelyPaged(TextSource source, string? tokenisedText)
+        => source == TextSource.AddonTalk && (tokenisedText?.Length ?? 0) > PagedGuessMinChars;
 
     /// <summary>
     /// Two-letter language code for the API. Reuses the SCD table on purpose: it already yields
