@@ -4,8 +4,9 @@ Status: **steps 1-6 done**, step 7 (docs) done 2026-11-22, stage 8 `cleanup` bui
 plan 2026-11-21, revised after review
 `docs/reviews/ingame-e2e-review-2026-11-21.md` (finding ids in brackets). Results per step in "Build step N — result"
 below; last game run `20261122-014414` (18/2/1, with `cleanup`). Open: `remote:game-voice` fails
-`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`; the engine loop has not run on a
-wrapper >= 0.0.2.0 yet. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
+`ServerUnsupported` until the private remote runs a wrapper with `inline_reference`. The engine loop ran on an
+unreleased wrapper >= 0.0.2.0 via `testWrapper` (6/0/0, see "Unreleased wrapper"); last full run `20261123-141448`
+13/0/0 without crash. The last unattached `TextButtonNode` at unload (`_vsAdvancedToggle`) was removed in 8bca7fc. Builds on the in-game self-test (`docs/plans/ingame-self-test.md`,
 code `Echokraut/Services/SelfTest/`, last change e1bcb0e).
 
 ## Goal
