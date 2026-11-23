@@ -394,6 +394,20 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   `test (local zip)`; the catalog is read from the installed build and pinned. Details:
   `docs/claude/services/echokrautts-install.md` › Test install.
 - Run: `push-test-wrapper.sh`, then `start.sh --test-wrapper --stages preconditions,backup,reset,first-time,engine --restore`.
+- **Game run `20261123-130938`** (that command; zip from echokrautts `3a6d456`, 0 dirty paths, SHA-256 `54184ac7…`
+  equal on the Mac and the PC): **engine loop 6/0/0** — all six engines pass for the first time. first-time 164 s
+  (`test (local zip)`, 260 voices). Stage time incl. switch, per-engine install and ready wait / first bytes:
+  qwen-1.7b 213 s / 0.7 s, qwen-0.6b 95 s / 0.5 s, xtts 69 s / 18.0 s, f5 136 s / 17.1 s, pocket 100 s / 2.2 s,
+  moss 124 s / 1.1 s; engine stage 738 s, active at the end: moss. Each pipeline check played a voice-pack voice
+  after ≤ 0.2 s. **`C:` stayed at 32.7 GB free on every switch** (uv cache already warm at 24.2 GB, uv Python
+  0.1 GB); `E:` 74.7 → 68.7 GB, install root 24.2 GB. `cleanup` pass (nothing left over).
+- **But the run did not finish:** `restore` put back all 5 files (hashes match, `state.json` phase
+  `restore-done`), then the game **crashed ~3 s after the restore reload** — native `C0000005` in
+  `AtkEventManager.ClearEvents` ← `AtkUnitManager.Update` → Dalamud `OnAddonFinalize` →
+  `KamiToolKit NativeAddon.Finalizer` → `ComponentNode.OnDeinitialize`. The unload just before had logged
+  "2 node(s) not disposed safely, forcing disposal of: TextButtonNode" ×2. So no `run done` line and no
+  `e2e-<id>.json`; the numbers above come from `state.json` and the `EKTEST` lines. The earlier restore runs
+  (without `first-time`+`engine` as the last stages) did not crash. Open: which addon was still alive at unload.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
