@@ -239,7 +239,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
             Range = 0..200,
             Value = (int)(_npc.Volume * 100),
         };
-        volSlider.OnValueChanged = v => _pendingVolume = v / 100.0f;
+        volSlider.OnValueUpdate = v => _pendingVolume = v / 100.0f;
         AddNode(volSlider);
         y += 28;
 
@@ -253,7 +253,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Enabled"),
             IsChecked = _npc.IsEnabled,
-            OnClick = v => _pendingEnabled = v,
+            OnChecked = v => _pendingEnabled = v,
         });
         AddNode(enabledCheck);
         y += 32;

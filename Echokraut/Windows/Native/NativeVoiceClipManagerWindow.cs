@@ -364,7 +364,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
             };
             // Clicking a quest-type row opens the detail window with that group's clips. Per-NPC
             // actions (Generate All / Delete All / Edit Character) now live in the detail window.
-            tree.OnItemSelected = row =>
+            tree.OnOptionSelected = row =>
             {
                 if (row == null) return;
                 var mapData = _npcData.MappedNpcs.FirstOrDefault(n => n.ToString() == row.NpcKey)

@@ -582,7 +582,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
         Size = new Vector2(width, 24),
         String = label,
         IsChecked = initial,
-        OnClick = onChange,
+        OnChecked = onChange,
     };
 
     private static TextInputNode Inp(string placeholder, float width, int maxChars, string initial, Action<string> onComplete)

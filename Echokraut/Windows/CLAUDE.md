@@ -91,6 +91,9 @@ Consequences to keep in mind:
   first through `IOwnedWindowsService` (window manager reports `AnyAlive` every frame, handles `CloseAllRequested`).
 - **Measuring nodes** (a throwaway `TextButtonNode` only for `GetTextDrawSize`) must be `Dispose()`d right
   after measuring; never attached, they leak and show up at unload as "Forcing disposal of: …".
+  Same for a control whose `AddNode` was removed but whose creation stayed: delete the creation too
+  (the Voices tab's "[+] Advanced Filters" toggle leaked one `TextButtonNode` per config `OnSetup`
+  from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
 
 ## Backend calls must not run on the frame thread

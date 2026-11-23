@@ -33,7 +33,7 @@ internal static class NativeNodeFactory
         Size      = new Vector2(width, 24),
         String    = label,
         IsChecked = initial,
-        OnClick   = onChange,
+        OnChecked   = onChange,
     };
 
     /// <summary>Single-line text input with placeholder + completion callback.</summary>

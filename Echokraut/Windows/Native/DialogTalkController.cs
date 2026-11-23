@@ -277,10 +277,10 @@ public sealed unsafe class DialogTalkController : IDisposable
             () => ShowToolbarTooltip(_playStopTooltipText, _playStopButton), HideToolbarTooltip);
 
         _muteCheckbox = WithLabelColor(new CheckboxNode { Size = new Vector2(60, 24), String = Loc.S("Mute"), Position = new Vector2(0, 5) });
-        _muteCheckbox.OnClick = OnMuteClick;
+        _muteCheckbox.OnChecked = OnMuteClick;
 
         _autoAdvanceCheckbox = WithLabelColor(new CheckboxNode { Size = new Vector2(130, 24), String = Loc.S("Auto-advance"), Position = new Vector2(0, 5) });
-        _autoAdvanceCheckbox.OnClick = OnAutoAdvanceClick;
+        _autoAdvanceCheckbox.OnChecked = OnAutoAdvanceClick;
 
         _voiceDropDown = new StringDropDownNode { Size = new Vector2(185, 24), MaxListOptions = 8, Options = [], Position = new Vector2(0, 5) };
 
@@ -574,7 +574,7 @@ public sealed unsafe class DialogTalkController : IDisposable
                 _voiceDropDown.SelectedOption = selectedVoice; // setter refreshes the label safely
                 // Layout content changed (option list rebuilt) — recompute layout once here.
                 if (optionsChanged)
-                    _layout?.RecalculateLayout();
+                    _layout?.UpdateLayout();
             }
         }
     }

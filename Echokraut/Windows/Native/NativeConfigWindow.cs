@@ -944,7 +944,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             Range = 0..200,
             Value = (int)(_config.GlobalVolume * 100),
         };
-        _globalVolumeSlider.OnValueChanged = v =>
+        _globalVolumeSlider.OnValueUpdate = v =>
         {
             _config.GlobalVolume = v / 100.0f;
             _config.Save();
@@ -1575,7 +1575,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             Range         = 0..100,
             Value         = (int)(initialValue * 100),
         };
-        node.OnValueChanged = v => onChange(v / 100.0f);
+        node.OnValueUpdate = v => onChange(v / 100.0f);
         return node;
     }
 

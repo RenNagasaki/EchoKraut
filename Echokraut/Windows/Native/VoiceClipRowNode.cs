@@ -28,7 +28,7 @@ internal sealed class VcRow
 /// styled like the old IconListItemNode. Hover/selected backgrounds and click handling are
 /// provided by the base <see cref="SelectableNode"/> and driven by the parent tree.
 /// </summary>
-internal sealed class VoiceClipRowNode : TreeListItemNode<VcRow>, ITreeListItemNode
+internal sealed class VoiceClipRowNode : TreeListItemNode<VcRow>, IListItemNode
 {
     /// <summary>Fixed per-row height used by the tree's virtualization (matches the old 41px rows).</summary>
     public static float ItemHeight => 41f;

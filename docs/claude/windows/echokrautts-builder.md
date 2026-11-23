@@ -17,9 +17,9 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
   thing we know anyway. The found release is *kept* so a later reinstall still uses its zip.
 - The label mirrors the state: installed only (before a check — repeating the shipped baseline would
   not answer "is there something newer"), `(up to date)`, `(latest: X)`, or the failure reason.
-- **Visibility flips must re-flow the row.** `HorizontalListNode.OnRecalculateLayout` skips invisible
+- **Visibility flips must re-flow the row.** `HorizontalListNode.OnUpdateLayout` skips invisible
   nodes, but only when it actually runs — so the builder tracks `_prevUpdateAvailable` and calls
-  `InstallRow.RecalculateLayout()` on the flip. Doing it every frame would be a per-frame node
+  `InstallRow.UpdateLayout()` on the flip. Doing it every frame would be a per-frame node
   mutation; not doing it leaves the label sitting where the hidden button used to be.
 - The button reads the remote tag from `IEchokrauTtsInstanceService.LatestWrapperVersion`, so the
   builder signature (and both call sites) stay unchanged — no `IRemoteUrlService` in the UI layer.

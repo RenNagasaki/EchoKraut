@@ -66,7 +66,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Enabled"),
             IsChecked = _voice.IsEnabled,
-            OnClick = v => { _voice.IsEnabled = v; Save(); },
+            OnChecked = v => { _voice.IsEnabled = v; Save(); },
         });
 
         var randomCheck = WithLabelColor(new CheckboxNode
@@ -74,7 +74,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Use as random NPC voice"),
             IsChecked = _voice.UseAsRandom,
-            OnClick = v => { _voice.UseAsRandom = v; Save(); },
+            OnChecked = v => { _voice.UseAsRandom = v; Save(); },
         });
 
         // The narrator is a single voice, so this is stored as one config key rather than a flag per
@@ -84,7 +84,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Use as narrator voice"),
             IsChecked = string.Equals(_config.NarratorVoice, _voice.BackendVoice, StringComparison.OrdinalIgnoreCase),
-            OnClick = v =>
+            OnChecked = v =>
             {
                 _config.NarratorVoice = v ? _voice.BackendVoice : string.Empty;
                 Save();
@@ -97,7 +97,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Adult Voice"),
             IsChecked = _voice.IsAdultVoice,
-            OnClick = v => { _voice.IsAdultVoice = v; Save(); },
+            OnChecked = v => { _voice.IsAdultVoice = v; Save(); },
         });
 
         var childCheck = WithLabelColor(new CheckboxNode
@@ -105,7 +105,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Child Voice"),
             IsChecked = _voice.IsChildVoice,
-            OnClick = v => { _voice.IsChildVoice = v; Save(); },
+            OnChecked = v => { _voice.IsChildVoice = v; Save(); },
         });
 
         var elderCheck = WithLabelColor(new CheckboxNode
@@ -113,7 +113,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("Elder Voice"),
             IsChecked = _voice.IsElderVoice,
-            OnClick = v => { _voice.IsElderVoice = v; Save(); },
+            OnChecked = v => { _voice.IsElderVoice = v; Save(); },
         });
 
         // Note
@@ -133,7 +133,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Range = 0..200,
             Value = (int)(_voice.Volume * 100),
         };
-        volSlider.OnValueChanged = v => { _voice.Volume = v / 100.0f; Save(); };
+        volSlider.OnValueUpdate = v => { _voice.Volume = v / 100.0f; Save(); };
 
         // Play/Stop
         TextButtonNode? playBtn = null;
@@ -187,7 +187,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
                 Size = new Vector2(w, 24),
                 String = Loc.S(g.ToString()),
                 IsChecked = _voice.AllowedGenders.Contains(g),
-                OnClick = v =>
+                OnChecked = v =>
                 {
                     if (v && !_voice.AllowedGenders.Contains(g))
                         _voice.AllowedGenders.Add(g);
@@ -232,7 +232,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
             Size = new Vector2(w, 24),
             String = Loc.S("All"),
             IsChecked = allRaces,
-            OnClick = v =>
+            OnChecked = v =>
             {
                 if (v)
                     foreach (var r in Constants.RACELIST)
@@ -268,7 +268,7 @@ public sealed unsafe class NativeVoiceConfigWindow : NativeAddon
                 Position = new Vector2(col * colW, row * rowH),
                 String = Loc.S(race.ToString()),
                 IsChecked = _voice.AllowedRaces.Contains(race),
-                OnClick = v =>
+                OnChecked = v =>
                 {
                     if (v && !_voice.AllowedRaces.Contains(race))
                         _voice.AllowedRaces.Add(race);

@@ -213,7 +213,7 @@ public static class NativeEchokrauTtsBuilder
             if (_prevUpdateButtonShown != showRow)
             {
                 UpdateButton.IsVisible = showRow;
-                InstallRow.RecalculateLayout();
+                InstallRow.UpdateLayout();
                 _prevUpdateButtonShown = showRow;
             }
         }
@@ -231,7 +231,7 @@ public static class NativeEchokrauTtsBuilder
             {
                 TestInstallButton.IsVisible = show;
                 VersionLabel.Width = VersionLabelWidth(show);
-                InstallRow.RecalculateLayout();
+                InstallRow.UpdateLayout();
                 _prevTestButtonShown = show;
             }
             if (!show) return;

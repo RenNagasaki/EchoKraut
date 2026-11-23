@@ -661,8 +661,6 @@ public static class Loc
         ["Player choice"] = new() { { DE, "Spielerauswahl" }, { FR, "Choix du joueur" }, { JP, "選択肢" } },
 
         // ── Collapsible toggle prefixes ───────────────────────────────────
-        ["[+] Advanced Filters"] = new() { { DE, "[+] Erweiterte Filter" }, { FR, "[+] Filtres avancés" }, { JP, "[+] 詳細フィルター" } },
-        ["[-] Advanced Filters"] = new() { { DE, "[-] Erweiterte Filter" }, { FR, "[-] Filtres avancés" }, { JP, "[-] 詳細フィルター" } },
         ["[+] Advanced Options"] = new() { { DE, "[+] Erweiterte Optionen" }, { FR, "[+] Options avancées" }, { JP, "[+] 詳細オプション" } },
         ["[-] Advanced Options"] = new() { { DE, "[-] Erweiterte Optionen" }, { FR, "[-] Options avancées" }, { JP, "[-] 詳細オプション" } },
 

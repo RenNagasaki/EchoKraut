@@ -18,8 +18,6 @@ public sealed unsafe partial class NativeConfigWindow
 {
     // ── Voice Selection fields ───────────────────────────────────────────────
     private TextInputNode? _vsUnifiedSearch;
-    private TextButtonNode? _vsAdvancedToggle;
-    private bool _vsAdvancedFiltersVisible;
     private string _vsUnifiedFilter = "";
     private TabBarNode? _vsTabBar;
 
@@ -133,14 +131,6 @@ public sealed unsafe partial class NativeConfigWindow
         // Below the collapsible "Game voice reference" toggle (NativeConfigWindow.GameVoice).
         _vsUnifiedSearch.Position = _topContentPos + new Vector2(0, GvToggleHeight);
 
-        // Advanced filters toggle
-        _vsAdvancedToggle = Button(Loc.S("[+] Advanced Filters"), w, () =>
-        {
-            _vsAdvancedFiltersVisible = !_vsAdvancedFiltersVisible;
-            _vsAdvancedToggle!.String = _vsAdvancedFiltersVisible ? Loc.S("[-] Advanced Filters") : Loc.S("[+] Advanced Filters");
-            for (var j = 0; j < 3; j++)
-                SetVisible(_vsFilterRows[j], _vsAdvancedFiltersVisible && j == _activeVsTab);
-        });
         // Position for headers (below search bar, no inner tab bar)
         var headerY = _topContentPos.Y + GvToggleHeight + 30;
         // Position for data list (below headers: header 20 + filter 28 + sep 4 + gap)
@@ -494,7 +484,7 @@ public sealed unsafe partial class NativeConfigWindow
             Range = 0..200,
             Value = (int)(vol * 100),
         };
-        volSlider.OnValueChanged = v =>
+        volSlider.OnValueUpdate = v =>
         {
             if (isBubble) capturedNpc.VolumeBubble = v / 100.0f;
             else capturedNpc.Volume = v / 100.0f;
@@ -666,7 +656,7 @@ public sealed unsafe partial class NativeConfigWindow
                 Range = 0..200,
                 Value = (int)(voice.Volume * 100),
             };
-            volSlider.OnValueChanged = v => { voice.Volume = v / 100.0f; _config.Save(); };
+            volSlider.OnValueUpdate = v => { voice.Volume = v / 100.0f; _config.Save(); };
             row.AddNode(volSlider);
 
             var capturedVoice = voice;
