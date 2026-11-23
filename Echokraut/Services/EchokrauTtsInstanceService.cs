@@ -145,7 +145,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private int? _launchedPort;
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
-        IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog)
+        IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
+        string? testWrapperZipPath = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -153,7 +154,22 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
         _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
         _engineCatalog = engineCatalog ?? throw new ArgumentNullException(nameof(engineCatalog));
+        TestWrapperZipPath = testWrapperZipPath;
         IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
+        UseTestInstallCatalog();
+    }
+
+    /// <summary>
+    /// On a test install the catalog comes from the build itself (<see cref="TestWrapperInstall.CatalogPath"/>),
+    /// never from the tag the plugin points at: that tag predates the build and would hide its new
+    /// engines. No-op for a released wrapper, and when the test zip carried no catalog.
+    /// </summary>
+    private void UseTestInstallCatalog()
+    {
+        var path = TestWrapperInstall.CatalogPath(
+            _config.EchokrauTts.InstalledWrapperVersion,
+            string.IsNullOrWhiteSpace(_config.TtsInstallRoot) ? null : TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot));
+        if (path != null) _engineCatalog.UseLocalCatalog(path);
     }
 
     /// <summary>Download the wrapper + bootstrap (install) + serve. Marks LocalInstall on ready.</summary>
@@ -165,8 +181,11 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// <inheritdoc/>
     public void UpdateWrapper() => Launch(WrapperLaunchMode.Update);
 
-    // The UI asks TestInstallAvailable every frame, and the answer is a disk probe of an absolute
-    // path that does not exist on any user's machine — so it is cached, and re-probed only every few
+    /// <inheritdoc/>
+    public string? TestWrapperZipPath { get; }
+
+    // The UI asks TestInstallAvailable every frame, and the answer is a disk probe of a path that
+    // does not exist on any user's machine (null outside a dev load) — so it is cached, and re-probed only every few
     // seconds. Without the cache every user would pay a failing file lookup per frame; without the
     // re-probe the developer would have to restart the game after building a wrapper zip.
     private static readonly TimeSpan TestInstallProbeInterval = TimeSpan.FromSeconds(5);
@@ -181,7 +200,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var now = DateTime.UtcNow;
             if (now - _testInstallProbedAt < TestInstallProbeInterval) return _testInstallAvailable;
             _testInstallProbedAt = now;
-            _testInstallAvailable = TestWrapperInstall.IsAvailable();
+            _testInstallAvailable = TestWrapperInstall.IsAvailable(TestWrapperZipPath);
             return _testInstallAvailable;
         }
     }
@@ -344,7 +363,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         if (mode == WrapperLaunchMode.TestInstall && !TestInstallAvailable)
         {
             _log.Warning(nameof(Launch),
-                $"Test install requested but {TestWrapperInstall.ZipPath} is not there — aborting.", eventId);
+                $"Test install requested but {TestWrapperZipPath} is not there — aborting.", eventId);
             return;
         }
         if (NeedsDownload(mode) && string.IsNullOrWhiteSpace(WrapperDownloadUrl))
@@ -416,12 +435,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     {
         var wrapperFolder = TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot);
         _log.Info(nameof(ExtractTestZip),
-            $"Extracting test wrapper {TestWrapperInstall.ZipPath} into {wrapperFolder}", eventId);
+            $"Extracting test wrapper {TestWrapperZipPath} into {wrapperFolder}", eventId);
         CurrentInstallStatus = "Unpacking the local test zip...";
         CurrentInstallProgress = 0.20f;
 
         Directory.CreateDirectory(wrapperFolder);
-        ZipFile.ExtractToDirectory(TestWrapperInstall.ZipPath, wrapperFolder, overwriteFiles: true);
+        ZipFile.ExtractToDirectory(TestWrapperZipPath!, wrapperFolder, overwriteFiles: true);
         _log.Info(nameof(ExtractTestZip), "Test wrapper extracted", eventId);
     }
 
@@ -632,7 +651,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     {
         WrapperLaunchMode.Update => $"Updating EchokrauTTS wrapper to {_remoteUrls.Urls.EchokrauTtsVersion}",
         WrapperLaunchMode.Install => "Installing + starting EchokrauTTS",
-        WrapperLaunchMode.TestInstall => $"Test-installing EchokrauTTS from {TestWrapperInstall.ZipPath}",
+        WrapperLaunchMode.TestInstall => $"Test-installing EchokrauTTS from {TestWrapperZipPath}",
         _ => "Starting EchokrauTTS instance",
     };
 
@@ -675,6 +694,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         MarkInstalled(mode == WrapperLaunchMode.TestInstall
             ? TestWrapperInstall.VersionMarker
             : LatestWrapperVersion);
+        if (mode == WrapperLaunchMode.TestInstall) UseTestInstallCatalog();
     }
 
     private void RunInstance(WrapperLaunchMode mode, EKEventId eventId)

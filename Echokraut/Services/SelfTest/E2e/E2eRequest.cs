@@ -10,13 +10,17 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// What <c>tools/e2e/start.sh</c> uploads as <c>pluginConfigs\Echokraut-e2e\request.json</c>
 /// (plan <c>docs/plans/ingame-e2e.md</c> › Trigger and gate). <see cref="RemoteUrl"/> comes from a
 /// file on the Mac that is in no repo; it never goes into the report or the log.
+/// <see cref="TestWrapper"/>: <c>first-time</c> installs the developer's local wrapper zip
+/// (<c>IEchokrauTtsInstanceService.TestWrapperZipPath</c>, pushed by <c>tools/e2e/push-test-wrapper.sh</c>) instead of the
+/// published release — for testing a wrapper before it is released.
 /// </summary>
 public sealed record E2eRequest(
     string Id,
     string InstallRoot,
     IReadOnlyList<string> Engines,
     string? RemoteUrl,
-    IReadOnlyList<string>? Stages)
+    IReadOnlyList<string>? Stages,
+    bool TestWrapper = false)
 {
     /// <summary>Decision D1: every EchokrauTTS sub-engine (still filtered by catalog and wrapper version at run time).</summary>
     public static readonly IReadOnlyList<string> AllEngines = ["qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss"];
@@ -66,7 +70,7 @@ public sealed record E2eRequest(
         }
 
         var stages = dto.Stages?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
-        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages), null);
+        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper), null);
     }
 
     /// <summary>The request as it may appear in the report: without the remote URL.</summary>
@@ -79,5 +83,6 @@ public sealed record E2eRequest(
         public List<string>? Engines { get; set; }
         public string? RemoteUrl { get; set; }
         public List<string>? Stages { get; set; }
+        public bool TestWrapper { get; set; }
     }
 }

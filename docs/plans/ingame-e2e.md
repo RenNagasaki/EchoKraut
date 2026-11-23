@@ -383,6 +383,18 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   stage 8 (no `CleanupStage` type in it). After a deploy of 4671222 the rerun above. Before an E2E run, check that the
   dev-load DLL contains the newest stage (`Select-String -Encoding ascii -Pattern <StageClass>` on the DLL).
 
+### Unreleased wrapper — `testWrapper` (2026-11-22)
+- Why: the engine loop needs wrapper ≥ 0.0.2.0 for qwen-1.7b/qwen-0.6b/pocket, and 0.0.2.0 is to be released only
+  after this run. `releases/latest` (0.0.1.9) and the tag's `engines.json` cannot deliver it.
+- `tools/e2e/push-test-wrapper.sh` builds the zip from the local `echokrautts` working tree (`build-release-zip.py`,
+  uncommitted changes included; prints HEAD + number of dirty paths + SHA-256), appends the checkout's `engines.json`
+  and places it via `place-test-wrapper.ps1` in the wrapper checkout next to the plugin's dev load. Request field
+  `testWrapper` (`start.sh --test-wrapper`): `first-time` installs it through the wizard controller
+  (`StartInstall(testWrapper: true)` → `InstallTestWrapper`), fails up front when the zip is missing. Recorded version
+  `test (local zip)`; the catalog is read from the installed build and pinned. Details:
+  `docs/claude/services/echokrautts-install.md` › Test install.
+- Run: `push-test-wrapper.sh`, then `start.sh --test-wrapper --stages preconditions,backup,reset,first-time,engine --restore`.
+
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
 paths, junction, UNC, `\\?\`, spaces, folder without marker); `E2eStartupReset` against a temp folder

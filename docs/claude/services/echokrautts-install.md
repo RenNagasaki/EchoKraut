@@ -11,8 +11,26 @@
   - `IEchokrauTtsInstanceService.UpdateWrapper()` reuses `Launch`/`RunInstance`: same download-then-serve shape as `Install()`, but installer mode `updateechokrautts` instead of `echokrautts`, **`DownloadVoicePack` is skipped** (it wipes `samples/` first and would take the user's voices with it) and `MarkUpdated()` records the tag without touching `LocalInstall`/`FirstTime`.
   - **`Launch`/`RunInstance` take a `WrapperLaunchMode`** (`Enums/`), not the former `(bool download, bool update)` pair. The pair could express four combinations of which only three meant anything, and it could not say "install, but without downloading" at all — which is exactly what the test install needs. Three questions are derived from the mode: `NeedsDownload` (is the installer handed a URL), `IsInstallPhase` (progress bar + post-ready bookkeeping) and the installer's argv mode.
 - **Test install of an untagged wrapper (developer-only, `WrapperLaunchMode.TestInstall`).**
-  `Helper/Functional/TestWrapperInstall` gates a second install button on exactly one condition: a
-  locally built zip lies at the hard-coded `ZipPath` (`…/Echokrautts/wrapper/EchokrauTTS.zip`).
+  `Helper/Functional/TestWrapperInstall` gates a second install button on a **dev load** (`IsDev`) plus
+  a locally built zip in the wrapper checkout next to the plugin checkout: `ZipPathFor(dll, isDev)` =
+  the DLL folder five levels up (`Debug`→`x64`→`bin`→project→repo) + `Echokrautts/wrapper/EchokrauTTS.zip`,
+  computed in `ServiceBuilder` and handed to `EchokrauTtsInstanceService` (`TestWrapperZipPath`, null
+  outside a dev load). Until 2026-11-22 this was an absolute path of the developer's machine as a
+  constant — stale after the checkouts moved, and a machine path must not be in the public repo
+  (privacy gate). `tools/e2e/place-test-wrapper.ps1` derives the same target from
+  `DevPluginLoadLocations`; keep both rules in sync.
+  - **Own engine catalog:** a test build is at no tag, so the tag's `engines.json` would hide the
+    engines it adds. `tools/e2e/push-test-wrapper.sh` (build from the `echokrautts` working tree via
+    `build-release-zip.py` + the checkout's `engines.json` appended at the zip root, then
+    `place-test-wrapper.ps1`) ships it; after a test install (and on every start while
+    `InstalledWrapperVersion` is the `VersionMarker`) the instance service calls
+    `ITtsEngineCatalogService.UseLocalCatalog(<installRoot>/echokrautts/engines.json)`, which **pins**
+    the list: a remote fetch still in flight no longer overwrites it. A zip built by hand without
+    `engines.json` keeps the normal remote catalog. The marker is unparseable, so
+    `WrapperUpdatePolicy.IsAtLeast` treats every `minVersion` as met.
+  - **E2E:** request `"testWrapper": true` (`start.sh --test-wrapper`) → `first-time` calls
+    `IFirstTimeWizardController.StartInstall(testWrapper: true)` (→ `InstallTestWrapper`) and fails
+    before touching the root when the zip is missing.
   `EchokrauTtsInstanceService.ExtractTestZip` unpacks it
   over `echokrautts/` (wholesale, `overwriteFiles: true`, no preserve list — the same unpack a real
   Install does), the installer is then handed an **empty URL** so it skips its download and bootstraps

@@ -17,4 +17,12 @@ public interface ITtsEngineCatalogService
 
     /// <summary>True once the remote catalog replaced the embedded fallback (diagnostics only).</summary>
     bool RemoteLoaded { get; }
+
+    /// <summary>
+    /// Replaces the list with the catalog in <paramref name="path"/> and keeps it: a remote fetch
+    /// still in flight no longer overwrites it. Used for a test install of an untagged wrapper
+    /// (<c>TestWrapperInstall.CatalogPath</c>), whose engines are in no tagged <c>engines.json</c>.
+    /// Returns false (list unchanged) when the file is missing or unusable.
+    /// </summary>
+    bool UseLocalCatalog(string path);
 }

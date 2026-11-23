@@ -65,7 +65,10 @@ The checks above also run unattended from the Mac as part of the E2E run (`IE2eR
 (`IsDev`); the game must already be running and logged in — logging in and sending `/ektest` stay manual.
 
 - Scripts (`tools/e2e/`, run from the repo root on the Mac, ssh to the gaming PC):
-  - `start.sh [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore]` — PC-side
+  - `push-test-wrapper.sh [echokrautts-checkout]` — builds a wrapper zip from the local `echokrautts` working tree
+    (+ its `engines.json`) and places it where a dev load's test install looks; then `start.sh --test-wrapper` lets
+    `first-time` install it instead of the release (testing a wrapper before its release).
+  - `start.sh [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper]` — PC-side
     preconditions (`preconditions.ps1`), then `request.json` into `pluginConfigs/Echokraut-e2e/`; prints the run id.
     The remote URL comes from `~/.config/echokraut-e2e.json` (never from the repo); logs and reports show it as `<remote>`.
   - `watch.sh <id>` — follows the `EKTEST <id> …` lines in `dalamud.log` (one line per event, suits the Monitor

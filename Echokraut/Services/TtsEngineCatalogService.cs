@@ -42,6 +42,8 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
     private readonly HttpClient _http;
 
     private volatile IReadOnlyList<TtsEngineInfo> _engines;
+    private readonly object _swapLock = new();
+    private bool _pinnedLocal;
 
     public IReadOnlyList<TtsEngineInfo> Engines => _engines;
     public bool RemoteLoaded { get; private set; }
@@ -113,8 +115,17 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
                     continue;
                 }
 
-                _engines = engines;
-                RemoteLoaded = true;
+                lock (_swapLock)
+                {
+                    // A test install's own catalog wins over the tag's, whichever arrives last.
+                    if (_pinnedLocal)
+                    {
+                        _log.Info(nameof(LoadRemote), $"Engine catalog at {url} ignored: a local catalog is pinned", eventId);
+                        return;
+                    }
+                    _engines = engines;
+                    RemoteLoaded = true;
+                }
                 _log.Info(nameof(LoadRemote), $"Loaded {engines.Count} TTS engines from {url}", eventId);
                 return;
             }
@@ -125,6 +136,35 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
         }
 
         _log.Info(nameof(LoadRemote), "Using the embedded TTS engine catalog", eventId);
+    }
+
+    /// <inheritdoc/>
+    public bool UseLocalCatalog(string path)
+    {
+        var eventId = new EKEventId(0, TextSource.None);
+        IReadOnlyList<TtsEngineInfo>? engines = null;
+        try
+        {
+            if (File.Exists(path)) engines = Parse(File.ReadAllText(path));
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(UseLocalCatalog), $"Local engine catalog {path} unreadable: {ex.Message}", eventId);
+            return false;
+        }
+        if (engines == null)
+        {
+            _log.Warning(nameof(UseLocalCatalog), $"Local engine catalog {path} missing or unusable, keeping the current list", eventId);
+            return false;
+        }
+
+        lock (_swapLock)
+        {
+            _engines = engines;
+            _pinnedLocal = true;
+        }
+        _log.Info(nameof(UseLocalCatalog), $"Loaded {engines.Count} TTS engines from {path} (pinned)", eventId);
+        return true;
     }
 
     private IReadOnlyList<TtsEngineInfo> LoadEmbedded()

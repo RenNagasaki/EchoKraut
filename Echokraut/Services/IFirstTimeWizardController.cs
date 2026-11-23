@@ -45,8 +45,10 @@ public interface IFirstTimeWizardController
     /// <summary>
     /// Installs the active engine locally: stops a running instance first, then <c>Install()</c>,
     /// both on the thread pool (both block). Returns the task that started the install, not the install.
+    /// <paramref name="testWrapper"/> (EchokrauTTS only, the E2E run's <c>testWrapper</c>): install the
+    /// developer's local wrapper zip (<c>InstallTestWrapper</c>) instead of downloading the release.
     /// </summary>
-    Task StartInstall();
+    Task StartInstall(bool testWrapper = false);
 
     /// <summary>Asks the active backend whether it is ready and remembers the URL it tested.</summary>
     Task<WizardConnectionResult> TestConnectionAsync();

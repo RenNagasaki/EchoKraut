@@ -89,7 +89,7 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
         _config.Save();
     }
 
-    public Task StartInstall()
+    public Task StartInstall(bool testWrapper = false)
     {
         var ek = IsEk;
         // Stop (HTTP + kill) and Install both block: never on the framework thread.
@@ -99,7 +99,8 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
             {
                 if (_echokrauTts.InstanceRunning || _echokrauTts.InstanceStarting)
                     _echokrauTts.StopInstance(BackendEvent);
-                _echokrauTts.Install();
+                if (testWrapper) _echokrauTts.InstallTestWrapper();
+                else _echokrauTts.Install();
             }
             else
             {

@@ -189,7 +189,9 @@ public static class ServiceBuilder
             c.GetService<IRemoteUrlService>(),
             clientState,
             c.GetService<IVoicePackService>(),
-            c.GetService<ITtsEngineCatalogService>()));
+            c.GetService<ITtsEngineCatalogService>(),
+            Helper.Functional.TestWrapperInstall.ZipPathFor(
+                pluginInterface.AssemblyLocation.FullName, pluginInterface.IsDev)));
 
         container.RegisterFactory<IBackendService>(c => new BackendService(
             c.GetService<IVoiceMessageQueue>(),

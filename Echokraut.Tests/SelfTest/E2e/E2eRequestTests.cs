@@ -53,6 +53,13 @@ public class E2eRequestTests
     }
 
     [Fact]
+    public void Parse_TestWrapper_DefaultsToFalse()
+    {
+        Assert.False(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.TestWrapper);
+        Assert.True(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E", "testWrapper": true }""").Request!.TestWrapper);
+    }
+
+    [Fact]
     public void ForReport_HidesTheRemoteUrl()
     {
         var (r, _) = E2eRequest.Parse("""{ "id": "x1", "installRoot": "E:\\EkE2E", "remoteUrl": "https://secret.example.net" }""");

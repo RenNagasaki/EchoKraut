@@ -70,6 +70,11 @@ public sealed class FirstTimeStage : E2eStage
     {
         var root = ctx.Request.InstallRoot;
 
+        // A requested test wrapper that is not there fails before anything is touched: the release
+        // install would pass and the run would report a wrapper it never tested.
+        if (ctx.Request.TestWrapper && !_engine.TestInstallAvailable)
+            return SelfTestResult.Fail($"testWrapper requested, but the test zip is missing ({_engine.TestWrapperZipPath ?? "no dev load"}; tools/e2e/push-test-wrapper.sh).");
+
         // 1. The wizard window. HandleStartup opens it on a fresh config; if it missed the login, toggle it [L6].
         if (!await WaitForAsync(() => _wizard.IsWindowOpen, _windowWait / 3, ct).ConfigureAwait(false))
         {
@@ -98,8 +103,8 @@ public sealed class FirstTimeStage : E2eStage
         ctx.Progress($"step 1: root {root} (emptied, marker written), saves {saves}, community DB {share.Value}");
 
         // 4. Install (the controller runs stop + install on the thread pool; a console window opens [L5]).
-        ctx.Progress("install started");
-        await _wizard.StartInstall().ConfigureAwait(false);
+        ctx.Progress(ctx.Request.TestWrapper ? $"install started (test wrapper {_engine.TestWrapperZipPath})" : "install started");
+        await _wizard.StartInstall(ctx.Request.TestWrapper).ConfigureAwait(false);
         var installError = await _wait.WaitForReadyAsync(ctx, "install", _installWait, ct).ConfigureAwait(false);
         if (installError != null) return SelfTestResult.Fail(installError);
 

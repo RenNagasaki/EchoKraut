@@ -69,11 +69,17 @@ public interface IEchokrauTtsInstanceService
 
     /// <summary>
     /// Developer-only: whether the test-install button may be shown, i.e. a locally built wrapper zip
-    /// lies at <c>TestWrapperInstall.ZipPath</c> — an absolute path inside a source checkout, so this
-    /// is false on every installed copy of the plugin. Asked per frame by the UI and therefore cached
+    /// lies at <see cref="TestWrapperZipPath"/> — derived from a dev load's DLL path, so this is false
+    /// on every installed copy of the plugin. Asked per frame by the UI and therefore cached
     /// behind a short re-probe interval; see <see cref="InstallTestWrapper"/> for why this exists.
     /// </summary>
     bool TestInstallAvailable { get; }
+
+    /// <summary>
+    /// Where the test install looks for its zip (<c>TestWrapperInstall.ZipPathFor</c>: the wrapper
+    /// checkout next to the dev plugin's checkout), or null when the plugin is no dev load.
+    /// </summary>
+    string? TestWrapperZipPath { get; }
 
     /// <summary>
     /// Developer-only: install the wrapper from that local zip instead of a published release, then

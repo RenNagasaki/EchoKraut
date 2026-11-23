@@ -71,9 +71,10 @@ public class FirstTimeStageTests
             installWait: TimeSpan.FromSeconds(5), windowWait: TimeSpan.FromMilliseconds(30),
             voicesWait: TimeSpan.FromMilliseconds(50));
 
-    private E2eContext Ctx(string? backupDir = @"C:\x\backup-1")
+    private E2eContext Ctx(string? backupDir = @"C:\x\backup-1", bool testWrapper = false)
     {
         var state = E2eStateStoreTests.State();
+        state.Request = state.Request with { TestWrapper = testWrapper };
         state.BackupDir = backupDir;
         return new E2eContext(state, () => { }, _progress.Add);
     }
@@ -93,6 +94,39 @@ public class FirstTimeStageTests
         Assert.Equal(2, _wizard.Step);
         _host.Verify(h => h.PrepareRoot(Root), Times.Once);
         _backend.Verify(b => b.RefreshBackend(), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task TestWrapper_InstallsTheLocalZip()
+    {
+        _engine.SetupGet(e => e.TestInstallAvailable).Returns(true);
+        _engine.Setup(e => e.InstallTestWrapper()).Callback(() =>
+        {
+            _config.EchokrauTts.LocalInstall = true;
+            _config.FirstTime = false;
+            _running = true;
+            _status = "Done";
+        });
+
+        var r = await Stage().RunAsync(Ctx(testWrapper: true), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        _engine.Verify(e => e.InstallTestWrapper(), Times.Once);
+        _engine.Verify(e => e.Install(), Times.Never);
+    }
+
+    [Fact]
+    public async Task TestWrapper_ZipMissing_FailsBeforeTouchingTheRoot()
+    {
+        // The release install would pass and the run would report a wrapper it never tested.
+        _engine.SetupGet(e => e.TestInstallAvailable).Returns(false);
+
+        var r = await Stage().RunAsync(Ctx(testWrapper: true), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("test zip is missing", r.Detail);
+        _host.Verify(h => h.PrepareRoot(It.IsAny<string>()), Times.Never);
+        _engine.Verify(e => e.Install(), Times.Never);
     }
 
     [Fact]

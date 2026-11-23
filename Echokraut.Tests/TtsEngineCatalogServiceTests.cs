@@ -1,5 +1,13 @@
+using System;
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Echokraut.DataClasses;
 using Echokraut.Services;
+using Echotools.Logging.Services;
+using Moq;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -85,5 +93,77 @@ public class TtsEngineCatalogServiceTests
             Assert.False(string.IsNullOrWhiteSpace(e.MinVersion));
             Assert.Equal(e.Id.ToLowerInvariant(), e.Id); // the id goes to --tts-backend verbatim
         });
+    }
+
+    private const string LocalCatalog =
+        """{"version":1,"engines":[{"id":"qwen-1.7b","name":"Qwen","minVersion":"0.0.2.0"}]}""";
+
+    [Fact]
+    public void UseLocalCatalog_ReplacesTheList_AndALateRemoteDoesNotOverwriteIt()
+    {
+        var dir = Directory.CreateTempSubdirectory("ek-catalog-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "engines.json");
+            File.WriteAllText(file, LocalCatalog);
+            var handler = new GatedHandler(
+                """{"version":1,"engines":[{"id":"xtts","name":"XTTS"}]}""");
+            using var sut = new TtsEngineCatalogService(new Mock<ILogService>().Object, Urls(), new HttpClient(handler));
+
+            Assert.True(sut.UseLocalCatalog(file));
+            Assert.Equal("qwen-1.7b", Assert.Single(sut.Engines).Id);
+
+            handler.Release.Set();                       // the remote answer arrives after the pin
+            Assert.True(handler.Answered.Wait(TimeSpan.FromSeconds(5)));
+            Thread.Sleep(100);                           // let LoadRemote finish its swap attempt
+            Assert.Equal("qwen-1.7b", Assert.Single(sut.Engines).Id);
+            Assert.False(sut.RemoteLoaded);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(null)]          // file missing
+    [InlineData("not json")]    // unusable
+    public void UseLocalCatalog_BadFile_KeepsTheListAndReturnsFalse(string? content)
+    {
+        var dir = Directory.CreateTempSubdirectory("ek-catalog-");
+        try
+        {
+            var file = Path.Combine(dir.FullName, "engines.json");
+            if (content != null) File.WriteAllText(file, content);
+            var handler = new GatedHandler("");
+            using var sut = new TtsEngineCatalogService(new Mock<ILogService>().Object, Urls(), new HttpClient(handler));
+            var before = sut.Engines;
+
+            Assert.False(sut.UseLocalCatalog(file));
+            Assert.Same(before, sut.Engines);
+            handler.Release.Set();
+        }
+        finally { dir.Delete(true); }
+    }
+
+    private static IRemoteUrlService Urls()
+    {
+        var mock = new Mock<IRemoteUrlService>();
+        mock.SetupGet(u => u.Urls).Returns(new RemoteUrlsData
+        {
+            EchokrauTtsEnginesUrl = "https://example.invalid/engines.json",
+        });
+        return mock.Object;
+    }
+
+    /// <summary>Answers every request with <c>body</c>, but only after <see cref="Release"/> is set.</summary>
+    private sealed class GatedHandler(string body) : HttpMessageHandler
+    {
+        public ManualResetEventSlim Release { get; } = new(false);
+        public ManualResetEventSlim Answered { get; } = new(false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Release.Wait(TimeSpan.FromSeconds(10), ct);
+            Answered.Set();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
     }
 }

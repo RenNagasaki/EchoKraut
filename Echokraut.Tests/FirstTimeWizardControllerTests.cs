@@ -230,6 +230,15 @@ public class FirstTimeWizardControllerTests
     }
 
     [Fact]
+    public async Task StartInstall_TestWrapper_InstallsTheLocalZipInsteadOfTheRelease()
+    {
+        var w = Create();
+        await w.StartInstall(testWrapper: true);
+        _ek.Verify(e => e.InstallTestWrapper(), Times.Once);
+        _ek.Verify(e => e.Install(), Times.Never);
+    }
+
+    [Fact]
     public async Task StartInstall_AllTalk_InstallsAllTalk()
     {
         var w = Create();
