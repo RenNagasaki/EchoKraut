@@ -209,3 +209,9 @@ BUG FIXES
   requested while it reloads its model are skipped. Needs EchokrauTTS 0.0.1.9
   (Settings -> Backend -> "Check for updates"); the updated local installer
   (1.3.1.0) is downloaded automatically on the next start.
+
+[UI] Fewer crashes when Echokraut reloads with one of its windows open
+  Reloading or updating the plugin while, for example, the Configuration window
+  was open could crash the game a few seconds later: the window was still
+  closing when the plugin was already gone. Echokraut now waits until its
+  windows are really closed before it unloads, where the game allows it.

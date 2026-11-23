@@ -67,6 +67,8 @@ public sealed class RestoreStage : E2eStage
 
         if (await _reload.StopEnginesAsync(ctx, ct).ConfigureAwait(false) is { } busy)
             return SelfTestResult.Fail(busy);
+        if (await _reload.CloseWindowsAsync(ctx, ct).ConfigureAwait(false) is { } open)
+            return SelfTestResult.Fail(open);
 
         var before = s.Phase;
         await _reload.RequestReloadAsync(ctx, E2ePhase.RestorePending, E2eStartupReset.RestoreRequestedMark, ct).ConfigureAwait(false);

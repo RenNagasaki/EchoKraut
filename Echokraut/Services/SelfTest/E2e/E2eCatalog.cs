@@ -22,7 +22,8 @@ public static class E2eCatalog
         // The same check instances as /ektest and Dalamud's self-test window.
         var checks = c.GetService<ISelfTestService>().Checks;
         var dll = pluginInterface.AssemblyLocation.FullName;
-        var reload = new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IAlltalkInstanceService>(), config, dll);
+        var reload = new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IAlltalkInstanceService>(), config, dll,
+            windows: c.GetService<IOwnedWindowsService>(), onFramework: a => framework.RunOnFrameworkThread(a));
         SelfTestCheck? Check(string id) => checks.FirstOrDefault(k => k.Id == id);
         return new List<E2eStage>
         {
@@ -31,8 +32,7 @@ public static class E2eCatalog
             // Non-destructive, on the real config (build step 1): before the backup on purpose.
             new ChecksStage("checks", checks, [PreconditionsStage.StageId]),
             new ChatHookSpikeStage(chatGui, framework, gameObjects, config),
-            new BackupStage(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IAlltalkInstanceService>(),
-                config, dll),
+            new BackupStage(reload),
             new ResetStage(config, c.GetService<IDatabaseService>()),
             new FirstTimeStage(c.GetService<IFirstTimeWizardController>(), config,
                 c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),

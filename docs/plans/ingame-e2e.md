@@ -407,7 +407,23 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   `KamiToolKit NativeAddon.Finalizer` → `ComponentNode.OnDeinitialize`. The unload just before had logged
   "2 node(s) not disposed safely, forcing disposal of: TextButtonNode" ×2. So no `run done` line and no
   `e2e-<id>.json`; the numbers above come from `state.json` and the `EKTEST` lines. The earlier restore runs
-  (without `first-time`+`engine` as the last stages) did not crash. Open: which addon was still alive at unload.
+  (without `first-time`+`engine` as the last stages) did not crash.
+- **Cause (2026-11-23, from the crash log + dalamud.log):** the addon alive at unload was the **config window**:
+  `OnWizardCompleted` closes the wizard and opens it, and with `first-time`+`engine` as the last stages nothing
+  closes it before the restore reload. `Close()` only starts the closing animation; `NativeWindowManager.Dispose`
+  waited ≤ 2 ticks, the game finalized the window ~3 s later through KamiToolKit code of the unloaded plugin and
+  hit freed memory. One of the two "Forcing disposal" TextButtonNodes was the never-disposed measuring node in
+  `NativeConfigWindow` (mode buttons), not attached, so noise rather than the cause. Why earlier restore runs
+  survived is not provable (logs rotated; a use-after-free only crashes when the memory was reused).
+- **Fix:** `E2eSelfReload.CloseWindowsAsync` (backup + restore, after the engine stop, before the touch) closes every
+  own window through `IOwnedWindowsService` and waits until none has a native addon (10 s, else fail without
+  reload); `NativeWindowManager.Dispose` waits off the framework thread until the windows are finalized (≤ 1 s);
+  the measuring node is disposed. **Resume after the game restart worked:** `run resume restore` → `restore pass` →
+  `done 13/0/0`, report `e2e-20261123-130938.json` written.
+- **Rerun `20261123-141448`** (same command, fix deployed): **13/0/0**, engine loop 6/0/0 again; `restore progress closing
+  the plugin windows` (the config window from the wizard was open), unload 1.5 s later, reload, `restore pass`, `done` —
+  **no crash**, game kept running. The unload still logged one "Forcing disposal of: TextButtonNode" (was two); it is
+  not attached anywhere, so harmless, source not found yet.
 
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real

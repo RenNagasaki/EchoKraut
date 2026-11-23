@@ -30,6 +30,9 @@ public sealed class BackupStage : E2eStage
             reloadWait, portWait, pollInterval);
     }
 
+    /// <summary>Shares the catalog's <see cref="E2eSelfReload"/> (with the window service) with <c>restore</c>.</summary>
+    public BackupStage(E2eSelfReload reload) => _reload = reload;
+
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [PreconditionsStage.StageId];
     public override TimeSpan Timeout => _reload.StageTimeout;
@@ -60,6 +63,8 @@ public sealed class BackupStage : E2eStage
 
         if (await _reload.StopEnginesAsync(ctx, ct).ConfigureAwait(false) is { } busy)
             return SelfTestResult.Fail(busy);
+        if (await _reload.CloseWindowsAsync(ctx, ct).ConfigureAwait(false) is { } open)
+            return SelfTestResult.Fail(open);
 
         await _reload.RequestReloadAsync(ctx, E2ePhase.ResetPending, E2eStartupReset.ResetRequestedMark, ct).ConfigureAwait(false);
         Revert(ctx);

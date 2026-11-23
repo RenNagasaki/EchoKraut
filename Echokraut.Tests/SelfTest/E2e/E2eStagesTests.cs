@@ -256,11 +256,80 @@ public class E2eStagesTests
     // --- restore (phase A; the ctor part is in E2eStartupResetTests) ----------------------------
 
     private RestoreStage Restore(string dll, string configDir, Func<int, bool>? portOpen = null,
-        Action<string, DateTime>? touch = null) =>
+        Action<string, DateTime>? touch = null, IOwnedWindowsService? windows = null) =>
         new(new E2eSelfReload(_ek.Object, _at.Object, new Configuration(), dll,
             (p, _) => Task.FromResult((portOpen ?? (_ => false))(p)),
             () => new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc), touch ?? ((_, _) => { }),
-            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5)), configDir);
+            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
+            windows, windowWait: TimeSpan.FromMilliseconds(50)), configDir);
+
+    /// <summary>Restore phase A up to the touch, with the given window service; returns (result, touched).</summary>
+    private async Task<(SelfTestResult Result, bool Touched)> RestoreWithWindows(IOwnedWindowsService windows)
+    {
+        var root = TempRoot();
+        var dll = Path.Combine(root, "Echokraut.dll");
+        try
+        {
+            var (configDir, backup) = RestoreFixture(root);
+            File.WriteAllText(dll, "");
+            var state = E2eStateStoreTests.State();
+            state.Phase = E2ePhase.Stages;
+            state.ConfigIsE2e = true;
+            state.BackupDir = backup;
+            var touched = false;
+            var r = await Restore(dll, configDir, touch: (_, _) => touched = true, windows: windows)
+                .RunAsync(BackupCtx(state), CancellationToken.None);
+            return (r, touched);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task Restore_WindowOpen_ClosesItAndWaitsForTheFinalizeBeforeTouching()
+    {
+        // Run 20261123-130938: the config window opened by the wizard was still alive at unload and
+        // crashed the game when finalized afterwards.
+        var windows = new OwnedWindowsService();
+        windows.ReportAlive(true);
+        var closeRequests = 0;
+        windows.CloseAllRequested += () => { closeRequests++; windows.ReportAlive(false); };
+
+        var (r, touched) = await RestoreWithWindows(windows);
+
+        Assert.Equal(1, closeRequests);
+        Assert.True(touched);
+        Assert.False(windows.AnyAlive);
+        Assert.Contains("No reload", r.Detail);
+    }
+
+    [Fact]
+    public async Task Restore_WindowStaysAlive_FailsWithoutTouching()
+    {
+        var windows = new OwnedWindowsService();
+        windows.ReportAlive(true);
+
+        var (r, touched) = await RestoreWithWindows(windows);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("still alive", r.Detail);
+        Assert.False(touched);
+    }
+
+    [Fact]
+    public async Task Restore_NoWindowAlive_DoesNotAskToClose()
+    {
+        var windows = new OwnedWindowsService();
+        var closeRequests = 0;
+        windows.CloseAllRequested += () => closeRequests++;
+
+        var (_, touched) = await RestoreWithWindows(windows);
+
+        Assert.Equal(0, closeRequests);
+        Assert.True(touched);
+    }
 
     /// <summary>A pluginConfigs folder with a one-file backup + manifest; returns (configDir, backupDir).</summary>
     private static (string ConfigDir, string BackupDir) RestoreFixture(string root)

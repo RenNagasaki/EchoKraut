@@ -396,6 +396,9 @@ public static class ServiceBuilder
             c.GetService<IBackendService>(),
             c.GetService<IBatchModeService>()));
 
+        // Own native windows: the window manager reports/handles them, the E2E self-reload closes them first.
+        container.RegisterFactory<IOwnedWindowsService>(_ => new OwnedWindowsService());
+
         // One test run at a time: /ektest and the E2E run share the gate.
         container.RegisterFactory<SelfTest.ISelfTestRunGate>(_ => new SelfTest.SelfTestRunGate());
 

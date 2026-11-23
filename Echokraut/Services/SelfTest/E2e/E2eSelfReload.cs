@@ -15,7 +15,9 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <summary>
 /// Phase A shared by the stages that swap the config files under the plugin (<c>backup</c>, <c>restore</c>):
 /// stop the local engines, require their ports to be free (a wrapper this plugin did not start would stay
-/// up [BLK-2]), suppress the config save on Dispose [H6], move the run to the pending phase and touch the
+/// up [BLK-2]), close the own windows and wait until the game has finalized them (a window still alive at
+/// unload is finalized later through code of the unloaded plugin and crashes the game, run 20261123-130938),
+/// suppress the config save on Dispose [H6], move the run to the pending phase and touch the
 /// own DLL so Dalamud reloads the plugin. The file work happens in the next ctor (<see cref="E2eStartupReset"/>).
 /// </summary>
 public sealed class E2eSelfReload
@@ -25,6 +27,7 @@ public sealed class E2eSelfReload
     public const string ReloadRequestedMark = "reload-requested-utc";
     internal static readonly TimeSpan DefaultReloadWait = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan DefaultPortWait = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan DefaultWindowWait = TimeSpan.FromSeconds(10);
 
     private static readonly EKEventId EventId = new(0, TextSource.Backend);
 
@@ -35,11 +38,14 @@ public sealed class E2eSelfReload
     private readonly Func<DateTime> _utcNow;
     private readonly Action<string, DateTime> _touch;
     private readonly TimeSpan _poll;
+    private readonly IOwnedWindowsService? _windows;
+    private readonly Func<Action, Task> _onFramework;
 
     public E2eSelfReload(IEchokrauTtsInstanceService echokrauTts, IAlltalkInstanceService alltalk, Configuration config,
         string dllPath, Func<int, CancellationToken, Task<bool>>? portOpen = null, Func<DateTime>? utcNow = null,
         Action<string, DateTime>? touch = null, TimeSpan? reloadWait = null, TimeSpan? portWait = null,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null, IOwnedWindowsService? windows = null, Func<Action, Task>? onFramework = null,
+        TimeSpan? windowWait = null)
     {
         _echokrauTts = echokrauTts;
         _alltalk = alltalk;
@@ -51,14 +57,18 @@ public sealed class E2eSelfReload
         ReloadWait = reloadWait ?? DefaultReloadWait;
         PortWait = portWait ?? DefaultPortWait;
         _poll = pollInterval ?? TimeSpan.FromSeconds(1);
+        _windows = windows;
+        _onFramework = onFramework ?? (a => { a(); return Task.CompletedTask; });
+        WindowWait = windowWait ?? DefaultWindowWait;
     }
 
     public string DllPath { get; }
     public TimeSpan ReloadWait { get; }
     public TimeSpan PortWait { get; }
+    public TimeSpan WindowWait { get; }
 
-    /// <summary>Stage timeout that covers stopping, the port wait and the reload wait.</summary>
-    public TimeSpan StageTimeout => ReloadWait + PortWait + TimeSpan.FromMinutes(1);
+    /// <summary>Stage timeout that covers stopping, the port wait, the window wait and the reload wait.</summary>
+    public TimeSpan StageTimeout => ReloadWait + PortWait + WindowWait + TimeSpan.FromMinutes(1);
 
     /// <summary>The default engine port and the port of the configured local instance.</summary>
     public IReadOnlyList<int> Ports()
@@ -87,6 +97,25 @@ public sealed class E2eSelfReload
                 return $"Port {string.Join(", ", busy)} still answers after stopping the engine - a wrapper this plugin did not start is running; close it first.";
             await Task.Delay(_poll, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Closes every own window (framework thread) and waits until none has a native addon left; null when
+    /// all are gone (or no window service is wired), else why not. Must run before the DLL touch.
+    /// </summary>
+    public async Task<string?> CloseWindowsAsync(E2eContext ctx, CancellationToken ct)
+    {
+        if (_windows == null || !_windows.AnyAlive) return null;
+        ctx.Progress("closing the plugin windows");
+        await _onFramework(_windows.RequestCloseAll).ConfigureAwait(false);
+        var deadline = DateTime.UtcNow + WindowWait;
+        while (_windows.AnyAlive)
+        {
+            if (DateTime.UtcNow >= deadline)
+                return $"A plugin window was still alive {WindowWait.TotalSeconds:0} s after closing it - no reload (it would crash the game when finalized after the unload).";
+            await Task.Delay(_poll, ct).ConfigureAwait(false);
+        }
+        return null;
     }
 
     /// <summary>

@@ -26,6 +26,8 @@ public class NativeWindowManager : IWindowManager
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
     private readonly IFirstTimeWizardController _wizard;
+    private readonly IOwnedWindowsService _ownedWindows;
+    private static readonly System.TimeSpan DisposeCloseWait = System.TimeSpan.FromSeconds(1);
 
     public bool IsFirstTimeOpen => _firstTimeWindow.IsOpen;
     public bool IsChangelogOpen => _changelogWindow.IsOpen;
@@ -172,7 +174,30 @@ public class NativeWindowManager : IWindowManager
         // Talk addon, which advances the dialogue underneath. The two popups are created on
         // demand by their parent window, so they are reached through the parent's accessor.
         _dialogController.SetWindowHitTest(pos => OwnedWindows().Any(w => IsInsideWindow(w, pos)));
+
+        // Lifetime for the E2E self-reload: close on request, report every frame whether a native
+        // addon is still alive (a closed window lingers for its closing animation, see Dispose).
+        _ownedWindows = services.GetService<IOwnedWindowsService>();
+        _ownedWindows.CloseAllRequested += CloseAll;
+        _framework.Update += OnFrameworkUpdate;
     }
+
+    private void OnFrameworkUpdate(IFramework framework) => _ownedWindows.ReportAlive(AnyAlive());
+
+    /// <summary>Closes every own window, popups included. Framework thread only.</summary>
+    private void CloseAll()
+    {
+        foreach (var w in OwnedWindows()) SafeClose(w);
+    }
+
+    /// <summary>
+    /// True while any own window still has a native addon — also after <c>Close()</c>, until the game
+    /// has finalized it (KamiToolKit nulls the pointer in the addon's destructor).
+    /// </summary>
+    private bool AnyAlive() => OwnedWindows().Any(HasNativeAddon);
+
+    private static unsafe bool HasNativeAddon(KamiToolKit.BaseTypes.NativeAddon? window)
+        => window is not null && (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window != null;
 
     /// <summary>
     /// Every native window Echokraut owns, including the two popups their parent windows create on
@@ -236,17 +261,15 @@ public class NativeWindowManager : IWindowManager
     public void Dispose()
     {
         _wizard.Completed -= OnWizardCompleted;
+        _framework.Update -= OnFrameworkUpdate;
+        _ownedWindows.CloseAllRequested -= CloseAll;
+        _ownedWindows.ReportAlive(false);
         // Close all native windows first to start the (async, framework-thread) ATK detach,
         // THEN dispose. NativeAddon.Dispose() internally calls Close() too but immediately
         // continues with managed cleanup — without explicit close-first, a still-attached
         // ATK addon can dangle a pointer into freed managed memory and crash later in
         // AtkUldManager.UpdateDrawNodeList when the game tries to tear down the addon.
-        SafeClose(_configWindow);
-        SafeClose(_firstTimeWindow);
-        SafeClose(_voiceClipManagerWindow);
-        SafeClose(_voiceClipDetailWindow);
-        SafeClose(_gameDataToolsWindow);
-        SafeClose(_changelogWindow);
+        CloseAll();
 
         // Give the framework thread a chance to actually process the queued ATK Close calls
         // BEFORE we free our managed handles. We can only block when we're NOT on the
@@ -254,9 +277,19 @@ public class NativeWindowManager : IWindowManager
         // to drain the queue. Plugin.Dispose is sometimes on the framework thread (manual
         // toggle in /xlplugins) and sometimes on a thread-pool thread (file-watcher hot
         // reload via LocalDevPlugin) — we have to handle both.
+        // Off the framework thread we wait until the game has really finalized every closed
+        // window (closing animation + finalize take several frames; two ticks were not enough).
+        // On the framework thread no frame can pass, so a window still open there can outlive the
+        // unload — the E2E self-reload therefore closes them itself first (IOwnedWindowsService).
         if (!_framework.IsInFrameworkUpdateThread)
         {
-            try { _framework.DelayTicks(2).Wait(300); } catch { }
+            var deadline = System.DateTime.UtcNow + DisposeCloseWait;
+            try
+            {
+                do _framework.DelayTicks(1).Wait(100);
+                while (AnyAlive() && System.DateTime.UtcNow < deadline);
+            }
+            catch { }
         }
 
         _dialogController.Dispose();

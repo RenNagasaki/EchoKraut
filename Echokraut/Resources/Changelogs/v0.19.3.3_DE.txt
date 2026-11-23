@@ -231,3 +231,10 @@ FEHLERBEHEBUNGEN
   Braucht EchokrauTTS 0.0.1.9 (Einstellungen -> Backend -> "Nach Updates
   suchen"); der aktualisierte lokale Installer (1.3.1.0) wird beim naechsten
   Start automatisch geladen.
+
+[UI] Seltener Abstuerze, wenn Echokraut mit offenem Fenster neu laedt
+  Wurde das Plugin neu geladen oder aktualisiert, waehrend zum Beispiel das
+  Konfigurationsfenster offen war, konnte das Spiel ein paar Sekunden spaeter
+  abstuerzen: Das Fenster schloss sich noch, als das Plugin schon weg war.
+  Echokraut wartet jetzt, bis seine Fenster wirklich zu sind, bevor es sich
+  entlaedt, soweit das Spiel es zulaesst.

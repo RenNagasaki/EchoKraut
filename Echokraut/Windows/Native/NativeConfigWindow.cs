@@ -1370,6 +1370,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var labels = new[] { Loc.S("Local TTS"), Loc.S("Remote Server"), Loc.S("Audio Files Only") };
         var sample = new TextButtonNode { Size = new Vector2(1, 28), String = labels[0] };
         var modeBtnW = labels.Max(s => sample.LabelNode.GetTextDrawSize(s).X) + 36;
+        // Measuring only, never attached: without this every OnSetup leaked one node, which
+        // KamiToolKit force-disposes at unload ("not disposed safely").
+        sample.Dispose();
         _modeLocalBtn = ModeButton(Loc.S("Local TTS"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.Local));
         _modeRemoteBtn = ModeButton(Loc.S("Remote Server"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.Remote));
         _modeNoneBtn = ModeButton(Loc.S("Audio Files Only"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.None));
