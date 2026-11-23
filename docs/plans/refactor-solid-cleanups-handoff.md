@@ -121,7 +121,7 @@ Working Tree und „reisen" mit dem nächsten User-Feature-Commit:
   - Folge: Bash-Befehle mit wörtlichem `git commit`/`git push` werden selbst abgefangen → über `_test-*.js` testen, nicht via Shell.
 - **`*.Secrets.cs` ist gitignored.** Lokale Credentials liegen in `Services/DriveAuthProvider.Secrets.cs` (von `GoogleDriveSyncService.Secrets.cs` migriert; Template = `DriveAuthProvider.Secrets.cs.example`).
 - **`/solid-audit`** (Workflow) jederzeit erneut für eine frische Vollprüfung; **`/review-push`** vor dem Push.
-- Build: `/c/Users/the maintainer/.dotnet/dotnet.exe build -p:Platform=x64` · Test: `… test`.
+- Build: `~/.dotnet/dotnet.exe build -p:Platform=x64` · Test: `… test`.
 
 ---
 

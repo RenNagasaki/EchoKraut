@@ -365,7 +365,7 @@ Nutzerverwaltungs-System — es gibt genau einen Benutzer.
   `Models`/`Services`/`Migrations`/`Middleware`) — gleicher Autor, gleicher Stack.
 - **Datenbank: PostgreSQL** (entschieden). EF Core mit `Npgsql`; Migrationen wie im Nachbarprojekt.
   Datenbank als eigener Container, Volume für die Daten, Zugangsdaten aus Secrets.
-- **Repo-Name: `echolines`** (entschieden), unter `gitlab.example.org/echotools/echolines`,
+- **Repo-Name: `echolines`** (entschieden), unter `echotools/echolines` im privaten GitLab,
   GitHub-Spiegel `RenNagasaki/Echolines`.
 - **Eigene `Testing/checklist.json`** — Server-Komponenten ohne eigene Tag-Struktur hängen sonst als
   zusätzliche `component` an der Plugin-Checkliste (Regelwerk im übergeordneten `CLAUDE.md`).

@@ -115,7 +115,7 @@ echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd
 - **Dalamud plugin conventions**: `../CLAUDE.md` (parent directory)
 
 ## Git Remotes
-- `origin` → `https://gitlab.example.org/echotools/echokraut.git` (primary)
+- `origin` → the private GitLab project `echotools/echokraut` (primary)
 - `github` → `https://github.com/RenNagasaki/Echokraut.git` (mirror, auto-pushed via GitLab CI on master)
 
 ## Hard constraint: game audio only in memory, only opt-in, only local
@@ -133,7 +133,7 @@ training in the plugin) is still forbidden.
 
 The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echoscd`
 (`../echoscd`, netstandard2.0, AGPL-3.0), included as the submodule `echoscd/` (URL
-`gitlab.example.org/echotools/echoscd`). Change it in `../echoscd`, commit there, then bump
+`echotools/echoscd` on the private GitLab, relative URL `../echoscd.git`). Change it in `../echoscd`, commit there, then bump
 the submodule pointer here — never edit `echoscd/` in place.
 The rule replaces the blanket ban from v0.19.3.0 (approved 2026-11-08).
 

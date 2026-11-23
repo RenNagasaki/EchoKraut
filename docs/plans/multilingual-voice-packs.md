@@ -205,7 +205,7 @@ Gemessene Fakten zum Bezug:
 ⚠ **Plattenplatz ist knapp: 57 GB frei auf `F:` (89 % belegt).** Zip 15 GB + entpackt geschätzt
 20–25 GB = 35–40 GB. Es geht, aber ohne Reserve. **Deshalb: Download läuft, Entpacken NICHT** — das
 entscheidest du, wenn du wieder da bist. Der Download liegt in
-`<path>/Dalamud/VoicePack/stage_de/` (kein git-Repo, also keine Gefahr, 15 GB zu
+`VoicePack/stage_de/` (lokaler Ordner) (kein git-Repo, also keine Gefahr, 15 GB zu
 committen).
 
 ⚠ **Offene technische Frage: HUI liefert offenbar keine Geschlechtsangabe je Sprecher.** Das Paket

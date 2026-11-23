@@ -16,7 +16,7 @@ variables:
 # Secret scan (gitleaks). Runs FIRST, on every branch. If it finds a secret the
 # pipeline stops before the `mirror` stage, so a leaked credential never reaches the
 # public GitHub mirror. Complements the local Claude Code hook (claude-secret-guard.js),
-# which only guards commits made through Claude Code on <redacted> — this
+# which only guards commits made through Claude Code on a contributor's machine — this
 # covers every push and every contributor. Scans this repo's git history; submodule
 # file contents live in their own repos and are out of scope (GIT_SUBMODULE_STRATEGY:
 # none here overrides the recursive default).
@@ -40,6 +40,9 @@ gitleaks:
 
 sonarqube:
   stage: analysis
+  # Analysis is advisory: an outage of the SonarQube server must not hold back the
+  # privacy gate and the GitHub mirror (later stages are skipped after a failed job).
+  allow_failure: true
   image: mcr.microsoft.com/dotnet/sdk:10.0
   rules:
     - if: $CI_COMMIT_BRANCH

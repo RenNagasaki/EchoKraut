@@ -122,7 +122,7 @@ not recordings of children. The pack is therefore single-source (LibriTTS-R) and
 100 `Male_All_NPCM###` + 100 `Female_All_NPCF###` (adults),
 30 `Male_All-Child_NPCCM##` + 30 `Female_All-Child_NPCCF##` (children).
 One reference clip per voice, 7.5–14 s, 24 kHz / 16-bit / mono, plus its `.txt` transcript.
-Build scripts + `ATTRIBUTION.csv` live in `<path>/Dalamud/VoicePack/` (outside any repo).
+Build scripts + `ATTRIBUTION.csv` live in a local `VoicePack/` folder outside any repo.
 
 - **Adults: LibriTTS-R** (CC BY 4.0, Google restoration), splits `test-clean` + `dev-clean` +
   `train-clean-100`. It is already 24 kHz mono — the pack's target format — so adults are never

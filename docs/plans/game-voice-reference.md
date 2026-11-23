@@ -226,7 +226,7 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
 4. **Plugin-Service** `IGameVoiceReferenceService` + DB v14 + Backend-Erweiterung
    `EchokrauTtsBackend` (Inline-Referenz) + Sperrlogik.
    - ✅ 2026-11-09 umgesetzt (nicht committet, ingame ungetestet): `echoscd` als Submodul (Erst-Commit
-     `5ef13d2`, URL `gitlab.example.org/echotools/echoscd` – Remote noch anzulegen),
+     `5ef13d2`, Projekt `echotools/echoscd` im privaten GitLab – Remote noch anzulegen),
      `GameVoiceReferenceService` + `GameVoiceDataSource` + Helfer in `Helper/Functional/GameVoice/`,
      Inline-Referenz/`/asr-check`/`/health`-Flags im `EchokrauTtsBackend`, Rückfall aufs Voice-Pack bei
      Ablehnung, `BatchOperation.GameVoiceIndex`. **DB-Version ist v6, nicht v14** (die Migrationskette

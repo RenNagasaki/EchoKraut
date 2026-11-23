@@ -24,7 +24,7 @@ Dalamud source (goatcorp/Dalamud master): `DalamudPluginInterface.cs`, `LocalDev
 - **Top 3:**
   1. The dependency rule lets `remote` (needs only `0`) and `cleanup` run against the **real** config when backup, reload or reset fails (B1).
   2. `StopInstance` does nothing when this plugin instance does not own the wrapper process, and the E2E install uses the same port 8765. A real engine that is still running makes every E2E check pass against `C:\LocalTTS` (B2).
-  3. `StopInstance` POSTs `/shutdown` to the **shared** `EchokrauTts.BaseUrl`. Once stage 6 points it at the private remote, any stop of a tracked local process shuts down the <redacted> instance (B3).
+  3. `StopInstance` POSTs `/shutdown` to the **shared** `EchokrauTts.BaseUrl`. Once stage 6 points it at the private remote, any stop of a tracked local process shuts down the remote instance (B3).
 
 ### Answers to the caller's specific questions
 - **Does anything read the config or open the DB before phase B can run in the ctor?** No. `Plugin.cs:91-103` runs only `NativeLibraryLoader.Initialize` and `Loc.Init` before `GetPluginConfig()`. The DB is opened inside `ServiceBuilder.BuildServices` (line 107) and later. Phase B fits between lines 101 and 103.
@@ -48,7 +48,7 @@ Dalamud source (goatcorp/Dalamud master): `DalamudPluginInterface.cs`, `LocalDev
 
 ### BLK-3: `/shutdown` can reach the private remote instance
 - **Where:** stage 6 ("stop the local engine, switch to Remote with `remoteUrl`"), stage 7, every reload during or after stage 6.
-- **Finding:** Local and Remote share **one** field, `EchokrauTts.BaseUrl`. `StopInstance` POSTs to `BaseUrl + /shutdown` (`EchokrauTtsInstanceService.cs:752`), and the remote has no API key. If the URL is switched before the local process is stopped, or a later stop finds a tracked process (cleanup, `Dispose` on a dev reload or scp deploy, `RestartLocalIfRunning`), the plugin shuts down the user's <redacted> instance.
+- **Finding:** Local and Remote share **one** field, `EchokrauTts.BaseUrl`. `StopInstance` POSTs to `BaseUrl + /shutdown` (`EchokrauTtsInstanceService.cs:752`), and the remote has no API key. If the URL is switched before the local process is stopped, or a later stop finds a tracked process (cleanup, `Dispose` on a dev reload or scp deploy, `RestartLocalIfRunning`), the plugin shuts down the user's remote instance.
 - **Impact:** The private service goes down, and later runs fail in confusing ways.
 - **Suggested fix:**
   1. Plan text: "Stage 6 order: `StopInstance`, then wait until `_instanceProcess == null` and port 8765 is closed, then change `InstanceType` and `BaseUrl`. Assert that no local process is tracked before writing the URL."
@@ -134,7 +134,7 @@ Dalamud source (goatcorp/Dalamud master): `DalamudPluginInterface.cs`, `LocalDev
 
 ## Low
 
-- **L1 — Request path deviates from the brief.** Brief: `pluginConfigs/Echokraut/selftest/request.json`. Plan: `pluginConfigs\Echokraut-e2e\request.json`. The deviation is justified (the folder survives the wipe), but confirm it with the user. Same for `remoteUrl` from `~/.config` instead of the <redacted> repo: better, but say so.
+- **L1 — Request path deviates from the brief.** Brief: `pluginConfigs/Echokraut/selftest/request.json`. Plan: `pluginConfigs\Echokraut-e2e\request.json`. The deviation is justified (the folder survives the wipe), but confirm it with the user. Same for `remoteUrl` from `~/.config` instead of the infrastructure repo: better, but say so.
 - **L2 — `restore.ps1` details.** It deletes `selftest\`, which was never backed up, so keep it out of the delete. It must remove `-wal`/`-shm` before copying back. Refuse also while `XIVLauncher`/`Dalamud.Injector` run, not only `ffxiv_dx11`.
 - **L3 — Free space on `C:`.** Check it for the backup (DB size × 2) in preconditions.
 - **L4 — Stale-state rule.** Define the 6 h limit from the **last** state write, not from the run start: stage 3 at 60 min + 3 × 30 min engines + remote comes close on a slow day.
@@ -149,7 +149,7 @@ Dalamud source (goatcorp/Dalamud master): `DalamudPluginInterface.cs`, `LocalDev
 
 | Brief point | Plan | Status |
 |---|---|---|
-| 0 Preconditions (game, logged in, <redacted>, E: free) | stage 0 | ok (+BLK-2 port check) |
+| 0 Preconditions (game, logged in, remote host, E: free) | stage 0 | ok (+BLK-2 port check) |
 | 1 Backup + checksum, restore by hand with game closed, instructions in report | stages 1, 7, `restore.ps1` | gap: written too late (BLK-4) |
 | 2 Stop real engine (port 8765), full reset, reload, Dispose save off | stages 1/2, § Reload | BLK-2, H6 (deviation) |
 | 3 Wizard via controller, `E:\EkE2E` hard stop, install progress in log | stage 3, § Controller, root guard | H2, M7 |

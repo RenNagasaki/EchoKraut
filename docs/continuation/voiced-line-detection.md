@@ -8,7 +8,7 @@ Identify which BattleTalk / ContentTalk / NpcYell entries are already voice-acte
 ## Findings so far
 
 ### NpcYell sheet has no usable Sound column
-Inspected `Lumina.Excel.Sheets.NpcYell` via PE metadata reader (Lumina.Excel.dll fails normal reflection due to source-generator quirks; used `System.Reflection.Metadata.PEReader` against the Dalamud Hooks copy at `C:\Users\the maintainer\AppData\Roaming\XIVLauncher\addon\Hooks\14.0.4.5\Lumina.Excel.dll`).
+Inspected `Lumina.Excel.Sheets.NpcYell` via PE metadata reader (Lumina.Excel.dll fails normal reflection due to source-generator quirks; used `System.Reflection.Metadata.PEReader` against the Dalamud Hooks copy at `%APPDATA%\XIVLauncher\addon\Hooks\14.0.4.5\Lumina.Excel.dll`).
 
 Properties found:
 - `Text`, `OutputType`, `BalloonTime`, `BattleTalkTime`, `IsBalloonSlow`

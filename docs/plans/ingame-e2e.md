@@ -23,7 +23,7 @@ judging the sentence continuation (`.claude/next-session-prompt.md`), AllTalk, s
 ## Facts this plan relies on (checked 2026-11-21)
 | Fact | Source |
 |---|---|
-| Dalamud loads the dev build from `<path>\Echotools\Dalamud\Echokraut\Echokraut\bin\x64\Debug\Echokraut.dll` with `AutomaticReloading: true`; the watcher reacts to `LastWrite` on the DLL (500 ms debounce), reloads only in state Loaded/LoadError/UnloadError | `dalamudConfig.json`, Dalamud `LocalDevPlugin` |
+| Dalamud loads the dev build from `<repo>\Echokraut\bin\x64\Debug\Echokraut.dll` with `AutomaticReloading: true`; the watcher reacts to `LastWrite` on the DLL (500 ms debounce), reloads only in state Loaded/LoadError/UnloadError | `dalamudConfig.json`, Dalamud `LocalDevPlugin` |
 | Reload order: old `Dispose` (saves config `Plugin.cs:430`, DB `ClearAllPools`, wrapper `Kill`) runs before the new ctor | Dalamud, `DatabaseService.cs:2270` |
 | Nothing before `GetPluginConfig()` (`Plugin.cs:103`) reads the config or opens the DB (only `NativeLibraryLoader.Initialize`, `Loc.Init`); Dalamud reads `Echokraut.json` only on that call; missing file → `new Configuration()` | `Plugin.cs:91-107` |
 | `E:` has ~93 GiB free, `E:\EkE2E` does not exist yet | `Get-PSDrive E` |

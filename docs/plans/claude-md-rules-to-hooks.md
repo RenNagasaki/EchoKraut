@@ -30,7 +30,7 @@ Claude Code lädt `settings.json`/Hooks **nicht** aus Eltern-Verzeichnissen — 
 | Projekt (lokal) | `<repo>/.claude/settings.local.json` | nur dieses Repo (gitignored) |
 
 > CLAUDE.md *wird* aus Ancestors geladen — `settings.json` **nicht**. Ein
-> `<path>\Dalamud\.claude\settings.json` würde beim Arbeiten in
+> `<Sammelordner>\.claude\settings.json` würde beim Arbeiten in
 > Echokraut **ignoriert**.
 
 **Konsequenz für die mittlere „Dalamud"-Ebene:** Es gibt kein natürliches
@@ -87,7 +87,7 @@ Legende: **GATE** = als Hook umsetzen · **CTX** = bleibt CLAUDE.md (Urteilssach
 ¹ Build/Test-Kommando ist projektspezifisch → praktisch nur auf Dalamud/Projekt-Ebene
 sinnvoll, wo das exakte Kommando bekannt ist. Global wäre zu fragil.
 
-### 2b. Dalamud (`<path>\Dalamud\CLAUDE.md`)
+### 2b. Dalamud (`<Sammelordner>\CLAUDE.md`)
 
 | Regel | Verdikt | Scope | Event / Mechanismus |
 |-------|---------|-------|---------------------|
