@@ -634,6 +634,26 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev));
     }
 
+    [Theory]
+    [InlineData("probe")]
+    [InlineData("index")]
+    [InlineData("quick")]
+    public async Task GetReferenceAsync_StepFinishesBeforeThePendingCheck_StillWaitsForTheNextStep(string firstStep)
+    {
+        // CI 2026-11-23 (voice pack after 14 ms): a background step finished between the lookup and
+        // the pending check, so nothing looked pending although the lookup had not started the next
+        // step yet. The seam lets every step finish in exactly that window.
+        _config.GameVoiceRankOnConversationStart = true;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = firstStep == "probe" ? Create() : await AvailableService();
+        if (firstStep == "quick") svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
+        svc.FirstLineWait = TimeSpan.FromSeconds(10);
+        svc.BeforePendingCheck = () =>
+            Assert.True(SpinWait.SpinUntil(() => svc.PendingWorkFor(Yshtola()) == null, TimeSpan.FromSeconds(5)));
+
+        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev));
+    }
+
     [Fact]
     public async Task GetReferenceAsync_QuickStage_DoesNotNeedTheOlderCandidates()
     {

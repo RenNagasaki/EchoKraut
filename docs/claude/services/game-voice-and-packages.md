@@ -119,6 +119,9 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   live NPCs). Two gates (`_rankGate` quick / `_asrGate` Whisper). A stored clip that no longer
   decodes drops that pair's index. 20-entry LRU, nothing on disk. A refused `/tts` with reference is
   retried **without** it. Live NPCs owning no token are remembered for the report.
+  **Pitfall (CI 2026-11-23):** a step (probe, index, quick stage) can finish between `TryGetReference`
+  and `PendingWorkFor` → "nothing pending" → voice pack. Every step calls `MarkProgress()` BEFORE
+  completing its task; the loop retries when `_stepsFinished` moved. Test seam `BeforePendingCheck`.
 - **Ranking per (token, epoch):** `SpeechTextFilter.IsSpeech` → newest 40 lines decoded → 3–15 s hard
   → pre-score (duration 0.35 / tempo 0.25 / signal 0.40) → top 5 Whisper-checked (`/asr-check`, 40 %)
   → best + up to 2 duration-spread, all ≥ `MinScore` 0.35. **Bump `GameVoiceRanking.IndexVersion`**

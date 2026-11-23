@@ -48,6 +48,12 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     internal TimeSpan FirstLineWait { get; set; } = DefaultFirstLineWait;
 
     /// <summary>
+    /// Test seam: runs in <see cref="GetReferenceAsync"/> between the lookup and the check for
+    /// pending work — the window in which a finishing background step used to be missed.
+    /// </summary>
+    internal Action? BeforePendingCheck { get; set; }
+
+    /// <summary>
     /// Candidates the quick stage decodes (newest first, within the chosen epoch — which is what
     /// fixes the Zwischenlösung's "quick and refine stage pick different actors").
     /// </summary>
@@ -110,6 +116,10 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly ReferenceLru _lru = new(LruCapacity);
     private readonly IEchokrauTtsInstanceService _instance;
     private volatile bool _indexBuildRunning;
+    // Bumped whenever a background step a waiting first line depends on finishes (probe, text index,
+    // quick stage) — BEFORE its task completes, so GetReferenceAsync can tell "nothing pending" from
+    // "a step finished between my lookup and my pending check" (CI 2026-11-23: voice pack after 14 ms).
+    private int _stepsFinished;
     private bool _disposed;
 
     public event Action<GameVoiceAvailability>? AvailabilityChanged;
@@ -205,6 +215,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 _probedUtc = _utcNow();
             }
         }
+        MarkProgress();
         return Report(eventId);
     }
 
@@ -360,15 +371,24 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         // One budget for everything a first line may have to wait for, in the order it comes up:
         // the /health probe (first line after a plugin start), the text index, the quick ranking
         // stage. Each TryGetReference call starts the next step; nothing pending → voice pack now.
+        // A step can finish between the lookup and the pending check without the lookup having
+        // started the next one: the progress counter catches that and looks again.
         var deadline = _utcNow() + FirstLineWait;
         while (true)
         {
+            var finished = Volatile.Read(ref _stepsFinished);
             var reference = TryGetReference(speaker, eventId);
             if (reference != null) return reference;
+            BeforePendingCheck?.Invoke();
             var pending = PendingWorkFor(speaker);
-            if (pending == null) return null;
             var remaining = deadline - _utcNow();
-            if (remaining <= TimeSpan.Zero
+            if (pending == null)
+            {
+                if (Volatile.Read(ref _stepsFinished) == finished) return null;
+                if (remaining > TimeSpan.Zero) continue;
+            }
+            if (pending == null
+                || remaining <= TimeSpan.Zero
                 || await Task.WhenAny(pending, Task.Delay(remaining, ct)).ConfigureAwait(false) != pending)
             {
                 _log.Info(nameof(GetReferenceAsync),
@@ -379,7 +399,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     }
 
     /// <summary>The background step this speaker's reference is waiting for, or null if none runs.</summary>
-    private Task? PendingWorkFor(GameVoiceSpeaker speaker)
+    internal Task? PendingWorkFor(GameVoiceSpeaker speaker)
     {
         if (_probeTask is { IsCompleted: false } probe) return probe;
         if (_indexBuildsPending.TryGetValue(speaker.Language, out var build)) return build;
@@ -391,6 +411,9 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             .ToList();
         return waits.Count == 0 ? null : Task.WhenAny(waits);
     }
+
+    /// <summary>A background step finished; call BEFORE completing the task a line may wait on.</summary>
+    private void MarkProgress() => Interlocked.Increment(ref _stepsFinished);
 
     private DecodedReferenceClip? DecodeClip(GameVoiceLine line, ClientLanguage language)
     {
@@ -423,6 +446,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             finally
             {
                 // A failure before the quick stage must not leave the first line waiting the full time.
+                MarkProgress();
                 if (_quickReady.TryRemove(pair, out var quick)) quick.TrySetResult(false);
                 _provisional.TryRemove(pair, out _);
                 _rankPending.TryRemove(pair, out _);
@@ -560,6 +584,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             var speakers = GameVoiceSpeakerMap.Build(index.Text.Tokens, index.EnglishNames, _mapping.Aliases, out _);
             var rebuilt = index with { Speakers = speakers, Epochs = new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal) };
             lock (_indexLock) _indexes[index.Language] = rebuilt;
+            MarkProgress();
         }
         _lru.Clear();
     }
@@ -607,6 +632,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             _rankGate.Release();
         }
         var quickMs = watch.ElapsedMilliseconds;
+        MarkProgress();
         if (_quickReady.TryGetValue(pair, out var ready)) ready.TrySetResult(true);
 
         bool asr;
@@ -1076,6 +1102,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             var built = new LanguageIndex(language, text, speakers, byBase, client, english, namesByOwner,
                 new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal));
             lock (_indexLock) _indexes[language] = built;
+            MarkProgress();
             _log.Info(nameof(GetOrBuildIndex),
                 $"Game-voice text index ({LanguageCode(language)}): {text.LineCount} voiced line(s), {text.Tokens.Count()} speaker token(s).", eventId);
             return built;
