@@ -355,7 +355,14 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
 - **Rerun `20261122-011737`** (`preconditions,backup,reset,remote,checks:remote --restore`, no install): 9/2/1, same
   game-voice result, `checks:remote` 8/0/2. Restore put back all 5 files both times, `state.json` `ConfigIsE2e: false`.
   Neither report nor any `EKTEST` line contains the remote host.
-- Open: the game-voice generation part has not run against a real server yet (needs the remote wrapper update).
+- ~~Open: the game-voice generation part has not run against a real server yet (needs the remote wrapper update).~~
+  Done 2026-11-24: the private remote now runs the release image 0.0.1.9 (`/health`: `inline_reference: true`, xtts fp16
+  on cuda) instead of the stale `main` pin from 2026-08-08. **Game run `20261124-171508`**
+  (`preconditions,backup,reset,remote,checks:remote --restore`): **13/0/0**. `remote` 6/0/0: switch (332 voices),
+  backend 125 ms, generation (first bytes 2.2 s), pipeline, `remote:game-voice` pass (673 speaker tokens, 25361 voiced
+  lines, one clip decodes in memory), `remote:game-voice-generation` pass (Alphinaud: 3 clips ranked, line spoken with
+  the game voice). `checks:remote` 8/0/2, cleanup removed nothing (stages had cleaned up themselves), restore put back
+  all 5 files (SHA-256 ok). Report and `EKTEST` lines contain no remote host.
 
 ### Stage 8 `cleanup` — result (2026-11-22, game run 18/2/1)
 - `CleanupStage` (`Stages/CleanupStage.cs`), in `E2eCatalog` after `checks:remote`, **before** `restore` (restore puts
