@@ -11,6 +11,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 ---
 
 ## 0. Vor dem Spiel (Build/CI)
+> `tools/release/preflight.sh` prüft die Punkte dieses Abschnitts (außer SonarQube) sowie R0/R6 in einem Lauf, nur lesend.
 - [ ] `dotnet build -p:Platform=x64` → 0 Fehler
 - [ ] `dotnet test` → 0 Failures
 - [ ] SonarQube-Scan → keine neuen Issues

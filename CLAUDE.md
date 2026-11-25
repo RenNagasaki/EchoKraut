@@ -151,6 +151,11 @@ dialog harvest filter and parse text keys. The only code that reads sample data 
 character. New features with a game-side part should get a check in `SelfTestCatalog`.
 Plan, coverage and limits: `docs/plans/ingame-self-test.md`.
 
+## Release-Vorabprüfung
+`tools/release/preflight.sh` (Mac, nur lesend): Versionen/Tags, Changelog, `RemoteUrls.json` lokal vs GitLab vs GitHub,
+alle URLs, `engines.json`, Wrapper-Zip, Pipelines, beide `verify.js`. Bekannte Defekte stehen in `KNOWN_BAD` (WARN statt FAIL).
+Abdeckung des Testplans durch Tests/E2E/Skripte: `docs/plans/ingame-e2e.md` › Coverage.
+
 ## Test-Checkliste
 `Testing/checklist.json` ist die Tester-Checkliste dieser Version (Plugin + EchokrauTTS als eigene
 `component`). Sie wird von der Checklisten-Seite auf `echokraut.cloud` am Versions-Tag gelesen und

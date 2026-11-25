@@ -485,3 +485,158 @@ cleanup without reset → report only); log line format + host scrubber; `FirstT
 
 Closed by the review: startup probe of `C:\LocalTTS` (none), Dispose save (wipe before load **and**
 `SuppressSaveOnDispose`, as the brief asks), reload trigger (self-touch, ssh fallback).
+
+## Coverage of the release test plan (2026-11-25)
+Goal: the user tests by hand only what really needs a human. Basis: block "🎯 Release-Testplan: Plugin 0.19.3.3 ·
+Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `docs/pre-release-ingame-checklist.md`
+(96 open boxes counted 2026-11-25; R1 update and R3.1-3 are done). Classes: **a** already covered (evidence),
+**b** new SelfTest check / E2E stage (in Dalamud, no character control), **c** from the Mac without the game
+(ssh, logs, `nvidia-smi`, files, `gh`/`curl`), **d** stays manual (reason). "+" = split item. **B<n>** = build step below.
+
+### Section 0, ⚡ Quick smoke, R0
+| Item | Class | How / why |
+|---|---|---|
+| 0 build, test | a | `node .claude/verify.js` (also the Stop hook) |
+| 0 SonarQube | c · B1 | scan sequence as a script (exclusions on `begin`, see CLAUDE.md › SonarQube) |
+| 0 GitLab pipeline + mirror | c · B1 | `glab ci status` on `main` after the user's push |
+| 0 changelog + version | a | `.claude/hooks/echokraut-commit-gate.js` |
+| 0 installer released + `RemoteUrls.json` | c · B1 | `gh api` release assets vs `installerUrl`/`installerVersion` |
+| ⚡ loads without crash, logged in | a | every E2E `backup`/`restore` is a reload while logged in (13/0/0 runs) |
+| ⚡ loads via the login screen | c · B9 | needs a game start; else d |
+| ⚡ `/ek`, `/ekfirst` open | b · B5 | `ICommandManager.ProcessCommand`, assert through `IOwnedWindowsService` |
+| ⚡ talk to an NPC → voiced | d (+a) | needs an NPC interaction (botting); the pipeline with source `AddonTalk` is covered by `scenarios:continuation`/`mute` |
+| ⚡ dialog-toolbar voice dropdown 2-3× | d | the toolbar exists only with an open Talk addon |
+| ⚡ Backend section after close + reopen | b · B5 | open config → Backend tab → node visibility → close → reopen, both engines |
+| ⚡ unload → `echokraut.db` deletable | a | `E2eStartupReset` deletes the DB (+`-wal`/`-shm`) right after the old `Dispose`, no game restart |
+| R0 verify wrapper + plugin on the Mac | c · B1 | both `verify.js` in one preflight script |
+| R0 GitHub mirror current | c · B1 | `curl` raw `RemoteUrls.json` on GitHub `main` vs GitLab |
+| R0 `engines.json` == embedded, `minVersion`, order | c · B1 | script compares both files (JSON) |
+| R0 `build-release-zip.py --list` | c · B1 | expected paths present, no `CLAUDE.md` |
+| R0 Docker GPU + CPU images | c + d | trigger + watch with `gh` (outward: only after the user's OK); CPU image smoke on the docker host (`xtts` ready + `/tts`, `pocket` message); GPU image at runtime: no GPU on the docker host → d |
+
+### R1 wrapper alone, R2 plugin + installer + wrapper
+| Item | Class | How / why |
+|---|---|---|
+| R1 xtts f5 moss fresh, lazy install | a + b · B2 | engine loop passes all six (`20261124-184749`); new: install-root size after each engine, `f5_tts` absent from `.venv` before `f5` |
+| R1 qwen: `.venv-qwen`, `/health` cuda, first word ≈ 0.3 s | a + b · B2 | engine loop (first bytes 0.5 s); new: `/health` device + venv folder recorded per engine |
+| R1 pocket + pocket-6; `--language fr` fallback | b · B3 + c · B10 | layers 24/6 via the plugin option; the fr fallback with `windows-test.sh pocket -Extra "--pocket-layers 6"` + `--language fr`, assert `pocket.layers_fallback` in NDJSON |
+| R1 response cache (miss/hit/bypass/shared, one `tts request start`, `/health response_cache`, web UI bypass) | b · B4 | stage `wrapper-http` against the running E2E engine; web UI: request body the page sends |
+| R1 cancel refcount (one of two, both → GPU drops, then `miss`) | b · B4 | same stage, `nvidia-smi` sampled from the stage (dev only, read-only query) |
+| R1 NDJSON language + `key` field | b · B3 + c · B10 | de: install log of `first-time`; fr/ja: `windows-test.sh --language` |
+| R2 engine list: rating in client language, best first, DE/EN/JA not truncated | a + b · B5 | text/order: `TtsEngineRatingTests`, `TtsEngineCatalogServiceTests`; live: dropdown option texts vs catalog, text width vs node width; EN/JA only if the plugin language can be switched at runtime, else d |
+| R2 XTTS → Qwen 0.6B: German console, no mojibake, ready, installer log line | b · B3 (+d) | engine loop switches already; new: parse `EchokrautLocalInstaller.log` (`ttsBackend=… | xttsFp16=… | qwenTemperature=…`, no `qwenXvecOnly`), scan the log for mojibake (`Ã`, U+FFFD); the console window itself: one look, d |
+| R2 Qwen "calmer emphasis" → restart, `--qwen-temperature 0.7` | b · B3 + d | option set through the same path as the UI, restart + log arg; "sounds different" = hearing, d; no xvec checkbox: code (a) |
+| R2 Qwen 1.7B ready, VRAM ≈ 5 GB | a + b · B2 | engine loop + VRAM per engine from `nvidia-smi` |
+| R2 ⚠ FPS drop with Qwen | b · B2 | frame times from `IFramework.Update`: idle and during generation, per engine (xtts/qwen-0.6b/qwen-1.7b), with GPU load; not the Limsa walk, but the same render loop next to the same generation |
+| R2 Pocket: CPU, steps, layers 24 ↔ 6, own steps kept | a + b · B3 | `/health` device cpu + GPU load; layer switch → restart + first bytes; `--pocket-decode-steps 8` in the log; step options for 6 layers; back to 24 keeps its steps (`EngineOptionScopeTests` for the logic) |
+| R2 Japanese client + Pocket → clear message, no half download | c · B10 + d | wrapper side via `windows-test.sh pocket --language ja`; the JA text in the plugin needs a JA client, d |
+| R2 VCM "regenerate" twice → fresh; dialog line twice → cache hit | a + b · B4 | `EchokrauTtsBackendTests` (`no_cache` only from the VCM); live: `IVoiceClipManagerService` regenerate twice + wrapper log (2 starts, bypass); a non-self-test line twice → second first-byte ≈ 0 |
+| R2 fast clicking (cancel on advance) | a + b · B4 + d | `scenarios:epoch-cancel`; new: cancel during generation → wrapper job cancelled, GPU drops; the real click: d |
+| R2 game voice phase 6 index (with/without Whisper, abort/resume, hint, button active after reload) | b · B6 (opt-in) | stage `game-voice-index`: start through the service, progress + ETA + frame times, cancel after N tokens, start again → "current" count rises; full runs only when requested (15-30 min / 1-2 h) |
+| R2 after the batch: unseen voiced NPC speaks at once; `game_voice_unmatched_de.json` | b · B6 | `RankAsync` time with index ≈ quick stage only; file exists + schema |
+| R2 epoch by story progress (Y'shtola, NG+) | a + d | `story-progress` check (log line); NG+ needs a character state and a cutscene, d |
+| R2 speaker-change detection → suggested splits | b · B6 (opt-in) | part of `game-voice-index`: file contains Y'shtola `06100`, Hydaelyn `06000`, no Alphinaud/Thancred border |
+| R2 "assign game voices" + export for the repo | b · B6 | service calls (not the window): assign a token → next line `ReferenceSource == GameVoice`, no re-rank in the log; export file matches the resource format |
+| R2 "edit character" game-voice field `-` / empty | b · B6 | set the field, generate, assert reference source both ways |
+| R2 changelog popup once, version in the title | b · B5 | E2E config with `LastSeenChangelogVersion` = previous version, reload → window open once, reload → not again; window title |
+
+### R3-R6
+| Item | Class | How / why |
+|---|---|---|
+| R3 plugin 0.19.3.3 + wrapper 0.0.1.9: Qwen/Pocket greyed, update offered | b · B8 | request field `wrapperVersion` (install an older release in `first-time`), then `AvailableEngines` flags + reason text, update check offers latest, after the update selectable; reusable for the mixed states of every release |
+| R4 Linux/XIVLauncher | d | no Linux game machine reachable from here |
+| R4 AMD (the friend) | d | foreign hardware |
+| R4 no matching GPU backend + Qwen → stops before download | c · B10 | `windows-test.sh qwen-0.6b` with a forced `gpu_backend=cpu`, assert the message and no model download in NDJSON |
+| R5 game voice: no WAV on disk; Qwen/Pocket `inline_reference`; MOSS "not supported" | b · B6 | file snapshot (install root, `pluginConfigs`, `%TEMP%`) before/after every game-voice part; game-voice generation also on local qwen/pocket; moss → availability `ServerUnsupported` |
+| R5 first line of a new NPC without index, quick-stage ms, two NPCs in a row | b · B6 | index cleared, two sampled NPCs back to back, `RankAsync` timings into the report |
+| R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step |
+| R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | d | needs a Talk dialog and a real mouse click |
+| R5 dialog voice dropdown after add/remove voice / VCM change | d (+b) | the dropdown lives in the Talk toolbar; its data refresh events can be checked in B7 |
+| R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 (half) | switch to AllTalk (not installed): E2E process gone, port closed, VRAM back; with a real AllTalk install d (AllTalk is not in the E2E run) |
+| R5 slow source → plays in one piece | b · B2 + c | underrun counter per played line in every pipeline check; the artificial GPU load from the Mac (second generator loop via ssh) |
+| R6 `RemoteUrls.json` game-voice URLs → no "Remote … unavailable" | c · B1 | `curl` both URLs + grep `dalamud.log` after the next load |
+| R6 `engines.json` at tag 0.0.2.0, Docker release workflow | c · B1 | `curl` + `gh run list` |
+| R6 ELI zip name == `installerUrl`, plugin loads the new installer | c · B1 | `gh api` assets; log line on the next load |
+| R6 plugin from the repository (no dev build) | d + c | E2E is dev-only (fixed); `/ektest` by hand, report fetched over ssh (`fetch-report.sh` for `selftest-latest.json`) |
+
+### Sections 1-10 (general regression)
+| Item | Class | How / why |
+|---|---|---|
+| 1 fresh config, logged in → FTU opens | a + b · B5 | `first-time` waits for the wizard; new: fail if it had to toggle it (today it toggles silently) |
+| 1 fresh config at the login screen → FTU after login | c · B9 | needs a game start, else d |
+| 1 reload logged in | a | E2E reloads |
+| 1 changelog popup once after a bump | b · B5 | as R2 |
+| 1 commands `/ek`, toggle, `/ekfirst`, alias | b · B5 | `ProcessCommand` each, assert window/state |
+| 1 unload → DB deletable | a | as ⚡ |
+| 2 engine selector, default highlight | a + b · B5 | `FirstTimeWizardControllerTests`; highlight = node state |
+| 2 mode buttons, Next gate | a | `FirstTimeWizardControllerTests` |
+| 2 step 1 shows only the chosen engine's sections | b · B5 | node visibility per engine |
+| 2 step 2 summary, "Test connection" | b · B5 | `TestConnectionAsync` against the remote in Remote mode |
+| 2 finish → wizard not again, changelog not stacked | a + b · B5 | `first-time` pass conditions; new: reload after finish → neither window opens |
+| 3 engine dropdown AllTalk ↔ EK | b · B5 | UI sweep |
+| 3 mode section survives close/reopen | b · B5 | as ⚡ |
+| 3 EK engine dropdown + engine-only options + restart per toggle | b · B3/B5 | options in B3, visibility in B5 |
+| 3 install/start/stop → no game freeze | b · B2 | frame-time watchdog: longest frame during `Install`, `StartInstance`, `StopInstance`, switches; fail above a limit |
+| 3 remote URL test → label | b · B5 | node text after the test |
+| 3 backend status display | b · B5 | VCM status node vs reachability (local up, remote, none) |
+| 4 AllTalk local install | d | AllTalk not in the E2E run (plan › Goal) |
+| 4 EK local install, console, `samples/` with `.txt` | a + b · B3 | `first-time` installs; new: `.txt` next to every `.wav`, install-log mojibake scan |
+| 4 engine switch copies voices / restarts | a + d | XTTS ↔ F5 etc.: engine loop; AllTalk ↔ EK: d |
+| 5 dialogue (AddonTalk) | d (+a) | real addon hook; pipeline covered |
+| 5 battle talk, choices, cutscene choices, retainer | d | duty/FATE/cutscene/summoning bell |
+| 5 bubbles (3D) | b · B7 | passive stage: stands where it is, waits ≤ 2 min for a bubble with `VoiceBubble` on (skip when none, e.g. inn) |
+| 5 chat per enabled channel | b · B7 + d | `IChatGui.Print` per channel type (Say, Shout, Party, LS, FC …); "only nearby players audible" needs real players at a distance, d |
+| 5 auto-advance, cancel on advance | d | Talk addon |
+| 5 in-game voice volume slider | b · B7 | set the game's voice volume through `IGameConfig` for the stage (restored), read the BASS channel volume (float read, safe) |
+| 6 voice selection search, reassign, persists | b · B7 | service + reload |
+| 6 VCM big tree scroll, detail, generate/delete/edit | b · B5/B7 | window sweep: scroll through every page, open detail; actions through `VoiceClipManagerService` |
+| 6 phonetics add/change/delete | b · B7 | correction → test line → queued text has the replacement |
+| 6 "reload voices" | b · B7 | voice count stable |
+| 7 local save → second request from disk | b · B7 | non-self-test line twice (like `chat-fc`), second loaded from the WAV |
+| 7 Google Drive | d | needs the OAuth account |
+| 8 dialog harvest | b · B7 | small harvest (limit), output file non-empty |
+| 8 voice-pack download files | a + b · B3 | `first-time` downloads; new: `LICENSE.txt`, `ATTRIBUTION.csv`, `.txt` per `.wav` |
+| 9 every dropdown, slider, tab, pagination | b · B5 | UI sweep over every own window (only own nodes, never game UI) with frame-time watchdog |
+| 9 light + dark theme | d | visual judgement |
+| 9 window clamp at the screen edge | b · B5 | move a window off-screen, assert ≥ 50 % visible |
+| 9 no freeze at any button | b · B2/B5 | watchdog during the sweep (safe buttons only; install/delete via B2/B3) |
+| 10 DE renders, no missing keys | a + b · B5 | `LocAssert` unit tests; sweep collects visible texts and flags English fallbacks in a DE client |
+
+**Result:** of 96 open boxes ≈ 14 already covered, ≈ 58 automatable in the game (b), ≈ 14 from the Mac (c),
+≈ 16 stay manual fully or in part (hearing, Talk addon/clicks, duties/cutscenes/NG+, Linux, AMD, theme, Drive,
+installed build).
+
+### Build plan (order by value / effort)
+| Step | What | Covers | Effort |
+|---|---|---|---|
+| B1 | `tools/release/preflight.sh` (Mac): both verifies, mirror, `engines.json` compare, zip list, release assets vs `RemoteUrls.json`, raw URLs at the tags, pipeline status; read-only, no push | 0, R0, R6 (≈ 12) | S |
+| B2 | E2E telemetry: frame-time watchdog (idle / generation / install / switch), `nvidia-smi` VRAM + GPU load per engine, install-root size, `/health` device, underrun counter; into the report | R1, R2 FPS + VRAM, 3 freeze, 9 freeze (≈ 9) | M |
+| B3 | engine options in the `engine` stage: Qwen temperature, Pocket 24/6 + steps, installer-log args, NDJSON `key`/language, mojibake scan, voice-pack files | R1, R2, 3, 4, 8 (≈ 9) | M |
+| B4 | stage `wrapper-http`: cache miss/hit/bypass/shared, cancel refcount + GPU drop, VCM regenerate, repeat hit | R1, R2 (≈ 5) | M |
+| B5 | stage `ui`: commands, config/Backend close-reopen, wizard sections + test connection, engine dropdown texts, changelog popup, window sweep (dropdowns, tabs, pagination, VCM tree), clamp, loc fallback | ⚡, R2, 1, 2, 3, 6, 9, 10 (≈ 20) | L |
+| B6 | game voice extended: local qwen/pocket/moss, first line without index (2 NPCs), no-files snapshot, character field, alias assign/export; opt-in `game-voice-index` (abort/resume, Whisper, splits) | R2, R5 (≈ 9) | M-L |
+| B7 | scenarios: narrator, phonetics, voice reassign, reload voices, local-save hit, volume, chat channels, passive bubble, harvest, AllTalk switch-off | R5, 5, 6, 7, 8 (≈ 12) | M |
+| B8 | request field `wrapperVersion` (older release in `first-time`) + mixed-state checks | R3 (1, recurring) | M |
+| B9 | game start + login from the Mac (scheduled task in the user session, XIVLauncher auto-login); character select needs a decision (below) | ⚡, 1, WORKLOG "Login + /ektest" (≈ 3) | M |
+| B10 | `tools/e2e/wrapper-cli.sh`: calls `../echokrautts/tools/windows-test.sh` with `--language fr/ja`, `pocket-6`, forced CPU backend and judges the NDJSON (no wrapper code change) | R1, R2, R4 (≈ 4) | S |
+
+`/ektest` itself needs no trigger work: the request file already runs the same checks (`checks` stage); B9 only
+removes the manual game start and login.
+
+Decisions (user, 2026-11-25): **order B1 → B2 → B3 first**, then the rest by the table; **B9 dropped** (game start and
+login stay manual); the `game-voice-index` part of B6 runs **only when listed** (`--stages … game-voice-index`).
+B5's sweep presses only buttons without side effects.
+
+### B1 — result (2026-11-25)
+- `tools/release/preflight.sh [--no-verify] [--wrapper <checkout>]` (Mac, read-only, ~30 s with both verifies): versions
+  (`<Version>` > GitHub tag; ELI and wrapper tags shown), changelog EN/DE exist + embedded, `Testing/checklist.json`
+  version; `RemoteUrls.json` local vs GitLab `origin/main` vs GitHub `main` (mirror stale = FAIL, local not live = WARN
+  with the diff); per file: version fields inside their URLs, game-voice URL keys (R6), every URL answers (live = FAIL,
+  local-only = WARN; `echolinesUrl` is an API base, any answer < 500 counts; `KNOWN_BAD` turns tracked defects into WARN);
+  wrapper `engines.json` == embedded, order + `minVersion` vs the released wrapper, `engines.json` at the tag; zip list
+  has every tracked `src/*.py` and no dev files; GitLab pipeline of `main` for both repos (`glab api`, host from the
+  git remote) + unpushed commits; both `verify.js`. Exit 1 on any FAIL.
+- No game part, so no E2E run for this step. First run: 0 FAIL, 9 WARN — all expected before the push (local
+  `RemoteUrls.json` names ELI-1.3.2.0/0.0.2.0, game-voice URLs missing, `ba4e7b2` unpushed) plus the known AllTalk
+  release asset 404 (out of scope here, in `KNOWN_BAD`).
+- Not in it: SonarQube (own scan sequence), Docker images (triggering a workflow is outward, needs the user's OK).
