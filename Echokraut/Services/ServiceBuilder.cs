@@ -403,14 +403,17 @@ public static class ServiceBuilder
         container.RegisterFactory<SelfTest.ISelfTestRunGate>(_ => new SelfTest.SelfTestRunGate());
 
         // Unattended E2E run, dev loads only (plan docs/plans/ingame-e2e.md).
+        // One frame monitor for the run service (fed every tick) and the stages that measure with it (plan › B2).
+        var e2eFrames = new SelfTest.E2e.E2eFrameMonitor();
         container.RegisterFactory<SelfTest.E2e.IE2eRunService>(c => new SelfTest.E2e.E2eRunService(
-            SelfTest.E2e.E2eCatalog.Build(c, configuration, pluginInterface, framework, clientState, condition, gameGui, chatGui),
+            SelfTest.E2e.E2eCatalog.Build(c, configuration, pluginInterface, framework, clientState, condition, gameGui, chatGui, e2eFrames),
             new SelfTest.E2e.E2eStateStore(SelfTest.E2e.E2eStateStore.DirectoryFor(pluginInterface.GetPluginConfigDirectory())),
             c.GetService<SelfTest.ISelfTestRunGate>(),
             c.GetService<ICommandService>(),
             c.GetService<ILogService>(),
             pluginInterface.IsDev,
-            () => clientState.ClientLanguage.ToString()));
+            () => clientState.ClientLanguage.ToString(),
+            frames: e2eFrames));
 
         return container;
     }

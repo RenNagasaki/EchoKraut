@@ -198,6 +198,108 @@ public class EngineStageTests
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
     }
 
+    // ── telemetry (plan › B2) ────────────────────────────────────────────────────────────────────
+
+    private sealed class FakeGpu(long used) : IE2eGpuProbe
+    {
+        public long Used { get; set; } = used;
+        public Task<E2eGpuSample?> SampleAsync(CancellationToken ct) => Task.FromResult<E2eGpuSample?>(new(Used, 12000, 40));
+    }
+
+    private sealed class FakeFootprint : IE2eInstallFootprint
+    {
+        public bool? F5 { get; set; } = false;
+        public long? SizeBytes(string installRoot) => 1234;
+        public IReadOnlyList<string> Venvs(string installRoot) => [".venv"];
+        public bool? F5InClassicVenv(string installRoot) => F5;
+    }
+
+    private long _frameTime;
+    private readonly FakeGpu _gpu = new(3000);
+    private readonly FakeFootprint _footprint = new();
+
+    private E2eTelemetryProbes Probes(E2eFrameMonitor frames) =>
+        new(frames, _gpu, _ => Task.FromResult<EchokrauTtsHealthResponse?>(new() { device = "cuda", backend = "xtts" }),
+            () => 0, _footprint, idleWindow: TimeSpan.FromMilliseconds(5), gpuInterval: TimeSpan.FromMilliseconds(1));
+
+    private EngineStage TelemetryStage(E2eFrameMonitor frames) =>
+        new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
+            new FakeCheck("generation", _ => Task.FromResult(SelfTestResult.Pass("ok"))),
+            FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")),
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30),
+            probes: Probes(frames));
+
+    [Fact]
+    public async Task Telemetry_StopsForTheBaseline_ThenRecordsEveryEngine()
+    {
+        _engine.Setup(e => e.StopInstance(It.IsAny<Echokraut.DataClasses.EKEventId>())).Callback(() =>
+        {
+            _running = false;
+            _gpu.Used = 1500;
+        });
+        _engine.Setup(e => e.StartInstance()).Callback(() =>
+        {
+            Start(_config.EchokrauTts.TtsBackendArg);
+            _gpu.Used = 5000;
+        });
+        Request("xtts", "f5");
+        var r = await TelemetryStage(new E2eFrameMonitor()).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        var t = _state.Telemetry;
+        Assert.Equal(1500, t.VramBaselineMiB);
+        Assert.Contains(t.Ops, o => o.Op == "stop");
+        Assert.Contains(t.Ops, o => o.Op == "start:xtts");
+        Assert.Contains(t.Ops, o => o.Op == "switch:f5");
+        Assert.Contains(t.Ops, o => o.Op == "ready:f5");
+        Assert.Equal(new[] { "xtts", "f5" }, t.Engines.Select(e => e.Engine));
+        var xtts = t.Engines[0];
+        Assert.Equal("cuda", xtts.HealthDevice);
+        Assert.Equal(3500, xtts.VramOverBaselineMiB);
+        Assert.Equal(1234, xtts.InstallRootBytes);
+        Assert.Equal(0, xtts.Underruns);
+        Assert.False(xtts.F5InClassicVenvBefore);
+        Assert.Equal("xtts", _state.Marks[EngineStage.InitialEngineMark]);
+    }
+
+    [Fact]
+    public async Task Telemetry_F5AlreadyInTheClassicVenv_FailsF5()
+    {
+        _footprint.F5 = true;
+        Request("f5");
+        await TelemetryStage(new E2eFrameMonitor()).RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal(SelfTestOutcome.Fail, Part("f5").Outcome);
+        Assert.Contains("lazy install", Part("f5").Detail);
+    }
+
+    [Fact]
+    public async Task Telemetry_FreezeDuringTheSwitch_FailsThatEngine()
+    {
+        // The switch blocks the "framework thread" for 2 s of fake time.
+        var frames = new E2eFrameMonitor(() => _frameTime, ticksPerSecond: 1000);
+        _engine.Setup(e => e.SwitchTtsBackend("f5")).Callback(() =>
+        {
+            frames.OnFrame();
+            _frameTime += 2000;
+            frames.OnFrame();
+            _config.EchokrauTts.TtsEngine = "f5";
+            Start("f5");
+        });
+        Request("f5");
+        await TelemetryStage(frames).RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal(SelfTestOutcome.Fail, Part("f5").Outcome);
+        Assert.Contains("switch:f5 froze the game", Part("f5").Detail);
+    }
+
+    [Fact]
+    public void Judge_IgnoresFreezesOfOtherEngines_AndF5WhenTheRunStartedOnF5()
+    {
+        _state.Telemetry.Ops.Add(new E2eOpTelemetry("switch:xtts", 10, new E2eFrameStats(2, 1000, 1500, 1500, 1)));
+        _state.Marks[EngineStage.InitialEngineMark] = "f5";
+        Assert.Empty(EngineStage.Judge(_state, "f5", new E2eEngineTelemetry { Engine = "f5", F5InClassicVenvBefore = true }));
+        Assert.Single(EngineStage.Judge(_state, "xtts", new E2eEngineTelemetry { Engine = "xtts" }));
+    }
+
     // ── scenarios depend on the last passed engine [M4] ──────────────────────────────────────────
 
     private static ScenariosStage Scenarios() => new([], new Configuration());

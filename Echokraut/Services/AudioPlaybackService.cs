@@ -61,6 +61,8 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
     public PlaybackState GetStreamState(Guid streamId) => _audioEngine.GetState(streamId);
 
+    public long UnderrunCount => _audioEngine.UnderrunCount;
+
     public AudioPlaybackService(IVoiceMessageQueue queue, ILogService log, EKConfiguration configuration, IFramework framework, ILipSyncHelper lipSync, IAudioFileService audioFiles, ILiveGenerationLogger generationLogger)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));

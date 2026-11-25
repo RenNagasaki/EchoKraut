@@ -16,7 +16,7 @@ public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
         IDalamudPluginInterface pluginInterface, IFramework framework, IClientState clientState,
-        ICondition condition, IGameGui gameGui, IChatGui chatGui)
+        ICondition condition, IGameGui gameGui, IChatGui chatGui, E2eFrameMonitor frames)
     {
         var gameObjects = c.GetService<IGameObjectService>();
         // The same check instances as /ektest and Dalamud's self-test window.
@@ -38,13 +38,13 @@ public static class E2eCatalog
                 c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
                 c.GetService<INpcDataService>(), c.GetService<ICommandService>(),
                 Check("backend"), new E2eInstallHost(),
-                a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion),
+                a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion, frames: frames),
             new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
             new EngineStage(c.GetService<IEchokrauTtsInstanceService>(), config,
                 new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
                     c.GetService<INpcDataService>()),
                 Check("generation"), Check("pipeline"),
-                SystemDriveFree),
+                SystemDriveFree, probes: Probes(c, config, frames)),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects),
             // After scenarios: it stops the local engine for good.
             Remote(c, config, framework, clientState, reload, Check),
@@ -57,6 +57,16 @@ public static class E2eCatalog
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
+    }
+
+    /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>
+    private static E2eTelemetryProbes Probes(ServiceContainer c, Configuration config, E2eFrameMonitor frames)
+    {
+        var health = new Echokraut.Backend.EchokrauTtsBackend(config, c.GetService<ILogService>());
+        var playback = c.GetService<IAudioPlaybackService>();
+        var eventId = new EKEventId(0, Echotools.Logging.Enums.TextSource.None);
+        return new E2eTelemetryProbes(frames, new NvidiaSmiGpuProbe(), ct => health.GetHealthAsync(eventId, ct),
+            () => playback.UnderrunCount, new E2eInstallFootprint());
     }
 
     /// <summary>Free bytes on the Windows system drive (uv's package cache), null when unknown.</summary>

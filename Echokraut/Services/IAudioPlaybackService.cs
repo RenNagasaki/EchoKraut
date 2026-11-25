@@ -24,6 +24,9 @@ public interface IAudioPlaybackService
     void Update3DFactors(float audibleRange);
     PlaybackState GetStreamState(Guid streamId);
 
+    /// <summary>Stream underruns (rebuffer pauses) since the plugin started; E2E telemetry (plan › B2).</summary>
+    long UnderrunCount { get; }
+
     void UpdateListenerState(Vector3 position, float frX, float frY, float frZ, float toX, float toY, float toZ);
 
     event Action<EKEventId>? AutoAdvanceRequested;

@@ -27,7 +27,7 @@ public interface IE2eRunService : IDisposable
     /// <summary>Once per plugin load, after startup: resumes an unfinished run (or closes a stale one).</summary>
     void Start();
 
-    /// <summary>Framework tick: checks for a request file every <see cref="E2eRunService.PollInterval"/>.</summary>
+    /// <summary>Framework tick: feeds the frame monitor, checks for a request file every <see cref="E2eRunService.PollInterval"/>.</summary>
     void Tick();
 }
 
@@ -46,6 +46,7 @@ public sealed class E2eRunService : IE2eRunService
     private readonly Func<string> _language;
     private readonly Func<DateTime> _utcNow;
     private readonly Func<long> _tickMs;
+    private readonly E2eFrameMonitor? _frames;
     private readonly CancellationTokenSource _cts = new();
     private readonly object _lock = new();
     private bool _disposed;
@@ -55,8 +56,9 @@ public sealed class E2eRunService : IE2eRunService
 
     public E2eRunService(IReadOnlyList<E2eStage> stages, E2eStateStore store, ISelfTestRunGate gate,
         ICommandService commands, ILogService log, bool isDev, Func<string> language,
-        Func<DateTime>? utcNow = null, Func<long>? tickMs = null)
+        Func<DateTime>? utcNow = null, Func<long>? tickMs = null, E2eFrameMonitor? frames = null)
     {
+        _frames = frames;
         _stages = stages ?? throw new ArgumentNullException(nameof(stages));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _gate = gate ?? throw new ArgumentNullException(nameof(gate));
@@ -99,6 +101,8 @@ public sealed class E2eRunService : IE2eRunService
 
     public void Tick()
     {
+        // Every frame (telemetry, plan › B2); the request poll below only every PollInterval.
+        _frames?.OnFrame();
         var now = _tickMs();
         if (_lastPollMs != long.MinValue && now - _lastPollMs < (long)PollInterval.TotalMilliseconds) return;
         _lastPollMs = now;
@@ -250,7 +254,7 @@ public sealed class E2eRunService : IE2eRunService
         state.Phase = aborted ? E2ePhase.Aborted : E2ePhase.Finished;
         state.RunningStage = null;
         var report = new E2eReport(state.Id, Plugin.PluginVersion, _language(), state.StartedUtc, _utcNow(),
-            state.Phase, state.Request.ForReport(), state.StageResults, state.BackupDir);
+            state.Phase, state.Request.ForReport(), state.StageResults, state.BackupDir, state.Telemetry);
         var path = WriteReport(report, state.Request.RemoteUrl);
         Save(state);
         // Stage 8: the config stays an E2E one until a restore (restore stage or restore.ps1).

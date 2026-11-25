@@ -217,6 +217,12 @@ public sealed class Live3DAudioEngine : IDisposable
         return id;
     }
 
+    private long _underruns;
+
+    /// <summary>Stream underruns (rebuffer pauses) over all sources since the engine was created; the E2E
+    /// telemetry reads the difference around one played line.</summary>
+    public long UnderrunCount => Interlocked.Read(ref _underruns);
+
     public PlaybackState GetState(Guid id) => _sources.TryGetValue(id, out var s) ? s.State : PlaybackState.Stopped;
     public void Pause(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Pause(); }
     public void Resume(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Resume(); }
@@ -757,6 +763,7 @@ public sealed class Live3DAudioEngine : IDisposable
                 if (!paused) { Thread.Sleep(20); continue; } // user paused/stopped meanwhile
 
                 lastRebufferMs = sinceStart.ElapsedMilliseconds;
+                Interlocked.Increment(ref _engine._underruns);
                 _cushionMs = StreamBufferPolicy.NextCushionMs(_cushionMs);
                 _engine._log.Info(nameof(RebufferLoop),
                     $"Stream underrun — pausing to rebuffer, cushion now {_cushionMs}ms",

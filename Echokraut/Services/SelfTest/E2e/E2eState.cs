@@ -62,6 +62,9 @@ public sealed class E2eState
     /// </summary>
     public bool ConfigIsE2e { get; set; }
 
+    /// <summary>Frame times, VRAM, install footprint … (plan › B2); goes into the report as is.</summary>
+    public E2eTelemetry Telemetry { get; set; } = new();
+
     public bool IsOpen => Phase is not (E2ePhase.Finished or E2ePhase.Aborted);
 
     public E2eStageReport? ResultOf(string stageId) => StageResults.Find(r => r.Id == stageId);
@@ -77,7 +80,8 @@ public sealed record E2eReport(
     E2ePhase Phase,
     E2eRequest Request,
     IReadOnlyList<E2eStageReport> Stages,
-    string? BackupDir)
+    string? BackupDir,
+    E2eTelemetry? Telemetry = null)
 {
     public int Passed => Stages.Count(SelfTestOutcome.Pass);
     public int Failed => Stages.Count(SelfTestOutcome.Fail);

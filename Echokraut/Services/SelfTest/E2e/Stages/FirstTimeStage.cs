@@ -39,13 +39,15 @@ public sealed class FirstTimeStage : E2eStage
     private readonly TimeSpan _installWait;
     private readonly TimeSpan _windowWait;
     private readonly TimeSpan _voicesWait;
+    private readonly E2eFrameMonitor? _frames;
 
     public FirstTimeStage(IFirstTimeWizardController wizard, Configuration config, IEchokrauTtsInstanceService engine,
         IBackendService backend, INpcDataService npcData, ICommandService commands, SelfTestCheck? backendCheck,
         IE2eInstallHost host, Func<Action, Task> onFramework, string pluginVersion,
         TimeSpan? pollInterval = null, TimeSpan? stepPause = null, TimeSpan? installWait = null,
-        TimeSpan? windowWait = null, TimeSpan? voicesWait = null)
+        TimeSpan? windowWait = null, TimeSpan? voicesWait = null, E2eFrameMonitor? frames = null)
     {
+        _frames = frames;
         _wizard = wizard;
         _config = config;
         _engine = engine;
@@ -104,8 +106,22 @@ public sealed class FirstTimeStage : E2eStage
 
         // 4. Install (the controller runs stop + install on the thread pool; a console window opens [L5]).
         ctx.Progress(ctx.Request.TestWrapper ? $"install started (test wrapper {_engine.TestWrapperZipPath})" : "install started");
-        await _wizard.StartInstall(ctx.Request.TestWrapper).ConfigureAwait(false);
-        var installError = await _wait.WaitForReadyAsync(ctx, "install", _installWait, ct).ConfigureAwait(false);
+        // Frame times over the whole install (freeze watchdog, plan › B2): the wizard's install must never block the game.
+        string? installError = null;
+        async Task Install()
+        {
+            await _wizard.StartInstall(ctx.Request.TestWrapper).ConfigureAwait(false);
+            installError = await _wait.WaitForReadyAsync(ctx, "install", _installWait, ct).ConfigureAwait(false);
+        }
+        if (_frames == null) await Install().ConfigureAwait(false);
+        else
+        {
+            var op = await _frames.MeasureAsync("install", Install).ConfigureAwait(false);
+            ctx.State.Telemetry.Ops.RemoveAll(o => o.Op == op.Op);
+            ctx.State.Telemetry.Ops.Add(op);
+            ctx.Save();
+            ctx.Progress($"install frames: {op.Frames}");
+        }
         if (installError != null) return SelfTestResult.Fail(installError);
 
         // 5. The engine that answers is the one just installed, not a leftover [BLK-2].
@@ -131,6 +147,8 @@ public sealed class FirstTimeStage : E2eStage
 
         // 8. Result [H2].
         var problems = Verify(root);
+        foreach (var freeze in ctx.State.Telemetry.Freezes().Where(o => o.Op == "install"))
+            problems.Add($"install froze the game ({freeze.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
         if (_backendCheck != null)
         {
             var entry = await SelfTestRunner.RunCheckAsync(_backendCheck, ct).ConfigureAwait(false);

@@ -81,7 +81,9 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 
 ### R1. Wrapper 0.0.2.0 allein (W, `tools/windows-test.sh`, ohne Spiel)
 - [ ] **W** `tools/windows-test.sh xtts f5 moss` (frisch, ohne `--keep`): alle drei → `ready`, `/tts` ≥ 0,5 s. **Achten auf:** Ordnergröße nach **nur** `xtts` deutlich unter den früheren ~18 GB (Lazy-Install), `.venv` enthält kein `f5_tts`, bis f5 an der Reihe ist
+  - E2E `20261125-133923` (Plugin-Weg, Test-Wrapper fd6a205): `f5_tts` vor f5 **nicht** in `.venv`, Root 20,8 → 22,5 GB beim Wechsel auf f5. Offen: Ordnergröße nach *nur* xtts (Lauf begann mit qwen) und `windows-test.sh` selbst
 - [ ] **W** `tools/windows-test.sh qwen-0.6b qwen-1.7b` → `.venv-qwen` entsteht, `/health` meldet cuda, `/tts` liefert Ton. Erstes Wort hörbar nach ≈ 0,3 s (im NDJSON-Log `first` ansehen)
+  - E2E `20261125-133923`: `.venv-qwen` da, `/health` cuda (1.7B + 0.6B), Ton. Erste 16 KB nach 1,2 s / 0,5 s (Plugin-Messung, nicht NDJSON `first`) → 0,3 s noch offen
 - [ ] **W** `tools/windows-test.sh pocket pocket-6` → `/health` CPU, beide Modellgrößen sprechen. Mit `--language fr` + `pocket-6` → Rückfall auf 24 Layer mit lesbarer Meldung (`pocket.layers_fallback`)
 - [x] **W** (2026-11-14 ✅ über eine **0.0.1.6**-Installation mit MOSS: Altmarker → `deps-classic`/`engine-{f5,xtts,moss}`/`model-*`, kein venv-Neubau, `ready` nach 44 s, Meldungen deutsch mit `key`) **Update auf eine bestehende 0.0.1.9-Installation** (der eigentliche Nutzerweg, die Tests decken nur die Marker-Logik): zuerst 0.0.1.9 mit `xtts` installieren und starten, dann den Stand 0.0.2.0 darüberlegen (`--keep`). Erwartet: **kein** venv-Neubau (torch bleibt), kein erneuter Download des XTTS-Modells; danach Wechsel auf `pocket` → installiert nur Pocket nach
 - [ ] **W** Antwort-Cache live: zweimal dieselbe `/tts`-Anfrage (gleicher Text, Stimme, `speed`) → Header `X-Cache: miss`, dann `hit` und die zweite Antwort kommt sofort · dieselbe mit `"no_cache": true` → `bypass`, neu erzeugt · zwei Anfragen **gleichzeitig** → eine `miss`, eine `shared`, und im Log steht nur **ein** `tts request start` · `/health` → `response_cache` mit Einträgen/MB. Web-UI (`/`) erzeugt bei jedem Klick neu (`bypass`)
@@ -92,8 +94,10 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 - [ ] **W** Plugin-Dev-Build + Installer 1.3.2.0 (lokaler Build) + Wrapper 0.0.2.0: Backend → EchokrauTTS → Engine-Liste zeigt die **Bewertung je Eintrag** in der Clientsprache (z. B. „Qwen 1.7B (Qualität 5/5, GPU ~5 GB, hohe Last)“), beste zuerst; DE, EN und JA durchschalten → keine abgeschnittenen Einträge
 - [ ] **W** Wechsel XTTS → **Qwen 0.6B**: Installer-Konsole zeigt die Nachinstallation **auf Deutsch** und ohne Mojibake; Server wird `ready`; NPC spricht. `EchokrautLocalInstaller.log`: Zeile `ttsBackend=qwen-0.6b | xttsFp16=… | qwenTemperature=…` (kein `qwenXvecOnly` mehr)
 - [ ] **W** Qwen-Option „ruhigere Betonung“ umschalten → Instanz startet neu, Log zeigt `--qwen-temperature 0.7`, die Zeile klingt hörbar anders; eine Checkbox „nur Sprecher-Embedding“ gibt es NICHT mehr (entfernt 2026-11-15)
-- [ ] **W** Wechsel auf **Qwen 1.7B** → `ready`, spricht; VRAM neben dem Spiel ≈ 5 GB (nvidia-smi)
+- [x] **W** Wechsel auf **Qwen 1.7B** → `ready`, spricht; VRAM neben dem Spiel ≈ 5 GB (nvidia-smi)
+  - E2E `20261125-133923`: ready, Pipeline spielt; VRAM-Spitze **+6,0 GiB** über dem Spiel allein (5,4 GiB), 0.6B +4,0, xtts +4,7, f5 +1,5, pocket/moss CPU
 - [ ] **W** ⚠ **Offener Punkt: FPS-Einbruch mit Qwen.** Gleiche Stelle (z. B. Limsa, 30 s Dialog durchklicken) je mit XTTS, Qwen 0.6B und Qwen 1.7B, FPS-Anzeige an. Notieren: FPS im Leerlauf, minimal während der Erzeugung, GPU-Last. Ergebnis entscheidet, ob die `description`/`load` in `engines.json` **vor dem Taggen** schärfer formuliert werden müssen (z. B. „für Spieler mit Bildratenbegrenzung“)
+  - E2E `20261125-133923`: **kein Einbruch messbar, aber das Spiel lief auf ~17 fps gedrosselt** (Fenster im Hintergrund): Leerlauf/Erzeugung qwen-1.7b 17/16,8 fps (ein 319-ms-Frame), qwen-0.6b 17,1/17, xtts 17/17; GPU-Mittel 42/48/25 %. Ohne Drossel wiederholen
 - [ ] **W** Wechsel auf **Pocket TTS**: GPU-Last bleibt beim Spiel (Server auf CPU), Zeile auf Deutsch · „Modellgröße“ 24 → 6: neues Modell wird geladen, Neustart, schneller; bei 6 Layern ist Schritt 1 **nicht** auswählbar · Schritte 4 → 8 → Neustart, Log zeigt `--pocket-decode-steps 8` · zurück auf 24: die eigene Schrittzahl für 24 ist noch gesetzt
 - [ ] **W** Japanischer Client + Pocket → klare Meldung, dass es Japanisch nicht gibt (Konsole in Japanisch lesbar), kein halber Download
 - [ ] **W** Sprachclip-Verwaltung: eine Zeile zweimal hintereinander **„Neu erzeugen“** → beide Male eine frische Aufnahme (Wrapper-Log: zwei `tts request start`, `X-Cache: bypass`). Gegenprobe: dieselbe Zeile im Dialog zweimal innerhalb von 5 min anfragen (lokales Speichern **aus**) → beim zweiten Mal kommt der Ton ohne Wartezeit (Cache-Treffer)
@@ -160,6 +164,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] Modus Local/Remote/None → richtige Sektion sichtbar; **überlebt Fenster-Close+Reopen** (beide Engines)
 - [ ] EchokrauTTS: **Engine-Dropdown** (aus `engines.json`, mit Bewertung); engine-eigene Optionen (XTTS-FP16 nur mit GPU, Qwen, Pocket) erscheinen nur bei ihrer Engine; je Toggle → Local-Instanz **startet neu**
 - [ ] Local: Install/Reinstall/Start/Stop → **kein Game-Freeze**; Status/Progress aktualisiert
+  - E2E `20261125-133923`: Install (160 s), Stop, Start und 5 Engine-Wechsel samt Nachinstallation: längster Frame 98 ms (Grenze 1000 ms). Offen: Reinstall, Status-Anzeige
 - [ ] Remote: URL-Feld + „Test" → Ergebnis-Label ins richtige Feld
 - [ ] Backend-Status-Anzeige (z. B. im Voice-Clip-Manager) spiegelt echte Erreichbarkeit (online/offline/„Audio Files Only")
 

@@ -479,6 +479,30 @@ public sealed class E2eRunServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Tick_FeedsTheFrameMonitorEveryFrame_AndTheReportCarriesTheTelemetry()
+    {
+        long ts = 0;
+        var frames = new E2eFrameMonitor(() => ts, ticksPerSecond: 1000);
+        var stage = new FakeStage("a", (ctx, _) =>
+        {
+            ctx.State.Telemetry.VramBaselineMiB = 1234;
+            return Task.FromResult(SelfTestResult.Pass(""));
+        });
+        var service = new E2eRunService([stage], _store, _gate, _commands.Object, _log.Object, true, () => "German",
+            () => _now, () => _tick, frames);
+        var w = frames.Begin();
+        service.Tick();
+        ts += 16;
+        service.Tick(); // inside the poll interval: still a frame
+        Assert.Equal(1, w.Stop().Frames);
+
+        Request();
+        service.PollOnce();
+        await Await(service);
+        Assert.Contains("\"VramBaselineMiB\": 1234", File.ReadAllText(_store.ReportPath("r1")));
+    }
+
+    [Fact]
     public void MissingNeed_ReportsFirstUnpassedDependency()
     {
         var state = E2eStateStoreTests.State();

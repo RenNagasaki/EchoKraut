@@ -640,3 +640,33 @@ B5's sweep presses only buttons without side effects.
   `RemoteUrls.json` names ELI-1.3.2.0/0.0.2.0, game-voice URLs missing, `ba4e7b2` unpushed) plus the known AllTalk
   release asset 404 (out of scope here, in `KNOWN_BAD`).
 - Not in it: SonarQube (own scan sequence), Docker images (triggering a workflow is outward, needs the user's OK).
+
+### B2 — result (2026-11-25)
+- Code: `E2eFrameMonitor` (fed by `E2eRunService.Tick` every frame; windows via `Begin`/`MeasureAsync`), `NvidiaSmiGpuProbe`
+  (`--query-gpu=memory.used,memory.total,utilization.gpu`, `CreateNoWindow`, sampled every 1 s), `E2eTelemetry` in
+  `state.json` › `telemetry` and `e2e-<id>.json` › `Telemetry`. Ops: `install` (first-time), `stop` (the engine stage stops
+  the first-time engine once to read the VRAM of the game alone = baseline; `nvidia-smi` has no per-process VRAM under
+  WDDM), `switch:/start:/ready:<engine>` (`ready` covers lazy install + model download). Per engine: `/health` device,
+  5 s idle vs generation+pipeline frames and GPU, VRAM peak over baseline, install-root size, `.venv*`, `f5_tts` in
+  `.venv` before the engine, underruns (`IAudioPlaybackService.UnderrunCount` delta around the pipeline check).
+- Limits: **freeze = a frame > 1000 ms** during an op → that part fails (`engine:<id>`, or `first-time` for `install`);
+  hitch > 250 ms only counted. `f5_tts` in `.venv` before `f5` fails `engine:f5` unless the run started on f5.
+- Game run `20261125-133923` (`start.sh --no-remote --test-wrapper --stages preconditions,backup,reset,first-time,engine
+  --restore`, wrapper zip echokrautts `fd6a205`, 0 dirty): **13/0/0**, engine loop 6/0/0, restore through a reload, no crash.
+  Baseline 5493 MiB (of 32607). Longest frame of any op 98 ms (`ready:xtts`); install 160 s / 82 ms.
+
+  | engine | device | VRAM over baseline | GPU mean/max | fps idle → generation | max frame gen | root after |
+  |---|---|---|---|---|---|---|
+  | qwen-1.7b | cuda | 6164 MiB | 42 / 97 % | 17.0 → 16.8 | 319 ms | 18.4 GB |
+  | qwen-0.6b | cuda | 4054 MiB | 48 / 97 % | 17.1 → 17.0 | 69 ms | 20.8 GB |
+  | xtts | cuda | 4824 MiB | 25 / 53 % | 17.0 → 17.0 | 70 ms | 20.8 GB |
+  | f5 | cuda | 1492 MiB | 23 / 86 % | 17.0 → 17.0 | 69 ms | 22.5 GB |
+  | pocket | cpu | 69 MiB | 17 / 22 % | 17.0 → 16.6 | 71 ms | 23.2 GB |
+  | moss | cpu | 69 MiB | 15 / 20 % | 17.0 → 16.2 | 86 ms | 24.2 GB |
+
+  `f5_tts` absent from `.venv` until f5 (lazy install holds); venvs `.venv` + `.venv-qwen`; 0 underruns on every line.
+- ⚠ **The game ran capped at ~17 fps** (window in the background → the game's own inactive frame limit), so the
+  FPS comparison only says "no drop below that cap". For R2 the run must be repeated with the game in the foreground
+  or the background limit off; the telemetry itself needs no change.
+- Deployed DLL was built before a small refactor (`FirstTimeStage` uses `E2eFrameMonitor.MeasureAsync`, same
+  measurement); verify green after it.
