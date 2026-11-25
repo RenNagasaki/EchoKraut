@@ -151,9 +151,11 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] **W** Spielstimme, **erster Satz eines neuen NPCs** (Fix 2026-11-15, vorher sprach er mit einer Paketstimme): ohne vorher gebauten Index einen vertonten NPC zum ersten Mal ansprechen → schon die ERSTE Zeile hat die Spielstimme (Start höchstens ~4 s später). `dalamud.log`: `RankAsync: … quick stage X ms, total Y ms` — X notieren (Grundlage für die 4-s-Grenze); kein `not ready after 4 s` bei normalem NPC. Zwei neue NPCs direkt nacheinander: auch der zweite spricht sofort mit Spielstimme
   - E2E `20261125-194150` + `20261125-203323` (`game-voice:first-line`): Alisaie + Wuk Lamat ohne Index direkt nacheinander, beide erste Zeilen mit Spielstimme; quick stage 846–1225 ms, total 6,2–8,3 s (Whisper), erstes Audio 964–1406 ms
 - [ ] **W** Erzählerstimme wählen, Neustart, abwählen, gewählte Stimme deaktivieren (`narrator-*`)
+  - E2E `20261125-223048` (`scenarios:narrator`): wählen → Zeile ohne Sprecher nutzt sie, Plugin-Neustart (Selbst-Reload) → Wahl erhalten. Abwählen/Deaktivieren **nicht prüfbar**: das Stimmenpaket (260 WAVs) hat keine `Narrator.wav`, es gibt keinen Standard-Erzähler zum Zurückfallen (Befund, WORKLOG)
 - [ ] **W** Klick in ein Echokraut-Fenster während eines Dialogs schaltet nicht weiter, bei HUD-Größe 100 % **und** 150 % (`ui-click-no-advance`)
 - [ ] **W** Stimmen-Dropdown im Dialog nach Hinzufügen/Entfernen einer Stimme und nach Änderung in der Sprachclip-Verwaltung (`play-dialog-voice-dropdown-*`)
 - [ ] **W** Engine-Wechsel AllTalk ↔ EchokrauTTS beendet die alte (Task-Manager: kein zweiter Python-Prozess, VRAM frei) (`be-switch-stops-old`)
+  - E2E `20261125-223048` (`scenarios:alltalk-off`): EchokrauTTS → AllTalk stoppt EchokrauTTS (Prozess weg, Port zu, VRAM 9430 → 5705 MiB). Richtung AllTalk → EchokrauTTS mit laufendem AllTalk offen (AllTalk nicht im E2E-Lauf)
 - [ ] **W** Langsame Quelle: Qwen/XTTS künstlich ausbremsen (zweites Spiel/Benchmark auf der GPU) → Zeile spielt am Stück statt zu stottern (`play-slow-gpu-no-glitch`)
 
 ### R6. Nach dem Taggen (je Schritt der Release-Reihenfolge)
@@ -208,23 +210,31 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] Battle-Talk vertont
 - [ ] Spieler-Auswahlen + Cutscene-Auswahlen vertont
 - [ ] Bubbles vertont (3D)
+  - E2E `20261125-223048` (`scenarios:bubble`): übersprungen, am Standort keine Sprechblase in 2 min
 - [ ] Chat vertont je aktiviertem Kanal (3D, nur nahe Spieler hörbar)
+  - E2E `20261125-223048` (`scenarios:chat-channels`): Say, Shout, Yell, Tell, Party, Alliance, LS, CWLS, FC, Novice je mit Option an in der Queue, mit Option aus nicht (lokal gedruckt, eigene Figur). 3D/„nur nahe Spieler“ offen
 - [ ] Retainer-Dialog vertont
 - [ ] Auto-Advance schaltet nach der Zeile weiter; Cancel-on-Advance stoppt bei manuellem Weiterklicken
-- [ ] In-Game-Voice-Lautstärke-Slider beeinflusst die Lautstärke
+- [x] In-Game-Voice-Lautstärke-Slider beeinflusst die Lautstärke
+  - E2E `20261125-223048` (`scenarios:volume`): Spiel-Schieber 100 → BASS-Kanal 1, 50 → 0.5 (Verhältnis 0.50), Schieber danach zurückgesetzt
 
 ## 6. Voice-Management
 - [ ] Voice Selection: Suche (Geschlecht/Volk/Name/Voice); NPC-Stimme neu zuweisen; **bleibt nach Reopen erhalten**
+  - E2E `20261125-223048` (`scenarios:voice-reassign`): neue Stimme über den Dienst gespeichert → nächste Zeile und die nach „Stimmen neu laden“ nutzen sie. Suche und Fenster-Reopen offen
 - [ ] Voice Clip Manager: großen NPC-Baum scrollen (**kein Crash**); Detail-Fenster öffnen; per-NPC Generate/Delete/Edit
-- [ ] Phonetik-Korrekturen hinzufügen/ändern/löschen → wirkt bei Generierung
-- [ ] „Reload voices"
+- [x] Phonetik-Korrekturen hinzufügen/ändern/löschen → wirkt bei Generierung
+  - E2E `20261125-223048` (`scenarios:phonetics`): 'Stadt' → 'Zebrafant', geändert → 'Kolibrimaus', gelöscht → 'Stadt' im gesprochenen Text
+- [x] „Reload voices"
+  - E2E `20261125-223048` (`scenarios:reload-voices`): 260 Stimmen vorher und nachher, gleiche Schlüssel, keine doppelt
 
 ## 7. Storage / Sync
-- [ ] Lokales Speichern an → gleiche Zeile erneut anfragen → lädt von Disk (keine Neugenerierung)
+- [x] Lokales Speichern an → gleiche Zeile erneut anfragen → lädt von Disk (keine Neugenerierung)
+  - E2E `20261125-223048` (`scenarios:local-save`): erste FC-Zeile erzeugt + WAV, zweite von der WAV geladen und abgespielt
 - [ ] (falls genutzt) Google-Drive Up-/Download
 
 ## 8. Game Data Tools
-- [ ] Dialog-Harvest läuft
+- [x] Dialog-Harvest läuft
+  - E2E `20261125-223048` (`scenarios:harvest`, nur Nicht-Quest-Dialoge): 27 247 Zeilen in 143 s (DE)
 - [ ] Stimmenpaket-Download (Progress-Bar, `.txt` neben jeder `.wav`, `LICENSE.txt`/`ATTRIBUTION.csv` vorhanden)
   - E2E `20261125-154801` (Installer ELI-1.3.2.0): 260 `.wav` mit `.txt`, `LICENSE.txt` + `ATTRIBUTION.csv` vorhanden; Progress-Bar nicht angesehen
 

@@ -26,7 +26,7 @@ using static Echokraut.Tests.SelfTest.SelfTestFixtures;
 namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>The sub-scenarios of the stage <c>scenarios</c>, against a real queue and a fake player.</summary>
-public sealed class E2eScenariosTests : IDisposable
+public sealed partial class E2eScenariosTests : IDisposable
 {
     private const string PlayerName = "Tataru Taru";
 
@@ -54,9 +54,17 @@ public sealed class E2eScenariosTests : IDisposable
     {
         PlaybackWatch.PollInterval = TimeSpan.FromMilliseconds(1);
         EpochCancelScenario.SilenceWatch = TimeSpan.FromMilliseconds(50);
-        ChatFcScenario.QueueWait = TimeSpan.FromMilliseconds(200);
-        ChatFcScenario.WavWait = TimeSpan.FromMilliseconds(200);
-        ChatFcScenario.GenerationRowDelay = TimeSpan.Zero;
+        E2eChatLines.QueueWait = TimeSpan.FromMilliseconds(200);
+        E2eChatLines.WavWait = TimeSpan.FromMilliseconds(200);
+        E2eChatLines.GenerationRowDelay = TimeSpan.Zero;
+        ChatChannelsScenario.AbsentWait = TimeSpan.FromMilliseconds(50);
+        VolumeScenario.SettleDelay = TimeSpan.Zero;
+        VolumeScenario.PlayingWait = TimeSpan.FromSeconds(5);
+        VolumeScenario.ChannelWait = TimeSpan.FromMilliseconds(100);
+        BubbleScenario.BubbleWait = TimeSpan.FromMilliseconds(200);
+        AllTalkOffScenario.StopWait = TimeSpan.FromMilliseconds(100);
+        AllTalkOffScenario.VramWait = TimeSpan.FromMilliseconds(100);
+        AllTalkOffScenario.Poll = TimeSpan.FromMilliseconds(1);
 
         _clientState.SetupGet(c => c.ClientLanguage).Returns(ClientLanguage.English);
         _framework.Setup(f => f.RunOnFrameworkThread(It.IsAny<Func<Task<SelfTestSpeech>>>()))
@@ -94,7 +102,8 @@ public sealed class E2eScenariosTests : IDisposable
     }
 
     /// <summary>Plays the queue in order like the backend + playback loop: generate, ready, play a few ms, complete.</summary>
-    private void StartPlayer()
+    /// <param name="hold">Keep the line playing until it is cancelled (ClearQueue) — no race with a poll that samples the playing line.</param>
+    private void StartPlayer(bool hold = false)
     {
         var ct = _playerCts.Token;
         _ = Task.Run(async () =>
@@ -109,6 +118,7 @@ public sealed class E2eScenariosTests : IDisposable
                 if (_queue.TryDequeueReadyToPlay(out var ready) && ready != null && !ready.IsTerminal && !_queue.IsObsolete(ready.Message))
                 {
                     _queue.MarkAsPlaying(ready.Id);
+                    if (hold) continue;
                     await Task.Delay(20, CancellationToken.None);
                     _queue.MarkAsCompleted(ready.Id);
                 }
@@ -314,8 +324,10 @@ public sealed class E2eScenariosTests : IDisposable
 
     private readonly NpcMapData _player = new(ObjectKind.Pc) { Name = PlayerName, Language = ClientLanguage.English };
 
-    private ChatFcScenario ChatFc() => new(_config, _chatGui.Object, _framework.Object, _gameObjects.Object, _queue,
-        _playback.Object, _npcData.Object, _db.Object, _audioFiles.Object, Speaker());
+    private E2eChatLines Chat() => new(_config, _chatGui.Object, _framework.Object, _gameObjects.Object, _queue,
+        _npcData.Object, _db.Object, _audioFiles.Object);
+
+    private ChatFcScenario ChatFc() => new(_config, Chat(), _queue, _playback.Object, Speaker());
 
     /// <summary>Like ChatTalkHelper: a printed FC line from the own name is voiced when the options are on.</summary>
     private void ChatIsVoiced()

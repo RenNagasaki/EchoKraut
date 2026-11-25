@@ -63,6 +63,8 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
     public long UnderrunCount => _audioEngine.UnderrunCount;
 
+    public float? ChannelVolume(Guid streamId) => _audioEngine.ReadChannelVolume(streamId);
+
     public AudioPlaybackService(IVoiceMessageQueue queue, ILogService log, EKConfiguration configuration, IFramework framework, ILipSyncHelper lipSync, IAudioFileService audioFiles, ILiveGenerationLogger generationLogger)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));

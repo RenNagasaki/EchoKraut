@@ -30,9 +30,12 @@ public sealed class CleanupStage : E2eStage
     private readonly IDatabaseService _db;
     private readonly INpcDataService _npcData;
     private readonly IGameVoiceReferenceService _gameVoice;
+    private readonly IE2eGameSound? _gameSound;
 
-    public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice)
+    public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice,
+        IE2eGameSound? gameSound = null)
     {
+        _gameSound = gameSound;
         _config = config;
         _db = db;
         _npcData = npcData;
@@ -98,6 +101,7 @@ public sealed class CleanupStage : E2eStage
                 _ when id.StartsWith(WavPrefix, StringComparison.Ordinal) => DeleteWav(id[WavPrefix.Length..], ctx.Request.InstallRoot),
                 _ when id.StartsWith(ClipPrefix, StringComparison.Ordinal) => DeleteClip(id[ClipPrefix.Length..]),
                 _ when id.StartsWith(CharacterPrefix, StringComparison.Ordinal) => DeleteCharacter(id[CharacterPrefix.Length..]),
+                _ when E2eGameSoundIds.Parse(id) is { } volume => RestoreVoiceVolume(volume),
                 _ => false,
             };
             if (done)
@@ -108,6 +112,14 @@ public sealed class CleanupStage : E2eStage
             else kept.Add(id);
         }
         return (removed, kept);
+    }
+
+    /// <summary>The game's own voice slider (scenario <c>volume</c>); thread pool, the setter hops to the framework thread.</summary>
+    private bool RestoreVoiceVolume(uint volume)
+    {
+        if (_gameSound == null) return false;
+        _gameSound.SetVoiceVolumeAsync(volume).GetAwaiter().GetResult();
+        return _gameSound.VoiceVolume == volume;
     }
 
     private static int Rank(string id) =>

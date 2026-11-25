@@ -54,9 +54,34 @@ public sealed class CleanupStageTests : IDisposable
         try { Directory.Delete(_root, true); } catch { /* best effort */ }
     }
 
-    private Task<SelfTestResult> Run() =>
-        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object)
+    private Task<SelfTestResult> Run(IE2eGameSound? sound = null) =>
+        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, sound)
             .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    [Fact]
+    public async Task GameVoiceVolumeLeftByAScenario_IsRestored()
+    {
+        var sound = new Mock<IE2eGameSound>();
+        uint current = 50;
+        sound.SetupGet(g => g.VoiceVolume).Returns(() => current);
+        sound.Setup(g => g.SetVoiceVolumeAsync(It.IsAny<uint>())).Returns((uint v) => { current = v; return Task.CompletedTask; });
+        _state.CreatedIds.Add(E2eGameSoundIds.Id(80));
+
+        var r = await Run(sound.Object);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(80u, current);
+        Assert.Empty(_state.CreatedIds);
+    }
+
+    [Fact]
+    public async Task GameVoiceVolumeWithoutTheSoundService_StaysListed()
+    {
+        _state.CreatedIds.Add(E2eGameSoundIds.Id(80));
+        var r = await Run();
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("gamecfg:SoundVoice=80", r.Detail);
+    }
 
     private void AddCharacter(int id, string name, params int[] clips)
     {

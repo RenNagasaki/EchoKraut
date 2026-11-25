@@ -788,3 +788,23 @@ B5's sweep presses only buttons without side effects.
   assign + export, character field, R5 game voice / no WAV / Qwen-Pocket / MOSS.
 - Not in it: a full Whisper batch (1-2 h), the Backend-tab button + hint after a reload, the windows themselves (assign walk, NPC edit
   field: service/helper calls), MOSS on PyTorch, the epoch by story progress (needs NG+).
+
+### B7 — result (2026-11-25)
+- Code: ten new sub-scenarios in `E2e/Scenarios/` (phonetics, voice-reassign, reload-voices, narrator, chat-channels, local-save,
+  volume, bubble, harvest, alltalk-off), `E2eChatLines` (shared by chat-fc / chat-channels / local-save), `IE2eGameSound` +
+  `gamecfg:SoundVoice=<n>` in `CreatedIds` (cleanup restores the game slider), `IAudioPlaybackService.ChannelVolume` (BASS float
+  readback). Details: `docs/claude/services/e2e-run.md` › Scenarios (B7).
+- Runs (`--engines xtts --stages preconditions,backup,reset,first-time,checks:local,engine,scenarios --restore`, DE client; the
+  stage list needs `checks:local`, `scenarios` skips without it):
+  - `20261125-220607` 22/5/1, `20261125-221740` 24/3/1 — scenario bugs found and fixed in between: voice-reassign must pick from
+    `npc.Voices` and send as Talk (VoiceTest has no character cache: every line a new speaker with a random voice), volume must wait
+    for the BASS stream (the queue marks the entry playing before `PlayStream`/`SetVolume`), harvest filter `None` (event quests: 0
+    dialogs in DE).
+  - `20261125-223048` **25/2/1**: phonetics ('Stadt' → 'Zebrafant' → 'Kolibrimaus' → itself), voice-reassign (survives "reload
+    voices"), reload-voices (260 = 260, same keys), chat-fc, chat-channels (10 channels on queued / off not), local-save (second line
+    from the WAV), volume (channel 1 at 100, 0.5 at 50), harvest (non-quest, 27 247 rows in 143 s), alltalk-off (EK stopped, port
+    closed, VRAM 9430 → 5705 MiB, back and ready); bubble skipped (no bubble at the standing spot); **narrator fails on a real
+    finding**: pick + self-reload pass, but the voice pack (260 WAVs) has no `Narrator.wav`, so no `IsDefault` narrator exists and
+    unpick / switched off have nothing to fall back to (WORKLOG).
+- Not in it: bubble with a bubble actually spoken (needs a spot with NPC bubbles), chat "only nearby players audible", AllTalk as a
+  real second engine, the voice-selection search and the windows themselves (service calls), hearing.

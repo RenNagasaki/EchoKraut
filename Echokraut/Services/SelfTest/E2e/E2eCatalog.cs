@@ -17,8 +17,10 @@ public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
         IDalamudPluginInterface pluginInterface, IFramework framework, IClientState clientState,
-        ICondition condition, IGameGui gameGui, IChatGui chatGui, E2eFrameMonitor frames, ICommandManager commandManager)
+        ICondition condition, IGameGui gameGui, IChatGui chatGui, E2eFrameMonitor frames, ICommandManager commandManager,
+        IGameConfig gameConfig)
     {
+        var gameSound = new GameConfigSound(gameConfig, a => framework.RunOnFrameworkThread(a));
         var gameObjects = c.GetService<IGameObjectService>();
         // The same check instances as /ektest and Dalamud's self-test window.
         var checks = c.GetService<ISelfTestService>().Checks;
@@ -60,7 +62,7 @@ public static class E2eCatalog
             // Opt-in (only when listed): the batch index, abort/resume, Whisper, voice-change suggestions.
             new GameVoiceIndexStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<INpcDataService>(),
                 gameVoiceLines, health, pluginInterface.GetPluginConfigDirectory(), frames),
-            Scenarios(c, config, framework, clientState, chatGui, gameObjects),
+            Scenarios(c, config, framework, clientState, chatGui, gameObjects, reload, health, gameSound),
             // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
             Ui(c, config, framework, clientState, commandManager, reload, frames),
             // After scenarios: it stops the local engine for good.
@@ -70,7 +72,7 @@ public static class E2eCatalog
             new ChecksStage("checks:remote", checks, [RemoteStage.SwitchPart]),
             // Always (stage 8), also after an abort; before restore, which puts the real DB back.
             new CleanupStage(config, c.GetService<IDatabaseService>(), c.GetService<INpcDataService>(),
-                c.GetService<IGameVoiceReferenceService>()),
+                c.GetService<IGameVoiceReferenceService>(), gameSound),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
@@ -157,22 +159,40 @@ public static class E2eCatalog
     }
 
     private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,
-        IClientState clientState, IChatGui chatGui, IGameObjectService gameObjects)
+        IClientState clientState, IChatGui chatGui, IGameObjectService gameObjects, E2eSelfReload reload,
+        Func<System.Threading.CancellationToken, Task<EchokrauTtsHealthResponse?>> health, IE2eGameSound gameSound)
     {
         var queue = c.GetService<IVoiceMessageQueue>();
         var playback = c.GetService<IAudioPlaybackService>();
         var npcData = c.GetService<INpcDataService>();
         var db = c.GetService<IDatabaseService>();
+        var backend = c.GetService<IBackendService>();
+        var engine = c.GetService<IEchokrauTtsInstanceService>();
+        var engineWait = new E2eEngineWait(engine, backend, npcData);
         var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
             c.GetService<ILogService>());
+        var chat = new E2eChatLines(config, chatGui, framework, gameObjects, queue, npcData, db, c.GetService<IAudioFileService>());
         return new ScenariosStage(
         [
             new ContinuationScenario(config, c.GetService<IDialogContinuationService>(), playback, speaker),
             new QueueOrderScenario(config, queue, playback, speaker),
             new EpochCancelScenario(config, queue, playback, speaker),
             new MuteScenario(config, npcData, playback, speaker),
-            new ChatFcScenario(config, chatGui, framework, gameObjects, queue, playback, npcData, db,
-                c.GetService<IAudioFileService>(), speaker),
+            // B7 (plan › Build plan): the rest of the R5 + section 5-8 items that need no character control.
+            new PhoneticsScenario(config, npcData, playback, speaker),
+            new VoiceReassignScenario(config, backend, npcData, playback, speaker),
+            new ReloadVoicesScenario(config, backend, npcData),
+            // Reloads the plugin in the middle: the stage restarts and keeps the parts above.
+            new NarratorScenario(config, npcData, playback, speaker, reload, engineWait),
+            new ChatFcScenario(config, chat, queue, playback, speaker),
+            new ChatChannelsScenario(config, chat, playback, speaker),
+            new LocalSaveScenario(config, chat, queue, playback, speaker),
+            new VolumeScenario(config, gameSound, queue, playback, speaker),
+            new BubbleScenario(config, queue),
+            new HarvestScenario(c.GetService<IDialogHarvestService>(), db, () => clientState.ClientLanguage),
+            // Last: it stops the engine (and starts it again for the stages after).
+            new AllTalkOffScenario(config, c.GetService<ITtsVoiceSyncService>(), engine, engineWait, reload.Ports,
+                E2eSelfReload.IsPortOpenAsync, new NvidiaSmiGpuProbe(), health),
         ], config);
     }
 }

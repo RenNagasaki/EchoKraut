@@ -232,6 +232,9 @@ public sealed class Live3DAudioEngine : IDisposable
     public void SetVolume(Guid id, double volume) { if (_sources.TryGetValue(id, out var s)) s.Volume = volume; }
     public double GetVolume(Guid id) => _sources.TryGetValue(id, out var s) ? s.Volume : 0;
 
+    /// <summary>What BASS itself reports for the channel, not the cached value.</summary>
+    public float? ReadChannelVolume(Guid id) => _sources.TryGetValue(id, out var s) ? s.ReadChannelVolume() : null;
+
     public void SetSourcePosition(Guid id, Vector3D pos) { if (_sources.TryGetValue(id, out var s)) s.Set3DSourcePosition(pos); }
     public void SetSourcePoller(Guid id, Func<Vector3D?> provider, int intervalMs = 8)
     {
@@ -378,6 +381,12 @@ public sealed class Live3DAudioEngine : IDisposable
             }
         }
         
+        public float? ReadChannelVolume()
+        {
+            lock (_stateLock)
+                return _h != 0 && Bass.ChannelGetAttribute(_h, ChannelAttribute.Volume, out float value) ? value : null;
+        }
+
         static bool LooksLikeRiffWave12(ReadOnlySpan<byte> b)
         {
             return b.Length >= 12
