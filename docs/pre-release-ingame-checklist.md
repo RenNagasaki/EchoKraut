@@ -85,20 +85,26 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 - [ ] **W** `tools/windows-test.sh qwen-0.6b qwen-1.7b` → `.venv-qwen` entsteht, `/health` meldet cuda, `/tts` liefert Ton. Erstes Wort hörbar nach ≈ 0,3 s (im NDJSON-Log `first` ansehen)
   - E2E `20261125-133923`: `.venv-qwen` da, `/health` cuda (1.7B + 0.6B), Ton. Erste 16 KB nach 1,2 s / 0,5 s (Plugin-Messung, nicht NDJSON `first`) → 0,3 s noch offen
 - [ ] **W** `tools/windows-test.sh pocket pocket-6` → `/health` CPU, beide Modellgrößen sprechen. Mit `--language fr` + `pocket-6` → Rückfall auf 24 Layer mit lesbarer Meldung (`pocket.layers_fallback`)
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): Pocket 24 und 6 Layer sprechen über das Plugin (erste 16 KB 2,2 s / 1,3 s); `--language fr`-Rückfall noch offen (B10)
 - [x] **W** (2026-11-14 ✅ über eine **0.0.1.6**-Installation mit MOSS: Altmarker → `deps-classic`/`engine-{f5,xtts,moss}`/`model-*`, kein venv-Neubau, `ready` nach 44 s, Meldungen deutsch mit `key`) **Update auf eine bestehende 0.0.1.9-Installation** (der eigentliche Nutzerweg, die Tests decken nur die Marker-Logik): zuerst 0.0.1.9 mit `xtts` installieren und starten, dann den Stand 0.0.2.0 darüberlegen (`--keep`). Erwartet: **kein** venv-Neubau (torch bleibt), kein erneuter Download des XTTS-Modells; danach Wechsel auf `pocket` → installiert nur Pocket nach
 - [ ] **W** Antwort-Cache live: zweimal dieselbe `/tts`-Anfrage (gleicher Text, Stimme, `speed`) → Header `X-Cache: miss`, dann `hit` und die zweite Antwort kommt sofort · dieselbe mit `"no_cache": true` → `bypass`, neu erzeugt · zwei Anfragen **gleichzeitig** → eine `miss`, eine `shared`, und im Log steht nur **ein** `tts request start` · `/health` → `response_cache` mit Einträgen/MB. Web-UI (`/`) erzeugt bei jedem Klick neu (`bypass`)
 - [ ] **W** Abbruch mit Refcount, live: zwei gleichzeitige Anfragen, eine per `/cancel/<X-Job-Id>` abbrechen → die andere läuft bis zum Ende · beide abbrechen → die GPU-Last fällt sofort ab (nvidia-smi), danach eine dritte identische Anfrage → `miss` (nichts Halbes gespeichert)
 - [ ] **W** NDJSON-Sprache: `--language de` / `fr` / `ja` → Fortschritts- und Statusmeldungen (Installation, Voice-Pack, Modell-Download) in dieser Sprache, jede Zeile hat ein `key`-Feld; Entwickler-Zeilen (`tts request start/done`, `backend selected`) bleiben englisch
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0), nur `de`: 397 NDJSON-Zeilen, 150 mit `key`, 29 deutsche Meldungen, 0 Mojibake im `EchokrautLocalInstaller.log`; `fr`/`ja` offen (B10)
 
 ### R2. Installer ELI-1.3.2.0 + Plugin 0.19.3.3 (W, im Spiel)
 - [ ] **W** Plugin-Dev-Build + Installer 1.3.2.0 (lokaler Build) + Wrapper 0.0.2.0: Backend → EchokrauTTS → Engine-Liste zeigt die **Bewertung je Eintrag** in der Clientsprache (z. B. „Qwen 1.7B (Qualität 5/5, GPU ~5 GB, hohe Last)“), beste zuerst; DE, EN und JA durchschalten → keine abgeschnittenen Einträge
 - [ ] **W** Wechsel XTTS → **Qwen 0.6B**: Installer-Konsole zeigt die Nachinstallation **auf Deutsch** und ohne Mojibake; Server wird `ready`; NPC spricht. `EchokrautLocalInstaller.log`: Zeile `ttsBackend=qwen-0.6b | xttsFp16=… | qwenTemperature=…` (kein `qwenXvecOnly` mehr)
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): Mode-Zeile je Engine mit `ttsBackend`/`qwenTemperature`, kein `qwenXvecOnly`, 0 Mojibake, deutsche NDJSON-Texte, ready + Pipeline spielt (Reihenfolge dort qwen-1.7b → qwen-0.6b, nicht XTTS → 0.6B); die Konsole selbst nicht angesehen
+  - ⚠ Mit **ELI-1.3.1.0** (Lauf `20261125-152750`, GitHub `main` nennt ihn noch) kommen die Werte zwar als Args an, die Mode-Zeile hat aber kein `qwenTemperature`/`pocket*`: der alte Installer reicht die Optionen nicht an den Wrapper weiter. Plugin 0.19.3.3 braucht ELI-1.3.2.0 im selben `RemoteUrls.json`-Push
 - [ ] **W** Qwen-Option „ruhigere Betonung“ umschalten → Instanz startet neu, Log zeigt `--qwen-temperature 0.7`, die Zeile klingt hörbar anders; eine Checkbox „nur Sprecher-Embedding“ gibt es NICHT mehr (entfernt 2026-11-15)
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): `SetQwenTemperature(0.7)` (Weg der Checkbox) → Neustart + ready 36 s, Log `qwenTemperature=0.7`, Generierung 0,5 s; zurück auf 0.9 ebenso. „Klingt anders“ = Hören, offen
 - [x] **W** Wechsel auf **Qwen 1.7B** → `ready`, spricht; VRAM neben dem Spiel ≈ 5 GB (nvidia-smi)
   - E2E `20261125-133923`: ready, Pipeline spielt; VRAM-Spitze **+6,0 GiB** über dem Spiel allein (5,4 GiB), 0.6B +4,0, xtts +4,7, f5 +1,5, pocket/moss CPU
 - [ ] **W** ⚠ **Offener Punkt: FPS-Einbruch mit Qwen.** Gleiche Stelle (z. B. Limsa, 30 s Dialog durchklicken) je mit XTTS, Qwen 0.6B und Qwen 1.7B, FPS-Anzeige an. Notieren: FPS im Leerlauf, minimal während der Erzeugung, GPU-Last. Ergebnis entscheidet, ob die `description`/`load` in `engines.json` **vor dem Taggen** schärfer formuliert werden müssen (z. B. „für Spieler mit Bildratenbegrenzung“)
   - E2E `20261125-133923`: **kein Einbruch messbar, aber das Spiel lief auf ~17 fps gedrosselt** (Fenster im Hintergrund): Leerlauf/Erzeugung qwen-1.7b 17/16,8 fps (ein 319-ms-Frame), qwen-0.6b 17,1/17, xtts 17/17; GPU-Mittel 42/48/25 %. Ohne Drossel wiederholen
 - [ ] **W** Wechsel auf **Pocket TTS**: GPU-Last bleibt beim Spiel (Server auf CPU), Zeile auf Deutsch · „Modellgröße“ 24 → 6: neues Modell wird geladen, Neustart, schneller; bei 6 Layern ist Schritt 1 **nicht** auswählbar · Schritte 4 → 8 → Neustart, Log zeigt `--pocket-decode-steps 8` · zurück auf 24: die eigene Schrittzahl für 24 ist noch gesetzt
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): Schritte 8 auf 24 Layern → Neustart, Log `pocketDecodeSteps=8`; 24 → 6 → Neustart, `pocketLayers=6 pocketDecodeSteps=4`, schneller (1,3 s statt 2,2 s erste Bytes); zurück auf 24 → `pocketDecodeSteps=8` (eigene Schritte erhalten). Dropdown-Inhalt („Schritt 1 bei 6 nicht wählbar“) nicht im Spiel geprüft
 - [ ] **W** Japanischer Client + Pocket → klare Meldung, dass es Japanisch nicht gibt (Konsole in Japanisch lesbar), kein halber Download
 - [ ] **W** Sprachclip-Verwaltung: eine Zeile zweimal hintereinander **„Neu erzeugen“** → beide Male eine frische Aufnahme (Wrapper-Log: zwei `tts request start`, `X-Cache: bypass`). Gegenprobe: dieselbe Zeile im Dialog zweimal innerhalb von 5 min anfragen (lokales Speichern **aus**) → beim zweiten Mal kommt der Ton ohne Wartezeit (Cache-Treffer)
 - [ ] **W** Schnell durch einen Dialog klicken (Cancel-on-Advance): keine hängende GPU-Last, nächste Zeile kommt normal (Refcount-Abbruch über das Plugin)
@@ -171,6 +177,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 ## 4. Install-Flows (Local — nur wenn Install-Pfad im Release berührt)
 - [ ] AllTalk-Local-Install läuft durch → `alltalk_tts/voices/` mit dem Stimmenpaket gefüllt
 - [ ] EchokrauTTS-Local-Install: Wrapper-Download+Entpacken → Bootstrap install+serve → Ready; **Konsole lesbar** (kein Mojibake, Fortschritt nicht rot); `echokrautts/samples/` gefüllt (Stimmenpaket inkl. `.txt`-Transkripte)
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): `samples/` 260 `.wav`, alle mit `.txt`; Installer-Log ohne Mojibake (die Konsole selbst nicht angesehen)
 - [ ] Engine-Wechsel (AllTalk↔EK / XTTS↔F5) kopiert Voices bzw. startet korrekt neu
 
 ## 5. Kern-Sprachausgabe
@@ -196,6 +203,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 ## 8. Game Data Tools
 - [ ] Dialog-Harvest läuft
 - [ ] Stimmenpaket-Download (Progress-Bar, `.txt` neben jeder `.wav`, `LICENSE.txt`/`ATTRIBUTION.csv` vorhanden)
+  - E2E `20261125-154801` (Installer ELI-1.3.2.0): 260 `.wav` mit `.txt`, `LICENSE.txt` + `ATTRIBUTION.csv` vorhanden; Progress-Bar nicht angesehen
 
 ## 9. UI-Politur / Regression
 - [ ] Alle Dropdowns öffnen/auswählen ohne Crash (Post-KTK)

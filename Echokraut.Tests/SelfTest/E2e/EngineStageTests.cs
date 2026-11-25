@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,8 +15,9 @@ using static Echokraut.Tests.SelfTest.SelfTestFixtures;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
-public class EngineStageTests
+public class EngineStageTests : IDisposable
 {
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ek-engine-" + Guid.NewGuid().ToString("N"));
     private readonly Configuration _config = new();
     private readonly Mock<IEchokrauTtsInstanceService> _engine = new();
     private readonly Mock<IBackendService> _backend = new();
@@ -36,6 +38,9 @@ public class EngineStageTests
     public EngineStageTests()
     {
         _state.ConfigIsE2e = true;
+        _state.Request = _state.Request with { InstallRoot = _root };
+        WriteVoicePack();
+        Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
         _config.EchokrauTts.InstalledWrapperVersion = "0.0.2.0";
         _engine.SetupGet(e => e.AvailableEngines).Returns(() =>
         [
@@ -54,13 +59,62 @@ public class EngineStageTests
             if (_running || _starting) Start(id); // restart, like RestartLocalIfRunning
         });
         _engine.Setup(e => e.StartInstance()).Callback(() => Start(_config.EchokrauTts.TtsBackendArg));
+        // Same shape as RestartLocalIfRunning: persist, then restart a running engine.
+        _engine.Setup(e => e.SetQwenTemperature(It.IsAny<double>())).Callback((double t) =>
+        {
+            _config.EchokrauTts.QwenTemperature = t;
+            Restart();
+        });
+        _engine.Setup(e => e.SetPocketLayers(It.IsAny<int>())).Callback((int l) =>
+        {
+            _config.EchokrauTts.PocketLayers = l;
+            Restart();
+        });
+        _engine.Setup(e => e.SetPocketDecodeSteps(It.IsAny<int>())).Callback((int st) =>
+        {
+            if (_config.EchokrauTts.TrySetPocketDecodeSteps(st)) Restart();
+        });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns(() =>
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
+        Start(_config.EchokrauTts.TtsBackendArg); // the first-time install's Mode line
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+    }
+
+    private string LogPath => E2eInstallerLog.PathFor(_root);
+
+    /// <summary>Overrides what the fake installer writes into its Mode line (a plugin that drops an arg).</summary>
+    private readonly Dictionary<string, string> _logOverride = new();
+
+    private void WriteVoicePack(bool withLicense = true)
+    {
+        var samples = Echokraut.Helper.Functional.TtsPaths.EchokrauTtsSamples(_root);
+        Directory.CreateDirectory(samples);
+        File.WriteAllText(Path.Combine(samples, "Male_All_NPC001.wav"), "");
+        File.WriteAllText(Path.Combine(samples, "Male_All_NPC001.txt"), "Hallo.");
+        File.WriteAllText(Path.Combine(samples, "ATTRIBUTION.csv"), "");
+        if (withLicense) File.WriteAllText(Path.Combine(samples, "LICENSE.txt"), "");
+    }
+
+    private void Restart()
+    {
+        if (_running || _starting) Start(_config.EchokrauTts.TtsBackendArg);
     }
 
     private void Start(string id)
     {
+        var d = _config.EchokrauTts;
+        string V(string key, string value) => _logOverride.GetValueOrDefault(key, value);
+        File.AppendAllText(LogPath,
+            $"[2026-11-25 10:00:00.000] Mode: echokrautts | installRoot={_root} | url=(none) | port=7851 | language=de | parentPid=1 " +
+            $"| ttsBackend={id} | xttsFp16={d.XttsFp16Arg} | qwenTemperature={V("qwenTemperature", d.QwenTemperatureArg)} " +
+            $"| pocketDecodeSteps={V("pocketDecodeSteps", d.PocketDecodeStepsArg)} | pocketLayers={d.PocketLayersArg} " +
+            "| responseCacheMinutes= | preserveUserData=False | isWindows=True\n" +
+            "[2026-11-25 10:00:01.000] {\"event\":\"progress\",\"step\":\"deps\",\"message\":\"Abhängigkeiten installiert\",\"key\":\"step.deps_installed\"}\n");
         _running = !_failing.Contains(id) && !_hanging.Contains(id);
         _starting = _hanging.Contains(id);
         _status = _failing.Contains(id) ? "Failed: boom" : "";
@@ -325,5 +379,120 @@ public class EngineStageTests
 
         _state.Marks[EngineStage.ActiveEngineMark] = "xtts";
         Assert.Null(Scenarios().UnmetNeed(_state));
+    }
+
+    // ── engine options + install files (plan › B3) ───────────────────────────────────────────────
+
+    private void WithEngines(params string[] ids) =>
+        _engine.SetupGet(e => e.AvailableEngines).Returns(() => ids.Select(i => new TtsEngineInfo { Id = i }).ToList());
+
+    private E2eStageReport Result(string id) => _state.ResultOf(id)!;
+
+    [Fact]
+    public async Task Files_PassWithAGoodPackAndLog()
+    {
+        Request("xtts", "f5");
+        var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(SelfTestOutcome.Pass, Result(EngineStage.VoicePackPart).Outcome);
+        var log = Result(EngineStage.InstallerLogPart);
+        Assert.Equal(SelfTestOutcome.Pass, log.Outcome);
+        Assert.Contains("backends xtts/f5", log.Detail);
+        Assert.Contains("language de", log.Detail);
+    }
+
+    [Fact]
+    public async Task Files_MissingLicense_And_Mojibake_FailTheStage()
+    {
+        File.Delete(Path.Combine(Echokraut.Helper.Functional.TtsPaths.EchokrauTtsSamples(_root), "LICENSE.txt"));
+        File.AppendAllText(LogPath, "[x] Abh\u00C3\u00A4ngigkeiten\n"); // UTF-8 read as Latin-1
+        Request("xtts");
+        var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("LICENSE.txt missing", Result(EngineStage.VoicePackPart).Detail);
+        Assert.Contains("1 mojibake line", Result(EngineStage.InstallerLogPart).Detail);
+    }
+
+    [Fact]
+    public async Task QwenTemperature_RestartsWith07_ThenPutsTheOriginalBack()
+    {
+        WithEngines("qwen-1.7b", "qwen-0.6b");
+        Request("qwen-1.7b", "qwen-0.6b");
+        var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
+        var part = Result(EngineStage.QwenTemperaturePart);
+        Assert.Equal(SelfTestOutcome.Pass, part.Outcome);
+        Assert.Contains("temperature 0.7", part.Detail);
+        Assert.Contains("qwenTemperature=0.9", part.Detail);
+        Assert.Equal(EchokrauTtsData.DefaultQwenTemperature, _config.EchokrauTts.QwenTemperature);
+        _engine.Verify(e => e.SetQwenTemperature(EchokrauTtsData.CalmQwenTemperature), Times.Once); // once, not per qwen engine
+        Assert.False(_state.Marks.ContainsKey(EngineStage.QwenOriginalMark));
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task QwenTemperature_NotInTheInstallerArgs_Fails()
+    {
+        _logOverride["qwenTemperature"] = "0.9";
+        WithEngines("qwen-0.6b");
+        Request("qwen-0.6b");
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+        var part = Result(EngineStage.QwenTemperaturePart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Contains("qwenTemperature=0.9, expected 0.7", part.Detail);
+        // Put back at once, the next engines must not run on 0.7.
+        Assert.Contains("temperature put back to 0.9, restarted", part.Detail);
+        Assert.Equal(EchokrauTtsData.DefaultQwenTemperature, _config.EchokrauTts.QwenTemperature);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.QwenOriginalMark));
+    }
+
+    [Fact]
+    public async Task PocketLayers_SixAndBack_KeepsTheStepsOfEachSize()
+    {
+        WithEngines("pocket");
+        Request("pocket");
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+        var part = Result(EngineStage.PocketLayersPart);
+        Assert.Equal(SelfTestOutcome.Pass, part.Outcome);
+        Assert.Contains("steps 8", part.Detail);
+        Assert.Contains("layers 6", part.Detail);
+        Assert.Contains("pocketLayers=6 pocketDecodeSteps=4", part.Detail);
+        Assert.Contains("layers 24: restart + ready", part.Detail);
+        var d = _config.EchokrauTts;
+        Assert.Equal((24, 4, 4), (d.PocketLayersEffective, d.PocketDecodeSteps24, d.PocketDecodeSteps6));
+    }
+
+    [Fact]
+    public async Task PocketLayers_StepsLost_Fails()
+    {
+        // Back on 24 the steps of 24 should be 8 again; the fake installer reports 4.
+        WithEngines("pocket");
+        _engine.Setup(e => e.SetPocketLayers(24)).Callback(() =>
+        {
+            _config.EchokrauTts.PocketLayers = 24;
+            _logOverride["pocketDecodeSteps"] = "4";
+            Restart();
+        });
+        Request("pocket");
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+        var part = Result(EngineStage.PocketLayersPart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Contains("layers 24: installer log pocketDecodeSteps=4, expected 8", part.Detail);
+        Assert.Equal(4, _config.EchokrauTts.PocketDecodeSteps24);
+    }
+
+    [Fact]
+    public async Task InterruptedOption_IsPutBackAndSkipped()
+    {
+        _config.EchokrauTts.QwenTemperature = 0.7;
+        _state.Marks[EngineStage.QwenOriginalMark] = "0.9";
+        _config.EchokrauTts.PocketLayers = 6;
+        _state.Marks[EngineStage.PocketOriginalMark] = "24|1|8";
+        Request("xtts");
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal(0.9, _config.EchokrauTts.QwenTemperature);
+        Assert.Equal((24, 1, 8), (_config.EchokrauTts.PocketLayers, _config.EchokrauTts.PocketDecodeSteps24, _config.EchokrauTts.PocketDecodeSteps6));
+        Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.QwenTemperaturePart).Outcome);
+        Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.PocketLayersPart).Outcome);
+        Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith("options-")));
     }
 }

@@ -670,3 +670,28 @@ B5's sweep presses only buttons without side effects.
   or the background limit off; the telemetry itself needs no change.
 - Deployed DLL was built before a small refactor (`FirstTimeStage` uses `E2eFrameMonitor.MeasureAsync`, same
   measurement); verify green after it.
+
+### B3 — result (2026-11-25)
+- Code: `EngineStage.Options.cs` (partial of `EngineStage`), `E2eInstallerLog` (Mode lines, NDJSON, mojibake of
+  `<installRoot>/EchokrautLocalInstaller/EchokrautLocalInstaller.log`), `E2eVoicePackFiles`. New parts of the `engine` stage:
+  - `files:voice-pack` (before the loop): `LICENSE.txt`, `ATTRIBUTION.csv`, a `.txt` next to every `.wav` under `echokrautts/samples`.
+  - `options:qwen-temperature` (after the first qwen engine passed): `SetQwenTemperature(0.7)` — the checkbox's call — →
+    restart, ready, the new installer Mode line must say `qwenTemperature=0.7`, generation; then back to the original.
+  - `options:pocket-layers` (after pocket passed): steps 8 on 24 layers → layers 6 (own steps, generation) → layers 24
+    (steps 8 kept, generation) → original steps; each step checks `pocketLayers`/`pocketDecodeSteps` in the Mode line.
+  - `files:installer-log` (after the loop): no mojibake (`Ã`, `â€`, U+FFFD), no `qwenXvecOnly`, a Mode line per passed
+    engine, NDJSON with `key`, for `language=de` at least one keyed message with a German letter.
+- Evidence is the installer's `Mode:` line (`EchokrauTtsServeArgs.Describe`), not the bootstrap command line: the installer does
+  not log the latter on Windows, and `BootstrapArguments` maps the fields 1:1 (unit-tested). A step that fails puts the original
+  values back and restarts once (first run: later engines ran on 0.7 / steps 8). Originals sit in marks (`E2eOptions` only
+  addresses top-level `Configuration` properties); a reload mid-part restores them at the next stage start and skips the part.
+  File parts can only fail the stage; it passes only through `engine:*` parts.
+- Run `20261125-152750` (normal dev build): 14/3/0. Both option parts **failed correctly**: GitHub `main` still names
+  **ELI-1.3.1.0**, whose Mode line has no `qwenTemperature`/`pocket*` although the plugin passes them (`[9]=0.7 [10]=8 [11]=24`):
+  the old installer drops the options. Mixed state "plugin 0.19.3.3 + ELI-1.3.1.0" = options silently without effect.
+- Run `20261125-154801` (same command, DLL built with `RemoteJsonUrl` pointing at a missing file → embedded `RemoteUrls.json`,
+  ELI-1.3.2.0; source reverted right after the build, normal build deployed after the run): **17/0/0**, engine loop 6/0/0.
+  Qwen 0.7: restart + ready 36 s, first bytes 0.53 s; back to 0.9 36 s. Pocket: steps 8 40 s; layers 6 44 s, first bytes
+  1.28 s (24 layers: 2.2 s); layers 24 38 s, steps 8 kept; steps back to 4 36 s. Voice pack 260 `.wav`, all with `.txt`.
+  Installer log 1749 lines, 14 Mode lines, NDJSON 397 events / 150 with key / 29 German, mojibake 0.
+- Not in it: the console window (d), "sounds calmer" (hearing, d), the dropdown's step options (B5), `fr`/`ja` (B10).

@@ -19,7 +19,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <see cref="ActiveEngineMark"/> only once it is ready. Never on the real config: it would change the
 /// user's engine choice.
 /// </summary>
-public sealed class EngineStage : E2eStage
+public sealed partial class EngineStage : E2eStage
 {
     public const string StageId = "engine";
     public const string PartPrefix = StageId + ":";
@@ -73,8 +73,8 @@ public sealed class EngineStage : E2eStage
     internal TimeSpan PerEngine => _readyWait + _voicesWait
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
-    // Every engine of decision D1 plus the switch back after the loop.
-    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1);
+    // Every engine of decision D1, the switch back after the loop and the option restarts (B3).
+    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 2;
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
 
@@ -90,6 +90,8 @@ public sealed class EngineStage : E2eStage
             await BaselineAsync(ctx, _probes, ct).ConfigureAwait(false);
 
         var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
+        RestoreInterruptedOptions(ctx);
+        CheckVoicePack(ctx, outcomes);
         string? lowDisk = null;
         foreach (var requested in ctx.Request.Engines)
         {
@@ -119,14 +121,19 @@ public sealed class EngineStage : E2eStage
             }
             ctx.ReportPart(new E2eStageReport(id, result.Outcome, result.Detail, ms));
             outcomes.Add((id, result.Outcome));
+            if (result.Outcome == SelfTestOutcome.Pass
+                && await RunOptionsAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } option)
+                outcomes.Add((option.Id, option.Result.Outcome));
         }
 
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
+        CheckInstallerLog(ctx, outcomes);
 
-        var (summary, failed, passed) = SummarizeParts(outcomes);
+        var (summary, failed, _) = SummarizeParts(outcomes);
         if (back != null) return SelfTestResult.Fail($"{summary}; {back}");
         if (failed.Count > 0) return SelfTestResult.Fail($"{summary}: {string.Join(", ", failed)}.");
-        return passed > 0
+        // The file parts alone do not make the stage pass: it is about engines.
+        return outcomes.Any(o => IsPassedEngine(o.Id, o.Outcome))
             ? SelfTestResult.Pass($"{summary}; active: {ctx.State.Marks.GetValueOrDefault(ActiveEngineMark)}.")
             : SelfTestResult.Skip(summary + ".");
     }
@@ -337,6 +344,8 @@ public sealed class EngineStage : E2eStage
 
     /// <summary>The id of the last <c>engine:*</c> part that passed, in report order; null when none did.</summary>
     public static string? LastPassed(E2eState state) =>
-        state.StageResults.LastOrDefault(r => r.Outcome == SelfTestOutcome.Pass
-            && r.Id.StartsWith(PartPrefix, StringComparison.Ordinal))?.Id;
+        state.StageResults.LastOrDefault(r => IsPassedEngine(r.Id, r.Outcome))?.Id;
+
+    private static bool IsPassedEngine(string partId, SelfTestOutcome outcome) =>
+        outcome == SelfTestOutcome.Pass && partId.StartsWith(PartPrefix, StringComparison.Ordinal);
 }
