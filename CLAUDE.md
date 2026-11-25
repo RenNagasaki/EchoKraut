@@ -178,6 +178,15 @@ nächsten Release ersetzen, nicht daneben einen zweiten anlegen.
 - No doc files unless asked
 - **Tests are mandatory**: When adding, changing, or removing public/internal functions, always add, update, or remove corresponding tests in `Echokraut.Tests/`. Every task must end with `dotnet build` AND `dotnet test` passing with 0 failures.
 - Tests live in `Echokraut.Tests/` using xUnit + Moq. One test file per class under test.
+- **Deterministic tests (2026-11-25):** no `Thread.Sleep`/`Task.Delay` to "let something finish", no wall-clock asserts (`DateTime.UtcNow - started`).
+  Time → inject `TimeProvider` (optional ctor param, default `TimeProvider.System`; tests use `FakeTimeProvider` from
+  `Microsoft.Extensions.TimeProvider.Testing`): `VoiceMessageQueue`/`VoiceMessageEntry`, `GameVoiceReferenceService` (first-line budget),
+  `InteractivePlaybackCheck`. Fire-and-forget → an `internal Task` seam the test awaits: `TtsEngineCatalogService.RemoteLoad`,
+  `AudioFileService.LastUpload`, `DalamudSelfTestStep.PendingRun`. Deadline waits with a positive assert (`WaitUntil`, `SpinUntil`, `.WaitAsync(deadline)`) are fine.
+- No reflection on private members in tests: the instance is already in the fixture (e.g. `_mapping` in `GameVoiceReferenceServiceTests`)
+  or the class gets a small `internal` query (`Loc.Translation(key, lang)`, used by `LocAssert.Translated`).
+- `DatabaseService` in tests: prefer a real in-memory SQLite DB (`DataSource=:memory:`, see `LiveGenerationLoggerTests`) and assert the stored row
+  over `Mock<IDatabaseService>.Verify`; a mock only to inject a DB failure.
 - **Keep CLAUDE.md files up to date**: Update the relevant CLAUDE.md whenever you discover patterns, constraints, gotchas, or conventions. If a rule applies to all Dalamud plugins, add it to `../CLAUDE.md` instead.
 
 ## Changelog Maintenance (mandatory per commit)

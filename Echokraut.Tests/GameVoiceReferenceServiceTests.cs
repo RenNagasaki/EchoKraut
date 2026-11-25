@@ -16,6 +16,7 @@ using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using EchoScd;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -47,6 +48,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private readonly Dictionary<(int Lang, string Token, string Epoch), List<GameVoiceIndexEntity>> _store = new();
     private readonly string _configDir = Path.Combine(Path.GetTempPath(), "ek-gvr-" + Guid.NewGuid().ToString("N"));
     private readonly List<IDisposable> _created = new();
+    // The mapping service of the last Create(): tests drive alias changes through it.
+    private GameVoiceMappingService _mapping = null!;
+    // Waits a test is not meant to exceed. Never reached when the code under test is right.
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
     private EchokrauTtsHealthResponse _health = new() { status = "ok", inline_reference = true, asr_check = true };
     // Story progress as a clip token: null = unknown; a boundary counts as reached when <= it.
     private string? _reached;
@@ -108,12 +113,14 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.True(condition());
     }
 
-    private GameVoiceReferenceService Create()
+    /// <param name="time">Clock for the first-line budget; the real one unless a test steers it.</param>
+    private GameVoiceReferenceService Create(TimeProvider? time = null)
     {
         var log = new Mock<ILogService>().Object;
-        var mapping = new GameVoiceMappingService(log, _configDir, null, null);
-        _created.Add(mapping);
-        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, mapping, _progress.Object, _instance.Object);
+        _mapping = new GameVoiceMappingService(log, _configDir, null, null);
+        _created.Add(_mapping);
+        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, _mapping, _progress.Object, _instance.Object,
+            time ?? TimeProvider.System);
         _created.Add(svc);
         return svc;
     }
@@ -148,9 +155,9 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private static string Words(double seconds, string seed) =>
         string.Join(" ", Enumerable.Range(0, (int)Math.Round(seconds * 2.6)).Select(i => seed + i));
 
-    private async Task<GameVoiceReferenceService> AvailableService()
+    private async Task<GameVoiceReferenceService> AvailableService(TimeProvider? time = null)
     {
-        var svc = Create();
+        var svc = Create(time);
         Assert.Equal(GameVoiceAvailability.Available, await svc.RefreshAvailabilityAsync(Ev));
         return svc;
     }
@@ -480,8 +487,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var svc = await AvailableService();
         await svc.RankAsync(Yshtola(), Ev);
 
-        Assert.NotNull(svc.TryGetReference(new GameVoiceSpeaker(99, "Y'shtola", 0, ClientLanguage.English), Ev));
-        Assert.NotNull(svc.TryGetReference(new GameVoiceSpeaker(0, "Y'shtola", 0, ClientLanguage.English), Ev));
+        Assert.Equal(new[] { "vo_voiceman_06006_000010" },
+            svc.TryGetReference(new GameVoiceSpeaker(99, "Y'shtola", 0, ClientLanguage.English), Ev)?.ClipIds);
+        Assert.Equal(new[] { "vo_voiceman_06006_000010" },
+            svc.TryGetReference(new GameVoiceSpeaker(0, "Y'shtola", 0, ClientLanguage.English), Ev)?.ClipIds);
     }
 
     [Fact]
@@ -570,11 +579,9 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var decodes = _data.DecodeCount;
 
         // What the maintenance window does: a local alias, then the mapping service raises Changed.
-        var mappingField = typeof(GameVoiceReferenceService).GetField("_mapping", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        var mapping = (IGameVoiceMappingService)mappingField.GetValue(svc)!;
-        mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = "STRANGEHOODED", NpcName = "Thancred" });
+        _mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = "STRANGEHOODED", NpcName = "Thancred" });
 
-        Assert.NotNull(svc.TryGetReference(stranger, Ev));
+        Assert.Equal(new[] { "vo_voiceman_04004_000010" }, svc.TryGetReference(stranger, Ev)?.ClipIds);
         Assert.Equal(decodes + 1, _data.DecodeCount); // decoded the stored clip, no ranking
         _db.Verify(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), "strangehooded", It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()), Times.Once);
     }
@@ -610,14 +617,17 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         _config.GameVoiceRankOnConversationStart = true;
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        var svc = await AvailableService();
+        var time = new FakeTimeProvider();
+        var svc = await AvailableService(time);
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev); // the quick stage is what waits
         svc.FirstLineWait = TimeSpan.FromMilliseconds(100);
         using var block = new ManualResetEventSlim(false);
         _data.OnDecode = _ => block.Wait(TimeSpan.FromSeconds(10));
 
-        var started = DateTime.UtcNow;
-        Assert.Null(await svc.GetReferenceAsync(Yshtola(), Ev));
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5), "bounded wait");
+        var lookup = svc.GetReferenceAsync(Yshtola(), Ev);
+        time.Advance(svc.FirstLineWait);                    // the budget runs out, the decode is still stuck
+
+        Assert.Null(await lookup.WaitAsync(Deadline));
         block.Set();
     }
 
@@ -631,7 +641,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var svc = Create(); // no RefreshAvailabilityAsync: availability still Unknown
         svc.FirstLineWait = TimeSpan.FromSeconds(10);
 
-        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev));
+        Assert.Equal(new[] { "vo_voiceman_06006_000010" }, (await svc.GetReferenceAsync(Yshtola(), Ev))?.ClipIds);
     }
 
     [Theory]
@@ -651,7 +661,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         svc.BeforePendingCheck = () =>
             Assert.True(SpinWait.SpinUntil(() => svc.PendingWorkFor(Yshtola()) == null, TimeSpan.FromSeconds(5)));
 
-        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev));
+        Assert.Equal(new[] { "vo_voiceman_06006_000010" }, (await svc.GetReferenceAsync(Yshtola(), Ev))?.ClipIds);
     }
 
     [Fact]
@@ -666,15 +676,14 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         using var block = new ManualResetEventSlim(false);
         var oldest = Enumerable.Range(1, 5).Select(i => $"vo_voiceman_06006_{i * 10:000000}").ToHashSet();
         _data.OnDecode = b => { if (oldest.Contains(b)) block.Wait(TimeSpan.FromSeconds(10)); };
-        var svc = await AvailableService();
+        var svc = await AvailableService(new FakeTimeProvider()); // the budget never runs out on its own
         svc.FirstLineWait = TimeSpan.FromSeconds(10);
 
-        var started = DateTime.UtcNow;
-        var reference = await svc.GetReferenceAsync(Yshtola(), Ev);
+        // Waiting for the blocked old clips would hit the deadline: the quick stage must not need them.
+        var reference = await svc.GetReferenceAsync(Yshtola(), Ev).WaitAsync(Deadline);
 
-        Assert.NotNull(reference);
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5), "quick stage must not wait for the old clips");
-        Assert.DoesNotContain(reference!.ClipIds, id => oldest.Contains(id));
+        Assert.NotEmpty(reference!.ClipIds);
+        Assert.DoesNotContain(reference.ClipIds, id => oldest.Contains(id));
         block.Set();
     }
 
@@ -683,13 +692,12 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         // Option off: no ranking is queued, so there is nothing to wait for (after the text index).
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        var svc = await AvailableService();
+        var svc = await AvailableService(new FakeTimeProvider()); // the budget never runs out on its own
         svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
         svc.FirstLineWait = TimeSpan.FromSeconds(30);
 
-        var started = DateTime.UtcNow;
-        Assert.Null(await svc.GetReferenceAsync(Yshtola(), Ev));
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
+        // Any wait would hit the deadline, since the fake clock never ends the budget.
+        Assert.Null(await svc.GetReferenceAsync(Yshtola(), Ev).WaitAsync(Deadline));
     }
 
     [Fact]
@@ -705,8 +713,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         svc.FirstLineWait = TimeSpan.FromSeconds(10);
         var thancred = new GameVoiceSpeaker(11, "Thancred", 0, ClientLanguage.English);
 
-        Assert.NotNull(await svc.GetReferenceAsync(Yshtola(), Ev)); // Y'shtola's Whisper stage now parks
-        Assert.NotNull(await svc.GetReferenceAsync(thancred, Ev));  // separate gate: Thancred is not stuck behind it
+        // Y'shtola's Whisper stage now parks
+        Assert.Equal(new[] { "vo_voiceman_06006_000010" }, (await svc.GetReferenceAsync(Yshtola(), Ev))?.ClipIds);
+        // separate gate: Thancred is not stuck behind it
+        Assert.Equal(new[] { "vo_voiceman_06006_000020" }, (await svc.GetReferenceAsync(thancred, Ev))?.ClipIds);
 
         asrRelease.SetResult(null);
     }
@@ -733,7 +743,8 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
 
         Assert.Null(svc.TryGetReference(Yshtola(), Ev));
-        await Task.Delay(100);
+        // A queued ranking registers its quick stage before it starts: nothing pending = nothing queued.
+        Assert.Null(svc.PendingWorkFor(Yshtola()));
         _db.Verify(d => d.ReplaceGameVoiceIndex(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<GameVoiceIndexEntity>>()), Times.Never);
     }
 

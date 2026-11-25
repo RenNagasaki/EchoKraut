@@ -21,10 +21,10 @@ public class DalamudSelfTestStepTests
         Assert.Equal(SelfTestStepResult.Waiting, step.RunStep());
         Assert.Equal(SelfTestStepResult.Waiting, step.RunStep());
         gate.SetResult(SelfTestResult.Pass("ok"));
-        await Task.Delay(10);
+        await step.PendingRun!;
 
         Assert.Equal(SelfTestStepResult.Pass, step.RunStep());
-        Assert.Single(_finished);
+        Assert.Equal("ok", Assert.Single(_finished).Detail);
     }
 
     [Theory]
@@ -74,7 +74,12 @@ public class DalamudSelfTestStepTests
 
     private static async Task RunToEnd(DalamudSelfTestStep step)
     {
-        for (var i = 0; i < 100 && step.RunStep() == SelfTestStepResult.Waiting; i++)
-            await Task.Delay(5);
+        var result = step.RunStep(); // starts the check; a synchronous one is done right away
+        if (result == SelfTestStepResult.Waiting)
+        {
+            await step.PendingRun!;
+            result = step.RunStep();
+        }
+        Assert.Equal(SelfTestStepResult.Pass, result);
     }
 }

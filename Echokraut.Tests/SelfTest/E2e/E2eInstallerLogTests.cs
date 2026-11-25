@@ -97,4 +97,32 @@ public class E2eInstallerLogTests
         }
         finally { File.Delete(path); }
     }
+
+    // Wrapper lines as the installer relays them (plan › B4).
+    private const string Start1 = "[2026-11-25 10:00:01.000] {\"event\": \"log\", \"level\": \"info\", \"message\": \"tts request start: job=aa-1 sample=Narrator.wav file=Narrator.wav lang=de chars=40 chunks=1\"}";
+    private const string Shared = "[2026-11-25 10:00:01.100] {\"event\": \"log\", \"level\": \"info\", \"message\": \"tts cache shared: job=bb-2 generation=aa-1\"}";
+    private const string Done1 = "[2026-11-25 10:00:03.000] {\"event\": \"log\", \"level\": \"info\", \"message\": \"tts request done: job=aa-1 generated=2.00s audio=4.00s rtf=0.50 first=0.40s parts=9\"}";
+
+    [Fact]
+    public void TtsStarts_CountsOnlyGenerationStarts()
+    {
+        Assert.Equal(1, E2eInstallerLog.TtsStarts([Start1, Shared, Done1, "tts request starting soon"]));
+        Assert.Equal(0, E2eInstallerLog.TtsStarts([]));
+    }
+
+    [Fact]
+    public void GenerationOf_FindsTheJoinedGeneration_OfExactlyThatClient()
+    {
+        Assert.Equal("aa-1", E2eInstallerLog.GenerationOf([Start1, Shared], "bb-2"));
+        Assert.Null(E2eInstallerLog.GenerationOf([Start1, Shared], "bb"));   // prefix of another client id
+        Assert.Null(E2eInstallerLog.GenerationOf([Start1], "aa-1"));         // the miss logs no join line
+    }
+
+    [Fact]
+    public void TtsDone_MatchesTheWholeJobId()
+    {
+        Assert.True(E2eInstallerLog.TtsDone([Done1], "aa-1"));
+        Assert.False(E2eInstallerLog.TtsDone([Done1], "aa"));
+        Assert.False(E2eInstallerLog.TtsDone([Start1], "aa-1"));
+    }
 }

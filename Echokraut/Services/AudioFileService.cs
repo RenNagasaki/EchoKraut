@@ -19,6 +19,9 @@ public class AudioFileService : IAudioFileService
     private readonly IGoogleDriveSyncService _googleDrive;
     private readonly Dictionary<DateTime, string> _savedFiles = new();
 
+    /// <summary>The last fire-and-forget Drive upload (completed when none ran); tests await it instead of polling.</summary>
+    internal Task LastUpload { get; private set; } = Task.CompletedTask;
+
     public AudioFileService(ILogService log, IGameObjectService gameObjects, IGoogleDriveSyncService googleDrive)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -124,7 +127,7 @@ public class AudioFileService : IAudioFileService
             var driveFilePath = filePath;
             var parentFolder = GetParentFolderPath(string.Empty, voiceMessage);
             var driveFileName = $"{VoiceMessageToFileName(RemovePlayerNameInText(voiceMessage.OriginalText))}.wav";
-            _ = Task.Run(async () =>
+            LastUpload = Task.Run(async () =>
             {
                 try
                 {

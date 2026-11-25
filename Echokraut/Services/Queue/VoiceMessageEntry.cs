@@ -17,11 +17,15 @@ public class VoiceMessageEntry
     public Exception? Error { get; set; }
     public Guid Id { get; }
 
-    public VoiceMessageEntry(VoiceMessage message)
+    private readonly TimeProvider _time;
+
+    /// <param name="time">Clock for the timestamps; the system clock unless a test steers it.</param>
+    public VoiceMessageEntry(VoiceMessage message, TimeProvider? time = null)
     {
         Message = message ?? throw new ArgumentNullException(nameof(message));
+        _time = time ?? TimeProvider.System;
         State = VoiceMessageState.PendingGeneration;
-        QueuedAt = DateTime.UtcNow;
+        QueuedAt = UtcNow;
         Id = Guid.NewGuid();
     }
 
@@ -47,20 +51,22 @@ public class VoiceMessageEntry
         switch (newState)
         {
             case VoiceMessageState.Generating:
-                StartedGeneratingAt = DateTime.UtcNow;
+                StartedGeneratingAt = UtcNow;
                 break;
             case VoiceMessageState.Playing:
-                StartedPlayingAt = DateTime.UtcNow;
+                StartedPlayingAt = UtcNow;
                 break;
             case VoiceMessageState.Completed:
             case VoiceMessageState.Cancelled:
             case VoiceMessageState.Failed:
-                CompletedAt = DateTime.UtcNow;
+                CompletedAt = UtcNow;
                 break;
         }
 
         return true;
     }
+
+    private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
 
     public TimeSpan? GetTotalProcessingTime()
     {

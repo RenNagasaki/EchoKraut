@@ -11,7 +11,7 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, scenarios, remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), scenarios, remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -45,6 +45,11 @@ public static class E2eCatalog
                     c.GetService<INpcDataService>()),
                 Check("generation"), Check("pipeline"),
                 SystemDriveFree, probes: Probes(c, config, frames)),
+            // On the engine the loop left on (plan › B4): response cache, cancel refcount, VCM regenerate, repeat hit.
+            new WrapperHttpStage(config, new EchokrauTtsWrapperHttp(config),
+                root => new E2eInstallerWrapperLog(root), c.GetService<INpcDataService>(),
+                c.GetService<IBackendService>(), c.GetService<IVoiceClipManagerService>(), c.GetService<IDatabaseService>(),
+                c.GetService<ILogService>(), () => clientState.ClientLanguage, new NvidiaSmiGpuProbe()),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects),
             // After scenarios: it stops the local engine for good.
             Remote(c, config, framework, clientState, reload, Check),

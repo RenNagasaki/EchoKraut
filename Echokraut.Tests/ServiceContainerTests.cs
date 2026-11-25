@@ -93,7 +93,7 @@ public class ServiceContainerTests
             new ConcreteService2(c.GetService<ITestService>()));
 
         var svc2 = container.GetService<ITestService2>();
-        Assert.NotNull(svc2.Inner);
+        Assert.Same(container.GetService<ITestService>(), svc2.Inner);
     }
 
     // ── HasService ───────────────────────────────────────────────────────────
@@ -136,16 +136,6 @@ public class ServiceContainerTests
         container.Dispose();
 
         Assert.True(disposable.Disposed);
-    }
-
-    [Fact]
-    public void Dispose_DoesNotThrowForNonDisposableServices()
-    {
-        var container = new ServiceContainer();
-        container.RegisterSingleton<ITestService>(new ConcreteService());
-
-        var ex = Record.Exception(() => container.Dispose());
-        Assert.Null(ex);
     }
 
     [Fact]

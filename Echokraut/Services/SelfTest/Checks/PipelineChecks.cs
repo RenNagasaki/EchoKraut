@@ -167,12 +167,15 @@ public sealed class InteractivePlaybackCheck : SelfTestCheck
     private readonly Func<string?> _skipReason;
     private readonly string _nameKey;
     private readonly string _instructionKey;
+    private readonly TimeProvider _time;
 
     /// <param name="skipReason">Null when the source is voiced in the current configuration, else why not.</param>
+    /// <param name="time">Clock that decides which lines count as "after the start"; the queue's clock.</param>
     public InteractivePlaybackCheck(IVoiceMessageQueue queue, string id, TextSource source, string nameKey,
-        string instructionKey, Func<string?> skipReason)
+        string instructionKey, Func<string?> skipReason, TimeProvider? time = null)
     {
         _queue = queue;
+        _time = time ?? TimeProvider.System;
         Id = id;
         _source = source;
         _nameKey = nameKey;
@@ -189,7 +192,7 @@ public sealed class InteractivePlaybackCheck : SelfTestCheck
     public override async Task<SelfTestResult> RunAsync(CancellationToken ct)
     {
         if (_skipReason() is { } reason) return SelfTestResult.Skip(reason);
-        var since = DateTime.UtcNow;
+        var since = _time.GetUtcNow().UtcDateTime;
         var entry = await PlaybackWatch.WaitForPlayingAsync(_queue,
             e => e.Message.Source == _source && e.QueuedAt >= since, ct).ConfigureAwait(false);
         var text = entry.Message.Text ?? "";

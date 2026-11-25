@@ -114,8 +114,7 @@ public class TtsEngineCatalogServiceTests
             Assert.Equal("qwen-1.7b", Assert.Single(sut.Engines).Id);
 
             handler.Release.Set();                       // the remote answer arrives after the pin
-            Assert.True(handler.Answered.Wait(TimeSpan.FromSeconds(5)));
-            Thread.Sleep(100);                           // let LoadRemote finish its swap attempt
+            Assert.True(sut.RemoteLoad.Wait(TimeSpan.FromSeconds(5))); // LoadRemote finished its swap attempt
             Assert.Equal("qwen-1.7b", Assert.Single(sut.Engines).Id);
             Assert.False(sut.RemoteLoaded);
         }
@@ -157,12 +156,10 @@ public class TtsEngineCatalogServiceTests
     private sealed class GatedHandler(string body) : HttpMessageHandler
     {
         public ManualResetEventSlim Release { get; } = new(false);
-        public ManualResetEventSlim Answered { get; } = new(false);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Release.Wait(TimeSpan.FromSeconds(10), ct);
-            Answered.Set();
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
     }

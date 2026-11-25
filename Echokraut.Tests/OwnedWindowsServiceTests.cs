@@ -25,10 +25,4 @@ public class OwnedWindowsServiceTests
         s.RequestCloseAll();
         Assert.Equal(1, raised);
     }
-
-    [Fact]
-    public void RequestCloseAll_WithoutSubscriber_DoesNothing()
-    {
-        new OwnedWindowsService().RequestCloseAll();
-    }
 }

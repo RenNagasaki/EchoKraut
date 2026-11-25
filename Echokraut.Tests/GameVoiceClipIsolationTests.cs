@@ -164,8 +164,8 @@ public class GameVoiceClipIsolationTests
             Assert.True(await svc.WriteStreamToFile(new EKEventId(0, Echotools.Logging.Enums.TextSource.None), message,
                 new MemoryStream(new byte[4800]), dir, googleDriveUpload: true));
 
-            // The upload is fire-and-forget: give it time to arrive (or prove it never does).
-            for (var i = 0; i < 40 && calls == 0; i++) await Task.Delay(25);
+            // The upload is fire-and-forget; LastUpload is the one it started (none: already complete).
+            await svc.LastUpload.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(uploaded ? 1 : 0, calls);
         }
         finally

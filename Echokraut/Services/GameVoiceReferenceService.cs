@@ -81,7 +81,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly IEchokrauTtsReferenceClient _client;
     private readonly IGameVoiceMappingService _mapping;
     private readonly IStoryProgressService _progress;
-    private readonly Func<DateTime> _utcNow;
+    private readonly TimeProvider _time;
     private readonly CancellationTokenSource _cts = new();
 
     // Text indexes per language (text only, built once on first use).
@@ -98,6 +98,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     // Longest reference the wrapper takes (/health inline_ref_max_seconds); 15 s for an older one.
     private double _maxReferenceSeconds = InlineReferenceAssembler.DefaultMaxSeconds;
     private DateTime _probedUtc = DateTime.MinValue;
+
+    private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
     private int _probeRunning;
     private volatile Task? _probeTask;
     private GameVoiceAvailability _lastReported = GameVoiceAvailability.Disabled;
@@ -133,7 +135,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IGameVoiceMappingService mapping,
         IStoryProgressService progress,
         IEchokrauTtsInstanceService instance)
-        : this(config, log, db, data, client, mapping, progress, instance, () => DateTime.UtcNow)
+        : this(config, log, db, data, client, mapping, progress, instance, TimeProvider.System)
     {
     }
 
@@ -146,7 +148,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IGameVoiceMappingService mapping,
         IStoryProgressService progress,
         IEchokrauTtsInstanceService instance,
-        Func<DateTime> utcNow)
+        TimeProvider time)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -155,7 +157,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _mapping = mapping ?? throw new ArgumentNullException(nameof(mapping));
         _progress = progress ?? throw new ArgumentNullException(nameof(progress));
-        _utcNow = utcNow ?? throw new ArgumentNullException(nameof(utcNow));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _instance = instance ?? throw new ArgumentNullException(nameof(instance));
         _mapping.Changed += OnMappingChanged;
         _instance.OnInstanceReady += OnInstanceReady;
@@ -212,7 +214,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 // An engine switch changes the limit: references built for the old one would be rejected or short.
                 if (Math.Abs(max - _maxReferenceSeconds) > 0.001) _lru.Clear();
                 _maxReferenceSeconds = max;
-                _probedUtc = _utcNow();
+                _probedUtc = UtcNow;
             }
         }
         MarkProgress();
@@ -273,7 +275,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private void EnsureFreshProbe(EKEventId eventId)
     {
         bool stale;
-        lock (_probeLock) stale = _probe == ProbeState.Unknown || _utcNow() - _probedUtc > ProbeTtl;
+        lock (_probeLock) stale = _probe == ProbeState.Unknown || UtcNow - _probedUtc > ProbeTtl;
         if (!stale || Interlocked.Exchange(ref _probeRunning, 1) == 1) return;
         _probeTask = Task.Run(async () =>
         {
@@ -373,7 +375,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         // stage. Each TryGetReference call starts the next step; nothing pending → voice pack now.
         // A step can finish between the lookup and the pending check without the lookup having
         // started the next one: the progress counter catches that and looks again.
-        var deadline = _utcNow() + FirstLineWait;
+        var deadline = UtcNow + FirstLineWait;
         while (true)
         {
             var finished = Volatile.Read(ref _stepsFinished);
@@ -381,7 +383,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             if (reference != null) return reference;
             BeforePendingCheck?.Invoke();
             var pending = PendingWorkFor(speaker);
-            var remaining = deadline - _utcNow();
+            var remaining = deadline - UtcNow;
             if (pending == null)
             {
                 if (Volatile.Read(ref _stepsFinished) == finished) return null;
@@ -389,7 +391,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             }
             if (pending == null
                 || remaining <= TimeSpan.Zero
-                || await Task.WhenAny(pending, Task.Delay(remaining, ct)).ConfigureAwait(false) != pending)
+                || await Task.WhenAny(pending, Task.Delay(remaining, _time, ct)).ConfigureAwait(false) != pending)
             {
                 _log.Info(nameof(GetReferenceAsync),
                     $"Game voice for '{speaker.Name}' not ready after {FirstLineWait.TotalSeconds:0} s; this line uses the voice pack.", eventId);
@@ -661,7 +663,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         }
 
         var chosen = Choose(top);
-        var now = _utcNow();
+        var now = UtcNow;
         var hash = epochLines.Hash + (asr ? "" : NoAsrHashSuffix);
         var rows = chosen.Select((c, i) => new GameVoiceIndexEntity
         {
@@ -934,7 +936,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
     internal GameVoiceUnmatchedReport BuildUnmatchedReport(LanguageIndex index, string langCode)
     {
-        var report = new GameVoiceUnmatchedReport { Language = langCode, CreatedUtc = _utcNow() };
+        var report = new GameVoiceUnmatchedReport { Language = langCode, CreatedUtc = UtcNow };
         var names = index.EnglishNames.Values.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var token in index.Text.Tokens.OrderBy(t => t, StringComparer.Ordinal))
         {
@@ -1013,7 +1015,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 NpcName = name,
                 Language = langCode,
                 BoundaryPatches = found.Select(f => f.BoundaryToken).ToList(),
-                Comment = $"auto-detected {_utcNow():yyyy-MM-dd}, token {token}, encoder {encoder}" +
+                Comment = $"auto-detected {UtcNow:yyyy-MM-dd}, token {token}, encoder {encoder}" +
                           (SpeakerChangeDetector.IsCalibrated(encoder) ? "" : " (UNCALIBRATED)") + ": " +
                           string.Join("; ", found.Select(f => $"{f.BoundaryToken} gap {f.Gap:0.00} ({f.PatchesBefore}|{f.PatchesAfter} patches)")) +
                           (known ? "; a split is already configured" : "") + " — listen before committing",

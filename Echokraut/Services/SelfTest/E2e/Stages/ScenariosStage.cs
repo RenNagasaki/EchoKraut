@@ -36,12 +36,7 @@ public sealed class ScenariosStage : E2eStage
     public override string? UnmetNeed(E2eState state)
     {
         if (FirstUnmet(state, Needs) is { } unmet) return unmet;
-        if (!state.Request.Includes(EngineStage.StageId)) return null;
-        if (EngineStage.LastPassed(state) is not { } last) return $"needs a passed {EngineStage.PartPrefix}* (none passed)";
-        var id = last.Substring(EngineStage.PartPrefix.Length);
-        return state.Marks.GetValueOrDefault(EngineStage.ActiveEngineMark) == id
-            ? null
-            : $"needs {last} active again (switch back failed)";
+        return EngineStage.ActiveEngineUnmet(state);
     }
     public override TimeSpan Timeout => _scenarios.Aggregate(TimeSpan.FromSeconds(30), (sum, s) => sum + s.Timeout);
 

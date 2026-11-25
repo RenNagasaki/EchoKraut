@@ -28,6 +28,9 @@ public sealed class DalamudSelfTestStep : ISelfTestStep
 
     public string Name => $"Echokraut: {_check.Name}";
 
+    /// <summary>The check run started by <see cref="RunStep"/> and not yet reported; tests await it instead of sleeping.</summary>
+    internal Task? PendingRun => _run;
+
     public SelfTestStepResult RunStep()
     {
         if (_check.Instruction is { } instruction) ImGui.TextWrapped(instruction);

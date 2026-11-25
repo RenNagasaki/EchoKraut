@@ -17,11 +17,12 @@ public static class Loc
     /// <summary>Returns the translated string for the current client language.
     /// Falls back to <paramref name="key"/> (the English text) if no translation exists.</summary>
     public static string S(string key) =>
-        _lang != ClientLanguage.English
-        && Translations.TryGetValue(key, out var map)
-        && map.TryGetValue(_lang, out var val)
-            ? val
-            : key;
+        _lang != ClientLanguage.English && Translation(key, _lang) is { } val ? val : key;
+
+    /// <summary>The stored <paramref name="lang"/> translation of <paramref name="key"/>, null when there is none.
+    /// Also lets tests check that new strings are translated.</summary>
+    internal static string? Translation(string key, ClientLanguage lang) =>
+        Translations.TryGetValue(key, out var map) && map.TryGetValue(lang, out var val) ? val : null;
 
     // Shorthand aliases used by many files
     private static readonly ClientLanguage DE = ClientLanguage.German;

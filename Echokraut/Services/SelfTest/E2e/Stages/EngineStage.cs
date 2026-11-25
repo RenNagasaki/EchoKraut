@@ -342,6 +342,21 @@ public sealed partial class EngineStage : E2eStage
         return result.Outcome == SelfTestOutcome.Pass ? null : $"switch back to {id} failed: {result.Detail}";
     }
 
+    /// <summary>
+    /// For a stage that runs on the engine this stage left on (scenarios, wrapper-http) [M4]: with <c>engine</c> in
+    /// the run, "needs …" unless the last passed <c>engine:*</c> part is active again; null when it is, or when the
+    /// run has no engine stage (then the engine <c>first-time</c> left running counts).
+    /// </summary>
+    public static string? ActiveEngineUnmet(E2eState state)
+    {
+        if (!state.Request.Includes(StageId)) return null;
+        if (LastPassed(state) is not { } last) return $"needs a passed {PartPrefix}* (none passed)";
+        var id = last.Substring(PartPrefix.Length);
+        return state.Marks.GetValueOrDefault(ActiveEngineMark) == id
+            ? null
+            : $"needs {last} active again (switch back failed)";
+    }
+
     /// <summary>The id of the last <c>engine:*</c> part that passed, in report order; null when none did.</summary>
     public static string? LastPassed(E2eState state) =>
         state.StageResults.LastOrDefault(r => IsPassedEngine(r.Id, r.Outcome))?.Id;

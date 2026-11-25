@@ -81,7 +81,7 @@ public class CharacterIdentityOverrideTests : IDisposable
         var saved = AddMaleScholarPet();
         _db.SetIdentityOverride(saved.Id, (int)Genders.Female, null);
 
-        Assert.NotNull(_db.FindCharacter("Eos", Genders.Male, NpcRaces.Hyur, 1));
+        Assert.Equal(saved.Id, _db.FindCharacter("Eos", Genders.Male, NpcRaces.Hyur, 1)?.Id);
     }
 
     [Fact]

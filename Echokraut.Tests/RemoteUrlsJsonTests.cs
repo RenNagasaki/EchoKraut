@@ -18,14 +18,6 @@ public class RemoteUrlsJsonTests
     }
 
     [Fact]
-    public void JsonFile_IsValidJson()
-    {
-        var json = File.ReadAllText(RepoJsonPath);
-        var ex = Record.Exception(() => JsonSerializer.Deserialize<RemoteUrlsData>(json));
-        Assert.Null(ex);
-    }
-
-    [Fact]
     public void JsonFile_HasVersionField()
     {
         var data = LoadFromFile();

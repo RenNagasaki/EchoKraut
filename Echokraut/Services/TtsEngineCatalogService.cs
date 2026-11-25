@@ -48,6 +48,9 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
     public IReadOnlyList<TtsEngineInfo> Engines => _engines;
     public bool RemoteLoaded { get; private set; }
 
+    /// <summary>The background remote lookup started by the constructor; tests await it instead of sleeping.</summary>
+    internal Task RemoteLoad { get; }
+
     public TtsEngineCatalogService(ILogService log, IRemoteUrlService remoteUrls)
         : this(log, remoteUrls, new HttpClient { Timeout = TimeSpan.FromSeconds(10) })
     {
@@ -60,7 +63,7 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
         _http = http ?? throw new ArgumentNullException(nameof(http));
 
         _engines = LoadEmbedded();
-        _ = Task.Run(LoadRemote);
+        RemoteLoad = Task.Run(LoadRemote);
     }
 
     /// <summary>Builds the two candidate URLs (tagged, then default branch) for the template.</summary>

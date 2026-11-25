@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Reflection;
 using Dalamud.Game;
 using Echokraut.Localization;
 using Xunit;
@@ -11,13 +10,8 @@ internal static class LocAssert
 {
     public static void Translated(IEnumerable<string> keys)
     {
-        var field = typeof(Loc).GetField("Translations", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var table = (Dictionary<string, Dictionary<ClientLanguage, string>>)field.GetValue(null)!;
         foreach (var key in keys)
-        {
-            Assert.True(table.TryGetValue(key, out var map), $"missing Loc entry: {key}");
             foreach (var lang in new[] { ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese })
-                Assert.True(map!.TryGetValue(lang, out var t) && !string.IsNullOrWhiteSpace(t), $"{lang} missing for: {key}");
-        }
+                Assert.False(string.IsNullOrWhiteSpace(Loc.Translation(key, lang)), $"{lang} missing for: {key}");
     }
 }

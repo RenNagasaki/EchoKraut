@@ -42,21 +42,6 @@ public class DatabaseServiceTests : IDisposable
         _connection.Dispose();
     }
 
-    // ── Schema ──────────────────────────────────────────────
-
-    [Fact]
-    public void Constructor_CreatesAllTables()
-    {
-        Assert.NotNull(_context.Characters);
-        Assert.NotNull(_context.CharacterContexts);
-        Assert.NotNull(_context.CharacterInstances);
-        Assert.NotNull(_context.VoiceClips);
-        Assert.NotNull(_context.Voices);
-        Assert.NotNull(_context.VoiceAllowedGenders);
-        Assert.NotNull(_context.VoiceAllowedRaces);
-        Assert.NotNull(_context.PhoneticCorrections);
-    }
-
     // ── Character CRUD ──────────────────────────────────────
 
     [Fact]

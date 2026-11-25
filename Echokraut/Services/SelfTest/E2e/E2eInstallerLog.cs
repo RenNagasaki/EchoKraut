@@ -151,5 +151,31 @@ public static class E2eInstallerLog
         return (problems, detail);
     }
 
+    /// <summary>How many generations the wrapper started (<c>tts request start</c>, one per engine run, plan › B4).</summary>
+    public static int TtsStarts(IEnumerable<string> lines) =>
+        lines.Count(l => l.Contains("tts request start: job=", StringComparison.Ordinal));
+
+    /// <summary>True when the wrapper logged <c>tts request done</c> for the generation job <paramref name="generationJob"/>.</summary>
+    public static bool TtsDone(IEnumerable<string> lines, string generationJob) =>
+        lines.Any(l => l.Contains($"tts request done: job={generationJob} ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// The generation a client joined: <c>tts cache shared: job=&lt;client&gt; generation=&lt;id&gt;</c> (the wrapper logs
+    /// it for <c>hit</c> and <c>shared</c>); null when the line is not there (yet).
+    /// </summary>
+    public static string? GenerationOf(IEnumerable<string> lines, string clientJob)
+    {
+        foreach (var line in lines)
+        {
+            var at = line.IndexOf($": job={clientJob} generation=", StringComparison.Ordinal);
+            if (at < 0 || !line.Contains("tts cache ", StringComparison.Ordinal)) continue;
+            var start = at + $": job={clientJob} generation=".Length;
+            var end = start;
+            while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '-')) end++;
+            if (end > start) return line[start..end];
+        }
+        return null;
+    }
+
     private static string Clip(string line) => line.Length <= 160 ? line : line[..160] + "…";
 }

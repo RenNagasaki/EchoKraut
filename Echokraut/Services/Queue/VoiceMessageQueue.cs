@@ -37,6 +37,14 @@ public class VoiceMessageQueue : IVoiceMessageQueue
 
     public event Action<TextSource>? SourceCancelled;
 
+    private readonly TimeProvider _time;
+
+    /// <param name="time">Clock for entry timestamps and the retention; the system clock unless a test steers it.</param>
+    public VoiceMessageQueue(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+    }
+
     // Statistics
     private int _totalCompleted;
     private int _totalCancelled;
@@ -46,7 +54,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     {
         if (message == null) throw new ArgumentNullException(nameof(message));
         
-        var entry = new VoiceMessageEntry(message);
+        var entry = new VoiceMessageEntry(message, _time);
         _allEntries[entry.Id] = entry;
 
         if (isPriority)
@@ -66,7 +74,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
     /// </summary>
     private void PruneTerminal()
     {
-        var cutoff = DateTime.UtcNow - TerminalRetention;
+        var cutoff = _time.GetUtcNow().UtcDateTime - TerminalRetention;
         foreach (var entry in _allEntries.Values)
         {
             if (entry.IsTerminal && entry.CompletedAt.HasValue && entry.CompletedAt.Value <= cutoff)

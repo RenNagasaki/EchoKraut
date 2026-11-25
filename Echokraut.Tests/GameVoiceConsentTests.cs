@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Dalamud.Game;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
@@ -92,14 +91,7 @@ public class GameVoiceConsentTests
         keys.AddRange(GameVoiceConsent.Paragraphs);
         keys.AddRange(Enum.GetValues<GameVoiceAvailability>().Select(GameVoiceConsent.AvailabilityText));
 
-        var field = typeof(Loc).GetField("Translations", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var table = (Dictionary<string, Dictionary<ClientLanguage, string>>)field.GetValue(null)!;
-        foreach (var key in keys)
-        {
-            Assert.True(table.TryGetValue(key, out var map), $"missing Loc entry: {key}");
-            foreach (var lang in new[] { ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese })
-                Assert.True(map!.TryGetValue(lang, out var t) && !string.IsNullOrWhiteSpace(t), $"{lang} missing for: {key}");
-        }
+        LocAssert.Translated(keys);
     }
 
     // ── Configuration.MigrateGameVoiceConsent ───────────────────────────────

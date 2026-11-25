@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Objects.Enums;
@@ -7,6 +8,7 @@ using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.Checks;
 using Echotools.Logging.Enums;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -19,11 +21,11 @@ public class InteractivePlaybackCheckTests
 
     public InteractivePlaybackCheckTests() => PlaybackWatch.PollInterval = TimeSpan.FromMilliseconds(1);
 
-    private InteractivePlaybackCheck Create() =>
-        new(_queue.Object, "talk", TextSource.AddonTalk, "Dialogue (interactive)", "Talk to any NPC and let one line play.", () => _skip);
+    private InteractivePlaybackCheck Create(TimeProvider? time = null) =>
+        new(_queue.Object, "talk", TextSource.AddonTalk, "Dialogue (interactive)", "Talk to any NPC and let one line play.", () => _skip, time);
 
-    private static VoiceMessageEntry Entry(TextSource source, string text = "Hello there.") =>
-        new(new VoiceMessage { Source = source, Text = text, Speaker = new NpcMapData(ObjectKind.EventNpc) { Name = "Tataru" } });
+    private static VoiceMessageEntry Entry(TextSource source, TimeProvider? time = null, string text = "Hello there.") =>
+        new(new VoiceMessage { Source = source, Text = text, Speaker = new NpcMapData(ObjectKind.EventNpc) { Name = "Tataru" } }, time);
 
     [Fact]
     public void IsInteractive_WithAnInstruction()
@@ -57,14 +59,20 @@ public class InteractivePlaybackCheckTests
     [Fact]
     public async Task OtherSourceOrOlderLine_DoesNotCount()
     {
-        var old = Entry(TextSource.AddonTalk); // queued before the check started
-        await Task.Delay(5);
-        _queue.SetupSequence(q => q.GetCurrentlyPlaying())
-            .Returns(Entry(TextSource.AddonBubble))
-            .Returns(old)
-            .Returns((VoiceMessageEntry?)null);
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+        var time = new FakeTimeProvider();
+        var old = Entry(TextSource.AddonTalk, time); // queued before the check started
+        time.Advance(TimeSpan.FromSeconds(1));
+        var playing = new Queue<VoiceMessageEntry>(new[] { Entry(TextSource.AddonBubble, time), old });
+        using var cts = new CancellationTokenSource();
+        // Both lines are shown to the check, then the run is ended: had either counted, it would have passed.
+        _queue.Setup(q => q.GetCurrentlyPlaying()).Returns(() =>
+        {
+            if (playing.Count > 0) return playing.Dequeue();
+            cts.Cancel();
+            return null;
+        });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Create().RunAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Create(time).RunAsync(cts.Token));
+        Assert.Empty(playing);
     }
 }

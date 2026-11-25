@@ -5,6 +5,7 @@ using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
 using Echokraut.Services.Queue;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -36,7 +37,7 @@ public class VoiceMessageQueueTests
         var found = queue.TryDequeuePendingGeneration(out var entry);
 
         Assert.True(found);
-        Assert.NotNull(entry);
+        Assert.Equal("Hello.", entry?.Message.Text);
     }
 
     [Fact]
@@ -277,20 +278,36 @@ public class VoiceMessageQueueTests
     [Fact]
     public void TransitionToGenerating_SetsStartedGeneratingAt()
     {
-        var entry = new VoiceMessageEntry(MakeMessage());
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        var entry = new VoiceMessageEntry(MakeMessage(), time);
+        time.Advance(TimeSpan.FromSeconds(2));
+
         entry.TransitionTo(VoiceMessageState.Generating);
 
-        Assert.NotNull(entry.StartedGeneratingAt);
+        Assert.Equal(new DateTime(2026, 11, 25, 12, 0, 2, DateTimeKind.Utc), entry.StartedGeneratingAt);
+        Assert.Null(entry.CompletedAt);
     }
 
     [Fact]
-    public void TransitionToCompleted_SetsCompletedAt()
+    public void TransitionToCompleted_SetsCompletedAt_AndTheTotalSinceQueued()
     {
-        var entry = new VoiceMessageEntry(MakeMessage());
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 25, 12, 0, 0, TimeSpan.Zero));
+        var entry = new VoiceMessageEntry(MakeMessage(), time);
+        time.Advance(TimeSpan.FromSeconds(3));
+
         entry.TransitionTo(VoiceMessageState.Completed);
 
-        Assert.NotNull(entry.CompletedAt);
-        Assert.NotNull(entry.GetTotalProcessingTime());
+        Assert.Equal(new DateTime(2026, 11, 25, 12, 0, 3, DateTimeKind.Utc), entry.CompletedAt);
+        Assert.Equal(TimeSpan.FromSeconds(3), entry.GetTotalProcessingTime());
+    }
+
+    [Fact]
+    public void GetTotalProcessingTime_NotFinished_IsNull()
+    {
+        var entry = new VoiceMessageEntry(MakeMessage());
+        entry.TransitionTo(VoiceMessageState.Generating);
+
+        Assert.Null(entry.GetTotalProcessingTime());
     }
 
     // ── Terminal states are final ─────────────────────────────────────────────
@@ -519,17 +536,26 @@ public class VoiceMessageQueueTests
     }
 
     [Fact]
-    public void FinishedEntry_StaysReachableInsideTheRetention()
+    public void FinishedEntry_StaysReachableInsideTheRetention_AndIsPrunedAfterIt()
     {
         // The playback loop and the UI still look an entry up right after it went terminal.
-        var queue = new VoiceMessageQueue(); // default retention (30s)
+        var time = new FakeTimeProvider();
+        var queue = new VoiceMessageQueue(time); // default retention (30s)
         queue.Enqueue(MakeMessage());
         queue.TryDequeuePendingGeneration(out var entry);
         queue.MarkAsCompleted(entry!.Id);
 
+        time.Advance(queue.TerminalRetention - TimeSpan.FromSeconds(1));
         queue.Enqueue(MakeMessage(text: "Next"));
 
-        Assert.NotNull(queue.GetEntry(entry.Id));
+        var found = queue.GetEntry(entry.Id);
+        Assert.Equal(entry.Id, found?.Id);
+        Assert.Equal(VoiceMessageState.Completed, found?.State);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        queue.Enqueue(MakeMessage(text: "After the retention"));
+
+        Assert.Null(queue.GetEntry(entry.Id));
     }
 
     [Fact]

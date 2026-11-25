@@ -158,8 +158,14 @@ public sealed class SelfTestServiceTests : IDisposable
         File.WriteAllText(_dir, "a file where the directory should be");
         try
         {
-            var report = await Create(FakeCheck.Returning("p", SelfTestResult.Pass(""))).RunAsync(false);
-            Assert.NotNull(report);
+            var report = await Create(FakeCheck.Returning("p", SelfTestResult.Pass("fine"))).RunAsync(false);
+
+            var entry = Assert.Single(report!.Entries);
+            Assert.Equal(("p", SelfTestOutcome.Pass, "fine"), (entry.Id, entry.Outcome, entry.Detail));
+            Assert.Equal(1, report.Passed);
+            // The chat summary still comes, just without a report path.
+            Assert.DoesNotContain(_chat, l => l.Contains("Report:"));
+            Assert.Contains(_chat, l => l == SelfTestService.Summary(report));
         }
         finally
         {

@@ -58,24 +58,24 @@ public class E2eRootGuardTests
     }
 
     [Theory]
-    [InlineData(@"C:\EkE2E")]
-    [InlineData(@"E:\")]
-    [InlineData(@"E:")]
-    [InlineData(@"EkE2E")]
-    [InlineData(@"\\server\share\EkE2E")]
-    [InlineData(@"\\?\E:\EkE2E")]
-    [InlineData(@"//server/share")]
-    [InlineData(@"E:\EkE2E\..\Games")]
-    [InlineData("")]
-    public void WrongPlace_IsRefused(string root) => Assert.NotNull(Check(root));
+    [InlineData(@"C:\EkE2E", "must be a folder on drive E:")]
+    [InlineData(@"E:\", "must be a folder on drive E:")]
+    [InlineData(@"E:", "must be a folder on drive E:")]
+    [InlineData(@"EkE2E", "must be a folder on drive E:")]
+    [InlineData(@"\\server\share\EkE2E", "UNC or device path")]
+    [InlineData(@"\\?\E:\EkE2E", "UNC or device path")]
+    [InlineData(@"//server/share", "UNC or device path")]
+    [InlineData(@"E:\EkE2E\..\Games", "'.' or '..' segments")]
+    [InlineData("", "empty")]
+    public void WrongPlace_IsRefused(string root, string reason) => Assert.Contains(reason, Check(root));
 
     [Theory]
-    [InlineData(@"E:\LocalTTS")]          // equal
-    [InlineData(@"e:\localtts\")]         // equal, case + trailing separator
-    [InlineData(@"E:\LocalTTS\EkE2E")]    // inside
-    [InlineData(@"E:\")]                  // parent (refused as drive root anyway)
-    public void OverlapWithRealPath_IsRefused(string root) =>
-        Assert.NotNull(Check(root, @"E:\LocalTTS", @"E:\LocalTTS\LocalSaves"));
+    [InlineData(@"E:\LocalTTS", "overlaps")]          // equal
+    [InlineData(@"e:\localtts\", "overlaps")]         // equal, case + trailing separator
+    [InlineData(@"E:\LocalTTS\EkE2E", "overlaps")]    // inside
+    [InlineData(@"E:\", "must be a folder on drive E:")]                // parent (refused as drive root anyway)
+    public void OverlapWithRealPath_IsRefused(string root, string reason) =>
+        Assert.Contains(reason, Check(root, @"E:\LocalTTS", @"E:\LocalTTS\LocalSaves"));
 
     [Fact]
     public void RealPathInsideRoot_IsRefused() =>

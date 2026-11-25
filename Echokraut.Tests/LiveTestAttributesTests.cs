@@ -14,8 +14,9 @@ public class LiveTestAttributesTests
     }
 
     [Fact]
-    public void LiveFact_MissingEnvVar_IsSkipped()
+    public void LiveFact_MissingEnvVar_SkipsWithTheReasonNamingIt()
     {
-        Assert.NotNull(new LiveFactAttribute("ECHOKRAUT_TEST_SURELY_UNSET_7F3A").Skip);
+        const string missing = "ECHOKRAUT_TEST_SURELY_UNSET_7F3A";
+        Assert.Equal(Live.SkipReason(new[] { missing }), new LiveFactAttribute(missing).Skip);
     }
 }
