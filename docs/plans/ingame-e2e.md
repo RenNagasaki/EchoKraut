@@ -695,3 +695,33 @@ B5's sweep presses only buttons without side effects.
   1.28 s (24 layers: 2.2 s); layers 24 38 s, steps 8 kept; steps back to 4 36 s. Voice pack 260 `.wav`, all with `.txt`.
   Installer log 1749 lines, 14 Mode lines, NDJSON 397 events / 150 with key / 29 German, mojibake 0.
 - Not in it: the console window (d), "sounds calmer" (hearing, d), the dropdown's step options (B5), `fr`/`ja` (B10).
+
+### B4 — result (2026-11-25)
+- Code: `Stages/WrapperHttpStage.cs` + `WrapperHttpStage.CancelAndVcm.cs` (stage `wrapper-http`, after `engine`; dependency like
+  `scenarios`, now shared as `EngineStage.ActiveEngineUnmet`), `E2eWrapperHttp.cs` (`IE2eWrapperHttp` / `EchokrauTtsWrapperHttp`: plain
+  HTTP against the running engine with the plugin's own `/tts` body; `IE2eWrapperLog` over the installer log), `E2eInstallerLog`
+  `TtsStarts` / `GenerationOf` / `TtsDone`. Parts:
+  - `cache`: miss → hit (same bytes) → `no_cache` bypass → hit (the bypass run's bytes), two at once → miss + shared (same bytes);
+    `tts request start` counted after each step; `/health` counters must move by exactly hits 2 / shared 1 / misses 2 / bypassed 1;
+    `GET /` must contain `no_cache`.
+  - `cancel`: pair one (3 sentences) — cancel the first client, the second must get the clip to the end (generation `done`,
+    `tts request done`); pair two (10 sentences) — cancel both → `cancelled`, no `tts request done`, `/health` running 0, GPU mean
+    lower after than during (judged only on cuda with ≥ 20 % load); the same text again → miss (cancelled at once).
+  - `vcm-regenerate`: throwaway `Echokraut Selftest` character + clip (in `CreatedIds` first), `GenerateForVoiceClip` twice →
+    2 starts, bypassed +2, no hit; clip, WAV and character removed.
+  - `repeat-hit`: `IBackendService.GenerateVoice` without `NoCache` (the path of a dialogue line) twice → 1 start, hits +1, second
+    first bytes ≤ 300 ms.
+  Texts carry the run id. Skips on a wrapper without `response_cache` in `/health`.
+- Runs (`start.sh --no-remote --test-wrapper --engines xtts --stages preconditions,backup,reset,first-time,engine,wrapper-http --restore`,
+  wrapper zip echokrautts `fd6a205`, 0 dirty; `--engines xtts` so the active engine is a CUDA one and no `options:*` part needs
+  ELI-1.3.2.0, so the normal dev build was enough):
+  - `20261125-170203` **15/0/0** — first version of `cancel` (only "still running after one cancel"): GPU 47 → 19 %.
+  - `20261125-171044` 13/2/0 — `cancel` with "runs to the end" on 10 sentences: the remaining client had 7.8 MB after 60 s and was
+    still receiving. One test sentence is ~23 s of XTTS audio; the stage waited too short, the wrapper was right.
+  - `20261125-171901` **15/0/0** — pair one on 3 sentences, own `RunToEndWait` (3 min): first client 42 kB, second to the end
+    2.7 MB, generation `done`; both cancelled → `cancelled`, GPU 41 → 19 %; again miss. `repeat-hit` 359 ms → 0 ms. Stage 101 s
+    (cache 43 s, cancel 30 s, vcm 19 s, repeat 9 s). Restore through a reload, cleanup found nothing left.
+- Test plan: R1 response cache and R1 cancel refcount ticked; R2 VCM regenerate got a sub-item (the dialogue line itself still needs
+  a Talk dialog, d). Not in it: R2 fast clicking (cancel on advance through the plugin) — the plugin side is `scenarios:epoch-cancel`,
+  the GPU drop after it is not measured yet.
+
