@@ -42,6 +42,20 @@ public static class TtsEngineAvailability
     /// Optional quality/requirement suffix per engine (<see cref="TtsEngineRating.Format"/>), appended
     /// to the label. Passed in for the same reason as <paramref name="unavailableFormat"/>.
     /// </param>
+    /// <summary>
+    /// The entries of the EchokrauTTS engine dropdown for this config (Backend tab, wizard, and the E2E stage
+    /// <c>ui</c>, which compares the rendered list against it): gated by the installed wrapper once there is
+    /// one, else by the release a fresh install would fetch; each label with its rating suffix.
+    /// </summary>
+    public static IReadOnlyList<TtsEngineOption> ForConfig(IReadOnlyList<TtsEngineInfo>? engines, EchokrauTtsData ek,
+        string? latestWrapperVersion, bool listUnavailable, Func<string, string> localize)
+        => Build(engines,
+            GatingVersion(ek.LocalInstall, ek.InstalledWrapperVersion, latestWrapperVersion),
+            localize("{0} (from wrapper version {1})"),
+            ek.TtsBackendArg,
+            listUnavailable,
+            engine => TtsEngineRating.Format(engine, localize));
+
     public static IReadOnlyList<TtsEngineOption> Build(
         IReadOnlyList<TtsEngineInfo>? engines,
         string? wrapperVersion,

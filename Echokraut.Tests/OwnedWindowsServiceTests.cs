@@ -25,4 +25,30 @@ public class OwnedWindowsServiceTests
         s.RequestCloseAll();
         Assert.Equal(1, raised);
     }
+
+    [Fact]
+    public void Probe_WithoutAWindowManager_ReportsWhy()
+    {
+        var s = new OwnedWindowsService();
+        var probe = new OwnedWindowsProbe(OwnedWindowProbeKind.Snapshot);
+
+        s.Probe(probe);
+
+        Assert.False(probe.Handled);
+        Assert.Equal("no window manager", probe.Error);
+    }
+
+    [Fact]
+    public void Probe_HandsTheSameRequestToTheHandler()
+    {
+        var s = new OwnedWindowsService();
+        s.ProbeRequested += p => { p.Handled = true; p.Steps = ["tab:x"]; };
+        var probe = new OwnedWindowsProbe(OwnedWindowProbeKind.SweepSteps, OwnedWindowIds.Config);
+
+        s.Probe(probe);
+
+        Assert.True(probe.Handled);
+        Assert.Null(probe.Error);
+        Assert.Equal(["tab:x"], probe.Steps);
+    }
 }

@@ -20,6 +20,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 public sealed class FirstTimeStage : E2eStage
 {
     public const string StageId = "first-time";
+    /// <summary>Part: the wizard opened by itself after the reset reload.</summary>
+    public const string AutoOpenPart = StageId + ":auto-open";
 
     internal static readonly TimeSpan InstallWait = TimeSpan.FromMinutes(60);
     internal static readonly TimeSpan WindowWait = TimeSpan.FromSeconds(30);
@@ -78,7 +80,16 @@ public sealed class FirstTimeStage : E2eStage
             return SelfTestResult.Fail($"testWrapper requested, but the test zip is missing ({_engine.TestWrapperZipPath ?? "no dev load"}; tools/e2e/push-test-wrapper.sh).");
 
         // 1. The wizard window. HandleStartup opens it on a fresh config; if it missed the login, toggle it [L6].
-        if (!await WaitForAsync(() => _wizard.IsWindowOpen, _windowWait / 3, ct).ConfigureAwait(false))
+        // Whether it opened by itself is a result of its own (test plan 1: fresh config, logged in → wizard opens);
+        // the run goes on either way.
+        var autoOpened = await WaitForAsync(() => _wizard.IsWindowOpen, _windowWait / 3, ct).ConfigureAwait(false);
+        if (ctx.State.ResultOf(AutoOpenPart) == null)
+            ctx.ReportPart(new E2eStageReport(AutoOpenPart, autoOpened ? SelfTestOutcome.Pass : SelfTestOutcome.Fail,
+                autoOpened
+                    ? "The wizard opened by itself on the fresh config (HandleStartup, logged in)."
+                    : $"The wizard did not open by itself within {(_windowWait / 3).TotalSeconds:0} s on a fresh config - the stage had to open it.",
+                0));
+        if (!autoOpened)
         {
             ctx.Progress("wizard not open, opening it");
             await _onFramework(() => { if (!_wizard.IsWindowOpen) _commands.ToggleFirstTimeUi(); }).ConfigureAwait(false);

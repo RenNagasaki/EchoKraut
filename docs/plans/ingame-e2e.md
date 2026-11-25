@@ -725,3 +725,33 @@ B5's sweep presses only buttons without side effects.
   a Talk dialog, d). Not in it: R2 fast clicking (cancel on advance through the plugin) — the plugin side is `scenarios:epoch-cancel`,
   the GPU drop after it is not measured yet.
 
+
+### B5 — result (2026-11-25)
+- Code: stage `ui` (`Stages/UiStage.cs` + `UiStage.Sweep.cs`, after `scenarios`, needs `first-time`, E2E config only), `E2eUiDriver`
+  (probes on the framework thread), `E2eUiChecks` (judgements, unit-tested). The UI side answers through `IOwnedWindowsService.Probe`
+  → `NativeWindowManager.OnProbe`: snapshot (open/alive, screen rect, visible texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`),
+  open/close/move, and the steps each window declares itself (`IE2eSweepable`: tabs, dropdown open/close without a pick, next/prev page,
+  first VCM row → detail, wizard Back + "Test connection", changelog "I've read it", the Backend tab's collapsible EK local section).
+  Helpers: `IChangelogService.PreviousVersion()`, `TtsEngineAvailability.ForConfig` (the dropdown's entries, shared with the builder),
+  `Loc.Keys`. `first-time` reports `first-time:auto-open` (the wizard opened by itself after the reset reload).
+- Parts: `commands`, `alias`, `backend-reopen`, `engine-dropdown`, `wizard`, `sweep` (frame watchdog op `ui-sweep`), `clamp`, `loc`,
+  `changelog` (two self-reloads, last part; marks `ui-changelog*`, the engine is waited for after each reload). Details:
+  `docs/claude/services/e2e-run.md` › Own windows (B5).
+- Runs (`start.sh --no-remote --test-wrapper --engines xtts --stages preconditions,backup,reset,first-time,engine,ui --restore`, wrapper zip
+  echokrautts `fd6a205`, DE client):
+  - `20261125-175241` 14/7/0 — the collector read nothing inside a `ScrollingListNode`: KamiToolKit attaches a component's children as
+    **siblings** of the component's root node (`NodeBase.Linking`: `AsLastChild` → `AfterAllSiblings` of `UldManager.RootNode`), the walk
+    only went below the root. Also the plugin version carries its "v" (`v0.19.3.3`), the stage compared "vv0.19.3.3".
+  - `20261125-180113` 15/6/0 — texts read; the Backend tab's sections are **collapsible** (EK local closed by default, its content really
+    invisible), and the wizard's "EchokrauTTS base URL" is only the input's placeholder (hidden while a URL is set). `changelog` passed.
+  - `20261125-180742` **18/3/0** — `ui` 7/2: commands, backend-reopen (25 labels identical, still expanded), engine-dropdown (6 entries in
+    catalog order, none cut off), wizard, sweep (56 steps, 421 frames, max 116 ms, 0 hitches), clamp (4 windows), changelog pass.
+    The two failures are real findings in the plugin (WORKLOG): **`/echokraut` is not registered** (tester checklist `inst-cmd` and
+    `Services/CLAUDE.md` name it) and **4 English texts in the DE client**: the log tabs "General"/"Dialogue"/"Bubbles" (`LogTabs` labels
+    without `Loc.S`) and "Done" (raw `CurrentInstallStatus` in the wizard's install bar). Restore through a reload, cleanup found nothing.
+- Test plan: R2 changelog, 1 fresh config → wizard, 1 changelog after a bump, 2 step 1 sections, 2 summary + test connection, 2 finish,
+  9 clamp ticked; sub-items with evidence for ⚡ `/ek` (the item names the wrong command: `/ek` opens the VCM), ⚡ Backend close + reopen
+  (EK only), R2 engine list (DE only), 1 commands (alias missing), 2 engine selector (highlight not judged), 3 mode/engine dropdown/options,
+  9 dropdowns (no pick), 9 tabs/pagination (no slider, no 100+ list), 9 no freeze, 10 DE (4 findings).
+- Not in it: AllTalk sections (switching the engine has side effects, B7), picking dropdown entries, sliders, lists with 100+ rows (fresh
+  E2E DB), the VCM tree scroll, EN/JA client texts (needs a client language switch), the dialogue toolbar dropdown (needs a Talk addon, d).

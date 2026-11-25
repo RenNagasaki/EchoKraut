@@ -59,7 +59,7 @@ public class ChangelogServiceTests
     /// only calls GetManifestResourceNames() and GetManifestResourceStream(name); both are
     /// virtual on Assembly so they can be overridden in a derived runtime-only test type.
     /// </summary>
-    private sealed class FakeAssembly : Assembly
+    internal sealed class FakeAssembly : Assembly
     {
         private readonly System.Collections.Generic.Dictionary<string, string> _resources;
         public FakeAssembly(System.Collections.Generic.Dictionary<string, string> resources)
@@ -74,7 +74,7 @@ public class ChangelogServiceTests
         }
     }
 
-    private static FakeAssembly Asm(params (string Name, string Content)[] entries)
+    internal static FakeAssembly Asm(params (string Name, string Content)[] entries)
     {
         var dict = new System.Collections.Generic.Dictionary<string, string>();
         foreach (var (n, c) in entries) dict[n] = c;
@@ -144,6 +144,43 @@ public class ChangelogServiceTests
             e => Assert.Equal("v0.19.1.0", e.Version),
             e => Assert.Equal("v0.20.0.0", e.Version));
         Assert.True(svc.HasUnseenChangelogs());
+    }
+
+    [Fact]
+    public void PreviousVersion_IsTheHighestEmbeddedVersionBelowCurrent()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.9.9.9_EN.txt", "x"),
+            ("Echokraut.Resources.Changelogs.v0.19.3.2_DE.txt", "x"),
+            ("Echokraut.Resources.Changelogs.v0.19.3.3_EN.txt", "current"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_EN.txt", "future"),
+            ("Echokraut.Resources.Other.v0.19.3.2.txt", "not a changelog"));
+        var svc = BuildService("0.19.3.3", "0.19.3.3", asm);
+
+        Assert.Equal("0.19.3.2", svc.PreviousVersion());
+    }
+
+    [Theory]
+    [InlineData("0.19.0.0")]   // only the current version is embedded
+    [InlineData("not-a-version")]
+    public void PreviousVersion_IsNull_WithoutAnOlderEntryOrAParsableCurrent(string current)
+    {
+        var asm = Asm(("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "x"));
+        var svc = BuildService("0.19.0.0", current, asm);
+
+        Assert.Null(svc.PreviousVersion());
+    }
+
+    [Fact]
+    public void PreviousVersion_AsLastSeen_LeavesExactlyTheCurrentVersionUnseen()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.19.3.2_EN.txt", "old"),
+            ("Echokraut.Resources.Changelogs.v0.19.3.3_EN.txt", "current"));
+        var probe = BuildService("0.19.3.3", "0.19.3.3", asm);
+        var svc = BuildService(probe.PreviousVersion()!, "0.19.3.3", asm);
+
+        Assert.Equal("v0.19.3.3", Assert.Single(svc.GetUnseenChangelogs()).Version);
     }
 
     [Fact]

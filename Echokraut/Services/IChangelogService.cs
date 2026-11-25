@@ -26,6 +26,13 @@ public interface IChangelogService
     /// persisting the config. Idempotent.
     /// </summary>
     void MarkAllSeen();
+
+    /// <summary>
+    /// The highest embedded changelog version below the current plugin version ("1.2.3.4"), null when
+    /// there is none. With it as <c>LastSeenChangelogVersion</c> exactly the current version is unseen
+    /// (the E2E stage <c>ui</c> uses it for the "changelog after an update" check).
+    /// </summary>
+    string? PreviousVersion();
 }
 
 /// <summary>

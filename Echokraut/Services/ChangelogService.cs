@@ -106,6 +106,20 @@ public sealed class ChangelogService : IChangelogService
         return result;
     }
 
+    public string? PreviousVersion()
+    {
+        var current = TryParseVersion(_currentVersion);
+        if (current == null) return null;
+        Version? best = null;
+        foreach (var name in _assembly.GetManifestResourceNames())
+        {
+            var match = ResourceNamePattern.Match(name);
+            if (!match.Success || TryParseVersion(match.Groups[1].Value) is not { } ver) continue;
+            if (ver < current && (best == null || ver > best)) best = ver;
+        }
+        return best?.ToString(4);
+    }
+
     public void MarkAllSeen()
     {
         _config.LastSeenChangelogVersion = _currentVersion;

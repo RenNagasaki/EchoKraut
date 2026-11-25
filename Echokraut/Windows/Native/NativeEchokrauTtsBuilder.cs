@@ -299,14 +299,8 @@ public static class NativeEchokrauTtsBuilder
     /// </summary>
     private static IReadOnlyList<TtsEngineOption> BuildEngineOptions(Configuration config,
         IEchokrauTtsInstanceService instance, bool listUnavailableEngines)
-        => TtsEngineAvailability.Build(
-            instance.AvailableEngines,
-            TtsEngineAvailability.GatingVersion(config.EchokrauTts.LocalInstall,
-                config.EchokrauTts.InstalledWrapperVersion, instance.LatestWrapperVersion),
-            Loc.S("{0} (from wrapper version {1})"),
-            config.EchokrauTts.TtsBackendArg,
-            listUnavailableEngines,
-            engine => TtsEngineRating.Format(engine, Loc.S));
+        => TtsEngineAvailability.ForConfig(instance.AvailableEngines, config.EchokrauTts,
+            instance.LatestWrapperVersion, listUnavailableEngines, Loc.S);
 
     /// <param name="listUnavailableEngines">
     /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper

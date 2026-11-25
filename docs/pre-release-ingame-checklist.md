@@ -24,9 +24,11 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 ## ⚡ Quick-Smoke (immer, ~5 min)
 - [ ] Plugin lädt ohne Crash / ohne „Not on main thread" (eingeloggt **und** über Login-Screen)
 - [ ] `/ek` öffnet das Config-Fenster; `/ekfirst` öffnet den First-Time-Wizard
+  - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
 - [ ] Einen NPC ansprechen → Dialog wird vertont
 - [ ] Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
 - [ ] Config → Backend: Fenster schließen + wieder öffnen → **Backend-Sektion noch da** (beide Engines)
+  - E2E `20261125-180742` (`ui:backend-reopen`): EchokrauTTS Local, Abschnitt aufgeklappt: 25 Labels nach Schließen + Öffnen identisch, aufgeklappt geblieben, nur die xtts-Optionen. Offen: AllTalk (Engine-Wechsel hat Seiteneffekte, B7)
 - [ ] Plugin entladen → `echokraut.db` (+ `-wal`/`-shm`) **löschbar** ohne Spiel-Neustart
 
 ---
@@ -96,6 +98,7 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 
 ### R2. Installer ELI-1.3.2.0 + Plugin 0.19.3.3 (W, im Spiel)
 - [ ] **W** Plugin-Dev-Build + Installer 1.3.2.0 (lokaler Build) + Wrapper 0.0.2.0: Backend → EchokrauTTS → Engine-Liste zeigt die **Bewertung je Eintrag** in der Clientsprache (z. B. „Qwen 1.7B (Qualität 5/5, GPU ~5 GB, hohe Last)“), beste zuerst; DE, EN und JA durchschalten → keine abgeschnittenen Einträge
+  - E2E `20261125-180742` (`ui:engine-dropdown`, DE-Client, Wrapper-Testzip): geöffnete Liste = 6 Einträge in Katalogreihenfolge mit Bewertung, keiner abgeschnitten, Auswahl „XTTS (Qualität 4/5, GPU ~3 GB, mittlere Last)“. Offen: EN und JA (Clientsprache im Spiel umstellen)
 - [ ] **W** Wechsel XTTS → **Qwen 0.6B**: Installer-Konsole zeigt die Nachinstallation **auf Deutsch** und ohne Mojibake; Server wird `ready`; NPC spricht. `EchokrautLocalInstaller.log`: Zeile `ttsBackend=qwen-0.6b | xttsFp16=… | qwenTemperature=…` (kein `qwenXvecOnly` mehr)
   - E2E `20261125-154801` (Installer ELI-1.3.2.0): Mode-Zeile je Engine mit `ttsBackend`/`qwenTemperature`, kein `qwenXvecOnly`, 0 Mojibake, deutsche NDJSON-Texte, ready + Pipeline spielt (Reihenfolge dort qwen-1.7b → qwen-0.6b, nicht XTTS → 0.6B); die Konsole selbst nicht angesehen
   - ⚠ Mit **ELI-1.3.1.0** (Lauf `20261125-152750`, GitHub `main` nennt ihn noch) kommen die Werte zwar als Args an, die Mode-Zeile hat aber kein `qwenTemperature`/`pocket*`: der alte Installer reicht die Optionen nicht an den Wrapper weiter. Plugin 0.19.3.3 braucht ELI-1.3.2.0 im selben `RemoteUrls.json`-Push
@@ -117,7 +120,8 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 - [ ] **W** Option „Sprecherwechsel erkennen“ mit XTTS → `harvest/game_voice_actor_splits_suggested_de.json` enthält Y'shtola `06100` und Hydaelyn `06000`, **keine** Alphinaud/Thancred-Grenze; der Index nutzt die Vorschläge NICHT
 - [ ] **W** Game Data Tools → „Spielstimmen zuordnen“: Bericht laden, einen Token zuordnen → der NPC spricht beim nächsten Satz mit der Spielstimme (kein Neu-Ranking im Log); „Für das Repo exportieren“ schreibt `harvest/game_voice_aliases_for_repo.json` im Format der Ressource
 - [ ] **W** „Charakter bearbeiten“ → Feld Spielstimme `-` → NPC spricht mit Paketstimme; leeren → wieder Spielstimme
-- [ ] **W** Changelog-Popup 0.19.3.3 erscheint einmal; Version im Fenstertitel
+- [x] **W** Changelog-Popup 0.19.3.3 erscheint einmal; Version im Fenstertitel
+  - E2E `20261125-180742` (`ui:changelog`): `LastSeenChangelogVersion` = 0.19.3.2 → Reload → Popup öffnet sich von selbst, Titel „Neuerungen“ + „Echokraut v0.19.3.3“, nur v0.19.3.3 ungelesen, kein Wizard daneben; „Gelesen“ → Reload → weder Popup noch Wizard
 
 ### R3. Mischstände während des Rollouts (W, wichtig wegen der Reihenfolge)
 Das alte Plugin 0.19.3.2 liest `RemoteUrls.json` von `main` und `engines.json` am Tag des installierten
@@ -154,24 +158,33 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 ---
 
 ## 1. Load & Lifecycle
-- [ ] Frischer Config (Config-JSON gelöscht) + eingeloggt → **FTU öffnet** (HandleStartup)
+- [x] Frischer Config (Config-JSON gelöscht) + eingeloggt → **FTU öffnet** (HandleStartup)
+  - E2E `20261125-180742` (`first-time:auto-open`): nach dem Reset-Reload öffnete sich der Wizard von selbst
 - [ ] Frischer Config + Spielstart am Login-Screen → **FTU öffnet nach dem Einloggen** (OnLogin)
 - [ ] Plugin-Reload im eingeloggten Zustand → kein Crash
-- [ ] Nach Versions-Bump (bestehender Config, FirstTime bereits durch) → **Changelog-Popup** erscheint einmal
+- [x] Nach Versions-Bump (bestehender Config, FirstTime bereits durch) → **Changelog-Popup** erscheint einmal
+  - E2E `20261125-180742` (`ui:changelog`), wie R2
 - [ ] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
+  - E2E `20261125-180742`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` öffnen + schließen ihr Fenster, die sieben `/ekt*`-Schalter kippen und zurück (`ui:commands`). **Fehler (`ui:alias`): `/echokraut` ist nicht registriert**, obwohl die Tester-Checkliste (`inst-cmd`) es verlangt
 - [ ] Plugin-Unload → DB-Datei freigegeben/löschbar
 
 ## 2. First-Time-Wizard (`/ekfirst`)
 - [ ] Engine-Selektor vorhanden, **EchokrauTTS default-hervorgehoben**; AllTalk↔EchokrauTTS wechselt Highlight
+  - E2E `20261125-180742` (`ui:wizard`): Schritt 0 zeigt beide Engines; Hervorhebung (gedimmter Knopf) nicht geprüft
 - [ ] Mode-Buttons (Local/Remote/Audio Files); `Next`-Gate sperrt bis gültig
-- [ ] Step 1 zeigt **nur** die Sektionen der gewählten Engine
-- [ ] Step 2 Summary korrekt; „Test connection" liefert Ergebnis
-- [ ] Abschluss → Wizard kommt nicht erneut; Changelog stapelt sich nicht dahinter
+- [x] Step 1 zeigt **nur** die Sektionen der gewählten Engine
+  - E2E `20261125-180742` (`ui:wizard`): EchokrauTTS + Remote → Titel „Remote-Server“, „Testen“-Knopf da, kein Install-Knopf. AllTalk-Abschnitte nicht geprüft (Engine-Wechsel)
+- [x] Step 2 Summary korrekt; „Test connection" liefert Ergebnis
+  - E2E `20261125-180742` (`ui:wizard`): „Testen“ gegen die konfigurierte URL → „Verbindung erfolgreich“, Next frei, Zusammenfassung nennt EchokrauTTS
+- [x] Abschluss → Wizard kommt nicht erneut; Changelog stapelt sich nicht dahinter
+  - E2E `20261125-180742`: nach `first-time` und nach beiden Reloads von `ui:changelog` kein Wizard; nach dem Wizard kein Changelog
 
 ## 3. Backend-Tab (pro Engine × Modus)
 - [ ] Engine-Dropdown AllTalk ↔ EchokrauTTS
 - [ ] Modus Local/Remote/None → richtige Sektion sichtbar; **überlebt Fenster-Close+Reopen** (beide Engines)
+  - E2E `20261125-180742` (`ui:backend-reopen`): Local zeigt die lokale, nicht die Remote-Kopfzeile, auch nach Close + Reopen; nur EchokrauTTS Local
 - [ ] EchokrauTTS: **Engine-Dropdown** (aus `engines.json`, mit Bewertung); engine-eigene Optionen (XTTS-FP16 nur mit GPU, Qwen, Pocket) erscheinen nur bei ihrer Engine; je Toggle → Local-Instanz **startet neu**
+  - E2E `20261125-180742`: Dropdown-Texte wie im Katalog (`ui:engine-dropdown`); bei xtts weder Pocket- noch Qwen-Optionen (`ui:backend-reopen`); Neustart je Toggle: B3
 - [ ] Local: Install/Reinstall/Start/Stop → **kein Game-Freeze**; Status/Progress aktualisiert
   - E2E `20261125-133923`: Install (160 s), Stop, Start und 5 Engine-Wechsel samt Nachinstallation: längster Frame 98 ms (Grenze 1000 ms). Offen: Reinstall, Status-Anzeige
 - [ ] Remote: URL-Feld + „Test" → Ergebnis-Label ins richtige Feld
@@ -210,13 +223,18 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 
 ## 9. UI-Politur / Regression
 - [ ] Alle Dropdowns öffnen/auswählen ohne Crash (Post-KTK)
+  - E2E `20261125-180742` (`ui:sweep`): jedes Dropdown der eigenen Fenster geöffnet + geschlossen (Backend, Engine, Questtyp in VCM + GDT, Paketsprache), ohne Auswahl, kein Crash. Auswählen nicht (Seiteneffekte)
 - [ ] Slider, Tabs, Pagination bei 100+-Listen
+  - E2E `20261125-180742` (`ui:sweep`): alle Tabs + Untertabs, Vor/Zurück jeder Pagination, erste VCM-Zeile → Detailfenster; 56 Schritte, längster Frame 116 ms. Offen: Slider, Listen mit 100+ Einträgen (frische E2E-DB)
 - [ ] Hell- **und** Dunkel-Theme: Labels/Farben lesbar
-- [ ] Fenster clampen am Bildschirmrand (≥50% sichtbar), wenn rausgezogen
+- [x] Fenster clampen am Bildschirmrand (≥50% sichtbar), wenn rausgezogen
+  - E2E `20261125-180742` (`ui:clamp`): Config, VCM, Game Data Tools, Wizard je 80 % über rechts-unten und links-oben hinaus geschoben → jeweils ≥ 50 % je Achse sichtbar
 - [ ] **Kein Freeze bei irgendeinem Button**
+  - E2E `20261125-180742` (`ui:sweep`): Frame-Watchdog über den ganzen Sweep, max 116 ms (Grenze 1000 ms); nur seiteneffektfreie Knöpfe
 
 ## 10. Lokalisierung
 - [ ] DE rendert sauber; keine fehlenden Keys (englischer Fallback) in sichtbarer UI (ggf. FR/JP stichprobenartig)
+  - E2E `20261125-180742` (`ui:loc`, DE-Client): **4 englische Texte** – Log-Tabs „General“, „Dialogue“, „Bubbles“ (Labels ohne `Loc.S`) und „Done“ im Install-Balken des Wizards (Statustexte roh). Nur die Texte, die die übrigen Teile sahen
 
 ---
 

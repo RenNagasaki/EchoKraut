@@ -81,7 +81,7 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IGameVoiceReferenceService>(),
             services.GetService<IVoiceClipManagerService>())
         {
-            InternalName = "EchokrautSettings",
+            InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Configuration"),
             Size = new Vector2(970, 650),
             RespectCloseAll = false,
@@ -93,7 +93,7 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IAudioPlaybackService>(),
             config)
         {
-            InternalName = "EchokrautEncounterDetail",
+            InternalName = OwnedWindowIds.VoiceClipDetail,
             Title = Loc.S("Voice Clip Detail"),
             Size = new Vector2(900, 500),
             RespectCloseAll = false,
@@ -112,7 +112,7 @@ public class NativeWindowManager : IWindowManager
             ToggleConfig,
             ToggleGameDataTools)
         {
-            InternalName = "EchokrautEncounters",
+            InternalName = OwnedWindowIds.VoiceClipManager,
             Title = Loc.S("Voice Clip Manager"),
             Size = new Vector2(1000, 600),
             RespectCloseAll = false,
@@ -130,7 +130,7 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IBatchModeService>(),
             _wizard)
         {
-            InternalName = "EchokrautFirstTime",
+            InternalName = OwnedWindowIds.FirstTime,
             Title = Loc.S("First Time Setup"),
             Size = new Vector2(550, 600),
             RespectCloseAll = false,
@@ -138,7 +138,7 @@ public class NativeWindowManager : IWindowManager
 
         _changelogWindow = new NativeChangelogWindow(_changelog)
         {
-            InternalName = "EchokrautChangelog",
+            InternalName = OwnedWindowIds.Changelog,
             Title = Loc.S("What's New"),
             Size = new Vector2(720, 600),
             RespectCloseAll = false,
@@ -158,7 +158,7 @@ public class NativeWindowManager : IWindowManager
             ToggleConfig,
             ToggleVoiceClipManager)
         {
-            InternalName = "EchokrautGameTools",
+            InternalName = OwnedWindowIds.GameDataTools,
             Title = Loc.S("Game Data Tools"),
             Size = new Vector2(720, 540),
             RespectCloseAll = false,
@@ -179,7 +179,78 @@ public class NativeWindowManager : IWindowManager
         // addon is still alive (a closed window lingers for its closing animation, see Dispose).
         _ownedWindows = services.GetService<IOwnedWindowsService>();
         _ownedWindows.CloseAllRequested += CloseAll;
+        _ownedWindows.ProbeRequested += OnProbe;
         _framework.Update += OnFrameworkUpdate;
+    }
+
+    /// <summary>
+    /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): window state + visible texts, open/close/move,
+    /// the side-effect-free sweep steps a window offers. Framework thread (the service is called there).
+    /// </summary>
+    private unsafe void OnProbe(OwnedWindowsProbe probe)
+    {
+        probe.Handled = true;
+        try
+        {
+            if (probe.Kind == OwnedWindowProbeKind.Snapshot)
+            {
+                var screen = (Vector2)FFXIVClientStructs.FFXIV.Component.GUI.AtkStage.Instance()->ScreenSize;
+                probe.Windows = OwnedWindows().Where(w => w != null).Select(w => Snapshot(w!, screen)).ToList();
+                return;
+            }
+
+            var window = OwnedWindows().FirstOrDefault(w => w != null && w.InternalName == probe.WindowId);
+            if (window == null) { probe.Error = $"unknown window {probe.WindowId}"; return; }
+            switch (probe.Kind)
+            {
+                case OwnedWindowProbeKind.Open:
+                    // The detail window and the popups only make sense with the content their parent hands them.
+                    if (window == _voiceClipDetailWindow || !TopLevelWindows().Contains(window))
+                        probe.Error = $"{probe.WindowId} opens only from its parent window";
+                    else if (!window.IsOpen) window.Open();
+                    break;
+                case OwnedWindowProbeKind.Close:
+                    SafeClose(window);
+                    break;
+                case OwnedWindowProbeKind.Move:
+                    if (!window.IsOpen) probe.Error = $"{probe.WindowId} is not open";
+                    else window.SetWindowPosition(probe.Position);
+                    break;
+                case OwnedWindowProbeKind.SweepSteps:
+                    probe.Steps = window is E2eUi.IE2eSweepable s && window.IsOpen ? s.SweepSteps().Names : [];
+                    break;
+                case OwnedWindowProbeKind.RunStep:
+                    if (window is not E2eUi.IE2eSweepable sweepable || !window.IsOpen)
+                        probe.Error = $"{probe.WindowId} has no sweep steps or is not open";
+                    else if (!sweepable.SweepSteps().Run(probe.Step ?? ""))
+                        probe.Error = $"{probe.WindowId} has no step {probe.Step}";
+                    break;
+            }
+        }
+        catch (System.Exception ex)
+        {
+            probe.Error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private static unsafe OwnedWindowState Snapshot(KamiToolKit.BaseTypes.NativeAddon window, Vector2 screen)
+    {
+        var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
+        if (addon == null || !window.IsOpen)
+            return new OwnedWindowState(window.InternalName, false, addon != null, default, default, screen, []);
+        var position = new Vector2(addon->X, addon->Y);
+        var size = WindowHitTest.ScreenExtent(window.Size, addon->Scale, addon->GetScaledWidth(true), addon->GetScaledHeight(true));
+        return new OwnedWindowState(window.InternalName, true, true, position, size, screen, E2eUi.AtkTextCollector.Collect(addon));
+    }
+
+    /// <summary>The windows a command or button opens on their own (no popup, no detail view).</summary>
+    private IEnumerable<KamiToolKit.BaseTypes.NativeAddon> TopLevelWindows()
+    {
+        yield return _configWindow;
+        yield return _firstTimeWindow;
+        yield return _voiceClipManagerWindow;
+        yield return _gameDataToolsWindow;
+        yield return _changelogWindow;
     }
 
     private void OnFrameworkUpdate(IFramework framework) => _ownedWindows.ReportAlive(AnyAlive());
@@ -263,6 +334,7 @@ public class NativeWindowManager : IWindowManager
         _wizard.Completed -= OnWizardCompleted;
         _framework.Update -= OnFrameworkUpdate;
         _ownedWindows.CloseAllRequested -= CloseAll;
+        _ownedWindows.ProbeRequested -= OnProbe;
         _ownedWindows.ReportAlive(false);
         // Close all native windows first to start the (async, framework-thread) ATK detach,
         // THEN dispose. NativeAddon.Dispose() internally calls Close() too but immediately

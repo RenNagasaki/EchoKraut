@@ -22,13 +22,22 @@ namespace Echokraut.Windows.Native;
 /// <see cref="Plugin.HandleStartup"/> after FirstTime, dismissed via the bottom
 /// "Got it" button which calls <see cref="IChangelogService.MarkAllSeen"/>.
 /// </summary>
-public sealed unsafe class NativeChangelogWindow : NativeAddon
+public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly IChangelogService _changelog;
 
     public NativeChangelogWindow(IChangelogService changelog)
     {
         _changelog = changelog ?? throw new ArgumentNullException(nameof(changelog));
+    }
+
+    /// <summary>E2E stage <c>ui</c>: the "I've read it" button (marks every entry seen, closes) — what the user does.</summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps().Add("read", MarkReadAndClose);
+
+    private void MarkReadAndClose()
+    {
+        _changelog.MarkAllSeen();
+        Close();
     }
 
     protected override unsafe void OnSetup(AtkUnitBase* addon, System.Span<AtkValue> atkValueSpan)
@@ -46,11 +55,7 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon
             Position = new Vector2(pos.X + (size.X - 200) / 2, pos.Y + size.Y - buttonHeight),
             Size = new Vector2(200, buttonHeight),
             String = Loc.S("I've read it"),
-            OnClick = () =>
-            {
-                _changelog.MarkAllSeen();
-                Close();
-            },
+            OnClick = MarkReadAndClose,
         };
         AddNode(closeBtn);
 

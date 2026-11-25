@@ -20,6 +20,22 @@ public class TtsEngineAvailabilityTests
         new() { Id = "moss", Name = "MOSS", MinVersion = "0.0.1.0" }, // as published for the real MOSS release
     ];
 
+    [Theory]
+    // Installed: the installed wrapper gates, whatever the latest release is.
+    [InlineData(true, "0.0.0.2", "0.0.1.0", false)]
+    // Not installed: the release a fresh install would fetch gates.
+    [InlineData(false, "0.0.0.2", "0.0.1.0", true)]
+    public void ForConfig_GatesByInstalledWrapperOnceInstalled(bool installed, string installedVersion,
+        string latest, bool mossAvailable)
+    {
+        var ek = new EchokrauTtsData { LocalInstall = installed, InstalledWrapperVersion = installedVersion, TtsEngine = "f5" };
+
+        var options = TtsEngineAvailability.ForConfig(Catalog(), ek, latest, listUnavailable: true, s => "<" + s + ">");
+
+        Assert.Equal(mossAvailable, options[2].Available);
+        Assert.Equal(mossAvailable ? "MOSS" : "<MOSS (from wrapper version 0.0.1.0)>", options[2].Label);
+    }
+
     [Fact]
     public void TooOldWrapper_ListsTheEngineButBlocksIt()
     {

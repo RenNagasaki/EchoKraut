@@ -27,7 +27,7 @@ namespace Echokraut.Windows.Native;
 /// import/export. Lives separately from <see cref="NativeConfigWindow"/> so Settings stays
 /// focused on per-feature toggles. See <c>plans/game-data-tools-window.md</c>.
 /// </summary>
-public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
+public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     // Terminal status texts shared by every section's completion handler. They are also the
     // Loc keys — see Localization/Loc.cs.
@@ -59,6 +59,12 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
     private TextInputNode? _debugQuestIdInput;
     private TextButtonNode? _debugExportButton;
     private StringDropDownNode? _questTypeDropDown;
+    private StringDropDownNode? _packageLanguageDropDown;
+
+    /// <summary>E2E stage <c>ui</c>: both dropdowns opened and closed without a pick (every button here starts a job).</summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
+        .DropDown("quest-type", _questTypeDropDown)
+        .DropDown("package-language", _packageLanguageDropDown);
     private string[]? _questTypeLabels;
     // Maps dropdown index → questTypeFilter passed to RunAsync.
     //   index 0 (All)      → null  (everything)
@@ -351,7 +357,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon
             Loc.S("All languages"), Loc.S("Japanese"), Loc.S("English"),
             Loc.S("German"), Loc.S("French")
         };
-        var packageLanguageDropDown = new StringDropDownNode
+        var packageLanguageDropDown = _packageLanguageDropDown = new StringDropDownNode
         {
             Size = new Vector2(180, 28),
             MaxListOptions = 5,

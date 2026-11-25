@@ -24,6 +24,9 @@ public static class Loc
     internal static string? Translation(string key, ClientLanguage lang) =>
         Translations.TryGetValue(key, out var map) && map.TryGetValue(lang, out var val) ? val : null;
 
+    /// <summary>Every English key that has a translation entry (the E2E stage <c>ui</c> looks for keys shown untranslated).</summary>
+    internal static IEnumerable<string> Keys => Translations.Keys;
+
     // Shorthand aliases used by many files
     private static readonly ClientLanguage DE = ClientLanguage.German;
     private static readonly ClientLanguage FR = ClientLanguage.French;

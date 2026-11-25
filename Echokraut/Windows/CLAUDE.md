@@ -16,6 +16,14 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 Short rules from the moved files that apply everywhere in this layer:
 - Any construction-time KTK op (Enable/Open/node mutation) must run on the framework thread (`kamitoolkit.md`).
 - Every new `NativeAddon` must be yielded by `NativeWindowManager.OwnedWindows()`, popups included, or clicks in it skip dialogue (`dialog-talk-controller.md`).
+- **E2E stage `ui` (B5)**: a window with tabs, dropdowns, pages or harmless buttons implements `E2eUi.IE2eSweepable`
+  (`Windows/E2eUi/E2eSweepSteps.cs`) and lists them as named steps — **only steps without a side effect** (tab, dropdown
+  open/close but never a pick, next/prev page, a button that only shows or tests). A tab step does what the click does:
+  `TabBarNode.SelectTab(label)` (radio visual only) + the tab's own `Show*Panel`. New tabs/dropdowns/lists belong there too.
+  `NativeWindowManager.OnProbe` answers `IOwnedWindowsService.Probe` (snapshot with `AtkTextCollector`'s visible texts,
+  open/close/move, steps); window ids are `OwnedWindowIds` (= `InternalName`). ⚠ KamiToolKit links a component's children
+  as **siblings of the component's root node**, not below it — an ATK walk must follow that sibling chain (it missed every
+  `ScrollingListNode` item before). Texts only count when visible: Backend-tab sections are collapsible (EK local closed by default).
 
 ## Window Manager
 - `NativeWindowManager` — creates native ATK windows, manages `DialogTalkController`, implements `IWindowManager`.

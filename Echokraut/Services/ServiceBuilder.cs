@@ -406,7 +406,7 @@ public static class ServiceBuilder
         // One frame monitor for the run service (fed every tick) and the stages that measure with it (plan › B2).
         var e2eFrames = new SelfTest.E2e.E2eFrameMonitor();
         container.RegisterFactory<SelfTest.E2e.IE2eRunService>(c => new SelfTest.E2e.E2eRunService(
-            SelfTest.E2e.E2eCatalog.Build(c, configuration, pluginInterface, framework, clientState, condition, gameGui, chatGui, e2eFrames),
+            SelfTest.E2e.E2eCatalog.Build(c, configuration, pluginInterface, framework, clientState, condition, gameGui, chatGui, e2eFrames, commandManager),
             new SelfTest.E2e.E2eStateStore(SelfTest.E2e.E2eStateStore.DirectoryFor(pluginInterface.GetPluginConfigDirectory())),
             c.GetService<SelfTest.ISelfTestRunGate>(),
             c.GetService<ICommandService>(),

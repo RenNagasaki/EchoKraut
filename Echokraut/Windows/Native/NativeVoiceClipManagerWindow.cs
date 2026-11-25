@@ -24,7 +24,7 @@ using Lumina.Text.ReadOnly;
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
-public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
+public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly IDatabaseService _db;
     private readonly IVoiceClipManagerService _voiceClipManager;
@@ -461,6 +461,35 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon
             StartProgressivePage(_activeTab);
             return;
         }
+    }
+
+    /// <summary>
+    /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): both tabs, the quest-type dropdown opened and
+    /// closed (no pick), pages, and the first row of the NPC tree clicked (opens the detail view, changes nothing).
+    /// </summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
+    {
+        var steps = new E2eUi.E2eSweepSteps()
+            .Add("tab:npcs", () => SelectTab(0, Loc.S("NPCs")))
+            .DropDown("quest-type", _questTypeDropDown)
+            .Pages("npcs", _paginationBars[0]);
+        var firstRow = _treePanels[0]?.Options.Values.SelectMany(rows => rows).FirstOrDefault();
+        if (firstRow != null)
+            steps.Add("tree:open-first-row", () =>
+            {
+                SelectTab(0, Loc.S("NPCs"));
+                _treePanels[0]?.OnOptionSelected?.Invoke(firstRow);
+            });
+        return steps
+            .Add("tab:players", () => SelectTab(1, Loc.S("Players")))
+            .Pages("players", _paginationBars[1])
+            .Add("tab:npcs:again", () => SelectTab(0, Loc.S("NPCs")));
+    }
+
+    private void SelectTab(int index, string label)
+    {
+        _tabBar?.SelectTab(label);
+        ShowPanel(index);
     }
 
     private void ShowPanel(int index)

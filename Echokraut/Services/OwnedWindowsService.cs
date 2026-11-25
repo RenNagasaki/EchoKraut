@@ -11,7 +11,15 @@ public sealed class OwnedWindowsService : IOwnedWindowsService
 
     public event Action? CloseAllRequested;
 
+    public event Action<OwnedWindowsProbe>? ProbeRequested;
+
     public void RequestCloseAll() => CloseAllRequested?.Invoke();
+
+    public void Probe(OwnedWindowsProbe probe)
+    {
+        if (ProbeRequested == null) probe.Error = "no window manager";
+        else ProbeRequested.Invoke(probe);
+    }
 
     public void ReportAlive(bool anyAlive) => _anyAlive = anyAlive;
 }

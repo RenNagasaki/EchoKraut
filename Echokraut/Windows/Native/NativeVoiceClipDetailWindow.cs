@@ -19,7 +19,7 @@ using KamiToolKit.Nodes;
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
-public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
+public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly IDatabaseService _db;
     private readonly IVoiceClipManagerService _voiceClipManager;
@@ -44,6 +44,9 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon
     // Pagination
     private const int PageSize = 100;
     private PaginationBar? _paginationBar;
+
+    /// <summary>E2E stage <c>ui</c>: next/previous page (play/generate/delete stay out: they act).</summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps().Pages("clips", _paginationBar);
     private bool _paginationPending;
 
     // Current data

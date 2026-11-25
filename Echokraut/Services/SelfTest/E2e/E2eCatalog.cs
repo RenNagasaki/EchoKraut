@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -11,12 +12,12 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), scenarios, remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), scenarios, ui (B5), remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
         IDalamudPluginInterface pluginInterface, IFramework framework, IClientState clientState,
-        ICondition condition, IGameGui gameGui, IChatGui chatGui, E2eFrameMonitor frames)
+        ICondition condition, IGameGui gameGui, IChatGui chatGui, E2eFrameMonitor frames, ICommandManager commandManager)
     {
         var gameObjects = c.GetService<IGameObjectService>();
         // The same check instances as /ektest and Dalamud's self-test window.
@@ -51,6 +52,8 @@ public static class E2eCatalog
                 c.GetService<IBackendService>(), c.GetService<IVoiceClipManagerService>(), c.GetService<IDatabaseService>(),
                 c.GetService<ILogService>(), () => clientState.ClientLanguage, new NvidiaSmiGpuProbe()),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects),
+            // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
+            Ui(c, config, framework, clientState, commandManager, reload, frames),
             // After scenarios: it stops the local engine for good.
             Remote(c, config, framework, clientState, reload, Check),
             // Every automatic check once more, on the remote [M1]: needs only the switch, not every remote part
@@ -103,6 +106,24 @@ public static class E2eCatalog
         return new RemoteStage(backend, engine, gameVoice, config, reload.StopEnginesAsync,
             new E2eEngineWait(engine, backend, npcData),
             [check("backend"), check("generation"), check("pipeline")], check("game-voice"), generation.RunAsync);
+    }
+
+    private static UiStage Ui(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
+        ICommandManager commandManager, E2eSelfReload reload, E2eFrameMonitor frames)
+    {
+        Task OnFramework(Action a) => framework.RunOnFrameworkThread(a);
+        async Task<bool> Process(string command)
+        {
+            var handled = false;
+            await framework.RunOnFrameworkThread(() => handled = commandManager.ProcessCommand(command)).ConfigureAwait(false);
+            return handled;
+        }
+        var engine = c.GetService<IEchokrauTtsInstanceService>();
+        return new UiStage(new E2eUiDriver(c.GetService<IOwnedWindowsService>(), OnFramework), Process,
+            () => commandManager.Commands.Keys.ToList(), config, c.GetService<IFirstTimeWizardController>(),
+            c.GetService<IChangelogService>(), engine, reload,
+            new E2eEngineWait(engine, c.GetService<IBackendService>(), c.GetService<INpcDataService>()),
+            OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, frames);
     }
 
     private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,

@@ -26,7 +26,7 @@ namespace Echokraut.Windows.Native;
 /// <see cref="IFirstTimeWizardController"/>; this window only binds its nodes to it. Finishing raises
 /// the controller's <c>Completed</c>, which <c>NativeWindowManager</c> handles (closes this window).
 /// </summary>
-public sealed unsafe class NativeFirstTimeWindow : NativeAddon
+public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly Configuration _config;
     private readonly IAlltalkInstanceService _alltalkInstance;
@@ -482,6 +482,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon
             }
         }
     }
+
+    /// <summary>
+    /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): Back (the button's own action) and the
+    /// "Test connection" button of the active engine's remote section (asks the backend, writes the result label).
+    /// Engine and mode choices change the config — the stage calls the controller for those and puts them back.
+    /// </summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
+        .Add("back", _wizard.Back)
+        .Add("test-connection", TestConnection);
 
     private void TestConnection()
     {
