@@ -10,7 +10,9 @@ using Echokraut.Localization;
 using Echokraut.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
-using KamiToolKit.Nodes;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;

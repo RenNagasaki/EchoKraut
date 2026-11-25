@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Echotools.UI.Nodes;
-using KamiToolKit.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
 
 namespace Echokraut.Windows.E2eUi;
 

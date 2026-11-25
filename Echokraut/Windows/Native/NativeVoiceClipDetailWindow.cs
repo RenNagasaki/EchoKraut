@@ -13,8 +13,10 @@ using Echokraut.Services;
 using Echotools.Logging.Enums;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
-using KamiToolKit.Enums;
-using KamiToolKit.Nodes;
+using KamiToolKit.Core.Enums;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;

@@ -4,7 +4,8 @@ using System.Numerics;
 using Echokraut.DataClasses;
 using Echokraut.Localization;
 using Echotools.UI.Nodes;
-using KamiToolKit.Nodes;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;

@@ -4,14 +4,14 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 
 ## KamiToolKit (migrations 2026-06-21 → 2026-07-04)
 The plugin tracks the latest KamiToolKit. Full map in memory `project_kamitoolkit_migration`. Key facts when editing this layer:
-- `NodeBase`/`NativeAddon` → `KamiToolKit.BaseTypes`; `Simple*Node` → `KamiToolKit.Nodes.Simplified` — both covered project-wide by `Echokraut/GlobalUsings.cs`.
-- `ButtonIcon` → renamed `CircleButtonIcon` (`KamiToolKit.Enums`). `CircleButtonNode.Icon` is `CircleButtonIcon`.
+- `NativeAddon` → `KamiToolKit.Core.Primitives.NativeAddon`, `NodeBase` → `KamiToolKit.Core.Primitives.NodeBase`, `ComponentNode` → `KamiToolKit.Core.Primitives.ComponentNode`; `Simple*Node` → `KamiToolKit.UI.Nodes.Simplified` — all covered project-wide by `Echokraut/GlobalUsings.cs` (namespaces as of KTK `ed99707`).
+- `ButtonIcon` → renamed `CircleButtonIcon` (`KamiToolKit.Core.Enums`). `CircleButtonNode.Icon` is `CircleButtonIcon`.
 - **`ScrollingListNode` was REMOVED from KamiToolKit** → re-created as a wrapper in `Echotools.UI.Nodes` with the identical old public surface. Consumers need `using Echotools.UI.Nodes;`. (`ScrollingListNode.ScrollPosition` is now `float`.)
 - **`AddonController.Enable()` now asserts the main/framework thread**. Plugin construction runs OFF the framework thread, so calling `Enable()` in a ctor throws → `DialogTalkController` enables via `_framework.RunOnFrameworkThread(...)`. Any construction-time KTK op (Enable/Open/node mutation) must be bounced to the framework thread.
 
 ### 2026-07-04 KTK update (`ff7a689` → `376d8f9`, 45 commits) — dropdown/tree/slider reworks
 Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-migration.md`.
-- **Dropdown**: `TextDropDownNode`/`OptionListNode` REMOVED → use **`StringDropDownNode`** (`KamiToolKit.Nodes`) with direct `.Options` (List<string>) / `.SelectedOption` / `.OnOptionSelected`; `.LabelNode` is always non-null (drop old `LabelNode.Node != null` guards); `.MaxListOptions` defaults to 5 → set to 8 for long lists. The old UpdateLabel-crash workarounds are obsolete (upstream reworked it + added IsDisposed guards). Deferred `_pending…` → OnUpdate selection is still kept (good ATK practice, no longer a crash workaround).
+- **Dropdown**: `TextDropDownNode`/`OptionListNode` REMOVED → use **`StringDropDownNode`** (`KamiToolKit.UI.Nodes.ComponentNode`) with direct `.Options` (List<string>) / `.SelectedOption` / `.OnOptionSelected`; `.LabelNode` is always non-null (drop old `LabelNode.Node != null` guards); `.MaxListOptions` defaults to 5 → set to 8 for long lists. The old UpdateLabel-crash workarounds are obsolete (upstream reworked it + added IsDisposed guards). Deferred `_pending…` → OnUpdate selection is still kept (good ATK practice, no longer a crash workaround).
 - **Tree**: old `TreeListNode`/`TreeListCategoryNode`/`TreeListHeaderNode` + the Echotools `ScrollingTreeNode` wrapper REMOVED. New **`TreeListNode<T,TU> where TU:TreeListItemNode<T>`** is a virtualized, self-scrolling list: `Options = Dictionary<ReadOnlySeString,List<T>>` (header→rows), `OnItemSelected(T)` (renamed `OnOptionSelected` 2026-11-23), `NoResultsString`. No dispose/rebuild cycle → the ATK dispose-during-draw crash class is gone for trees. Item view impls `SetNodeData(T)` + static `ItemHeight`. Category headers use the native journal-brown (`GetColor(1)`); recolor via reflection if you need `LabelColor` (see `NativeVoiceClipManagerWindow.RecolorTreeHeaders`).
 - **Slider**: `SliderNode.DecimalPlaces` REMOVED (`Range`/`Value`/`OnValueChanged(int)` stay; `OnValueChanged` renamed `OnValueUpdate` 2026-11-23).
 - No `KamiToolKit_Experimental` NoWarn needed anymore for the new TreeListNode.
@@ -66,3 +66,14 @@ Upstream reworked the layout engine (`LayoutNodeBase`/`LayoutListNode`), added ~
 See `Plugin.cs` for why init is awaited synchronously (everything built afterwards assumes KTK is
 ready, and the ctor is off the framework thread) and why dispose uses the **sync** overload (it
 requires the framework thread and refuses otherwise, which is exactly where Dalamud disposes plugins).
+
+### 2026-11-25 KTK update (`62349f6` → `ed99707`) — namespace reorg
+Upstream sorted its namespaces into `Core`/`UI`/`Services`/`Internal`; Echotools pointer moved to
+`5a7e66b` (same KTK). Old → new, per type (the old `Classes`/`Nodes` split over several namespaces):
+- `BaseTypes` → `Core.Primitives.NativeAddon` / `.NodeBase` / `.ComponentNode` (the `NativeAddon`
+  namespace and class share a name: fully qualified it is `KamiToolKit.Core.Primitives.NativeAddon.NativeAddon`).
+- `Nodes` → `UI.Nodes` (Text/Image/Res…), `UI.Nodes.ComponentNode` (Button, Checkbox, DropDown, Slider, ScrollingNode…),
+  `UI.Nodes.Layout` (TreeListNode, Vertical/Horizontal list nodes); `Nodes.Simplified` → `UI.Nodes.Simplified`.
+- `Enums` → `Core.Enums`; `Interfaces` → `Core.Interfaces` (+ `.Nodes`); `Controllers` → `Services.Controllers`.
+- `Classes` → split: `Part`/`PartsList` → `UI.Nodes.Parts`; `ColorHelper`/`Bounds` → `UI`; `FlagHelper`/`ScopeGuard` → `Core`; event listeners → `UI.Events`; `TabBarEntry`/`ListItemData` → `UI.Nodes`.
+- `ScrollingListNode.AddDummy` → `AddSpacer` (Echotools follows upstream).

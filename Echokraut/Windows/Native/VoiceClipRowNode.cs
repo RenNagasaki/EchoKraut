@@ -2,14 +2,16 @@ using System.Collections.Generic;
 using System.Numerics;
 using Echokraut.DataClasses.Database;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using KamiToolKit.Interfaces;
-using KamiToolKit.Nodes;
+using KamiToolKit.Core.Interfaces;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 
 namespace Echokraut.Windows.Native;
 
 /// <summary>
 /// Data model for one quest-type group row under an NPC in the Voice Clip Manager tree.
-/// Reference type on purpose: the virtualized <see cref="KamiToolKit.Nodes.TreeListNode{T,TU}"/>
+/// Reference type on purpose: the virtualized <see cref="KamiToolKit.UI.Nodes.Layout.TreeListNode{T,TU}"/>
 /// tracks the selected item via reference equality (see GenericUtil.AreEqual), so the same
 /// instance must live in the tree's Options for selection highlighting to persist.
 /// </summary>

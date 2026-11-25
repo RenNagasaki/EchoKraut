@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
-using KamiToolKit.Nodes;
+using KamiToolKit.UI.Nodes.Layout;
 using Echotools.UI.Nodes;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;

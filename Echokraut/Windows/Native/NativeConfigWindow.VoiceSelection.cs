@@ -9,7 +9,9 @@ using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
-using KamiToolKit.Nodes;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
@@ -559,7 +561,7 @@ public sealed unsafe partial class NativeConfigWindow
     /// click hit-test that keeps NPC dialogue from advancing (see <c>WindowHitTest</c>).
     /// It is created on demand, so the manager cannot hold a reference of its own.
     /// </summary>
-    internal KamiToolKit.BaseTypes.NativeAddon? VoiceConfigWindow => _voiceConfigWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? VoiceConfigWindow => _voiceConfigWindow;
 
     private void StartVoicesBuild()
     {

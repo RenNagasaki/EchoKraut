@@ -17,8 +17,10 @@ using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
-using KamiToolKit.Enums;
-using KamiToolKit.Nodes;
+using KamiToolKit.Core.Enums;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 using Lumina.Text.ReadOnly;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
@@ -118,7 +120,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     /// click hit-test that keeps NPC dialogue from advancing (see <c>WindowHitTest</c>).
     /// It is created on demand, so the manager cannot hold a reference of its own.
     /// </summary>
-    internal KamiToolKit.BaseTypes.NativeAddon? NpcEditWindow => _npcEditWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? NpcEditWindow => _npcEditWindow;
 
     private bool _countsNeedRefresh;
 

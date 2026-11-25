@@ -17,8 +17,10 @@ using Echotools.Logging.Services;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
-using KamiToolKit.Enums;
-using KamiToolKit.Nodes;
+using KamiToolKit.Core.Enums;
+using KamiToolKit.UI.Nodes;
+using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Layout;
 using EKConfig = Echokraut.DataClasses.Configuration;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;

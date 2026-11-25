@@ -233,7 +233,7 @@ public class NativeWindowManager : IWindowManager
         }
     }
 
-    private static unsafe OwnedWindowState Snapshot(KamiToolKit.BaseTypes.NativeAddon window, Vector2 screen)
+    private static unsafe OwnedWindowState Snapshot(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window, Vector2 screen)
     {
         var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
         if (addon == null || !window.IsOpen)
@@ -244,7 +244,7 @@ public class NativeWindowManager : IWindowManager
     }
 
     /// <summary>The windows a command or button opens on their own (no popup, no detail view).</summary>
-    private IEnumerable<KamiToolKit.BaseTypes.NativeAddon> TopLevelWindows()
+    private IEnumerable<KamiToolKit.Core.Primitives.NativeAddon.NativeAddon> TopLevelWindows()
     {
         yield return _configWindow;
         yield return _firstTimeWindow;
@@ -267,14 +267,14 @@ public class NativeWindowManager : IWindowManager
     /// </summary>
     private bool AnyAlive() => OwnedWindows().Any(HasNativeAddon);
 
-    private static unsafe bool HasNativeAddon(KamiToolKit.BaseTypes.NativeAddon? window)
+    private static unsafe bool HasNativeAddon(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? window)
         => window is not null && (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window != null;
 
     /// <summary>
     /// Every native window Echokraut owns, including the two popups their parent windows create on
     /// demand. Single source of truth for the dialogue-advance hit-test.
     /// </summary>
-    private IEnumerable<KamiToolKit.BaseTypes.NativeAddon?> OwnedWindows()
+    private IEnumerable<KamiToolKit.Core.Primitives.NativeAddon.NativeAddon?> OwnedWindows()
     {
         yield return _configWindow;
         yield return _firstTimeWindow;
@@ -287,7 +287,7 @@ public class NativeWindowManager : IWindowManager
         yield return _voiceClipManagerWindow.NpcEditWindow;
     }
 
-    private static unsafe bool IsInsideWindow(KamiToolKit.BaseTypes.NativeAddon? window, Vector2 pos)
+    private static unsafe bool IsInsideWindow(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? window, Vector2 pos)
     {
         if (window is null || !window.IsOpen) return false;
         var addon = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
@@ -373,13 +373,13 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_changelogWindow);
     }
 
-    private static void SafeClose(KamiToolKit.BaseTypes.NativeAddon? addon)
+    private static void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)
     {
         if (addon == null) return;
         try { if (addon.IsOpen) addon.Close(); } catch { }
     }
 
-    private static void SafeDispose(KamiToolKit.BaseTypes.NativeAddon? addon)
+    private static void SafeDispose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)
     {
         if (addon == null) return;
         try { addon.Dispose(); } catch { }
