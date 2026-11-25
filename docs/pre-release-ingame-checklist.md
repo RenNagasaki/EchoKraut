@@ -109,10 +109,13 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 Das alte Plugin 0.19.3.2 liest `RemoteUrls.json` von `main` und `engines.json` am Tag des installierten
 Wrappers. Sobald 0.0.2.0 getaggt und eingespielt ist, **sieht das alte Plugin Qwen und Pocket als
 wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
-- [ ] **W** Plugin **0.19.3.2** (Release) + Installer **1.3.1.0** + Wrapper **0.0.2.0** (per „Nach Updates suchen“, sobald getaggt, oder vorher die Zip von Hand): Update läuft durch, XTTS spricht weiter, Stimmen/Modelle unangetastet
-- [ ] **W** Im selben Mischstand **Qwen 0.6B** und **Pocket** wählen → starten mit den Wrapper-Standardwerten und sprechen (die Optionen fehlen erwartungsgemäß). Bricht das, muss die Reihenfolge enger werden (ELI-1.3.2.0 + `RemoteUrls.json` direkt nach dem Wrapper-Tag)
-- [ ] **W** Mischstand: Neu erzeugen in der Sprachclip-Verwaltung des **alten** Plugins innerhalb von 5 min liefert den Cache-Treffer, also dieselbe Aufnahme. Bekannt und hinnehmbar, nur bestätigen, dass es nicht schlimmer ist
-- [ ] **W** Plugin 0.19.3.3 + Wrapper **0.0.1.9**: Qwen/Pocket erscheinen ausgegraut mit „ab Version 0.0.2.0“; „Nach Updates suchen“ bietet 0.0.2.0 an, danach wählbar
+- [x] **W** Plugin **0.19.3.2** (Release) + Installer **1.3.1.0** + Wrapper **0.0.2.0** (per „Nach Updates suchen“, sobald getaggt, oder vorher die Zip von Hand): Update läuft durch, XTTS spricht weiter, Stimmen/Modelle unangetastet
+  — 2026-11-24: Release-Zip 0.0.2.0 von Hand ohne `samples/`/`models/` über die bestehende Installation (Teststand, kein echtes 0.0.1.9); XTTS spricht. Das Update-Angebot gibt es erst ab dem Voll-Release (`releases/latest` ignoriert Pre-Releases)
+- [x] **W** Im selben Mischstand **Qwen 0.6B** und **Pocket** wählen → starten mit den Wrapper-Standardwerten und sprechen (die Optionen fehlen erwartungsgemäß). Bricht das, muss die Reihenfolge enger werden (ELI-1.3.2.0 + `RemoteUrls.json` direkt nach dem Wrapper-Tag)
+  — 2026-11-24: **nicht wählbar, nicht angeboten.** Die Annahme oben stimmt nicht: 0.19.3.2 liest `engines.json` am Tag `RemoteUrls.echokrauTtsVersion` von `main` (dalamud.log: „Loaded 3 TTS engines from …/0.0.1.9/engines.json“), nicht am installierten Wrapper. Das alte Plugin sieht Qwen/Pocket erst, wenn `main` auf 0.0.2.0 zeigt. ⚠ **Deshalb müssen `installerVersion` ELI-1.3.2.0 und `echokrauTtsVersion` 0.0.2.0 im selben `RemoteUrls.json`-Push stehen**: dann lädt das alte Plugin den neuen Installer neu (`InstalledInstallerVersion` ≠), bevor es Qwen/Pocket anbietet, und der Fall „alter Installer + Qwen“ kann nicht eintreten
+- [x] **W** Mischstand: Neu erzeugen in der Sprachclip-Verwaltung des **alten** Plugins innerhalb von 5 min liefert den Cache-Treffer, also dieselbe Aufnahme. Bekannt und hinnehmbar, nur bestätigen, dass es nicht schlimmer ist
+  — 2026-11-24: bestätigt, den Cache gibt es erst ab Wrapper 0.0.2.0; vorher nicht schlimmer
+- [ ] **W** (erst nach dem Voll-Release prüfbar, solange `releases/latest` = 0.0.1.9) Plugin 0.19.3.3 + Wrapper **0.0.1.9**: Qwen/Pocket erscheinen ausgegraut mit „ab Version 0.0.2.0“; „Nach Updates suchen“ bietet 0.0.2.0 an, danach wählbar
 
 ### R4. Weitere Plattformen
 - [ ] **L** Linux/XIVLauncher: lokale EchokrauTTS-Installation (`launch_linux.sh`) mit **einer** Engine (XTTS oder Pocket) → `ready`, spricht; Spiel schließen beendet den Server (deckt Tester-Punkte `eli-linux-*` ab; Lazy-Install ist dort ebenfalls neu)

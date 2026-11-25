@@ -433,6 +433,19 @@ shrinks), one line per event → Monitor tool, ends on `EKTEST <id> done`.
   **no crash**, game kept running. The unload still logged one "Forcing disposal of: TextButtonNode" (was two); it is
   not attached anywhere, so harmless, source not found yet.
 
+### Real pre-release 0.0.2.0 (2026-11-24)
+- Why no `testWrapper`: the run should take the path users get once `RemoteUrls.json` on `main` names 0.0.2.0
+  (release download, `engines.json` at the tag, recorded version `0.0.2.0`).
+- ⚠ **A dev build ignores the local `RemoteUrls.json`**: the copy on GitHub `main` wins over the embedded one, so
+  until that push the plugin installs what `main` names. For this run the deployed DLL was built with
+  `RemoteJsonUrl` pointing at a missing file (404 → embedded copy wins); the source was reverted right after the
+  build and a normal build was deployed again after the run. Never commit that switch.
+- Run `20261124-184749` (`start.sh --no-remote --stages preconditions,backup,reset,first-time,engine --restore`):
+  **13/0/0**. first-time 182 s (installed `0.0.2.0`, 260 voices). Engines incl. switch + ready wait / first bytes:
+  qwen-1.7b 236 s / 1.3 s, qwen-0.6b 107 s / 0.5 s, xtts 67 s / 17.9 s, f5 139 s / 17.6 s, pocket 100 s / 2.1 s,
+  moss 122 s / 1.1 s; engine stage 771 s. Restore went through a reload (`run resume restore`), all hashes match, the game
+  kept running (same process) and no "Forcing disposal" line was logged.
+
 ## Tests (xUnit, `Echokraut.Tests/`)
 Request parsing + validation (engines default all six); root guard (C:, equal/inside/overlapping real
 paths, junction, UNC, `\\?\`, spaces, folder without marker); `E2eStartupReset` against a temp folder
