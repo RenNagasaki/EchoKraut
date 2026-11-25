@@ -105,5 +105,40 @@ public abstract class E2eStage
         return ($"{passed} passed, {failed.Count} failed, {parts.Count - passed - failed.Count} skipped", failed, passed);
     }
 
+    /// <summary>Runs one part (or skips it with <paramref name="blocker"/>), reports it; a restarted stage keeps reported parts.</summary>
+    protected static async Task<SelfTestOutcome> RunPartAsync(E2eContext ctx, List<(string Id, SelfTestOutcome Outcome)> outcomes,
+        string id, string? blocker, Func<CancellationToken, Task<SelfTestResult>> run, CancellationToken ct)
+    {
+        if (ctx.State.ResultOf(id) is { } done)
+        {
+            outcomes.Add((id, done.Outcome));
+            return done.Outcome;
+        }
+        SelfTestResult result;
+        long ms = 0;
+        if (blocker != null) result = SelfTestResult.Skip(blocker);
+        else
+        {
+            // Each part carries its own timeout inside (check timeouts, voices wait); the stage timeout is the cap.
+            (result, ms) = await SelfTestRunner.RunWithTimeoutAsync(run, System.Threading.Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+        ctx.ReportPart(new E2eStageReport(id, result.Outcome, result.Detail, ms));
+        outcomes.Add((id, result.Outcome));
+        return result.Outcome;
+    }
+
+    /// <summary>Pass with <paramref name="detail"/>, or fail with the problems in front of it.</summary>
+    protected static SelfTestResult FromProblems(IReadOnlyList<string> problems, string detail) =>
+        problems.Count == 0 ? SelfTestResult.Pass(detail) : SelfTestResult.Fail($"{string.Join("; ", problems)} | {detail}");
+
+    /// <summary>A stage made of parts: fail when one failed, pass when one passed, else skipped.</summary>
+    protected static SelfTestResult FromParts(IReadOnlyCollection<(string Id, SelfTestOutcome Outcome)> outcomes)
+    {
+        var (summary, failed, passed) = SummarizeParts(outcomes);
+        if (failed.Count > 0) return SelfTestResult.Fail($"{summary}: {string.Join(", ", failed)}.");
+        return passed > 0 ? SelfTestResult.Pass(summary + ".") : SelfTestResult.Skip(summary + ".");
+    }
+
     public abstract Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct);
 }

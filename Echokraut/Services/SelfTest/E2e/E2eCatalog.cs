@@ -12,7 +12,7 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), scenarios, ui (B5), remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), game-voice + game-voice-index [opt-in] (B6), scenarios, ui (B5), remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -26,6 +26,10 @@ public static class E2eCatalog
         var reload = new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IAlltalkInstanceService>(), config, dll,
             windows: c.GetService<IOwnedWindowsService>(), onFramework: a => framework.RunOnFrameworkThread(a));
         SelfTestCheck? Check(string id) => checks.FirstOrDefault(k => k.Id == id);
+        var health = Health(c, config);
+        var gameVoiceLines = GameVoiceLines(c, framework, clientState);
+        var gameVoice = new GameVoiceStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<IGameVoiceMappingService>(),
+            gameVoiceLines, health, EmbeddedAliases, pluginInterface.GetPluginConfigDirectory());
         return new List<E2eStage>
         {
             new PreconditionsStage(new E2eGameProbe(framework, clientState, condition, gameGui, gameObjects),
@@ -45,12 +49,17 @@ public static class E2eCatalog
                 new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
                     c.GetService<INpcDataService>()),
                 Check("generation"), Check("pipeline"),
-                SystemDriveFree, probes: Probes(c, config, frames)),
+                SystemDriveFree, probes: Probes(c, frames, health), gameVoice: gameVoice.RunOnEngineAsync),
             // On the engine the loop left on (plan › B4): response cache, cancel refcount, VCM regenerate, repeat hit.
             new WrapperHttpStage(config, new EchokrauTtsWrapperHttp(config),
                 root => new E2eInstallerWrapperLog(root), c.GetService<INpcDataService>(),
                 c.GetService<IBackendService>(), c.GetService<IVoiceClipManagerService>(), c.GetService<IDatabaseService>(),
                 c.GetService<ILogService>(), () => clientState.ClientLanguage, new NvidiaSmiGpuProbe()),
+            // On the engine the loop left on (plan › B6): first line without index, character field, alias + export.
+            gameVoice,
+            // Opt-in (only when listed): the batch index, abort/resume, Whisper, voice-change suggestions.
+            new GameVoiceIndexStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<INpcDataService>(),
+                gameVoiceLines, health, pluginInterface.GetPluginConfigDirectory(), frames),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects),
             // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
             Ui(c, config, framework, clientState, commandManager, reload, frames),
@@ -68,13 +77,38 @@ public static class E2eCatalog
     }
 
     /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>
-    private static E2eTelemetryProbes Probes(ServiceContainer c, Configuration config, E2eFrameMonitor frames)
+    private static E2eTelemetryProbes Probes(ServiceContainer c, E2eFrameMonitor frames,
+        Func<System.Threading.CancellationToken, Task<EchokrauTtsHealthResponse?>> health)
     {
-        var health = new Echokraut.Backend.EchokrauTtsBackend(config, c.GetService<ILogService>());
         var playback = c.GetService<IAudioPlaybackService>();
+        return new E2eTelemetryProbes(frames, new NvidiaSmiGpuProbe(), health, () => playback.UnderrunCount, new E2eInstallFootprint());
+    }
+
+    /// <summary><c>/health</c> of the configured EchokrauTTS instance (telemetry, game-voice expectations).</summary>
+    private static Func<System.Threading.CancellationToken, Task<EchokrauTtsHealthResponse?>> Health(ServiceContainer c, Configuration config)
+    {
+        var backend = new Echokraut.Backend.EchokrauTtsBackend(config, c.GetService<ILogService>());
         var eventId = new EKEventId(0, Echotools.Logging.Enums.TextSource.None);
-        return new E2eTelemetryProbes(frames, new NvidiaSmiGpuProbe(), ct => health.GetHealthAsync(eventId, ct),
-            () => playback.UnderrunCount, new E2eInstallFootprint());
+        return ct => backend.GetHealthAsync(eventId, ct);
+    }
+
+    private static E2eGameVoiceGeneration GameVoiceLines(ServiceContainer c, IFramework framework, IClientState clientState)
+    {
+        var db = c.GetService<IDatabaseService>();
+        var npcData = c.GetService<INpcDataService>();
+        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
+            c.GetService<ILogService>());
+        return new E2eGameVoiceGeneration(c.GetService<IGameVoiceReferenceService>(), db, npcData, c.GetService<IVoiceMessageQueue>(),
+            c.GetService<IAudioPlaybackService>(), speaker);
+    }
+
+    /// <summary>The embedded <c>Resources/GameVoiceAliases.json</c>: the format the repo export must match.</summary>
+    private static string? EmbeddedAliases()
+    {
+        using var stream = typeof(E2eCatalog).Assembly.GetManifestResourceStream(GameVoiceMappingService.AliasResource);
+        if (stream == null) return null;
+        using var reader = new System.IO.StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Free bytes on the Windows system drive (uv's package cache), null when unknown.</summary>
@@ -97,12 +131,8 @@ public static class E2eCatalog
         var engine = c.GetService<IEchokrauTtsInstanceService>();
         var backend = c.GetService<IBackendService>();
         var npcData = c.GetService<INpcDataService>();
-        var db = c.GetService<IDatabaseService>();
         var gameVoice = c.GetService<IGameVoiceReferenceService>();
-        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
-            c.GetService<ILogService>());
-        var generation = new E2eGameVoiceGeneration(gameVoice, db, npcData, c.GetService<IVoiceMessageQueue>(),
-            c.GetService<IAudioPlaybackService>(), speaker);
+        var generation = GameVoiceLines(c, framework, clientState);
         return new RemoteStage(backend, engine, gameVoice, config, reload.StopEnginesAsync,
             new E2eEngineWait(engine, backend, npcData),
             [check("backend"), check("generation"), check("pipeline")], check("game-voice"), generation.RunAsync);

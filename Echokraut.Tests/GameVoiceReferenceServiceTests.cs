@@ -943,7 +943,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _config.GameVoiceReferenceEnabled = false;
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
 
-        Assert.Null(await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Empty(await Create().SampleVoicedNpcsAsync(ClientLanguage.English, 1));
         Assert.Equal(0, _data.DecodeCount);
     }
 
@@ -955,7 +955,8 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
         _data.AddLine("TEXT_VOICEMAN_06006_000030_THANCRED", 8, Words(8, "u"));
 
-        Assert.Equal("Thancred", await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Equal(new GameVoiceSampleNpc("Thancred", "thancred", "thancred", 2),
+            Assert.Single(await Create().SampleVoicedNpcsAsync(ClientLanguage.English, 1)));
         Assert.Equal(0, _data.DecodeCount);
     }
 
@@ -969,7 +970,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         _data.AddLine("TEXT_VOICEMAN_06100_000020_YSHTOLA", 8, Words(8, "x"));
         _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
 
-        Assert.Equal("Thancred", await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Equal("Thancred", Assert.Single(await Create().SampleVoicedNpcsAsync(ClientLanguage.English, 5)).Name);
     }
 
     [Fact]
@@ -977,7 +978,49 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         _data.AddLine("TEXT_VOICEMAN_06006_000010_NOBODYKNOWN", 8, Words(8, "n"));
 
-        Assert.Null(await Create().SampleVoicedNpcNameAsync(ClientLanguage.English));
+        Assert.Empty(await Create().SampleVoicedNpcsAsync(ClientLanguage.English, 1));
+    }
+
+    [Fact]
+    public async Task SampleVoicedNpcs_Count_GivesSeveralNpcs_MostLinesFirst()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_GRAHA", 5, Words(8, "g"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_THANCRED", 8, Words(8, "u"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000040_YSHTOLA", 8, Words(8, "y"));
+
+        var npcs = await Create().SampleVoicedNpcsAsync(ClientLanguage.English, 2);
+
+        Assert.Equal(new[] { "Thancred", "G'raha Tia" }, npcs.Select(n => n.Name));
+    }
+
+    [Fact]
+    public async Task SampleVoicedNpcs_UnindexedOnly_SkipsATokenWithAnIndexRow()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_THANCRED", 8, Words(8, "u"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000040_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        await svc.RankAsync(new GameVoiceSpeaker(0, "Thancred", 0, ClientLanguage.English), Ev);
+
+        var npcs = await svc.SampleVoicedNpcsAsync(ClientLanguage.English, 2, unindexedOnly: true);
+
+        Assert.Equal("Y'shtola", Assert.Single(npcs).Name);
+    }
+
+    [Fact]
+    public async Task Rank_RaisesPairRanked_WithTokenAndStoredClips()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        var svc = await AvailableService();
+        var timings = new List<GameVoiceRankTiming>();
+        svc.PairRanked += timings.Add;
+
+        await svc.RankAsync(Yshtola(), Ev);
+
+        var t = Assert.Single(timings);
+        Assert.Equal(("yshtola", 1, true), (t.Token, t.Stored, t.WithAsr));
+        Assert.True(t.TotalMs >= t.QuickMs);
     }
 
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>

@@ -120,12 +120,51 @@ public class EngineStageTests : IDisposable
         _status = _failing.Contains(id) ? "Failed: boom" : "";
     }
 
-    private EngineStage Stage(bool withChecks = true) =>
+    private EngineStage Stage(bool withChecks = true,
+        Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? gameVoice = null) =>
         new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
             withChecks ? new FakeCheck("generation", _ => Task.FromResult(
                 _generation.GetValueOrDefault(_config.EchokrauTts.TtsBackendArg, SelfTestResult.Pass("ok")))) : null,
             withChecks ? FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")) : null,
-            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30));
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30), gameVoice: gameVoice);
+
+    [Fact]
+    public async Task GameVoicePart_RunsWhileEachPassedEngineIsActive_AndOnlyWithTheGameVoiceStageInTheRun()
+    {
+        _failing.Add("f5");
+        Request("xtts", "f5");
+        _state.Request = _state.Request with { Stages = ["engine", GameVoiceStage.StageId] };
+        var seen = new List<string>();
+        var stage = Stage(gameVoice: (_, id, _) =>
+        {
+            seen.Add($"{id}={_config.EchokrauTts.TtsBackendArg}");
+            return Task.FromResult(SelfTestResult.Fail("game audio on disk"));
+        });
+
+        var r = await stage.RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(new[] { "xtts=xtts" }, seen);
+        Assert.Equal(SelfTestOutcome.Fail, _state.ResultOf("game-voice:engine-xtts")!.Outcome);
+        Assert.Null(_state.ResultOf("game-voice:engine-f5"));
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("game-voice:engine-xtts", r.Detail);
+        // A failed game-voice part is not a passed engine: the loop still switches back to xtts.
+        Assert.Equal("xtts", _state.Marks[EngineStage.ActiveEngineMark]);
+    }
+
+    [Fact]
+    public async Task GameVoicePart_NotInTheRun_IsNotCalled()
+    {
+        Request("xtts");
+        _state.Request = _state.Request with { Stages = ["engine"] };
+        var called = false;
+
+        await Stage(gameVoice: (_, _, _) => { called = true; return Task.FromResult(SelfTestResult.Pass("")); })
+            .RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.False(called);
+        Assert.Null(_state.ResultOf("game-voice:engine-xtts"));
+    }
 
     private E2eContext Ctx() => new(_state, () => { }, _ => { });
 

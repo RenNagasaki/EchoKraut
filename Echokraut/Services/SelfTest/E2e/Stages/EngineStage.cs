@@ -50,12 +50,17 @@ public sealed partial class EngineStage : E2eStage
     private readonly TimeSpan _readyWait;
     private readonly TimeSpan _voicesWait;
     private readonly E2eTelemetryProbes? _probes;
+    private readonly Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? _gameVoice;
 
+    /// <param name="gameVoice">B6: the game-voice part per passed engine (<see cref="GameVoiceStage.RunOnEngineAsync"/>),
+    /// run only when the stage <c>game-voice</c> belongs to the run; null = none.</param>
     public EngineStage(IEchokrauTtsInstanceService engine, Configuration config, E2eEngineWait wait,
         SelfTestCheck? generation, SelfTestCheck? pipeline, Func<long?> systemDriveFree,
-        TimeSpan? readyWait = null, TimeSpan? voicesWait = null, E2eTelemetryProbes? probes = null)
+        TimeSpan? readyWait = null, TimeSpan? voicesWait = null, E2eTelemetryProbes? probes = null,
+        Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? gameVoice = null)
     {
         _probes = probes;
+        _gameVoice = gameVoice;
         _engine = engine;
         _config = config;
         _wait = wait;
@@ -74,7 +79,8 @@ public sealed partial class EngineStage : E2eStage
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
     // Every engine of decision D1, the switch back after the loop and the option restarts (B3).
-    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 2;
+    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 2
+        + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count);
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
 
@@ -124,6 +130,9 @@ public sealed partial class EngineStage : E2eStage
             if (result.Outcome == SelfTestOutcome.Pass
                 && await RunOptionsAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } option)
                 outcomes.Add((option.Id, option.Result.Outcome));
+            if (result.Outcome == SelfTestOutcome.Pass
+                && await RunGameVoiceAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } voice)
+                outcomes.Add(voice);
         }
 
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
@@ -136,6 +145,19 @@ public sealed partial class EngineStage : E2eStage
         return outcomes.Any(o => IsPassedEngine(o.Id, o.Outcome))
             ? SelfTestResult.Pass($"{summary}; active: {ctx.State.Marks.GetValueOrDefault(ActiveEngineMark)}.")
             : SelfTestResult.Skip(summary + ".");
+    }
+
+    /// <summary>B6: <c>game-voice:engine-&lt;id&gt;</c> while this engine runs; null when the run has no game-voice stage.</summary>
+    private async Task<(string Id, SelfTestOutcome Outcome)?> RunGameVoiceAsync(E2eContext ctx, string id, CancellationToken ct)
+    {
+        if (_gameVoice == null || !GameVoiceStage.InRun(ctx.Request)) return null;
+        var part = GameVoiceStage.EnginePartId(id);
+        if (ctx.State.ResultOf(part) is { } done) return (part, done.Outcome);
+        var (result, ms) = await SelfTestRunner.RunWithTimeoutAsync(c => _gameVoice(ctx, id, c), E2eGameVoiceGeneration.Timeout, ct)
+            .ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        ctx.ReportPart(new E2eStageReport(part, result.Outcome, result.Detail, ms));
+        return (part, result.Outcome);
     }
 
     /// <summary>Why a requested engine can not run on this install [M10]; null when it can.</summary>

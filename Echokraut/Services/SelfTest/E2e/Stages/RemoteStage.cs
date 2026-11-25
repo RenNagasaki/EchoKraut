@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
-using Echokraut.Helper.Functional.GameVoice;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 
@@ -29,14 +28,6 @@ public sealed class RemoteStage : E2eStage
     public const string GameVoiceGenerationPart = PartPrefix + "game-voice-generation";
 
     internal static readonly TimeSpan VoicesWait = TimeSpan.FromMinutes(2);
-
-    /// <summary>The options the game-voice part turns on (D2), switched off again at the end of the stage.</summary>
-    internal static readonly string[] GameVoiceOptions =
-    [
-        nameof(Configuration.GameVoiceReferenceEnabled),
-        nameof(Configuration.GameVoiceConsentVersion),
-        nameof(Configuration.GameVoiceConsentUtc),
-    ];
 
     private readonly IBackendService _backend;
     private readonly IEchokrauTtsInstanceService _engine;
@@ -98,24 +89,24 @@ public sealed class RemoteStage : E2eStage
         var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
         try
         {
-            var switched = await PartAsync(ctx, outcomes, SwitchPart, null, c => SwitchAsync(ctx, c), ct).ConfigureAwait(false);
+            var switched = await RunPartAsync(ctx, outcomes, SwitchPart, null, c => SwitchAsync(ctx, c), ct).ConfigureAwait(false);
             var blocker = switched == SelfTestOutcome.Pass ? null : $"needs {SwitchPart} ({E2eLogFormat.Kind(switched)})";
             foreach (var check in _checks)
             {
                 if (check == null) continue;
-                var outcome = await PartAsync(ctx, outcomes, PartId(check.Id), blocker, c => RunCheckAsync(check, c), ct).ConfigureAwait(false);
+                var outcome = await RunPartAsync(ctx, outcomes, PartId(check.Id), blocker, c => RunCheckAsync(check, c), ct).ConfigureAwait(false);
                 if (check.Id == "backend" && outcome != SelfTestOutcome.Pass)
                     blocker ??= $"needs {PartId(check.Id)} ({E2eLogFormat.Kind(outcome)})";
             }
 
             var gvBlocker = blocker ?? (_gameVoiceCheck == null ? "The game-voice check is missing from the self-test catalog." : null);
-            var gv = await PartAsync(ctx, outcomes, GameVoicePart, gvBlocker, c =>
+            var gv = await RunPartAsync(ctx, outcomes, GameVoicePart, gvBlocker, c =>
             {
                 EnableGameVoice(ctx);
                 return RunCheckAsync(_gameVoiceCheck!, c);
             }, ct).ConfigureAwait(false);
             var genBlocker = gvBlocker ?? (gv == SelfTestOutcome.Pass ? null : $"needs {GameVoicePart} ({E2eLogFormat.Kind(gv)})");
-            await PartAsync(ctx, outcomes, GameVoiceGenerationPart, genBlocker, c =>
+            await RunPartAsync(ctx, outcomes, GameVoiceGenerationPart, genBlocker, c =>
             {
                 EnableGameVoice(ctx);
                 return _gameVoiceGeneration(ctx, c);
@@ -126,32 +117,7 @@ public sealed class RemoteStage : E2eStage
             if (!ct.IsCancellationRequested) RestoreGameVoice(ctx);
         }
 
-        var (summary, failed, passed) = SummarizeParts(outcomes);
-        if (failed.Count > 0) return SelfTestResult.Fail($"{summary}: {string.Join(", ", failed)}.");
-        return passed > 0 ? SelfTestResult.Pass(summary + ".") : SelfTestResult.Skip(summary + ".");
-    }
-
-    /// <summary>Runs one part (or skips it with <paramref name="blocker"/>), reports it; a restarted stage keeps reported parts.</summary>
-    private static async Task<SelfTestOutcome> PartAsync(E2eContext ctx, List<(string Id, SelfTestOutcome Outcome)> outcomes,
-        string id, string? blocker, Func<CancellationToken, Task<SelfTestResult>> run, CancellationToken ct)
-    {
-        if (ctx.State.ResultOf(id) is { } done)
-        {
-            outcomes.Add((id, done.Outcome));
-            return done.Outcome;
-        }
-        SelfTestResult result;
-        long ms = 0;
-        if (blocker != null) result = SelfTestResult.Skip(blocker);
-        else
-        {
-            // Each part carries its own timeout inside (check timeouts, voices wait); the stage timeout is the cap.
-            (result, ms) = await SelfTestRunner.RunWithTimeoutAsync(run, System.Threading.Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-        }
-        ctx.ReportPart(new E2eStageReport(id, result.Outcome, result.Detail, ms));
-        outcomes.Add((id, result.Outcome));
-        return result.Outcome;
+        return FromParts(outcomes);
     }
 
     private static async Task<SelfTestResult> RunCheckAsync(SelfTestCheck check, CancellationToken ct)
@@ -179,21 +145,7 @@ public sealed class RemoteStage : E2eStage
             : SelfTestResult.Pass($"Local engine stopped, port free; remote instance with {voices} enabled voice(s).");
     }
 
-    /// <summary>D2: the run is the opt-in. Old values go into touchedOptions first.</summary>
-    private void EnableGameVoice(E2eContext ctx)
-    {
-        E2eOptions.Set(ctx.State, _config, nameof(Configuration.GameVoiceConsentVersion), GameVoiceConsent.CurrentVersion);
-        E2eOptions.Set<DateTime?>(ctx.State, _config, nameof(Configuration.GameVoiceConsentUtc), DateTime.UtcNow);
-        E2eOptions.Set(ctx.State, _config, nameof(Configuration.GameVoiceReferenceEnabled), true);
-        _config.Save();
-        ctx.Save();
-    }
+    private void EnableGameVoice(E2eContext ctx) => E2eGameVoiceGeneration.EnableOptIn(ctx, _config);
 
-    private void RestoreGameVoice(E2eContext ctx)
-    {
-        if (E2eOptions.Restore(ctx.State, _config, GameVoiceOptions).Count == 0) return;
-        _config.Save();
-        if (!_config.GameVoiceReferenceEnabled) _gameVoice.ClearMemory();
-        ctx.Save();
-    }
+    private void RestoreGameVoice(E2eContext ctx) => E2eGameVoiceGeneration.RestoreOptIn(ctx, _config, _gameVoice);
 }

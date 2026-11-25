@@ -1090,8 +1090,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
 
     /// <summary>Multi-line word-wrapped label sized for a row width.</summary>
-    private string GameVoiceHarvestDir() =>
-        System.IO.Path.Combine(_config.SaveToLocal ? _config.LocalSaveLocation : _config.TtsInstallRoot, "harvest");
+    private string GameVoiceHarvestDir() => GameVoiceReferenceService.HarvestDirectoryOf(_config);
 
     private void OnGameVoiceReportLoad()
     {
@@ -1148,7 +1147,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     {
         try
         {
-            var path = System.IO.Path.Combine(GameVoiceHarvestDir(), "game_voice_aliases_for_repo.json");
+            var path = System.IO.Path.Combine(GameVoiceHarvestDir(), GameVoiceReferenceService.AliasRepoExportFile);
             var count = _gameVoiceMapping.ExportAliasesForRepo(path);
             SetGameVoiceStatus(string.Format(Loc.S("{0} alias(es) written to {1} — copy it over Echokraut/Resources/GameVoiceAliases.json and commit."), count, path));
         }

@@ -755,3 +755,36 @@ B5's sweep presses only buttons without side effects.
   9 dropdowns (no pick), 9 tabs/pagination (no slider, no 100+ list), 9 no freeze, 10 DE (4 findings).
 - Not in it: AllTalk sections (switching the engine has side effects, B7), picking dropdown entries, sliders, lists with 100+ rows (fresh
   E2E DB), the VCM tree scroll, EN/JA client texts (needs a client language switch), the dialogue toolbar dropdown (needs a Talk addon, d).
+
+### B6 — result (2026-11-25)
+- Code: stages `game-voice` (after `wrapper-http`) and opt-in `game-voice-index`, per-engine part `game-voice:engine-<id>` in the
+  engine loop, `E2eAudioFileWatch` (no audio file on disk: snapshot + `FileSystemWatcher` over install root, `pluginConfigs`,
+  `%TEMP%`), `E2eGameVoiceChecks` (availability from `/health`, alias export, matching report, split suggestions), service
+  additions `SampleVoicedNpcsAsync(lang, count, unindexedOnly)` + event `PairRanked` (rank timings),
+  `GameVoiceReferenceService.HarvestDirectoryOf`. Details: `docs/claude/services/e2e-run.md` › Game voice (B6).
+- Decision: an engine is judged by its `/health inline_reference`, not by a fixed "MOSS = not supported": the part fails when
+  availability and `/health` disagree or a line carries the game voice on an unsupported server.
+- Runs (KamiToolKit `ed99707` / Echotools `5a7e66b` from `7434cd9`, wrapper zip echokrautts `fd6a205`, DLL with the embedded
+  `RemoteUrls.json` → ELI-1.3.2.0, DE client):
+  - `20261125-194150` **24/0/0** (`--engines qwen-0.6b,pocket,moss,xtts --stages …,engine,game-voice --restore`): every engine
+    reports `inline_reference` true → Available, Alphinaud speaks with the game voice on all four (first audio qwen 481, pocket 508,
+    moss 844, xtts 558 ms; ranked once on qwen, 48 s with Whisper). **MOSS is the ONNX runtime here and supports inline
+    references** — the test plan's "MOSS: not supported" only holds for MOSS on PyTorch (not covered). `first-line`: Alisaie 987 ms
+    (quick 860 ms, total 8.3 s), Wuk Lamat 1346 ms (quick 1225 ms, total 6.8 s), both GameVoice; `character-field` `-` → VoicePack,
+    token / empty → GameVoice; `alias` disabled → VoicePack, assigned → GameVoice, no re-rank, export 27 entries. No audio file in
+    any part (314 audio files before, none new). Options B3 pass again with ELI-1.3.2.0.
+  - `20261125-203323` **22/0/0** (`--engines xtts --stages …,engine,game-voice,game-voice-index --restore`): game-voice parts as
+    above; `abort-resume` (5 + 5 pairs, current 3 → 8), `whisper` (3 pairs with the Whisper flag; two had no usable clip, so only one
+    was really checked), `full` (673 tokens, 664 pairs, 550 with a reference, 655 s incl. detection, max frame 70 ms, report DE 354
+    unmatched / 3 ambiguous), `splits` (Hydaelyn 06000, Y'shtola 06100, none for Alphinaud/Thancred; new: Hythlodaeus 06004,
+    "Krieger der Dunkelheit" 05000 — that name arrives with a `[p]` placeholder), `unseen-npc` (Thancred, never met, 420 ms, no rank).
+- Findings (WORKLOG): `GameVoiceAliases.json` has `pippin` several times (36 entries, 26 tokens); split suggestion names keep a `[p]`
+  placeholder; after a fast batch the Backend-tab count still says 667 outdated (fast index counts as outdated while Whisper is
+  available — intended per the docs, the hint text may need it); xtts first generation after a fresh start 17-18 s in both runs.
+- Deploy: after the KTK reorg the dev folder needs the whole dependency set (`KamiToolKit`, `Echotools.UI`, `Echotools.Logging`,
+  `EchoScd`, `Echokraut` last) — copying only `Echokraut.dll` ended in a `TypeLoadException` and the request was never read.
+- Batch ETA lines now restart per phase (ranking, then detection; one clock in the service) — unit-tested, not yet in a game run.
+- Test plan: R5 first line of a new NPC ticked; sub-items with evidence for R2 phase 6, after the batch, voice-change detection,
+  assign + export, character field, R5 game voice / no WAV / Qwen-Pocket / MOSS.
+- Not in it: a full Whisper batch (1-2 h), the Backend-tab button + hint after a reload, the windows themselves (assign walk, NPC edit
+  field: service/helper calls), MOSS on PyTorch, the epoch by story progress (needs NG+).

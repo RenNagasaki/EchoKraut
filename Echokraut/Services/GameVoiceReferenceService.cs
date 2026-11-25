@@ -118,6 +118,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly ReferenceLru _lru = new(LruCapacity);
     private readonly IEchokrauTtsInstanceService _instance;
     private volatile bool _indexBuildRunning;
+
+    public event Action<GameVoiceRankTiming>? PairRanked;
     // Bumped whenever a background step a waiting first line depends on finishes (probe, text index,
     // quick stage) — BEFORE its task completes, so GetReferenceAsync can tell "nothing pending" from
     // "a step finished between my lookup and my pending check" (CI 2026-11-23: voice pack after 14 ms).
@@ -693,6 +695,14 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             $"Game-voice ranking {pair}: {epochLines.Lines.Count} line(s), {candidates.Count} candidate(s), " +
             $"{scored.Count} usable, {storedClips} stored" + (asr ? "" : " (no ASR check)") +
             $"; quick stage {quickMs} ms, total {watch.ElapsedMilliseconds} ms", eventId);
+        try
+        {
+            PairRanked?.Invoke(new GameVoiceRankTiming(pair.Language, pair.Token, pair.Epoch, quickMs, watch.ElapsedMilliseconds, storedClips, asr));
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(RankPairAsync), $"PairRanked handler failed: {ex.Message}", eventId);
+        }
         return storedClips;
     }
 
@@ -886,27 +896,36 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         }, ct);
     }
 
-    public Task<string?> SampleVoicedNpcNameAsync(ClientLanguage language, CancellationToken ct = default)
+    public Task<IReadOnlyList<GameVoiceSampleNpc>> SampleVoicedNpcsAsync(ClientLanguage language, int count,
+        bool unindexedOnly = false, CancellationToken ct = default)
     {
-        if (!_config.GameVoiceReferenceEnabled) return Task.FromResult<string?>(null);
-        return Task.Run(() =>
+        if (!_config.GameVoiceReferenceEnabled || count <= 0)
+            return Task.FromResult<IReadOnlyList<GameVoiceSampleNpc>>(Array.Empty<GameVoiceSampleNpc>());
+        return Task.Run<IReadOnlyList<GameVoiceSampleNpc>>(() =>
         {
             var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var indexed = unindexedOnly
+                ? new HashSet<string>(_db.GetGameVoiceIndexStates((int)language).Select(s => s.Token), StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
             var candidates = index.Text.Tokens
-                .Where(t => index.Speakers.OwnerOf(t) != null)
+                .Where(t => index.Speakers.OwnerOf(t) != null && !indexed.Contains(t))
                 .OrderByDescending(t => index.Text.LinesFor(t).Count)
                 .ThenBy(t => t, StringComparer.Ordinal);
+            var result = new List<GameVoiceSampleNpc>();
             foreach (var token in candidates)
             {
                 ct.ThrowIfCancellationRequested();
                 if (EpochsOf(index, token).Count != 1) continue; // a voice-actor change needs the story context
-                if (!index.NamesByOwner.TryGetValue(index.Speakers.OwnerOf(token)!, out var names) || names.Count == 0) continue;
+                var owner = index.Speakers.OwnerOf(token)!;
+                if (!index.NamesByOwner.TryGetValue(owner, out var names) || names.Count == 0) continue;
                 var name = names[0];
+                if (result.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
                 // Round trip: the name must resolve to exactly this NPC's tokens, and this one among them.
-                if (OwnedTokens(new GameVoiceSpeaker(0, name, 0, language), index).Contains(token, StringComparer.Ordinal))
-                    return name;
+                if (!OwnedTokens(new GameVoiceSpeaker(0, name, 0, language), index).Contains(token, StringComparer.Ordinal)) continue;
+                result.Add(new GameVoiceSampleNpc(name, token, owner, index.Text.LinesFor(token).Count));
+                if (result.Count == count) break;
             }
-            return (string?)null;
+            return result;
         }, ct);
     }
 
@@ -1031,8 +1050,14 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         return parts.Length >= 3 && parts[2].Length == 5 && parts[2].All(char.IsAsciiDigit) ? parts[2] : "00000";
     }
 
-    private string HarvestDirectory() =>
-        Path.Combine(_config.SaveToLocal ? _config.LocalSaveLocation : _config.TtsInstallRoot, "harvest");
+    private string HarvestDirectory() => HarvestDirectoryOf(_config);
+
+    /// <summary><c>&lt;save location&gt;/harvest</c>: where the batch report, the suggestions and the repo export go.</summary>
+    public static string HarvestDirectoryOf(Configuration config) =>
+        Path.Combine(config.SaveToLocal ? config.LocalSaveLocation : config.TtsInstallRoot, "harvest");
+
+    /// <summary>File name of the alias export "Export for the repo" (Game Data Tools) in <c>harvest/</c>.</summary>
+    public const string AliasRepoExportFile = "game_voice_aliases_for_repo.json";
 
     private static string WriteJson<T>(string directory, string file, T value)
     {

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
@@ -60,6 +61,14 @@ public sealed record GameVoiceBatchResult(
 /// <param name="DecodedSeconds">Length of that clip.</param>
 public sealed record GameVoiceSelfCheck(int Tokens, int Lines, string? DecodedClip, double DecodedSeconds);
 
+/// <summary>A voiced NPC picked for the E2E run: client-language name, its own token, the English owner name
+/// (normalized like <c>VoiceExtractKey.Normalize</c>, the form an alias entry's <c>NpcName</c> is matched in).</summary>
+public sealed record GameVoiceSampleNpc(string Name, string Token, string EnglishName, int Lines);
+
+/// <summary>One finished ranking of a (token, epoch): quick stage and total time, stored clips, Whisper used.</summary>
+public sealed record GameVoiceRankTiming(ClientLanguage Language, string Token, string Epoch, long QuickMs, long TotalMs,
+    int Stored, bool WithAsr);
+
 public interface IGameVoiceReferenceService : IDisposable
 {
     /// <summary>Current state; never blocks (a stale or missing probe is started in the background).</summary>
@@ -115,12 +124,20 @@ public interface IGameVoiceReferenceService : IDisposable
     Task<GameVoiceSelfCheck> SelfCheckAsync(ClientLanguage language, CancellationToken ct = default);
 
     /// <summary>
-    /// E2E run (plan ingame-e2e › Stages row 7 [H7]): the client-language name of a voiced NPC whose
-    /// own token has the most voiced lines and only one voice-actor epoch — the name resolves back to
-    /// that token, so a line spoken under it gets the game voice of the same NPC. Reads only the text
-    /// index (no audio). Null while the feature is off or when no NPC qualifies.
+    /// E2E run (plan ingame-e2e › Stages row 7 [H7], B6): up to <paramref name="count"/> voiced NPCs, most voiced
+    /// lines first, each with its own token and only one voice-actor epoch — the name resolves back to that
+    /// token, so a line spoken under it gets the game voice of the same NPC. <paramref name="unindexedOnly"/>:
+    /// only tokens without any index row yet (the "first line without index" case). Reads only the text index
+    /// and the index states (no audio). Empty while the feature is off or when no NPC qualifies.
     /// </summary>
-    Task<string?> SampleVoicedNpcNameAsync(ClientLanguage language, CancellationToken ct = default);
+    Task<IReadOnlyList<GameVoiceSampleNpc>> SampleVoicedNpcsAsync(ClientLanguage language, int count,
+        bool unindexedOnly = false, CancellationToken ct = default);
+
+    /// <summary>
+    /// Raised (thread pool) after a (token, epoch) was ranked and stored — live or in the batch. Timings for the
+    /// E2E report; a handler must not block.
+    /// </summary>
+    event Action<GameVoiceRankTiming>? PairRanked;
 
     /// <summary>Drops all decoded PCM and text indexes held in memory (feature switched off).</summary>
     void ClearMemory();

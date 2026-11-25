@@ -145,6 +145,10 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   English NPC name / "no game voice" / skip (→ local alias file, effective at once), "Export for the
   repo" → `harvest/game_voice_aliases_for_repo.json` (merged, sorted, resource format) to copy over
   `Resources/GameVoiceAliases.json`.
+- **E2E hooks (B6):** `SampleVoicedNpcsAsync(lang, count, unindexedOnly)` (text index + index states only, no audio;
+  `GameVoiceSampleNpc.EnglishName` is the normalized owner, the form an alias `NpcName` matches) and the event `PairRanked`
+  (`GameVoiceRankTiming`: token, epoch, quick/total ms, stored, Whisper; raised after the DB write, live and batch, a throwing
+  handler is logged). `HarvestDirectoryOf(config)` + `AliasRepoExportFile` are shared with the Game Data Tools window.
 - **Wire format:** `/tts` gets `ref_audio` (base64 s16 **LE** PCM), `ref_text` (game text, joined),
   `ref_ids` (audio bases) and **no `sample`** (wrapper: exactly one of both). Clips are joined with
   300 ms pauses up to 15 s (`inline_ref_max_seconds`). Tests: `GameVoice*Tests` (incl.

@@ -45,9 +45,6 @@ public sealed partial class EngineStage
         outcomes.Add((id, ctx.State.ResultOf(id)!.Outcome));
     }
 
-    private static SelfTestResult FromProblems(IReadOnlyList<string> problems, string detail) =>
-        problems.Count == 0 ? SelfTestResult.Pass(detail) : SelfTestResult.Fail($"{string.Join("; ", problems)} | {detail}");
-
     private void CheckVoicePack(E2eContext ctx, List<(string Id, SelfTestOutcome Outcome)> outcomes) =>
         ReportOnce(ctx, outcomes, VoicePackPart, () =>
         {
