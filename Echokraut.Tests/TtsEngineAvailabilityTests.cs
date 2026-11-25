@@ -177,4 +177,38 @@ public class TtsEngineAvailabilityTests
         Assert.False(moss.Available);
         Assert.Equal("MOSS (from wrapper version 0.0.1.0)", moss.Label);
     }
+    private static IReadOnlyList<TtsEngineInfo> ShippedCatalog() =>
+        Echokraut.Services.TtsEngineCatalogService.Parse(System.IO.File.ReadAllText(TestPaths.EnginesJsonPath))!;
+
+    [Fact]
+    public void ShippedWrapperVersion_OffersEveryShippedEngine_OnAFreshInstall()
+    {
+        // A fresh install fetches echokrauTtsVersion; every engine in the shipped catalog must be
+        // runnable by that release, otherwise the wizard offers nothing it could install.
+        var latest = Echokraut.Services.RemoteUrlService.LoadEmbeddedFallback().EchokrauTtsVersion;
+        var engines = ShippedCatalog();
+
+        var options = TtsEngineAvailability.Build(engines,
+            TtsEngineAvailability.GatingVersion(false, null, latest), Format, listUnavailable: false);
+
+        Assert.Equal(engines.Count, options.Count);
+        Assert.All(options, o => Assert.True(o.Available, $"{o.Id} needs a newer wrapper than {latest}"));
+    }
+
+    [Fact]
+    public void LocalWrapper0019_BlocksQwenAndPocket_UntilUpdated()
+    {
+        var engines = ShippedCatalog();
+
+        var options = TtsEngineAvailability.Build(engines,
+            TtsEngineAvailability.GatingVersion(true, "0.0.1.9", "0.0.2.0"), Format);
+
+        foreach (var id in new[] { "qwen-0.6b", "qwen-1.7b", "pocket" })
+        {
+            var option = Assert.Single(options, o => o.Id == id);
+            Assert.False(option.Available);
+            Assert.EndsWith("(from wrapper version 0.0.2.0)", option.Label);
+        }
+        Assert.True(Assert.Single(options, o => o.Id == "xtts").Available);
+    }
 }

@@ -117,6 +117,13 @@ GROSSE NEUERUNGEN
 VERBESSERUNGEN
 ==============================================================================
 
+[Backend] EchokrauTTS 0.0.2.0 wird jetzt installiert und als Update angeboten
+  Neue Installationen bekommen EchokrauTTS 0.0.2.0, bestehende sehen es
+  unter "Nach Updates suchen". Es bringt die Engines Qwen und Pocket TTS;
+  mit einem aelteren EchokrauTTS stehen sie als "(erst ab Wrapper-Version
+  0.0.2.0)" in der Liste, bis du aktualisierst. Ausserdem blockiert eine abgebrochene Zeile
+  nicht mehr gelegentlich die naechste.
+
 [Backend] EchokrauTTS zeigt nur die Optionen der gewaehlten Engine
   Der FP16-Haken (XTTS), die beiden Qwen-Optionen sowie Modellgroesse und
   Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine

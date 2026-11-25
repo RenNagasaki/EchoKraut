@@ -108,6 +108,12 @@ MAJOR NEW FEATURES
 IMPROVEMENTS
 ==============================================================================
 
+[Backend] EchokrauTTS 0.0.2.0 is now installed and offered as update
+  New installs get EchokrauTTS 0.0.2.0, existing ones see it under "Check
+  for updates". It brings the Qwen and Pocket TTS engines; with an older
+  EchokrauTTS they are listed as "(from wrapper version 0.0.2.0)" until you
+  update. Also fixes cancelled lines occasionally blocking the next one.
+
 [Backend] EchokrauTTS shows only the options of the selected engine
   The FP16 checkbox (XTTS), the two Qwen options and the Pocket TTS model
   size / decoding steps now only appear while their engine is selected, in
