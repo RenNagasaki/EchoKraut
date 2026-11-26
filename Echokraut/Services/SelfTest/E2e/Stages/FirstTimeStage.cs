@@ -78,6 +78,13 @@ public sealed class FirstTimeStage : E2eStage
         // install would pass and the run would report a wrapper it never tested.
         if (ctx.Request.TestWrapper && !_engine.TestInstallAvailable)
             return SelfTestResult.Fail($"testWrapper requested, but the test zip is missing ({_engine.TestWrapperZipPath ?? "no dev load"}; tools/e2e/push-test-wrapper.sh).");
+        // Same for an older release (plan › B8): resolved before anything is touched, so the install below fetches it.
+        if (ctx.Request.WrapperVersion is { } tag)
+        {
+            if (await _engine.SelectWrapperReleaseAsync(tag).ConfigureAwait(false) is { } releaseError)
+                return SelfTestResult.Fail($"wrapperVersion {tag}: {releaseError}.");
+            ctx.Progress($"wrapper release {tag} selected for the install");
+        }
 
         // 1. The wizard window. HandleStartup opens it on a fresh config; if it missed the login, toggle it [L6].
         // Whether it opened by itself is a result of its own (test plan 1: fresh config, logged in → wizard opens);
@@ -158,6 +165,8 @@ public sealed class FirstTimeStage : E2eStage
 
         // 8. Result [H2].
         var problems = Verify(root);
+        if (ctx.Request.WrapperVersion is { } wanted && _config.EchokrauTts.InstalledWrapperVersion != wanted)
+            problems.Add($"installed wrapper {_config.EchokrauTts.InstalledWrapperVersion}, requested {wanted}");
         foreach (var freeze in ctx.State.Telemetry.Freezes().Where(o => o.Op == "install"))
             problems.Add($"install froze the game ({freeze.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
         if (_backendCheck != null)
@@ -193,16 +202,7 @@ public sealed class FirstTimeStage : E2eStage
         if (_stepPause > TimeSpan.Zero) await Task.Delay(_stepPause, ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> WaitForAsync(Func<bool> condition, TimeSpan wait, CancellationToken ct)
-    {
-        var deadline = DateTime.UtcNow + wait;
-        while (!condition())
-        {
-            if (DateTime.UtcNow >= deadline) return false;
-            await Task.Delay(_poll, ct).ConfigureAwait(false);
-        }
-        return true;
-    }
+    private Task<bool> WaitForAsync(Func<bool> condition, TimeSpan wait, CancellationToken ct) => WaitUntilAsync(condition, wait, _poll, ct);
 
     private static string Norm(string path) =>
         path.Replace('/', '\\').TrimEnd('\\');

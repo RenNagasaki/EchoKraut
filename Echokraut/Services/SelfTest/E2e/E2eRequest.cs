@@ -13,6 +13,8 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <see cref="TestWrapper"/>: <c>first-time</c> installs the developer's local wrapper zip
 /// (<c>IEchokrauTtsInstanceService.TestWrapperZipPath</c>, pushed by <c>tools/e2e/push-test-wrapper.sh</c>) instead of the
 /// published release — for testing a wrapper before it is released.
+/// <see cref="WrapperVersion"/>: <c>first-time</c> installs that published wrapper release (GitHub tag) instead of the one
+/// <c>RemoteUrls.json</c> names — the old half of a mixed state (plan › B8, stage <c>wrapper-mixed</c>).
 /// </summary>
 public sealed record E2eRequest(
     string Id,
@@ -20,13 +22,16 @@ public sealed record E2eRequest(
     IReadOnlyList<string> Engines,
     string? RemoteUrl,
     IReadOnlyList<string>? Stages,
-    bool TestWrapper = false)
+    bool TestWrapper = false,
+    string? WrapperVersion = null)
 {
     /// <summary>Decision D1: every EchokrauTTS sub-engine (still filtered by catalog and wrapper version at run time).</summary>
     public static readonly IReadOnlyList<string> AllEngines = ["qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss"];
 
     // The id ends up in file names (e2e-<id>.json) and in every log line the watcher greps.
     private static readonly Regex IdPattern = new("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex VersionPattern = new(@"^[0-9]+(\.[0-9]+){1,3}$", RegexOptions.CultureInvariant);
 
     private static readonly JsonSerializerOptions ReadOpts = new() { PropertyNameCaseInsensitive = true };
 
@@ -69,8 +74,14 @@ public sealed record E2eRequest(
             remote = dto.RemoteUrl.Trim();
         }
 
+        var wrapperVersion = string.IsNullOrWhiteSpace(dto.WrapperVersion) ? null : dto.WrapperVersion.Trim();
+        if (wrapperVersion != null && !VersionPattern.IsMatch(wrapperVersion))
+            return (null, "\"wrapperVersion\" must be a release tag like 0.0.1.9.");
+        if (wrapperVersion != null && dto.TestWrapper)
+            return (null, "\"wrapperVersion\" and \"testWrapper\" exclude each other: first-time installs one wrapper.");
+
         var stages = dto.Stages?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
-        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper), null);
+        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper, wrapperVersion), null);
     }
 
     /// <summary>The request as it may appear in the report: without the remote URL.</summary>
@@ -84,5 +95,6 @@ public sealed record E2eRequest(
         public string? RemoteUrl { get; set; }
         public List<string>? Stages { get; set; }
         public bool TestWrapper { get; set; }
+        public string? WrapperVersion { get; set; }
     }
 }

@@ -25,6 +25,21 @@ public static class GitHubReleaseParser
     /// deliberately a failure and not "no update": we could not install it even if we wanted to, and
     /// reporting "up to date" there would hide a broken release from the user.
     /// </summary>
+    private const string LatestSuffix = "/releases/latest";
+
+    /// <summary>
+    /// The API URL of one release by tag, derived from the configured <c>releases/latest</c> URL (same repo, same
+    /// response shape, so <see cref="TryParseLatestRelease"/> reads it too). Null when the URL does not end in
+    /// <c>/releases/latest</c> or the tag is blank.
+    /// </summary>
+    public static string? ReleaseByTagUrl(string? latestUrl, string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(latestUrl) || string.IsNullOrWhiteSpace(tag)) return null;
+        var url = latestUrl.Trim().TrimEnd('/');
+        if (!url.EndsWith(LatestSuffix, System.StringComparison.OrdinalIgnoreCase)) return null;
+        return url[..^LatestSuffix.Length] + "/releases/tags/" + System.Uri.EscapeDataString(tag.Trim());
+    }
+
     public static bool TryParseLatestRelease(string? json, out Release? release, out string failureReason)
     {
         release = null;

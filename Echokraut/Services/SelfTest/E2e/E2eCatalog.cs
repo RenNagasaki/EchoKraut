@@ -12,7 +12,7 @@ using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, checks:local, engine, wrapper-http (B4), game-voice + game-voice-index [opt-in] (B6), scenarios, ui (B5), remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
+/// <summary>The E2E stages in run order (plan › Stages; build step 6: preconditions, checks, chat-hook spike, backup, reset, first-time, wrapper-mixed (B8), checks:local, engine, wrapper-http (B4), game-voice + game-voice-index [opt-in] (B6), scenarios, ui (B5), remote, checks:remote, cleanup [always], restore [opt-in]).</summary>
 public static class E2eCatalog
 {
     public static IReadOnlyList<E2eStage> Build(ServiceContainer c, Configuration config,
@@ -46,6 +46,8 @@ public static class E2eCatalog
                 c.GetService<INpcDataService>(), c.GetService<ICommandService>(),
                 Check("backend"), new E2eInstallHost(),
                 a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion, frames: frames),
+            // Only with the request's wrapperVersion (plan › B8): old wrapper → greyed engines → update → unlocked.
+            MixedWrapper(c, config, framework, frames),
             new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
             new EngineStage(c.GetService<IEchokrauTtsInstanceService>(), config,
                 new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
@@ -138,6 +140,15 @@ public static class E2eCatalog
         return new RemoteStage(backend, engine, gameVoice, config, reload.StopEnginesAsync,
             new E2eEngineWait(engine, backend, npcData),
             [check("backend"), check("generation"), check("pipeline")], check("game-voice"), generation.RunAsync);
+    }
+
+    private static MixedWrapperStage MixedWrapper(ServiceContainer c, Configuration config, IFramework framework, E2eFrameMonitor frames)
+    {
+        var engine = c.GetService<IEchokrauTtsInstanceService>();
+        return new MixedWrapperStage(engine, config,
+            new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)),
+            new E2eEngineWait(engine, c.GetService<IBackendService>(), c.GetService<INpcDataService>()),
+            root => E2eInstallerLog.ReadLines(E2eInstallerLog.PathFor(root)), frames);
     }
 
     private static UiStage Ui(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,

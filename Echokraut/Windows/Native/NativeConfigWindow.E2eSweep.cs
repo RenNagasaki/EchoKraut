@@ -33,6 +33,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
         steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
         steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
+        AddWrapperActions(steps);
 
         if (liveGen)
         {
@@ -55,6 +56,24 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             steps.Pages($"logs/{LogTabs[i].Source}", _logsPaginationBars[i]);
         }
         return steps;
+    }
+
+    /// <summary>
+    /// Clicks with a side effect, for the stage <c>wrapper-mixed</c> only (never swept): the wrapper button (check, then
+    /// update) and a pick per engine entry through the dropdown's own handler (the guard that refuses an engine the
+    /// installed wrapper cannot run).
+    /// </summary>
+    private void AddWrapperActions(E2eSweepSteps steps)
+    {
+        if (_ekLocalNodes is not { } nodes) return;
+        steps.Action(Services.OwnedWindowActions.WrapperUpdate, nodes.UpdateButton?.OnClick);
+        var pick = nodes.EngineDropDown?.OnOptionSelected;
+        if (pick == null) return;
+        foreach (var option in nodes.EngineOptions)
+        {
+            var label = option.Label;
+            steps.Action(Services.OwnedWindowActions.EnginePick(option.Id), () => pick(label));
+        }
     }
 
     internal static string SettingsTabId(int index) => index switch

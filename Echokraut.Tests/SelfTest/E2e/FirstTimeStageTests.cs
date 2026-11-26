@@ -71,10 +71,10 @@ public class FirstTimeStageTests
             installWait: TimeSpan.FromSeconds(5), windowWait: TimeSpan.FromMilliseconds(30),
             voicesWait: TimeSpan.FromMilliseconds(50));
 
-    private E2eContext Ctx(string? backupDir = @"C:\x\backup-1", bool testWrapper = false)
+    private E2eContext Ctx(string? backupDir = @"C:\x\backup-1", bool testWrapper = false, string? wrapperVersion = null)
     {
         var state = E2eStateStoreTests.State();
-        state.Request = state.Request with { TestWrapper = testWrapper };
+        state.Request = state.Request with { TestWrapper = testWrapper, WrapperVersion = wrapperVersion };
         state.BackupDir = backupDir;
         return new E2eContext(state, () => { }, _progress.Add);
     }
@@ -127,6 +127,57 @@ public class FirstTimeStageTests
         Assert.Contains("test zip is missing", r.Detail);
         _host.Verify(h => h.PrepareRoot(It.IsAny<string>()), Times.Never);
         _engine.Verify(e => e.Install(), Times.Never);
+    }
+
+    [Fact]
+    public async Task WrapperVersion_SelectedBeforeTheInstall_AndRecorded()
+    {
+        var order = new List<string>();
+        string? selected = null;
+        _engine.Setup(e => e.SelectWrapperReleaseAsync("0.0.1.9"))
+            .Callback(() => { order.Add("select"); selected = "0.0.1.9"; })
+            .ReturnsAsync((string?)null);
+        _engine.Setup(e => e.Install()).Callback(() =>
+        {
+            order.Add("install");
+            _config.EchokrauTts.LocalInstall = true;
+            _config.EchokrauTts.InstalledWrapperVersion = selected ?? "0.0.2.0";
+            _config.FirstTime = false;
+            _running = true;
+            _status = "Done";
+        });
+
+        var r = await Stage().RunAsync(Ctx(wrapperVersion: "0.0.1.9"), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(["select", "install"], order);
+        Assert.Contains("0.0.1.9", r.Detail);
+    }
+
+    [Fact]
+    public async Task WrapperVersion_UnknownRelease_FailsBeforeTouchingTheRoot()
+    {
+        _engine.Setup(e => e.SelectWrapperReleaseAsync("9.9.9.9")).ReturnsAsync("release 9.9.9.9: GitHub returned 404");
+
+        var r = await Stage().RunAsync(Ctx(wrapperVersion: "9.9.9.9"), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("wrapperVersion 9.9.9.9: release 9.9.9.9: GitHub returned 404.", r.Detail);
+        _host.Verify(h => h.PrepareRoot(It.IsAny<string>()), Times.Never);
+        _engine.Verify(e => e.Install(), Times.Never);
+    }
+
+    [Fact]
+    public async Task WrapperVersion_InstallRecordsAnotherTag_Fails()
+    {
+        // The selection was lost (e.g. the zip URL came from the baseline): the run must not report the old wrapper.
+        _engine.Setup(e => e.SelectWrapperReleaseAsync("0.0.1.9")).ReturnsAsync((string?)null);
+        _config.EchokrauTts.InstalledWrapperVersion = "0.0.2.0";
+
+        var r = await Stage().RunAsync(Ctx(wrapperVersion: "0.0.1.9"), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("installed wrapper 0.0.2.0, requested 0.0.1.9", r.Detail);
     }
 
     [Fact]

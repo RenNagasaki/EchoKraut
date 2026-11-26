@@ -82,6 +82,42 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
         UpdateState = WrapperUpdateState.Checking;
         UpdateCheckError = string.Empty;
+        var (release, error) = await FetchReleaseAsync(apiUrl).ConfigureAwait(false);
+        if (release == null)
+        {
+            Fail(error ?? "no release", eventId);
+            return;
+        }
+
+        _foundRelease = release;
+        UpdateState = WrapperUpdatePolicy.IsUpdateAvailable(
+            _config.EchokrauTts.LocalInstall, _config.EchokrauTts.InstalledWrapperVersion, release.Tag)
+            ? WrapperUpdateState.UpdateAvailable
+            : WrapperUpdateState.UpToDate;
+        _log.Info(nameof(CheckForWrapperUpdateAsync),
+            $"Latest wrapper release is {release.Tag}; installed is " +
+            $"{WrapperUpdatePolicy.Display(_config.EchokrauTts.InstalledWrapperVersion)} → {UpdateState}", eventId);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string?> SelectWrapperReleaseAsync(string tag)
+    {
+        var url = GitHubReleaseParser.ReleaseByTagUrl(_remoteUrls.Urls.EchokrauTtsReleasesUrl, tag);
+        if (url == null) return $"cannot derive the release URL for {tag} from echokrauTtsReleasesUrl";
+        var (release, error) = await FetchReleaseAsync(url).ConfigureAwait(false);
+        if (release == null) return $"release {tag}: {error}";
+        // The answer must be the release asked for: tag and zip stay paired, or Install records one and runs another.
+        if (!string.Equals(release.Tag, tag.Trim(), StringComparison.Ordinal))
+            return $"GitHub answered release {release.Tag} for {tag}";
+        _foundRelease = release;
+        _log.Info(nameof(SelectWrapperReleaseAsync), $"Install will fetch wrapper release {release.Tag}",
+            new EKEventId(0, TextSource.Backend));
+        return null;
+    }
+
+    /// <summary>One GitHub release lookup: the release, or why there is none (HTTP status, parse failure, network).</summary>
+    private async Task<(GitHubReleaseParser.Release? Release, string? Error)> FetchReleaseAsync(string apiUrl)
+    {
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
@@ -89,36 +125,24 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             req.Headers.TryAddWithoutValidation("User-Agent", "Echokraut");
             req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
 
-            var res = await _updateCheckClient.SendAsync(req).ConfigureAwait(false);
+            var res = await _releaseClient.SendAsync(req).ConfigureAwait(false);
             var body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (!res.IsSuccessStatusCode)
             {
                 // 403 here is almost always the unauthenticated rate limit (60/h per IP), which is
                 // worth naming: it is not an outage and it resolves by waiting.
                 var hint = res.StatusCode == HttpStatusCode.Forbidden ? " (GitHub rate limit?)" : string.Empty;
-                Fail($"GitHub returned {(int)res.StatusCode}{hint}", eventId);
-                return;
+                return (null, $"GitHub returned {(int)res.StatusCode}{hint}");
             }
 
-            if (!GitHubReleaseParser.TryParseLatestRelease(body, out var release, out var reason))
-            {
-                Fail(reason, eventId);
-                return;
-            }
-
-            _foundRelease = release;
-            UpdateState = WrapperUpdatePolicy.IsUpdateAvailable(
-                _config.EchokrauTts.LocalInstall, _config.EchokrauTts.InstalledWrapperVersion, release!.Tag)
-                ? WrapperUpdateState.UpdateAvailable
-                : WrapperUpdateState.UpToDate;
-            _log.Info(nameof(CheckForWrapperUpdateAsync),
-                $"Latest wrapper release is {release.Tag}; installed is " +
-                $"{WrapperUpdatePolicy.Display(_config.EchokrauTts.InstalledWrapperVersion)} → {UpdateState}", eventId);
+            return GitHubReleaseParser.TryParseLatestRelease(body, out var release, out var reason)
+                ? (release, null)
+                : (null, reason);
         }
         catch (Exception ex)
         {
             // Offline, DNS, timeout — recoverable and user-triggered, so Warning, not Error.
-            Fail(ex.Message, eventId);
+            return (null, ex.Message);
         }
     }
 
@@ -136,6 +160,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     // Short timeout: the update check is a foreground action the user is waiting on, and a hanging
     // GitHub request must not leave the button stuck in "Checking...".
     private static readonly HttpClient _updateCheckClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly HttpClient _releaseClient;
 
     private Task? _instanceThread;
     private Process? _instanceProcess;
@@ -146,8 +171,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
-        string? testWrapperZipPath = null)
+        string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null)
     {
+        _releaseClient = releaseClient ?? _updateCheckClient;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
@@ -155,7 +181,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
         _engineCatalog = engineCatalog ?? throw new ArgumentNullException(nameof(engineCatalog));
         TestWrapperZipPath = testWrapperZipPath;
-        IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
+        // Dalamud's host probe only works inside the game; tests pass the platform.
+        IsWindows = isWindows ?? Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
         UseTestInstallCatalog();
     }
 

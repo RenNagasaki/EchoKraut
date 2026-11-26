@@ -29,6 +29,7 @@ public sealed partial class UiStage : E2eStage
     public const string Alias = "/echokraut";
 
     private readonly E2eUiDriver _ui;
+    private readonly E2eBackendTab _backendTab;
     private readonly Func<string, Task<bool>> _processCommand;
     private readonly Func<IReadOnlyCollection<string>> _registeredCommands;
     private readonly Configuration _config;
@@ -53,6 +54,7 @@ public sealed partial class UiStage : E2eStage
         string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null)
     {
         _ui = ui;
+        _backendTab = new E2eBackendTab(ui, config);
         _processCommand = processCommand;
         _registeredCommands = registeredCommands;
         _config = config;
@@ -189,10 +191,6 @@ public sealed partial class UiStage : E2eStage
 
     // ── Backend tab close + reopen ─────────────────────────────────────────
 
-    private const string BackendTab = "tab:settings/backend";
-
-    private const string EkLocalToggle = "section:ek-local:toggle";
-
     /// <summary>
     /// Backend tab (EchokrauTTS local section expanded) → labels → close → reopen → same labels and the section
     /// still expanded; engine-only options only for the active engine. The section is folded back as it was.
@@ -224,44 +222,20 @@ public sealed partial class UiStage : E2eStage
         }
     }
 
-    /// <summary>
-    /// Config window → Backend tab; with <paramref name="expand"/> the collapsed EchokrauTTS local section is
-    /// opened (Expanded = the stage did it and folds it back later).
-    /// </summary>
+    /// <summary>Config window → Backend tab (see <see cref="E2eBackendTab.OpenAsync"/>); its texts count as seen.</summary>
     private async Task<(OwnedWindowState? State, string? Error, bool Expanded)> BackendTabAsync(bool expand, CancellationToken ct)
     {
-        if (await _ui.OpenAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false) is { } openError) return (null, openError, false);
-        if (await _ui.StepAsync(OwnedWindowIds.Config, BackendTab, ct).ConfigureAwait(false) is { } stepError) return (null, stepError, false);
-        var state = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
-        if (state is not { IsOpen: true }) return (null, "config window not open", false);
-        var expanded = false;
-        if (expand && _config.EchokrauTts.InstanceType == AlltalkInstanceType.Local && Header(state, CollapsedMark) != null)
-        {
-            if (await _ui.StepAsync(OwnedWindowIds.Config, EkLocalToggle, ct).ConfigureAwait(false) is { } toggleError)
-                return (null, toggleError, false);
-            expanded = true;
-            state = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
-            if (state is not { IsOpen: true }) return (null, "config window closed after expanding the section", true);
-        }
-        Seen(state);
-        return (state, null, expanded);
+        var opened = await _backendTab.OpenAsync(expand, ct).ConfigureAwait(false);
+        if (opened.State != null) Seen(opened.State);
+        return (opened.State, opened.Error, opened.Expanded);
     }
 
-    private const string CollapsedMark = "[+]";
-    private const string ExpandedMark = "[-]";
+    private Task FoldBackAsync(bool expandedByStage, CancellationToken ct) => _backendTab.FoldBackAsync(expandedByStage, ct);
 
-    /// <summary>The section header "[+] EchokrauTTS local instance" / "[-] …" with the given mark, null when not shown.</summary>
-    private static OwnedWindowText? Header(OwnedWindowState state, string mark, string title = "EchokrauTTS local instance")
-        => state.Texts.FirstOrDefault(t => t.Text == $"{mark} {Loc.S(title)}");
+    private static OwnedWindowText? Header(OwnedWindowState state, string mark) => E2eBackendTab.Header(state, mark);
 
-    /// <summary>Folds the EchokrauTTS local section back when the stage expanded it (window opened for it if needed).</summary>
-    private async Task FoldBackAsync(bool expandedByStage, CancellationToken ct)
-    {
-        if (!expandedByStage) return;
-        if (await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false) is not { IsOpen: true })
-            await BackendTabAsync(expand: false, ct).ConfigureAwait(false);
-        await _ui.StepAsync(OwnedWindowIds.Config, EkLocalToggle, ct).ConfigureAwait(false);
-    }
+    private const string CollapsedMark = E2eBackendTab.CollapsedMark;
+    private const string ExpandedMark = E2eBackendTab.ExpandedMark;
 
     /// <summary>What the Backend tab must and must not show for EchokrauTTS in its current mode and engine (local section expanded).</summary>
     private IEnumerable<string> SectionProblems(OwnedWindowState state)
@@ -302,31 +276,20 @@ public sealed partial class UiStage : E2eStage
     private async Task<SelfTestResult> EngineDropdownAsync(E2eContext ctx, CancellationToken ct)
     {
         if (!_config.EchokrauTts.LocalInstall) return SelfTestResult.Skip("No local EchokrauTTS install - the engine dropdown lives in its section.");
-        var closed = await BackendTabAsync(expand: true, ct).ConfigureAwait(false);
-        if (closed.Error != null) return SelfTestResult.Fail(closed.Error);
-        OwnedWindowState? open;
-        try
-        {
-            if (await _ui.StepAsync(OwnedWindowIds.Config, "dropdown:engine:open", ct).ConfigureAwait(false) is { } openError)
-                return SelfTestResult.Fail(openError);
-            open = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
-            await _ui.StepAsync(OwnedWindowIds.Config, "dropdown:engine:close", ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await FoldBackAsync(closed.Expanded, ct).ConfigureAwait(false);
-        }
-        if (open is not { IsOpen: true }) return SelfTestResult.Fail("config window closed while the dropdown was open");
+        var read = await _backendTab.ReadEngineDropdownAsync(ct).ConfigureAwait(false);
+        if (read.Closed != null) Seen(read.Closed);
+        if (read.Error != null) return SelfTestResult.Fail(read.Error);
+        var (closed, open) = (read.Closed!, read.Open!);
         Seen(open);
 
         var options = TtsEngineAvailability.ForConfig(_engine.AvailableEngines, _config.EchokrauTts,
             _engine.LatestWrapperVersion, listUnavailable: true, Loc.S);
         var expected = options.Select(o => o.Label).ToList();
         var selected = TtsEngineAvailability.LabelFor(options, _config.EchokrauTts.TtsBackendArg);
-        var problem = E2eUiChecks.DropdownProblem(closed.State!.Texts, open.Texts, expected, selected);
+        var problem = E2eUiChecks.DropdownProblem(closed.Texts, open.Texts, expected, selected);
         return problem == null
             ? SelfTestResult.Pass($"{expected.Count} engines as in the catalog, best first, none cut off; selected '{selected}'.")
-            : SelfTestResult.Fail($"{problem} ({closed.State!.Texts.Count} texts closed, {open.Texts.Count} open).");
+            : SelfTestResult.Fail($"{problem} ({closed.Texts.Count} texts closed, {open.Texts.Count} open).");
     }
 
     // ── wizard ──────────────────────────────────────────────────────────────

@@ -60,6 +60,35 @@ public class E2eRequestTests
     }
 
     [Fact]
+    public void Parse_WrapperVersion_IsTrimmedAndAbsentByDefault()
+    {
+        Assert.Null(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.WrapperVersion);
+        Assert.Equal("0.0.1.9", E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E", "wrapperVersion": " 0.0.1.9 " }""").Request!.WrapperVersion);
+    }
+
+    [Theory]
+    [InlineData("latest")]
+    [InlineData("0.0.1.9/../x")]
+    [InlineData("v0.0.1.9")]
+    [InlineData("1")]
+    public void Parse_WrapperVersion_NotATag_IsRejected(string tag)
+    {
+        var (r, error) = E2eRequest.Parse($$"""{ "id": "a", "installRoot": "E:\\EkE2E", "wrapperVersion": "{{tag}}" }""");
+
+        Assert.Null(r);
+        Assert.Equal("\"wrapperVersion\" must be a release tag like 0.0.1.9.", error);
+    }
+
+    [Fact]
+    public void Parse_WrapperVersionWithTestWrapper_IsRejected()
+    {
+        var (r, error) = E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E", "wrapperVersion": "0.0.1.9", "testWrapper": true }""");
+
+        Assert.Null(r);
+        Assert.Contains("exclude each other", error);
+    }
+
+    [Fact]
     public void ForReport_HidesTheRemoteUrl()
     {
         var (r, _) = E2eRequest.Parse("""{ "id": "x1", "installRoot": "E:\\EkE2E", "remoteUrl": "https://secret.example.net" }""");

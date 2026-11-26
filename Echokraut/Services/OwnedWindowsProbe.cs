@@ -16,6 +16,19 @@ public static class OwnedWindowIds
     public const string Changelog = "EchokrautChangelog";
 }
 
+/// <summary>
+/// Names of the config window's clicks WITH a side effect (plan › B8): runnable through
+/// <see cref="OwnedWindowProbeKind.RunStep"/> but never listed by <see cref="OwnedWindowProbeKind.SweepSteps"/>.
+/// </summary>
+public static class OwnedWindowActions
+{
+    /// <summary>The wrapper button on the Backend tab: "Check for updates", then "Update".</summary>
+    public const string WrapperUpdate = "action:wrapper-update";
+
+    /// <summary>A pick of that engine's entry in the Backend tab's engine dropdown, through the dropdown's handler.</summary>
+    public static string EnginePick(string engineId) => $"action:engine-pick:{engineId}";
+}
+
 /// <summary>What a probe asks the window manager to do (plan <c>docs/plans/ingame-e2e.md</c> › B5).</summary>
 public enum OwnedWindowProbeKind
 {

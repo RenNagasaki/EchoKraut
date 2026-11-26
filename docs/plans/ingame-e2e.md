@@ -808,3 +808,31 @@ B5's sweep presses only buttons without side effects.
     unpick / switched off have nothing to fall back to (WORKLOG).
 - Not in it: bubble with a bubble actually spoken (needs a spot with NPC bubbles), chat "only nearby players audible", AllTalk as a
   real second engine, the voice-selection search and the windows themselves (service calls), hearing.
+
+### B8 — result (2026-11-26)
+- Code: request field `wrapperVersion` (`start.sh --wrapper-version <tag>`, a release tag, excludes `testWrapper`) →
+  `first-time` resolves it through `IEchokrauTtsInstanceService.SelectWrapperReleaseAsync` (GitHub `releases/tags/<tag>`,
+  `GitHubReleaseParser.ReleaseByTagUrl`; tag and zip stay paired in `_foundRelease`) before anything is touched, installs through the
+  normal `Install` and fails when another tag got recorded. Stage `wrapper-mixed` (`Stages/MixedWrapperStage.cs`, right after
+  `first-time`, skipped without the field): `installed`, `greyed`, `update-offered`, `update`, `unlocked`; judgements in
+  `E2eMixedWrapperChecks` (blocked = catalog `minVersion` above the tag, own `Version` compare). The clicks are the window's own
+  handlers through `OwnedWindowActions` (`action:wrapper-update`, `action:engine-pick:<id>`), kept out of the B5 sweep
+  (`E2eSweepSteps.Action`). Backend-tab navigation shared with `ui` (`E2eBackendTab`). Details: `docs/claude/services/e2e-run.md` › Mixed wrapper state (B8).
+- Decision: expectations come from the catalog, never from release names — the stage serves the mixed state of every future release
+  (a release that adds no engine skips `greyed`/`unlocked` and still checks the update).
+- Found on the way: `Util.GetHostPlatform()` in the `EchokrauTtsInstanceService` ctor crashes the test host outside Dalamud; the
+  platform is now injectable (`isWindows`).
+- Checked beforehand: wrapper 0.0.1.9 accepts the newer installer's start options (`parse_known_args`), so ELI-1.3.2.0 + 0.0.1.9 starts.
+- Run `20261126-093222` (`start.sh --no-remote --wrapper-version 0.0.1.9 --engines pocket,qwen-0.6b,xtts --stages preconditions,backup,
+  reset,first-time,wrapper-mixed,checks:local,engine --restore`, DE client, DLL built against the embedded `RemoteUrls.json` (ELI-1.3.2.0 /
+  0.0.2.0; GitHub `main` still names 0.0.1.9, whose `engines.json` has no Qwen/Pocket) — source reverted right after the build, normal
+  build deployed after the run): **22/0/0**. first-time installed the real 0.0.1.9 release (402 s incl. all three engines of the old
+  bootstrap, longest frame 157 ms); `greyed`: qwen-1.7b, qwen-0.6b, pocket blocked with "(ab Wrapper-Version 0.0.2.0)", rendered
+  dropdown = `ForConfig`, every pick refused; `update-offered`: "Wrapper: 0.0.1.9 (neueste: 0.0.2.0)"; `update`: 52 s, longest frame
+  100 ms, 260 voices kept, installer `updateechokrautts` fetched `/0.0.2.0/`; `unlocked`: pocket picked → ready 48 s, then xtts again.
+  Engine loop on the updated install 7/0/0 (pocket 2.1 s / qwen-0.6b 0.6 s / xtts 16.8 s first bytes, both option parts pass),
+  restore through a reload.
+- Test plan: R3 "Plugin 0.19.3.3 + Wrapper 0.0.1.9" ticked.
+- Not in it: the mixed state with GitHub `main` as it is today (plugin 0.19.3.3 + `RemoteUrls` 0.0.1.9 + ELI-1.3.1.0) — that is the
+  pre-push state, covered by the test plan's own R3 note (both values in one push).
+

@@ -51,6 +51,14 @@ public interface IEchokrauTtsInstanceService
     /// </summary>
     Task CheckForWrapperUpdateAsync();
 
+    /// <summary>
+    /// E2E only (request <c>wrapperVersion</c>, plan › B8): makes the next <see cref="Install"/> fetch the published
+    /// release <paramref name="tag"/> instead of the <c>RemoteUrls.json</c> baseline, and record that tag — the old half
+    /// of a mixed state. One GitHub request (<c>releases/tags/&lt;tag&gt;</c>). Null on success, else why not; the
+    /// update state is left alone, so a later <see cref="CheckForWrapperUpdateAsync"/> still finds the newest release.
+    /// </summary>
+    Task<string?> SelectWrapperReleaseAsync(string tag);
+
     void Install();
     void StartInstance();
     void StopInstance(EKEventId eventId);

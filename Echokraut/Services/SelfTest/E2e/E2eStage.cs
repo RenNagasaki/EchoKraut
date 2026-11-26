@@ -128,6 +128,18 @@ public abstract class E2eStage
         return result.Outcome;
     }
 
+    /// <summary>Polls <paramref name="condition"/> every <paramref name="poll"/> until it holds (true) or <paramref name="wait"/> ran out (false).</summary>
+    protected static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan wait, TimeSpan poll, CancellationToken ct)
+    {
+        var deadline = DateTime.UtcNow + wait;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline) return false;
+            await Task.Delay(poll, ct).ConfigureAwait(false);
+        }
+        return true;
+    }
+
     /// <summary>Pass with <paramref name="detail"/>, or fail with the problems in front of it.</summary>
     protected static SelfTestResult FromProblems(IReadOnlyList<string> problems, string detail) =>
         problems.Count == 0 ? SelfTestResult.Pass(detail) : SelfTestResult.Fail($"{string.Join("; ", problems)} | {detail}");

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Starts an in-game E2E run (plan docs/plans/ingame-e2e.md): PC-side preconditions, then the request.
-# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper]
+# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper] [--wrapper-version TAG]
 # --restore appends the opt-in stage "restore": the run ends on the real config again (needs --stages).
 # --test-wrapper: first-time installs the zip pushed by push-test-wrapper.sh instead of the release.
+# --wrapper-version TAG: first-time installs that published wrapper release (mixed state, stage wrapper-mixed).
 # Prints the run id on the last line; follow it with tools/e2e/watch.sh <id>.
 source "$(dirname "$0")/lib.sh"
 
-id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0
+id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0; wrapper_version=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -16,6 +17,7 @@ while [[ $# -gt 0 ]]; do
     --no-remote) use_remote=0; shift ;;
     --restore) restore=1; shift ;;
     --test-wrapper) test_wrapper=1; shift ;;
+    --wrapper-version) wrapper_version="$2"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 64 ;;
   esac
 done
@@ -40,14 +42,15 @@ fi
 
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-python3 - "$tmp" "$id" "$root" "$remote" "$stages" "$engines" "$test_wrapper" <<'PY'
+python3 - "$tmp" "$id" "$root" "$remote" "$stages" "$engines" "$test_wrapper" "$wrapper_version" <<'PY'
 import json, sys
-path, id_, root, remote, stages, engines, test_wrapper = sys.argv[1:]
+path, id_, root, remote, stages, engines, test_wrapper, wrapper_version = sys.argv[1:]
 req = {"id": id_, "installRoot": root}
 if remote: req["remoteUrl"] = remote
 if stages: req["stages"] = [s for s in stages.split(",") if s]
 if engines: req["engines"] = [e for e in engines.split(",") if e]
 if test_wrapper == "1": req["testWrapper"] = True
+if wrapper_version: req["wrapperVersion"] = wrapper_version
 json.dump(req, open(path, "w"), indent=2)
 PY
 scp -q "$tmp" "$EKE2E_HOST:$EKE2E_REMOTE_TOOLS/request-$id.json"

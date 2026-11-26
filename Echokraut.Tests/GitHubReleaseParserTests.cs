@@ -111,4 +111,13 @@ public class GitHubReleaseParserTests
         Assert.True(GitHubReleaseParser.TryParseLatestRelease(json, out var release, out _));
         Assert.Equal("0.0.0.3", release!.Tag);
     }
+
+    [Theory]
+    [InlineData("https://api.github.com/repos/o/w/releases/latest", "0.0.1.9", "https://api.github.com/repos/o/w/releases/tags/0.0.1.9")]
+    [InlineData("https://api.github.com/repos/o/w/releases/latest/", " 0.0.1.9 ", "https://api.github.com/repos/o/w/releases/tags/0.0.1.9")]
+    [InlineData("https://api.github.com/repos/o/w/releases", "0.0.1.9", null)]
+    [InlineData("", "0.0.1.9", null)]
+    [InlineData("https://api.github.com/repos/o/w/releases/latest", " ", null)]
+    public void ReleaseByTagUrl_DerivesTheTagEndpoint(string latest, string tag, string? expected)
+        => Assert.Equal(expected, GitHubReleaseParser.ReleaseByTagUrl(latest, tag));
 }
