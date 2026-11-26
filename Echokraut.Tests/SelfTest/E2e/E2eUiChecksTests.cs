@@ -42,6 +42,119 @@ public class E2eUiChecksTests
         Assert.Equal(["'General' (translation 'Allgemein' not used)", "'Logs' (no translation)"], found);
     }
 
+    private static readonly HashSet<string> LangKeys = ["General", "Name", "Install", "Logs"];
+    private static readonly Dictionary<string, string> De = new() { ["General"] = "Allgemein", ["Name"] = "Name", ["Install"] = "Installieren" };
+    private static readonly Dictionary<string, string> Ja = new() { ["General"] = "一般", ["Name"] = "名前", ["Install"] = "インストール" };
+
+    [Fact]
+    public void StaleLanguage_JapaneseShown_FlagsTextsLeftInTheGermanClient()
+    {
+        var found = E2eUiChecks.StaleLanguage(["Allgemein", "名前", "インストール", "Logs"], LangKeys,
+            k => De.GetValueOrDefault(k), k => Ja.GetValueOrDefault(k));
+
+        Assert.Equal(["'Allgemein' (shown language: '一般')"], found);
+    }
+
+    [Fact]
+    public void StaleLanguage_EnglishShown_SharedWordAndKeyAreNotStale()
+    {
+        var found = E2eUiChecks.StaleLanguage(["Name", "General", "Installieren"], LangKeys,
+            k => De.GetValueOrDefault(k), k => k);
+
+        Assert.Equal(["'Installieren' (shown language: 'Install')"], found);
+    }
+
+    [Fact]
+    public void StaleLanguage_EnglishClient_FindsNothing()
+    {
+        var found = E2eUiChecks.StaleLanguage(["Allgemein", "General"], LangKeys, _ => null, k => Ja.GetValueOrDefault(k));
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
+    public void StaleLanguage_MissingShownTranslation_FallsBackToTheKey()
+    {
+        // "Logs" has no Japanese entry: the window shows the key, which is no client text either.
+        var keys = new HashSet<string> { "Logs" };
+        var de = new Dictionary<string, string> { ["Logs"] = "Protokolle" };
+
+        Assert.Empty(E2eUiChecks.StaleLanguage(["Logs"], keys, k => de.GetValueOrDefault(k), _ => null));
+        Assert.Equal(["'Protokolle' (shown language: 'Logs')"],
+            E2eUiChecks.StaleLanguage(["Protokolle"], keys, k => de.GetValueOrDefault(k), _ => null));
+    }
+
+    [Fact]
+    public void PickProblem_HeldAndShown_IsNull_ElseNamesWhatIsWrong()
+    {
+        Assert.Null(E2eUiChecks.PickProblem("Side Quest", "Side Quest", shown: true));
+        Assert.Equal("holds 'All' after picking 'Side Quest'", E2eUiChecks.PickProblem("All", "Side Quest", shown: true));
+        Assert.Equal("'Side Quest' not shown after the pick", E2eUiChecks.PickProblem("Side Quest", "Side Quest", shown: false));
+    }
+
+    [Fact]
+    public void SliderProblem_ComparesShownValueAndStoredOption()
+    {
+        Assert.Null(E2eUiChecks.SliderProblem(30, 30, 0.3f));
+        Assert.Equal("shows 0 instead of 200, option holds 100 instead of 200", E2eUiChecks.SliderProblem(200, 0, 1f));
+    }
+
+    [Theory]
+    [InlineData("101-120/120", 120)]
+    [InlineData("1-100/260", 260)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("1-5/x", null)]
+    public void PageTotal_ReadsTheNumberAfterTheSlash(string? label, int? total) =>
+        Assert.Equal(total, E2eUiChecks.PageTotal(label));
+
+    [Fact]
+    public void PageWalkProblem_FullWalk_IsNull()
+    {
+        Assert.Null(E2eUiChecks.PageWalkProblem(["1-100/260", "101-200/260", "201-260/260"], 2, 2, 0, 101));
+    }
+
+    [Fact]
+    public void PageWalkProblem_StuckPageAndShortList_AreNamed()
+    {
+        var problem = E2eUiChecks.PageWalkProblem(["1-100/120", "1-100/120"], 0, 1, 0, 150);
+
+        Assert.Equal("counts 120 rows, expected at least 150; stopped on page 1 of 2; a page did not move (1-100/120 | 1-100/120); " +
+                     "last page '1-100/120' does not end at the total", problem);
+    }
+
+    [Fact]
+    public void PageWalkProblem_EmptyLabel_SaysTheListIsEmpty()
+    {
+        Assert.Equal("the list shows no rows (empty page label), it has at least 110; only one page",
+            E2eUiChecks.PageWalkProblem([""], 0, 0, 0, 110));
+    }
+
+    [Fact]
+    public void PageWalkProblem_OnePageOnly_AndNoWayBack()
+    {
+        Assert.Equal("only one page", E2eUiChecks.PageWalkProblem(["1-40/40"], 0, 0, 0, 1));
+        Assert.Equal("previous stopped on page 2", E2eUiChecks.PageWalkProblem(["1-100/120", "101-120/120"], 1, 1, 1, 101));
+    }
+
+    [Theory]
+    [InlineData(45, 40, 130, null)]
+    [InlineData(40, 40, 130, null)]
+    [InlineData(39, 40, 130, "shows 39 NPCs, the seed alone has 40 of that type")]
+    [InlineData(130, 40, 130, "not filtered (130 of 130)")]
+    [InlineData(null, 40, 130, "no count shown")]
+    public void FilterProblem_BetweenSeedAndAll(int? filtered, int seeded, int? all, string? expected) =>
+        Assert.Equal(expected, E2eUiChecks.FilterProblem(filtered, seeded, all));
+
+    [Fact]
+    public void VoiceMatches_NameOrNote_AnyCase()
+    {
+        (string, string)[] voices = [("Male_Hyur_Calm", ""), ("Female_Elezen", "calm and soft"), ("Male_Roe", "loud")];
+
+        Assert.Equal(["Female_Elezen", "Male_Hyur_Calm"], E2eUiChecks.VoiceMatches(voices, "CALM").Order());
+        Assert.Empty(E2eUiChecks.VoiceMatches(voices, "zzEkE2Enomatch"));
+    }
+
     private static readonly string[] Engines = ["XTTS (Quality 4/5)", "F5 (Quality 3/5)", "MOSS (light)"];
 
     [Fact]

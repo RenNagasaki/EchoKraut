@@ -42,22 +42,7 @@ public sealed partial class UiStage
             }
         }
 
-        string frames;
-        if (_frames == null)
-        {
-            await Sweep().ConfigureAwait(false);
-            frames = "no frame monitor";
-        }
-        else
-        {
-            var op = await _frames.MeasureAsync("ui-sweep", Sweep).ConfigureAwait(false);
-            ctx.State.Telemetry.Ops.RemoveAll(o => o.Op == op.Op);
-            ctx.State.Telemetry.Ops.Add(op);
-            ctx.Save();
-            frames = op.Frames.ToString();
-            if (op.Frames.MaxMs > ctx.State.Telemetry.FreezeLimitMs)
-                problems.Add($"a step froze the game ({op.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
-        }
+        var frames = await MeasuredAsync(ctx, "ui-sweep", Sweep, problems, "a step").ConfigureAwait(false);
         return problems.Count == 0
             ? SelfTestResult.Pass($"{count} steps over {SweptWindows.Length} windows + detail, no error, no window lost; frames {frames}.")
             : SelfTestResult.Fail($"{string.Join("; ", problems)} (frames {frames}).");

@@ -59,6 +59,32 @@ public class E2eRequestTests
         Assert.True(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E", "testWrapper": true }""").Request!.TestWrapper);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void Parse_BubbleWaitMinutes_InRange_IsKept(int minutes)
+    {
+        var r = E2eRequest.Parse($$"""{ "id": "a", "installRoot": "E:\\EkE2E", "bubbleWaitMinutes": {{minutes}} }""");
+        Assert.Equal(minutes, r.Request!.BubbleWaitMinutes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    [InlineData(-5)]
+    public void Parse_BubbleWaitMinutes_OutOfRange_IsRefused(int minutes)
+    {
+        var r = E2eRequest.Parse($$"""{ "id": "a", "installRoot": "E:\\EkE2E", "bubbleWaitMinutes": {{minutes}} }""");
+        Assert.Null(r.Request);
+        Assert.Equal("\"bubbleWaitMinutes\" must be 1-30.", r.Error);
+    }
+
+    [Fact]
+    public void Parse_BubbleWaitMinutes_AbsentByDefault()
+    {
+        Assert.Null(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.BubbleWaitMinutes);
+    }
+
     [Fact]
     public void Parse_WrapperVersion_IsTrimmedAndAbsentByDefault()
     {

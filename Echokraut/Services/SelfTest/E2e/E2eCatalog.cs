@@ -30,8 +30,13 @@ public static class E2eCatalog
         SelfTestCheck? Check(string id) => checks.FirstOrDefault(k => k.Id == id);
         var health = Health(c, config);
         var gameVoiceLines = GameVoiceLines(c, framework, clientState);
+        var gvEngine = c.GetService<IEchokrauTtsInstanceService>();
+        var gvBackend = c.GetService<IBackendService>();
+        var gvNpcData = c.GetService<INpcDataService>();
         var gameVoice = new GameVoiceStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<IGameVoiceMappingService>(),
-            gameVoiceLines, health, EmbeddedAliases, pluginInterface.GetPluginConfigDirectory());
+            gameVoiceLines, health, EmbeddedAliases, pluginInterface.GetPluginConfigDirectory(),
+            ui: new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), reload: reload,
+            engineWait: new E2eEngineWait(gvEngine, gvBackend, gvNpcData), npcData: gvNpcData, backend: gvBackend);
         return new List<E2eStage>
         {
             new PreconditionsStage(new E2eGameProbe(framework, clientState, condition, gameGui, gameObjects),
@@ -65,6 +70,8 @@ public static class E2eCatalog
             new GameVoiceIndexStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<INpcDataService>(),
                 gameVoiceLines, health, pluginInterface.GetPluginConfigDirectory(), frames),
             Scenarios(c, config, framework, clientState, chatGui, gameObjects, reload, health, gameSound),
+            // Opt-in (start.sh --bubble-wait): only waits at the spot the user chose; never moves the character.
+            new BubbleWaitStage(config, c.GetService<IVoiceMessageQueue>()),
             // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
             Ui(c, config, framework, clientState, commandManager, reload, frames),
             // After scenarios: it stops the local engine for good.
@@ -162,11 +169,15 @@ public static class E2eCatalog
             return handled;
         }
         var engine = c.GetService<IEchokrauTtsInstanceService>();
+        var npcData = c.GetService<INpcDataService>();
         return new UiStage(new E2eUiDriver(c.GetService<IOwnedWindowsService>(), OnFramework), Process,
             () => commandManager.Commands.Keys.ToList(), config, c.GetService<IFirstTimeWizardController>(),
             c.GetService<IChangelogService>(), engine, reload,
             new E2eEngineWait(engine, c.GetService<IBackendService>(), c.GetService<INpcDataService>()),
-            OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, frames);
+            OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, frames,
+            seed: new E2eListSeed(c.GetService<IDatabaseService>(), npcData, c.GetService<IBackendService>()),
+            voiceKey: () => npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsEnabled)?.BackendVoice,
+            voices: () => npcData.GetEchokrautVoices());
     }
 
     private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,

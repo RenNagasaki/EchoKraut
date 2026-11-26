@@ -25,6 +25,8 @@ public sealed class CleanupStage : E2eStage
     internal const string CharacterPrefix = "character:";
     internal const string ClipPrefix = "clip:";
     internal const string WavPrefix = "wav:";
+    /// <summary>A phonetic correction the run added (list seed, plan › C1), by its original text.</summary>
+    internal const string PhoneticPrefix = "phonetic:";
 
     private readonly Configuration _config;
     private readonly IDatabaseService _db;
@@ -101,6 +103,7 @@ public sealed class CleanupStage : E2eStage
                 _ when id.StartsWith(WavPrefix, StringComparison.Ordinal) => DeleteWav(id[WavPrefix.Length..], ctx.Request.InstallRoot),
                 _ when id.StartsWith(ClipPrefix, StringComparison.Ordinal) => DeleteClip(id[ClipPrefix.Length..]),
                 _ when id.StartsWith(CharacterPrefix, StringComparison.Ordinal) => DeleteCharacter(id[CharacterPrefix.Length..]),
+                _ when id.StartsWith(PhoneticPrefix, StringComparison.Ordinal) => DeletePhonetic(id[PhoneticPrefix.Length..]),
                 _ when E2eGameSoundIds.Parse(id) is { } volume => RestoreVoiceVolume(volume),
                 _ => false,
             };
@@ -162,22 +165,14 @@ public sealed class CleanupStage : E2eStage
         return CharactersNamed(name).Count == 0;
     }
 
-    /// <summary>Removes every character called <paramref name="name"/> (cache + DB) with its clip rows; returns how many there were.</summary>
-    private int RemoveCharacters(string name)
+    private int RemoveCharacters(string name) => SelfTestTraces.RemoveCharactersNamed(_db, _npcData, name);
+
+    private List<DataClasses.Database.CharacterEntity> CharactersNamed(string name) => SelfTestTraces.CharactersNamed(_db, name);
+
+    private bool DeletePhonetic(string original)
     {
-        var rows = CharactersNamed(name);
-        foreach (var row in rows)
-            foreach (var clip in _db.GetVoiceClipsForCharacter(row.Id))
-                _db.DeleteVoiceClip(clip.Id);
-
-        // Through the NPC data service so the in-memory cache loses them too (no ghost entry in the UI).
-        foreach (var cached in _npcData.MappedNpcs.Concat(_npcData.MappedPlayers).Where(n => n.Name == name).ToList())
-            _npcData.RemoveCharacter(cached);
-        foreach (var row in CharactersNamed(name))
-            _db.DeleteCharacter(row.Id);
-        return rows.Count;
+        if (string.IsNullOrEmpty(original)) return false;
+        _npcData.DeletePhoneticCorrection(original);
+        return !_npcData.GetPhoneticCorrections().Any(p => p.OriginalText == original);
     }
-
-    private List<DataClasses.Database.CharacterEntity> CharactersNamed(string name) =>
-        _db.GetAllCharacters().Where(c => c.Name == name).ToList();
 }

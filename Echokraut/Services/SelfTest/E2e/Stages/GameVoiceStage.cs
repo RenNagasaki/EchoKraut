@@ -31,7 +31,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// English name → game voice without re-ranking; "Export for the repo" in the resource format.</item>
 /// </list>
 /// </summary>
-public sealed class GameVoiceStage : E2eStage
+public sealed partial class GameVoiceStage : E2eStage
 {
     public const string StageId = "game-voice";
     public const string PartPrefix = StageId + ":";
@@ -63,6 +63,11 @@ public sealed class GameVoiceStage : E2eStage
     private readonly Func<E2eRequest, IEnumerable<(string Label, string? Path)>> _watchRoots;
     private readonly TimeSpan _rankWait;
     private readonly TimeSpan _poll;
+    private readonly E2eUiDriver? _ui;
+    private readonly E2eSelfReload? _reload;
+    private readonly E2eEngineWait? _engineWait;
+    private readonly INpcDataService? _npcData;
+    private readonly IBackendService? _backend;
 
     /// <param name="embeddedAliases">The JSON of the embedded <c>Resources/GameVoiceAliases.json</c> (format reference of the export).</param>
     /// <param name="pluginConfigDir">The plugin's config dir; its parent (<c>pluginConfigs</c>) is watched.</param>
@@ -70,8 +75,15 @@ public sealed class GameVoiceStage : E2eStage
     public GameVoiceStage(Configuration config, IGameVoiceReferenceService gameVoice, IGameVoiceMappingService mapping,
         E2eGameVoiceGeneration lines, Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> health,
         Func<string?> embeddedAliases, string? pluginConfigDir, TimeSpan? rankWait = null, TimeSpan? poll = null,
-        Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null)
+        Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null,
+        E2eUiDriver? ui = null, E2eSelfReload? reload = null, E2eEngineWait? engineWait = null,
+        INpcDataService? npcData = null, IBackendService? backend = null)
     {
+        _ui = ui;
+        _reload = reload;
+        _engineWait = engineWait;
+        _npcData = npcData;
+        _backend = backend;
         _config = config;
         _gameVoice = gameVoice;
         _mapping = mapping;
@@ -90,7 +102,8 @@ public sealed class GameVoiceStage : E2eStage
     public override string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs) ?? EngineStage.ActiveEngineUnmet(state);
 
     // Two first lines with their Whisper refinement, five more lines, the export.
-    public override TimeSpan Timeout => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(10);
+    public override TimeSpan Timeout => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(16)
+        + (_reload?.StageTimeout ?? TimeSpan.Zero) + UiStage.EngineReadyWait;
 
     /// <summary>Per engine of the loop: <c>game-voice:engine-qwen-0.6b</c>.</summary>
     public static string EnginePartId(string engineId) => PartPrefix + "engine-" + engineId.Trim().ToLowerInvariant();
@@ -103,10 +116,15 @@ public sealed class GameVoiceStage : E2eStage
         if (!ctx.State.ConfigIsE2e)
             return SelfTestResult.Skip("Only on an E2E config (after reset), never on the real one.");
 
+        var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
+        // Back from the after-reload part's own reload: check first, before anything asks the service.
+        if (ctx.State.Marks.ContainsKey(AfterReloadMark) && _ui != null)
+            await RunPartAsync(ctx, outcomes, AfterReloadPart, null, c => AfterReloadCheckAsync(ctx, c), ct).ConfigureAwait(false);
+
         // Left over from a run that unloaded mid-stage.
         E2eGameVoiceGeneration.RestoreOptIn(ctx, _config, _gameVoice);
         PutBackAlias(ctx);
-        var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
+        RemoveNpcEditCharacter(ctx);
         try
         {
             E2eGameVoiceGeneration.EnableOptIn(ctx, _config, rankOnFirstLine: true);
@@ -122,6 +140,13 @@ public sealed class GameVoiceStage : E2eStage
                 c => Watched(ctx, (x, cc) => CharacterFieldAsync(x, npcs[0], cc), c), ct).ConfigureAwait(false);
             await RunPartAsync(ctx, outcomes, AliasPart, needFirst,
                 c => Watched(ctx, (x, cc) => AliasAsync(x, npcs[1], cc), c), ct).ConfigureAwait(false);
+            await RunPartAsync(ctx, outcomes, AssignWindowPart, WindowBlocker(needFirst),
+                c => Watched(ctx, (x, cc) => AssignWindowAsync(x, npcs[1], cc), c), ct).ConfigureAwait(false);
+            await RunPartAsync(ctx, outcomes, NpcEditPart, WindowBlocker(needFirst),
+                c => Watched(ctx, (x, cc) => NpcEditAsync(x, npcs[0], cc), c), ct).ConfigureAwait(false);
+            // Last: it reloads the plugin; the restarted stage checks first (top) and keeps the parts above.
+            await RunPartAsync(ctx, outcomes, AfterReloadPart, WindowBlocker(blocker) ?? (_reload == null ? "no self-reload wired" : null),
+                c => RequestAfterReloadAsync(ctx, c), ct).ConfigureAwait(false);
         }
         finally
         {

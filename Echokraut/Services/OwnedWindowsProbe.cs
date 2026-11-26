@@ -14,6 +14,8 @@ public static class OwnedWindowIds
     public const string VoiceClipDetail = "EchokrautEncounterDetail";
     public const string GameDataTools = "EchokrautGameTools";
     public const string Changelog = "EchokrautChangelog";
+    /// <summary>"Edit Character" popup, opened from the VCM (<see cref="OwnedWindowActions.EditCharacter"/>).</summary>
+    public const string NpcEdit = "EKNpcEdit";
 }
 
 /// <summary>
@@ -27,6 +29,19 @@ public static class OwnedWindowActions
 
     /// <summary>A pick of that engine's entry in the Backend tab's engine dropdown, through the dropdown's handler.</summary>
     public static string EnginePick(string engineId) => $"action:engine-pick:{engineId}";
+
+    /// <summary>VCM: opens "Edit Character" for the NPC of that name (client language), as its detail window's button does.</summary>
+    public const string EditCharacterPrefix = "action:edit-character";
+    public static string EditCharacter(string npcName) => $"{EditCharacterPrefix}:{npcName}";
+
+    /// <summary>"Edit Character": its Save and Cancel buttons.</summary>
+    public const string NpcEditSave = "action:npc-edit-save";
+    public const string NpcEditCancel = "action:npc-edit-cancel";
+
+    /// <summary>Game Data Tools › Assign game voices: Load report, Assign, Export for the repo.</summary>
+    public const string AssignLoad = "action:gva-load";
+    public const string AssignAssign = "action:gva-assign";
+    public const string AssignExport = "action:gva-export";
 }
 
 /// <summary>What a probe asks the window manager to do (plan <c>docs/plans/ingame-e2e.md</c> › B5).</summary>
@@ -42,7 +57,23 @@ public enum OwnedWindowProbeKind
     SweepSteps,
     /// <summary>Runs <see cref="OwnedWindowsProbe.Step"/> once, like a click on that node.</summary>
     RunStep,
+    /// <summary>
+    /// The window's dropdowns that may be picked, its sliders and page bars with their current values (plan › C1).
+    /// A pick runs as step <c>pick:&lt;name&gt;:&lt;index&gt;</c>, a slide as <c>slide:&lt;name&gt;=&lt;value&gt;</c>, typing into a
+    /// search field as <c>type:&lt;name&gt;=&lt;text&gt;</c>.
+    /// </summary>
+    Controls,
 }
+
+/// <summary>Kind of an <see cref="OwnedWindowControl"/>.</summary>
+public enum OwnedWindowControlKind { Pick, Slider, Pages, Input, Button }
+
+/// <summary>
+/// One control of a window as the E2E stage <c>ui</c> may drive it (plan › C1): a dropdown (options + selected), a
+/// slider (range + value read from the game's component) or a page bar (page index, last page, its label).
+/// </summary>
+public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind, IReadOnlyList<string> Options, string? Selected,
+    int Min, int Max, int Value);
 
 /// <summary>
 /// One visible text node of a window: its text, the width the node has, the width the text needs and where it
@@ -54,9 +85,12 @@ public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWid
     public bool Overflows => !Wraps && NodeWidth > 0 && DrawWidth > NodeWidth + 1f;
 }
 
-/// <summary>One own window as the game draws it. Position and size in screen pixels (size scaled).</summary>
+/// <summary>
+/// One own window as the game draws it. Position and size in screen pixels (size scaled). <see cref="Title"/> is set once
+/// when the window is built (plugin load), so it keeps the client language under <c>Loc.Override</c>.
+/// </summary>
 public sealed record OwnedWindowState(string Id, bool IsOpen, bool Alive, Vector2 Position, Vector2 Size,
-    Vector2 Screen, IReadOnlyList<OwnedWindowText> Texts)
+    Vector2 Screen, IReadOnlyList<OwnedWindowText> Texts, string Title = "")
 {
     /// <summary>Share of the window's width (X) and height (Y) that lies on the screen, 0..1 each.</summary>
     public Vector2 VisibleFraction => VisibleShare(Position, Size, Screen);
@@ -103,4 +137,5 @@ public sealed class OwnedWindowsProbe
 
     public IReadOnlyList<OwnedWindowState> Windows { get; set; } = [];
     public IReadOnlyList<string> Steps { get; set; } = [];
+    public IReadOnlyList<OwnedWindowControl> Controls { get; set; } = [];
 }

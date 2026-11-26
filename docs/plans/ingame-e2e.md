@@ -736,7 +736,7 @@ B5's sweep presses only buttons without side effects.
   `Loc.Keys`. `first-time` reports `first-time:auto-open` (the wizard opened by itself after the reset reload).
 - Parts: `commands`, `alias`, `backend-reopen`, `engine-dropdown`, `wizard`, `sweep` (frame watchdog op `ui-sweep`), `clamp`, `loc`,
   `changelog` (two self-reloads, last part; marks `ui-changelog*`, the engine is waited for after each reload). Details:
-  `docs/claude/services/e2e-run.md` › Own windows (B5).
+  `docs/claude/services/e2e-run-ui.md`.
 - Runs (`start.sh --no-remote --test-wrapper --engines xtts --stages preconditions,backup,reset,first-time,engine,ui --restore`, wrapper zip
   echokrautts `fd6a205`, DE client):
   - `20261125-175241` 14/7/0 — the collector read nothing inside a `ScrollingListNode`: KamiToolKit attaches a component's children as
@@ -867,3 +867,32 @@ B5's sweep presses only buttons without side effects.
   handler (`signal.raise_signal`; `os.kill` on Windows was `TerminateProcess` → exit 2). Judge: `pocket_ja` expects
   `boot.unsupported_language` + no deps/model step + no venv change; `pocket6_fr` expects exit 0 after `shutdown`.
   Run `wrapper-cli-20261126-102448`: **20 PASS / 0 FAIL**. R1 NDJSON language ticked; R2 JA+Pocket stays open for the in-game JA client.
+
+### C1-C4 — the remaining automatable gaps (2026-11-26)
+Plan presented and approved the same day (order C2 → C1 → C4 → C3). Decisions (user): config sliders may change the E2E
+config when the original comes back (`touchedOptions` first); the game-voice hint counting fast-indexed NPCs as outdated
+while Whisper is available is intended. Details of the parts: `docs/claude/services/e2e-run-ui.md` (controls, `ui:*`) and
+`e2e-run.md` › Game voice (C3).
+- **C2 language override** — `Loc.Override` (internal), part `ui:lang`: Backend sections, engine dropdown, VCM, GDT in EN/FR/JA
+  without touching the client. Run `20261126-152004`: only the three window titles stayed German (built once at plugin load,
+  excluded since); from `20261126-153054` on **pass**, 56 texts per language, engine list complete and not cut off in every language.
+- **C1 picks, sliders, 100+ lists** — probe kind `Controls` (`Pick`/`Slide`/`Pages`/`Input`/`Button`, `Command`), parts
+  `ui:controls`, `ui:lists`, `ui:reopen-lists`; `E2eListSeed` (120 NPCs, 110 detail clips, 110 phonetics, off the framework
+  thread — on it the seed froze a frame for 2 s). `ui:controls` **pass** from `20261126-154706`: 21 picks (VCM + GDT quest type,
+  package language), 17 slider moves, the shared 3D range shown in all three sliders after a reopen.
+  **Found and fixed:** a reopened config window showed empty Voices and Phonetics lists, a reopened VCM an empty NPC list,
+  until a search / page / tab click (single-instance windows, "built" flags never reset in `OnSetup`; red in `20261126-153054`
+  … `20261126-154706`). Fix + changelog v0.19.3.3 BUG FIXES + checklist `ui-reopen-lists`; `20261126-162231`: `ui:lists`
+  (voices 3 pages, phonetics 2, VCM 2, max frame 110 ms) and `ui:reopen-lists` **pass**.
+- **C4 search + bubbles** — `ui:search`: Voices search pass (1 of 260, no-match line, cleared 260); VCM search read its count
+  before the progressive build had written the bar (fixed: wait for the settled count); run `20261126-163420` **pass**
+  (VCM exactly 10 of 120, seed removed). Opt-in stage `bubble-wait`
+  (`start.sh --bubble-wait MIN`): only waits at the spot the user chose, never moves; no bubble = fail. Run `20261126-163420`
+  at the usual standing spot: fail "No speech bubble within 120 s" as expected — a pass needs the user to pick a spot.
+- **C3 game-voice windows** — `game-voice:assign-window`, `:npc-edit`, `:after-reload`. `20261126-154706`: assign failed because the
+  setup disabled the token (a disabled alias counts as decided, the walk skipped it; now the local alias is removed). Run
+  `20261126-162231`: `game-voice` **7/0/0** — assigned in the window → GameVoice without re-ranking, export in the resource
+  format; "Edit Character": race + Cancel unchanged, field `-`/empty, a real voice saved and shown after a reopen; after the
+  self-reload the build button was usable at once and the hint read the service's count (670 outdated, DE).
+- Not in it: the `/echokraut` alias and the three English log-tab labels (known findings, WORKLOG), Japanese-client engine
+  gating (only the texts are overridden), a bubble at a chosen spot (needs the user to place the character first).

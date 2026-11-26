@@ -36,27 +36,43 @@ public sealed class BubbleScenario : E2eScenario
     {
         if (LiveGeneration.SkipIfNone(_config) is { } skip) return skip;
         if (!_config.Enabled) return SelfTestResult.Skip("Echokraut is switched off (/ekt).");
-        foreach (var option in Options) E2eOptions.Set(ctx.State, _config, option, true);
+        var (entry, result) = await WaitAsync(ctx, _config, _queue, BubbleWait, ct).ConfigureAwait(false);
+        return entry == null && result.Outcome == SelfTestOutcome.Fail && result.Detail.StartsWith(NoBubble, StringComparison.Ordinal)
+            ? SelfTestResult.Skip(result.Detail)
+            : result;
+    }
+
+    internal const string NoBubble = "No speech bubble within";
+
+    /// <summary>
+    /// Bubbles on (also in cities) for the wait, then the first bubble line queued after the start must play. No bubble
+    /// in <paramref name="wait"/> is a fail here; the scenario turns it into a skip, the stage <c>bubble-wait</c> keeps it.
+    /// </summary>
+    internal static async Task<(VoiceMessageEntry? Entry, SelfTestResult Result)> WaitAsync(E2eContext ctx, Configuration config,
+        IVoiceMessageQueue queue, TimeSpan wait, CancellationToken ct)
+    {
+        // Taken before the options go on: a bubble queued the moment they are on must count.
+        var since = DateTime.UtcNow;
+        foreach (var option in Options) E2eOptions.Set(ctx.State, config, option, true);
         ctx.Save();
         try
         {
-            var since = DateTime.UtcNow;
-            ctx.Progress($"waiting up to {BubbleWait.TotalSeconds:0} s for a speech bubble");
+            ctx.Progress($"waiting up to {wait.TotalSeconds:0} s for a speech bubble");
             VoiceMessageEntry? entry = null;
-            var until = since + BubbleWait;
+            var until = since + wait;
             while (entry == null && DateTime.UtcNow < until)
             {
-                entry = PlaybackWatch.FindEntry(_queue, e => e.Message.Source == TextSource.AddonBubble && e.QueuedAt >= since);
+                entry = PlaybackWatch.FindEntry(queue, e => e.Message.Source == TextSource.AddonBubble && e.QueuedAt >= since);
                 if (entry == null) await Task.Delay(PlaybackWatch.PollInterval, ct).ConfigureAwait(false);
             }
-            if (entry == null) return SelfTestResult.Skip($"No speech bubble within {BubbleWait.TotalSeconds:0} s here.");
-            if (await PlaybackWatch.WaitPlayedAsync(_queue, entry, "bubble line", ct).ConfigureAwait(false) is { } notPlayed)
-                return SelfTestResult.Fail(notPlayed);
-            return SelfTestResult.Pass($"Bubble of '{entry.Message.Speaker?.Name}' played ({(entry.Message.Is3D ? "3D" : "2D")}).");
+            if (entry == null) return (null, SelfTestResult.Fail($"{NoBubble} {wait.TotalSeconds:0} s here."));
+            if (await PlaybackWatch.WaitPlayedAsync(queue, entry, "bubble line", ct).ConfigureAwait(false) is { } notPlayed)
+                return (entry, SelfTestResult.Fail(notPlayed));
+            return (entry, SelfTestResult.Pass($"Bubble of '{entry.Message.Speaker?.Name}' played ({(entry.Message.Is3D ? "3D" : "2D")})."));
         }
         finally
         {
-            E2eOptions.Restore(ctx.State, _config, Options);
+            E2eOptions.Restore(ctx.State, config, Options);
             ctx.Save();
         }
     }

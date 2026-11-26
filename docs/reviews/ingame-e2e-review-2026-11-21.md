@@ -96,7 +96,7 @@ Dalamud source (goatcorp/Dalamud master): `DalamudPluginInterface.cs`, `LocalDev
 
 ### H4: Threading — blocking calls on the framework thread
 - `StopInstance` blocks: an HTTP POST with a 3 s timeout, then `Kill`. It is reached from the controller's `StartInstall` ("stop if running"), from `SwitchTtsBackend` → `RestartLocalIfRunning`, and from stage 6.
-- `RefreshBackend` blocks for up to 5 s (`Windows/CLAUDE.md` › Backend calls).
+- `RefreshBackend` blocks for up to 5 s (`docs/claude/windows/threading.md`).
 - The plan says stages call controller actions "on the framework thread".
 - **Fix:** "Stage bodies run on the thread pool. Only node/ATK work, object-table reads and controller step changes (`Next`/`Back`/`Finish`/`Choose*`) hop through `IFramework.RunOnFrameworkThread`. `StartInstall` runs both the stop **and** the `Install()` inside `Task.Run`. Never `.Wait()` or `.Result` inside a `RunOnFrameworkThread` lambda." Add a test that `StartInstall` returns without calling `StopInstance` synchronously.
 

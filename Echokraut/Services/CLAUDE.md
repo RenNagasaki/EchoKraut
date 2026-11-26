@@ -20,6 +20,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | Audio packages (`*.ekpack`), game-voice reference | `docs/claude/services/game-voice-and-packages.md` |
 | Voice Pack: service, narrator policy, pack v1.0.0 / v1.1.0 | `docs/claude/services/voice-pack.md` |
 | In-game E2E run: stages, state, reload, telemetry, engine options, installer log | `docs/claude/services/e2e-run.md` |
+| E2E own windows: stage `ui` (B5 sweep, C1 picks/sliders/100+ lists, C2 language override, C4 search), the probe's controls | `docs/claude/services/e2e-run-ui.md` |
 | E2E mixed wrapper state (B8), wrapper CLI cases without the game (B10, `tools/e2e/wrapper-cli.sh`) | `docs/claude/services/e2e-run-wrapper.md` |
 
 ## DI & Wiring

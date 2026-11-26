@@ -347,9 +347,7 @@ public sealed unsafe partial class NativeConfigWindow
 
         CountOutdatedGameVoiceTokens();
         var outdated = _gvOutdated;
-        var outdatedText = outdated < 0 || !enabled ? ""
-            : outdated == 0 ? Loc.S("Every voiced NPC has a current game-voice index.")
-            : string.Format(Loc.S("{0} voiced speaker(s) without a current index (new game patch or first run)."), outdated);
+        var outdatedText = Echokraut.Helper.Functional.GameVoiceIndexHint.Text(outdated, enabled);
         if (!string.Equals(outdatedText, _gvOutdatedText, StringComparison.Ordinal) && _gvOutdatedLabel != null)
         {
             _gvOutdatedText = outdatedText;

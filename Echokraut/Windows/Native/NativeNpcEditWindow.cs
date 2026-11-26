@@ -22,7 +22,7 @@ namespace Echokraut.Windows.Native;
 /// after the fact. Used from the Voice Clip Manager when auto-detected/Lodestone values are wrong
 /// or when fine-tuning per-NPC.
 /// </summary>
-public sealed unsafe class NativeNpcEditWindow : NativeAddon
+public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly NpcMapData _npc;
     private readonly INpcDataService _npcData;
@@ -233,7 +233,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
         });
         y += 20;
 
-        var volSlider = new SliderNode
+        var volSlider = _volumeSlider = new SliderNode
         {
             Position = new Vector2(pos.X, pos.Y + y),
             Size = new Vector2(w, 20),
@@ -273,7 +273,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
             TextColor = LabelColor,
         });
         y += 20;
-        var gameVoiceInput = Input(Loc.S("automatic"), w, 40, _pendingGameVoice, v => _pendingGameVoice = v);
+        var gameVoiceInput = _gameVoiceInput = Input(Loc.S("automatic"), w, 40, _pendingGameVoice, v => _pendingGameVoice = v);
         gameVoiceInput.Position = new Vector2(pos.X, pos.Y + y);
         AddNode(gameVoiceInput);
         y += 36;
@@ -345,6 +345,22 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon
 
     /// <summary>Log form of an optional override: "none" reads better than an empty string.</summary>
     private static string Describe<T>(T? value) where T : struct => value.HasValue ? value.Value.ToString()! : "none";
+
+    private SliderNode? _volumeSlider;
+    private TextInputNode? _gameVoiceInput;
+
+    /// <summary>
+    /// E2E (stage <c>game-voice</c>, part <c>npc-edit</c>, plan › C3): every field waits for Save, so picks, the slider and
+    /// the game-voice field are controls; Save and Cancel are actions the stage owns. Nothing here is swept.
+    /// </summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
+        .Pick("race", _raceDropDown)
+        .Pick("gender", _genderDropDown)
+        .Pick("voice", _voiceDropDown)
+        .Slide("volume", _volumeSlider)
+        .Type("game-voice", _gameVoiceInput)
+        .Action(OwnedWindowActions.NpcEditSave, SaveClicked)
+        .Action(OwnedWindowActions.NpcEditCancel, Close);
 
     private void SaveClicked()
     {

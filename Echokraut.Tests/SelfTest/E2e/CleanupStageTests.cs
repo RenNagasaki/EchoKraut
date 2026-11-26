@@ -83,6 +83,22 @@ public sealed class CleanupStageTests : IDisposable
         Assert.Contains("gamecfg:SoundVoice=80", r.Detail);
     }
 
+    [Fact]
+    public async Task PhoneticCorrectionLeftByTheListSeed_IsDeleted_OthersStay()
+    {
+        var corrections = new List<PhoneticCorrection> { new("EkE2Elist001", "EkE2Elist001x"), new("Stadt", "Schtadt") };
+        _npcData.Setup(n => n.GetPhoneticCorrections()).Returns(() => corrections.ToList());
+        _npcData.Setup(n => n.DeletePhoneticCorrection(It.IsAny<string>()))
+            .Callback((string o) => corrections.RemoveAll(c => c.OriginalText == o));
+        _state.CreatedIds.Add(CleanupStage.PhoneticPrefix + "EkE2Elist001");
+
+        var r = await Run();
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(["Stadt"], corrections.Select(c => c.OriginalText));
+        Assert.Empty(_state.CreatedIds);
+    }
+
     private void AddCharacter(int id, string name, params int[] clips)
     {
         _characters.Add(new CharacterEntity { Id = id, Name = name });

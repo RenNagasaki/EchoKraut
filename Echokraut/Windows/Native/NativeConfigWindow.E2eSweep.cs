@@ -6,7 +6,8 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// The config window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
 /// every tab (what a tab click does: radio visual + the tab's own callback), the dropdowns opened and closed
-/// without a pick, next/previous page of the paginated lists. No step changes a setting.
+/// without a pick, next/previous page of the paginated lists. No step changes a setting; the sliders are controls (plan › C1),
+/// which only the stage's controls part moves.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 {
@@ -28,6 +29,11 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
                 ShowSettingsPanel(index);
             });
         }
+        // Sliders save at once; the stage's controls part (plan › C1) moves them and puts the original back.
+        steps.Slide("global-volume", _globalVolumeSlider)
+            .Slide("dialogue-3d", _dialogue3DSlider)
+            .Slide("chat-3d", _chat3DSlider)
+            .Slide("bubbles-3d", _bubbles3DSlider);
         steps.DropDown("backend", _backendDropDown);
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
@@ -39,6 +45,10 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         {
             steps.Add("tab:voices", () => SelectTop(1, Loc.S("Voices")));
             steps.Pages("voices", _vsPaginationBar);
+            steps.Type("voice-search", _vsUnifiedSearch);
+            // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
+            steps.Action(GameVoiceToggleStep, ToggleGameVoicePanel);
+            steps.Button("gv-build", _gvBuildButton);
             steps.Add("tab:phonetics", () => SelectTop(2, Loc.S("Phonetics")));
             steps.Pages("phonetics", _phonPaginationBar);
         }
@@ -75,6 +85,8 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             steps.Action(Services.OwnedWindowActions.EnginePick(option.Id), () => pick(label));
         }
     }
+
+    internal const string GameVoiceToggleStep = "section:game-voice:toggle";
 
     internal static string SettingsTabId(int index) => index switch
     {

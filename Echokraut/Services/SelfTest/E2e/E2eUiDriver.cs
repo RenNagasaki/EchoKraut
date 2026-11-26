@@ -84,6 +84,10 @@ public sealed class E2eUiDriver
     public async Task<IReadOnlyList<string>> StepsAsync(string id)
         => (await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.SweepSteps, id)).ConfigureAwait(false)).Steps;
 
+    /// <summary>Pickable dropdowns, sliders and page bars of the window with their current values (plan › C1).</summary>
+    public async Task<IReadOnlyList<OwnedWindowControl>> ControlsAsync(string id)
+        => (await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.Controls, id)).ConfigureAwait(false)).Controls;
+
     /// <summary>Runs one sweep step and lets it settle; null on success, else the probe's error.</summary>
     public async Task<string?> StepAsync(string id, string step, CancellationToken ct)
     {

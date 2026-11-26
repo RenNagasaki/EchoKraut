@@ -327,6 +327,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        // The window object outlives a close, its nodes do not: every list below is new and empty again.
+        ResetListBuildState();
         var pos  = ContentStartPosition;
         var size = ContentSize;
         const float tabH = 32f;

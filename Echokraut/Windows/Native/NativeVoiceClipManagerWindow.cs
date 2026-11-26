@@ -179,6 +179,10 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        // The window object outlives a close, its tree and pages do not: build them again.
+        _needsRebuild = true;
+        _firstFrame = true;
+        _progressiveIndex = -1;
         var pos = ContentStartPosition;
         var size = ContentSize;
         _contentWidth = size.X;
@@ -471,13 +475,20 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     /// <summary>
     /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): both tabs, the quest-type dropdown opened and
-    /// closed (no pick), pages, and the first row of the NPC tree clicked (opens the detail view, changes nothing).
+    /// closed (the pick is a control for the controls part: a view filter), pages, and the first row of the NPC tree clicked (opens the detail view, changes nothing).
     /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
     {
         var steps = new E2eUi.E2eSweepSteps()
             .Add("tab:npcs", () => SelectTab(0, Loc.S("NPCs")))
             .DropDown("quest-type", _questTypeDropDown)
+            .Pick("quest-type", _questTypeDropDown)
+            .Type("search", _filterInput)
+            .Command(OwnedWindowActions.EditCharacterPrefix, name =>
+            {
+                if (_npcData.MappedNpcs.FirstOrDefault(n => n.Name == name && n.Language == _clientState.ClientLanguage) is { } npc)
+                    OpenNpcEdit(npc);
+            })
             .Pages("npcs", _paginationBars[0]);
         var firstRow = _treePanels[0]?.Options.Values.SelectMany(rows => rows).FirstOrDefault();
         if (firstRow != null)

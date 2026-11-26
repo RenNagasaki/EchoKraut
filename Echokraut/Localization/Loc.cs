@@ -14,6 +14,26 @@ public static class Loc
 
     public static void Init(ClientLanguage lang) => _lang = lang;
 
+    /// <summary>The language <see cref="S"/> answers in (the client's, unless an E2E override is active).</summary>
+    internal static ClientLanguage Language => _lang;
+
+    /// <summary>
+    /// Switches <see cref="S"/> to <paramref name="lang"/> until the result is disposed, for the E2E stage <c>ui</c>
+    /// (part <c>lang</c>): EN/FR/JA window texts without switching the game client. A reload resets it anyway
+    /// (the plugin ctor calls <see cref="Init"/> with the client language).
+    /// </summary>
+    internal static System.IDisposable Override(ClientLanguage lang)
+    {
+        var previous = _lang;
+        _lang = lang;
+        return new Restore(previous);
+    }
+
+    private sealed class Restore(ClientLanguage previous) : System.IDisposable
+    {
+        public void Dispose() => _lang = previous;
+    }
+
     /// <summary>Returns the translated string for the current client language.
     /// Falls back to <paramref name="key"/> (the English text) if no translation exists.</summary>
     public static string S(string key) =>

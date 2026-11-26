@@ -16,7 +16,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <see cref="E2eUiDriver"/> (probes on the framework thread, never game UI). Parts: commands, the alias,
 /// Backend tab close + reopen, engine dropdown texts, wizard sections + "Test connection", a sweep over every
 /// window's side-effect-free steps under the frame watchdog, the screen clamp, untranslated texts in a
-/// non-English client, and the changelog popup across two self-reloads (last, it restarts the stage).
+/// non-English client, the same windows in the other plugin languages (text override, never the client), and the changelog popup across two self-reloads (last, it restarts the stage).
 /// Only on an E2E config; every setting a part touches is put back by that part.
 /// </summary>
 public sealed partial class UiStage : E2eStage
@@ -44,6 +44,9 @@ public sealed partial class UiStage : E2eStage
     private readonly E2eFrameMonitor? _frames;
     private readonly TimeSpan _poll;
     private readonly TimeSpan _absentWait;
+    private readonly E2eListSeed? _seed;
+    private readonly Func<string?> _voiceKey;
+    private readonly Func<IReadOnlyList<EchokrautVoice>> _voices;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -51,8 +54,12 @@ public sealed partial class UiStage : E2eStage
     public UiStage(E2eUiDriver ui, Func<string, Task<bool>> processCommand, Func<IReadOnlyCollection<string>> registeredCommands,
         Configuration config, IFirstTimeWizardController wizard, IChangelogService changelog, IEchokrauTtsInstanceService engine,
         E2eSelfReload? reload, E2eEngineWait? engineWait, Func<Action, Task> onFramework, Func<ClientLanguage> language,
-        string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null)
+        string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null,
+        E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null)
     {
+        _voices = voices ?? (() => []);
+        _seed = seed;
+        _voiceKey = voiceKey ?? (() => null);
         _ui = ui;
         _backendTab = new E2eBackendTab(ui, config);
         _processCommand = processCommand;
@@ -73,7 +80,7 @@ public sealed partial class UiStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
-    public override TimeSpan Timeout => TimeSpan.FromMinutes(6) + (_reload?.StageTimeout ?? TimeSpan.Zero);
+    public override TimeSpan Timeout => TimeSpan.FromMinutes(12) + (_reload?.StageTimeout ?? TimeSpan.Zero);
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -87,8 +94,13 @@ public sealed partial class UiStage : E2eStage
         new("engine-dropdown", EngineDropdownAsync),
         new("wizard", WizardAsync),
         new("sweep", SweepAsync),
+        new("controls", ControlsAsync),
+        new("lists", ListsAsync),
+        new("reopen-lists", ReopenListsAsync),
+        new("search", SearchAsync),
         new("clamp", ClampAsync),
         new("loc", (_, _) => Task.FromResult(LocResult())),
+        new("lang", LangAsync),
         new("changelog", ChangelogAsync),
     ];
 
@@ -279,17 +291,23 @@ public sealed partial class UiStage : E2eStage
         var read = await _backendTab.ReadEngineDropdownAsync(ct).ConfigureAwait(false);
         if (read.Closed != null) Seen(read.Closed);
         if (read.Error != null) return SelfTestResult.Fail(read.Error);
-        var (closed, open) = (read.Closed!, read.Open!);
-        Seen(open);
+        Seen(read.Open!);
+        var (problem, count, selected) = EngineDropdownJudgement(read);
+        return problem == null
+            ? SelfTestResult.Pass($"{count} engines as in the catalog, best first, none cut off; selected '{selected}'.")
+            : SelfTestResult.Fail(problem);
+    }
 
+    /// <summary>The read dropdown against <see cref="TtsEngineAvailability.ForConfig"/> in the language <see cref="Loc.S"/> answers in now.</summary>
+    private (string? Problem, int Count, string Selected) EngineDropdownJudgement(E2eBackendTab.EngineDropdown read)
+    {
+        var (closed, open) = (read.Closed!, read.Open!);
         var options = TtsEngineAvailability.ForConfig(_engine.AvailableEngines, _config.EchokrauTts,
             _engine.LatestWrapperVersion, _engine.ClientLanguageCode, listUnavailable: true, Loc.S);
         var expected = options.Select(o => o.Label).ToList();
         var selected = TtsEngineAvailability.LabelFor(options, _config.EchokrauTts.TtsBackendArg);
         var problem = E2eUiChecks.DropdownProblem(closed.Texts, open.Texts, expected, selected);
-        return problem == null
-            ? SelfTestResult.Pass($"{expected.Count} engines as in the catalog, best first, none cut off; selected '{selected}'.")
-            : SelfTestResult.Fail($"{problem} ({closed.Texts.Count} texts closed, {open.Texts.Count} open).");
+        return (problem == null ? null : $"{problem} ({closed.Texts.Count} texts closed, {open.Texts.Count} open).", expected.Count, selected);
     }
 
     // ── wizard ──────────────────────────────────────────────────────────────

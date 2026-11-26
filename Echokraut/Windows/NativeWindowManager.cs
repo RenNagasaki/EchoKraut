@@ -219,6 +219,9 @@ public class NativeWindowManager : IWindowManager
                 case OwnedWindowProbeKind.SweepSteps:
                     probe.Steps = window is E2eUi.IE2eSweepable s && window.IsOpen ? s.SweepSteps().Names : [];
                     break;
+                case OwnedWindowProbeKind.Controls:
+                    probe.Controls = window is E2eUi.IE2eSweepable c && window.IsOpen ? c.SweepSteps().Controls : [];
+                    break;
                 case OwnedWindowProbeKind.RunStep:
                     if (window is not E2eUi.IE2eSweepable sweepable || !window.IsOpen)
                         probe.Error = $"{probe.WindowId} has no sweep steps or is not open";
@@ -240,7 +243,8 @@ public class NativeWindowManager : IWindowManager
             return new OwnedWindowState(window.InternalName, false, addon != null, default, default, screen, []);
         var position = new Vector2(addon->X, addon->Y);
         var size = WindowHitTest.ScreenExtent(window.Size, addon->Scale, addon->GetScaledWidth(true), addon->GetScaledHeight(true));
-        return new OwnedWindowState(window.InternalName, true, true, position, size, screen, E2eUi.AtkTextCollector.Collect(addon));
+        return new OwnedWindowState(window.InternalName, true, true, position, size, screen, E2eUi.AtkTextCollector.Collect(addon),
+            window.Title.ExtractText());
     }
 
     /// <summary>The windows a command or button opens on their own (no popup, no detail view).</summary>

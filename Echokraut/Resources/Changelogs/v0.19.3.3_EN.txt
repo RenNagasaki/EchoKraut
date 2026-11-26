@@ -256,3 +256,9 @@ BUG FIXES
   "38 generated - 5 without a voice (Thancred, ...)", and also says when the
   backend was not reachable or a character has to be logged in. Generating a
   single clip shows its reason there too.
+
+[UI] Lists are filled again after reopening a window
+  Closing and reopening the settings window left the lists under "Voices" and
+  "Phonetics" empty until you searched or changed the page, and a
+  reopened Voice Clip Manager stayed empty until you clicked a tab. Every list
+  is now built again when its window opens.

@@ -62,10 +62,28 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private StringDropDownNode? _questTypeDropDown;
     private StringDropDownNode? _packageLanguageDropDown;
 
-    /// <summary>E2E stage <c>ui</c>: both dropdowns opened and closed without a pick (every button here starts a job).</summary>
+    /// <summary>
+    /// E2E stage <c>ui</c>: both dropdowns opened and closed (every button here starts a job); their picks are controls
+    /// (plan › C1) — each only sets what the next button press reads.
+    /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
         .DropDown("quest-type", _questTypeDropDown)
-        .DropDown("package-language", _packageLanguageDropDown);
+        .DropDown("package-language", _packageLanguageDropDown)
+        .Pick("quest-type", _questTypeDropDown)
+        .Pick("package-language", _packageLanguageDropDown)
+        // Collapsed by default: a stage that picks or reads inside them expands them first (view state only).
+        .Action(ImportExportToggleStep, _importExportToggle?.OnClick)
+        .Action(AssignToggleStep, _assignToggle?.OnClick)
+        // The maintenance walk (stage game-voice, part assign-window): its own buttons, the stage owns the outcome.
+        .Type("gva-name", _gvaNameInput)
+        .Action(OwnedWindowActions.AssignLoad, OnGameVoiceReportLoad)
+        .Action(OwnedWindowActions.AssignAssign, () => GameVoiceStep(s => s.Assign(_gvaTypedName)))
+        .Action(OwnedWindowActions.AssignExport, OnGameVoiceExport);
+
+    internal const string ImportExportToggleStep = "section:import-export:toggle";
+    internal const string AssignToggleStep = "section:assign:toggle";
+    private TextButtonNode? _importExportToggle;
+    private TextButtonNode? _assignToggle;
     private string[]? _questTypeLabels;
     // Maps dropdown index → questTypeFilter passed to RunAsync.
     //   index 0 (All)      → null  (everything)
@@ -387,7 +405,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         };
         _packageOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
 
-        CreateCollapsibleSection(list, Loc.S("Import / Export"), w, true,
+        _importExportToggle = CreateCollapsibleSection(list, Loc.S("Import / Export"), w, true,
             [importDesc, _packagePathInput, packageRow, _packageOutput]);
 
         // ── Quest Lua Debug (subgroup under Import / Export) ─────────────────
@@ -432,7 +450,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         gvaActionRow.AddNode(Button(Loc.S("Skip"), 90, () => GameVoiceStep(s => { s.Skip(); return true; })));
         gvaActionRow.AddNode(Button(Loc.S("Back"), 90, () => GameVoiceStep(s => { s.Back(); return true; })));
 
-        CreateCollapsibleSection(list, Loc.S("Assign game voices"), w, true,
+        _assignToggle = CreateCollapsibleSection(list, Loc.S("Assign game voices"), w, true,
             [gvaDesc, gvaLoadRow, _gvaEntryLabel, _gvaNameInput, gvaActionRow, _gvaStatusLabel]);
 
         AddNode(list);

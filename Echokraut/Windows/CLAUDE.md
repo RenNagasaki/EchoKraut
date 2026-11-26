@@ -11,6 +11,7 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 | `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
 | First-Time Setup wizard, config window tabs, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
 | Voice Clip Manager (virtualized tree, detail window, header color) | `docs/claude/windows/voice-clip-manager.md` |
+| Threading in the UI layer: backend calls off the frame thread (`Task.Run`), async continuations that touch ATK nodes go back through `RunOnFrameworkThread` | `docs/claude/windows/threading.md` |
 | `DialogTalkController`: in-dialog voice dropdown, clicks in own windows must not advance the dialogue (`OwnedWindows()`, scaled hit-test) | `docs/claude/windows/dialog-talk-controller.md` |
 
 Short rules from the moved files that apply everywhere in this layer:
@@ -24,6 +25,11 @@ Short rules from the moved files that apply everywhere in this layer:
   open/close/move, steps); window ids are `OwnedWindowIds` (= `InternalName`). ⚠ KamiToolKit links a component's children
   as **siblings of the component's root node**, not below it — an ATK walk must follow that sibling chain (it missed every
   `ScrollingListNode` item before). Texts only count when visible: Backend-tab sections are collapsible (EK local closed by default).
+- **E2E controls (C1-C4)**: picks, sliders, search fields, button states and clicks with an argument are registered as
+  *controls* (`Pick`/`Slide`/`Type`/`Button`/`Command` in `E2eSweepSteps`), never as sweep steps; only stages run them
+  (`docs/claude/services/e2e-run-ui.md`). A pick belongs there only when it has no lasting effect (view filter, a field
+  that waits for Save). A single-instance window whose `OnSetup` rebuilds nodes must also reset its "already built"
+  flags there (the reopened lists stayed empty until 2026-11-26; `ui:reopen-lists` guards it).
 
 ## Window Manager
 - `NativeWindowManager` — creates native ATK windows, manages `DialogTalkController`, implements `IWindowManager`.
@@ -103,25 +109,6 @@ Consequences to keep in mind:
   (the Voices tab's "[+] Advanced Filters" toggle leaked one `TextButtonNode` per config `OnSetup`
   from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
-
-## Backend calls must not run on the frame thread
-`IBackendService.RefreshBackend` / `SetBackendType` → `MapVoices` → `ITTSBackend.GetAvailableVoices`
-is a **blocking** HTTP call (`.GetAwaiter().GetResult()`, 5s timeout). Every UI path that triggers
-it therefore wraps it in `Task.Run`: the deferred remap after a connection test
-(`_pendingRemapAfterConnect` in `OnUpdate`), the "Reload voices" button, the engine-switch dropdown
-(`ProcessBackendSelection` → `ITtsVoiceSyncService.SwitchEngine`), and `Plugin.StartActiveEngineInstance`
-(reached from `HandleStartup`, which is bounced onto the framework thread). Without that, an
-unreachable backend freezes the game for the full timeout.
-
-This is safe for the UI because `VoicesMapped`/`CharacterMapped` handlers only set `_vsXxxNeedRebuild`
-flags — no ATK node is touched off-thread; the node work happens in `OnUpdate`. Anything in those
-handlers that *does* touch nodes must go through `IFramework.RunOnFrameworkThread` (see below).
-⚠ Note this does **not** make `NpcDataService`'s mapped-NPC lists thread-safe — they are plain
-`List<>` and already raced before this (see the audit doc's B5).
-
-## Async callbacks touching ATK nodes
-- Any `Task.ContinueWith` / `await` continuation that mutates KamiToolKit nodes (string properties, visibility, position, …) must be bounced back to the framework thread via `IFramework.RunOnFrameworkThread(...)` before touching the node. ATK is not thread-safe; mutating from a thread-pool thread can corrupt state or crash later.
-- Pattern: `task.ContinueWith(t => _framework.RunOnFrameworkThread(() => { /* ATK mutations */ }))`. See `NativeFirstTimeWindow.TestConnection()` for the canonical example.
 
 ## Pagination
 - All paginated lists use `PaginationBar` from `Echotools.UI.Nodes`.

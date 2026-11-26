@@ -694,6 +694,18 @@ public sealed unsafe partial class NativeConfigWindow
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Forgets which lists were built: <c>OnSetup</c> creates them anew on every open, while the "build only on first
+    /// view" flags live on the window object and would otherwise leave the reopened lists empty.
+    /// </summary>
+    private void ResetListBuildState()
+    {
+        _vsNpcBuilt = _vsPlayerBuilt = _vsBubbleBuilt = _vsVoicesBuilt = false;
+        _vsProgressiveTab = -1;
+        _vsPendingVoicesPage = null;
+        _phonBuilt = false;
+    }
+
     private void TriggerActiveRebuild()
     {
         switch (_activeVsTab)

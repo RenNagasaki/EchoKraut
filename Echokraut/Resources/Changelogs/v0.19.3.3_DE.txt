@@ -284,3 +284,9 @@ FEHLERBEHEBUNGEN
   und sagt auch, wenn das Backend nicht erreichbar war oder ein Charakter
   eingeloggt sein muss. Beim Generieren eines einzelnen Clips steht der Grund
   ebenfalls dort.
+
+[UI] Listen sind nach dem erneuten Öffnen eines Fensters wieder gefüllt
+  Nach dem Schließen und erneuten Öffnen des Einstellungsfensters blieben die
+  Listen unter "Stimmen" und "Phonetik" leer, bis man suchte oder die Seite
+  wechselte, und die Sprachaufnahmen-Verwaltung blieb leer, bis man einen
+  Tab anklickte. Jede Liste wird jetzt beim Öffnen ihres Fensters neu aufgebaut.

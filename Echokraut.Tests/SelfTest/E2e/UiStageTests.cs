@@ -93,7 +93,7 @@ public class UiStageTests
         poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30));
 
     private static readonly string[] AllParts =
-        ["commands", "alias", "backend-reopen", "engine-dropdown", "wizard", "sweep", "clamp", "loc", "changelog"];
+        ["commands", "alias", "backend-reopen", "engine-dropdown", "wizard", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)

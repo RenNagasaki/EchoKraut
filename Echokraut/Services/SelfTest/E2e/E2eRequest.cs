@@ -15,6 +15,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// published release — for testing a wrapper before it is released.
 /// <see cref="WrapperVersion"/>: <c>first-time</c> installs that published wrapper release (GitHub tag) instead of the one
 /// <c>RemoteUrls.json</c> names — the old half of a mixed state (plan › B8, stage <c>wrapper-mixed</c>).
+/// <see cref="BubbleWaitMinutes"/>: how long the opt-in stage <c>bubble-wait</c> waits for a speech bubble (plan › C4).
 /// </summary>
 public sealed record E2eRequest(
     string Id,
@@ -23,8 +24,12 @@ public sealed record E2eRequest(
     string? RemoteUrl,
     IReadOnlyList<string>? Stages,
     bool TestWrapper = false,
-    string? WrapperVersion = null)
+    string? WrapperVersion = null,
+    int? BubbleWaitMinutes = null)
 {
+    /// <summary>Longest wait the opt-in stage <c>bubble-wait</c> accepts (plan › C4).</summary>
+    public const int MaxBubbleWaitMinutes = 30;
+
     /// <summary>Decision D1: every EchokrauTTS sub-engine (still filtered by catalog and wrapper version at run time).</summary>
     public static readonly IReadOnlyList<string> AllEngines = ["qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss"];
 
@@ -80,8 +85,12 @@ public sealed record E2eRequest(
         if (wrapperVersion != null && dto.TestWrapper)
             return (null, "\"wrapperVersion\" and \"testWrapper\" exclude each other: first-time installs one wrapper.");
 
+        if (dto.BubbleWaitMinutes is { } minutes && (minutes < 1 || minutes > MaxBubbleWaitMinutes))
+            return (null, $"\"bubbleWaitMinutes\" must be 1-{MaxBubbleWaitMinutes}.");
+
         var stages = dto.Stages?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
-        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper, wrapperVersion), null);
+        return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper, wrapperVersion,
+            dto.BubbleWaitMinutes), null);
     }
 
     /// <summary>The request as it may appear in the report: without the remote URL.</summary>
@@ -96,5 +105,6 @@ public sealed record E2eRequest(
         public List<string>? Stages { get; set; }
         public bool TestWrapper { get; set; }
         public string? WrapperVersion { get; set; }
+        public int? BubbleWaitMinutes { get; set; }
     }
 }

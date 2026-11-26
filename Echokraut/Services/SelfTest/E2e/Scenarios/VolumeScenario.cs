@@ -101,7 +101,8 @@ public sealed class VolumeScenario : E2eScenario
             // The queue marks the entry playing before the stream exists and before its volume is set.
             float? channel = null;
             var until = DateTime.UtcNow + ChannelWait;
-            while (DateTime.UtcNow < until)
+            // At least two reads: a poll interval longer than the wait must not leave it at the first (null) one.
+            for (var reads = 0; reads < 2 || DateTime.UtcNow < until; reads++)
             {
                 channel = _playback.ChannelVolume(entry.Message.StreamId);
                 if (channel is { } now && Math.Abs(now - message.Volume) <= Tolerance) return (now, null);
