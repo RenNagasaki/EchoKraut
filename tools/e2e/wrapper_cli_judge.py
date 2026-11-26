@@ -102,22 +102,27 @@ class Judge:
         self.report(bool(tts.get("ok")) and tts.get("audioSeconds", 0) >= 0.5, case,
                     f"/tts language fr: {tts.get('audioSeconds')} s audio in {tts.get('seconds')} s" if tts.get("ok") else
                     f"/tts language fr failed: {tts.get('error')}")
+        shutdown = any(e.get("event") == "shutdown" for e in events)
+        self.report(shutdown and result.get("exitCode") == 0, case,
+                    f"shutdown event, exit {result.get('exitCode')}" if shutdown else "no shutdown event")
+
+    def no_late_steps(self, case: str, events: list[dict]) -> None:
+        late = [e for e in events if e.get("event") == "progress" and e.get("step") in ("deps", "model")]
+        self.report(not late, case, "no deps/model step started" if not late else f"steps started: {sorted({e['step'] for e in late})}")
 
     def pocket_ja(self, case: str, events: list[dict], result: dict) -> None:
         fatal, first = first_fatal(events)
         msg = str(first.get("message", ""))
-        clear = first.get("key") == "model.download_failed" and bool(self.matches(first, "ja")) and "'ja'" in msg
+        m = self.matches(first, "ja") if first.get("key") == "boot.unsupported_language" else None
+        clear = bool(m) and m.group("code") == "'ja'" and "de" in m.group("available")
         self.report(clear and not result.get("ready") and result.get("exitCode") != 0, case,
                     f"stops with {first.get('key')}: {msg!r}, exit {result.get('exitCode')}" if fatal else
                     f"no fatal error event (ready={result.get('ready')}, exit {result.get('exitCode')})")
-        inner = msg.split(":", 1)[-1]
-        if fatal and any(word in inner for word in ("hat kein Modell", "Sprache", "Engine oder")):
-            self.report(None, case, "the reason inside the Japanese frame is German (pocket_backend.language_folder raises a fixed German text)")
+        self.no_late_steps(case, events)
         self.no_download(case, result)
         grew = {k: v for k, v in (result.get("venvsAfter") or {}).items() if (result.get("venvsBefore") or {}).get(k) != v}
-        if grew:
-            self.report(None, case, "venv installed before the language was refused: "
-                        + ", ".join(f"{k} {v / 1e9:.1f} GB" for k, v in grew.items()))
+        self.report(not grew, case, "no venv installed or changed" if not grew else
+                    "venv installed before the language was refused: " + ", ".join(f"{k} {v / 1e9:.1f} GB" for k, v in grew.items()))
 
     def qwen_cpu(self, case: str, events: list[dict], result: dict) -> None:
         fatal, first = first_fatal(events)
@@ -129,8 +134,7 @@ class Judge:
             self.report(first.get("key") == "boot.unsupported_device", case,
                         "fatal error carries key boot.unsupported_device" if first.get("key") else
                         "fatal error has no key (bootstrap FatalError(i18n.t(...)) -> str(exc) drops the catalog key)")
-        late = [e for e in events if e.get("event") == "progress" and e.get("step") in ("deps", "model")]
-        self.report(not late, case, "no deps/model step started" if not late else f"steps started: {sorted({e['step'] for e in late})}")
+        self.no_late_steps(case, events)
         self.no_download(case, result)
         qwen_venvs = [k for k in (result.get("venvsAfter") or {}) if "qwen" in k]
         self.report(not qwen_venvs, case, "no Qwen venv" if not qwen_venvs else f"Qwen venv created: {qwen_venvs}")

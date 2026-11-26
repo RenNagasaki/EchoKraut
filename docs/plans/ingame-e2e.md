@@ -862,3 +862,8 @@ B5's sweep presses only buttons without side effects.
 - Test plan: R1 pocket-6 + `--language fr` ticked; R4 "no matching GPU backend + Qwen" ticked. Not ticked: R1 NDJSON language (fr/ja
   texts pass, but fatal lines have no `key`), R2 Japanese client + Pocket (reason German, venv downloaded before the refusal); both got a
   sub-item with the evidence. Wrapper findings → WORKLOG (no wrapper code changed here).
+- Follow-up (2026-11-26, wrapper fix in echokrautts): fatal texts keep their `key` (`FatalError.message`), Pocket refuses an unknown
+  language in `step_deps` with `boot.unsupported_language` (before any install), and `/shutdown` stops uvicorn through its own SIGINT
+  handler (`signal.raise_signal`; `os.kill` on Windows was `TerminateProcess` → exit 2). Judge: `pocket_ja` expects
+  `boot.unsupported_language` + no deps/model step + no venv change; `pocket6_fr` expects exit 0 after `shutdown`.
+  Run `wrapper-cli-20261126-102448`: **20 PASS / 0 FAIL**. R1 NDJSON language ticked; R2 JA+Pocket stays open for the in-game JA client.
