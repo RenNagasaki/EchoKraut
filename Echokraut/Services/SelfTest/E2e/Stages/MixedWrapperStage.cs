@@ -95,7 +95,7 @@ public sealed class MixedWrapperStage : E2eStage
 
     private IReadOnlyList<TtsEngineOption> Options() =>
         TtsEngineAvailability.ForConfig(_engine.AvailableEngines, _config.EchokrauTts, _engine.LatestWrapperVersion,
-            listUnavailable: true, Loc.S);
+            _engine.ClientLanguageCode, listUnavailable: true, Loc.S);
 
     private IReadOnlyList<E2eInstallerLog.ModeLine> Modes() =>
         E2eInstallerLog.WrapperModeLines(_installerLog(_config.TtsInstallRoot));

@@ -118,6 +118,15 @@ public interface IEchokrauTtsInstanceService
     /// </summary>
     IReadOnlyList<TtsEngineInfo> AvailableEngines { get; }
 
+    /// <summary>The wrapper's <c>--language</c> for this client (<c>de</c>/<c>en</c>/<c>fr</c>/<c>ja</c>):
+    /// what the engine dropdown and the start guard judge <see cref="TtsEngineInfo.Languages"/> against.</summary>
+    string ClientLanguageCode { get; }
+
+    /// <summary>True when the configured engine has no model for <see cref="ClientLanguageCode"/>:
+    /// starting it would only end in the wrapper's refusal, so Start/Install do nothing and the Start
+    /// button is greyed out.</summary>
+    bool ConfiguredEngineBlockedByLanguage { get; }
+
     /// <summary>
     /// Change the local sub-engine by its wrapper id (<c>xtts</c>/<c>f5</c>/<c>moss</c>/…). Persists
     /// the choice; if a local instance is currently running or starting, restarts it so the wrapper

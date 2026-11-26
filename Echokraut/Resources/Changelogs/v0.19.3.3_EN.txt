@@ -62,7 +62,9 @@ MAJOR NEW FEATURES
 
   - Settings -> Backend -> EchokrauTTS -> TTS engine: "Pocket TTS".
   - One model per language: German, French, Italian, Spanish, Portuguese and
-    English. Japanese is not available.
+    English. Japanese is not available: with a Japanese game client the entry
+    is greyed out ("not available in this game language") and EchokrauTTS is
+    not started with it, so nothing is downloaded for nothing.
   - "Pocket TTS: model size": 24 layers (default, better sound) or 6 layers
     (about twice as fast, sounds a little worse). German, Italian, Spanish and
     Portuguese have both; French only has 24 layers, English only 6.

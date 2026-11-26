@@ -140,7 +140,10 @@ public static class NativeEchokrauTtsBuilder
             if (!pathValid) ValidationLabel.String = validationMsg;
 
             InstallButton.String = InstallLabel(instance, config);
-            Dim(InstallButton, pathValid && !instance.Installing && !batchActive);
+            // An engine without a model for the game language would only be refused by the wrapper; the
+            // dropdown label says why, and the service refuses the launch too.
+            var languageBlocked = instance.ConfiguredEngineBlockedByLanguage;
+            Dim(InstallButton, pathValid && !instance.Installing && !batchActive && !languageBlocked);
 
             UpdateVersionRow(config, instance, pathValid && !instance.Installing && !batchActive);
 
@@ -155,7 +158,7 @@ public static class NativeEchokrauTtsBuilder
             // Nothing to start before an install: the wrapper lives under the install root and Start
             // only launches what is there. It used to be clickable in the first-time wizard, where
             // that is the one state guaranteed to be wrong.
-            Dim(StartButton, pathValid && config.EchokrauTts.LocalInstall
+            Dim(StartButton, pathValid && config.EchokrauTts.LocalInstall && !languageBlocked
                 && !instance.InstanceRunning && !instance.InstanceStarting
                 && !instance.Installing && !batchActive);
             Dim(StopButton, (instance.InstanceRunning || instance.InstanceStarting) && !instance.InstanceStopping);
@@ -302,7 +305,7 @@ public static class NativeEchokrauTtsBuilder
     private static IReadOnlyList<TtsEngineOption> BuildEngineOptions(Configuration config,
         IEchokrauTtsInstanceService instance, bool listUnavailableEngines)
         => TtsEngineAvailability.ForConfig(instance.AvailableEngines, config.EchokrauTts,
-            instance.LatestWrapperVersion, listUnavailableEngines, Loc.S);
+            instance.LatestWrapperVersion, instance.ClientLanguageCode, listUnavailableEngines, Loc.S);
 
     /// <param name="listUnavailableEngines">
     /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
@@ -30,7 +31,7 @@ public class TtsEngineAvailabilityTests
     {
         var ek = new EchokrauTtsData { LocalInstall = installed, InstalledWrapperVersion = installedVersion, TtsEngine = "f5" };
 
-        var options = TtsEngineAvailability.ForConfig(Catalog(), ek, latest, listUnavailable: true, s => "<" + s + ">");
+        var options = TtsEngineAvailability.ForConfig(Catalog(), ek, latest, "de", listUnavailable: true, s => "<" + s + ">");
 
         Assert.Equal(mossAvailable, options[2].Available);
         Assert.Equal(mossAvailable ? "MOSS" : "<MOSS (from wrapper version 0.0.1.0)>", options[2].Label);
@@ -226,5 +227,88 @@ public class TtsEngineAvailabilityTests
             Assert.EndsWith("(from wrapper version 0.0.2.0)", option.Label);
         }
         Assert.True(Assert.Single(options, o => o.Id == "xtts").Available);
+    }
+
+    // ── Game language (TtsEngineInfo.Languages) ──
+
+    private const string LanguageFormat = "{0} (not available in this game language)";
+
+    private static List<TtsEngineInfo> PocketCatalog() =>
+    [
+        new() { Id = "xtts", Name = "XTTS", MinVersion = "0.0.0.1" },
+        new() { Id = "pocket", Name = "Pocket TTS", MinVersion = "0.0.2.0", Languages = ["de", "en", "es", "fr", "it", "pt"] },
+    ];
+
+    [Theory]
+    [InlineData("ja", false)]
+    [InlineData("JA", false)]
+    [InlineData("de", true)]
+    [InlineData("fr", true)]
+    [InlineData(null, true)] // language unknown: nothing to judge by, never block
+    [InlineData("", true)]
+    public void Language_BlocksPocketOnlyWithoutAModel(string? language, bool pocketAvailable)
+    {
+        var options = TtsEngineAvailability.Build(PocketCatalog(), "0.0.2.0", Format, language: language);
+
+        var pocket = Assert.Single(options, o => o.Id == "pocket");
+        Assert.Equal(pocketAvailable, pocket.Available);
+        Assert.Equal(pocketAvailable ? "Pocket TTS" : "Pocket TTS (not available in this game language)", pocket.Label);
+        Assert.Equal(string.Empty, pocket.MinVersion);
+        Assert.True(Assert.Single(options, o => o.Id == "xtts").Available); // no list = every language
+    }
+
+    [Fact]
+    public void Language_WinsOverTheVersionNote_BecauseNoUpdateBringsTheModel()
+    {
+        var options = TtsEngineAvailability.Build(PocketCatalog(), "0.0.1.9", Format, language: "ja");
+
+        var pocket = Assert.Single(options, o => o.Id == "pocket");
+        Assert.False(pocket.Available);
+        Assert.Equal("Pocket TTS (not available in this game language)", pocket.Label);
+        Assert.Equal(string.Empty, pocket.MinVersion);
+    }
+
+    [Fact]
+    public void Language_WizardHidesTheEntry_ButKeepsItBlockedWhenItIsConfigured()
+    {
+        var hidden = TtsEngineAvailability.Build(PocketCatalog(), "0.0.2.0", Format, "xtts",
+            listUnavailable: false, language: "ja");
+        var configured = TtsEngineAvailability.Build(PocketCatalog(), "0.0.2.0", Format, "pocket",
+            listUnavailable: false, language: "ja");
+
+        Assert.Equal(["xtts"], hidden.Select(o => o.Id));
+        var pocket = Assert.Single(configured, o => o.Id == "pocket");
+        Assert.False(pocket.Available); // not re-added as available by the "keep what is configured" branch
+    }
+
+    [Fact]
+    public void ForConfig_UsesTheLocalizedLanguageLabel()
+    {
+        var ek = new EchokrauTtsData { LocalInstall = true, InstalledWrapperVersion = "0.0.2.0", TtsEngine = "xtts" };
+
+        var options = TtsEngineAvailability.ForConfig(PocketCatalog(), ek, "0.0.2.0", "ja", listUnavailable: true, s => "<" + s + ">");
+
+        Assert.Equal("<Pocket TTS (not available in this game language)>", Assert.Single(options, o => o.Id == "pocket").Label);
+    }
+
+    [Theory]
+    [InlineData("pocket", "ja", true)]
+    [InlineData("POCKET", "ja", true)]
+    [InlineData("pocket", "de", false)]
+    [InlineData("xtts", "ja", false)]
+    [InlineData("vall-e", "ja", false)] // not in the catalog: nothing to judge by
+    public void IsBlockedByLanguage(string engineId, string language, bool expected)
+    {
+        Assert.Equal(expected, TtsEngineAvailability.IsBlockedByLanguage(PocketCatalog(), engineId, language));
+    }
+
+    [Fact]
+    public void ShippedCatalog_PocketHasNoJapanese_EveryOtherEngineSpeaksAllGameLanguages()
+    {
+        var engines = ShippedCatalog();
+
+        foreach (var lang in new[] { "de", "en", "fr", "ja" })
+        foreach (var engine in engines)
+            Assert.Equal(!(engine.Id == "pocket" && lang == "ja"), TtsEngineAvailability.SupportsLanguage(engine, lang));
     }
 }

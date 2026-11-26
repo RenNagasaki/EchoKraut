@@ -96,7 +96,7 @@ public class MixedWrapperStageTests
     }
 
     private IReadOnlyList<TtsEngineOption> Options() =>
-        TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, _latest, listUnavailable: true, Loc.S);
+        TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, _latest, _ek.Object.ClientLanguageCode, listUnavailable: true, Loc.S);
 
     /// <summary>What the Backend tab shows, as the builder renders it.</summary>
     private void Refresh()

@@ -283,7 +283,7 @@ public sealed partial class UiStage : E2eStage
         Seen(open);
 
         var options = TtsEngineAvailability.ForConfig(_engine.AvailableEngines, _config.EchokrauTts,
-            _engine.LatestWrapperVersion, listUnavailable: true, Loc.S);
+            _engine.LatestWrapperVersion, _engine.ClientLanguageCode, listUnavailable: true, Loc.S);
         var expected = options.Select(o => o.Label).ToList();
         var selected = TtsEngineAvailability.LabelFor(options, _config.EchokrauTts.TtsBackendArg);
         var problem = E2eUiChecks.DropdownProblem(closed.Texts, open.Texts, expected, selected);

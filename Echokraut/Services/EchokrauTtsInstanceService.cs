@@ -3,12 +3,14 @@ using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.DataClasses;
 using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Echotools.Logging.Enums;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -273,6 +275,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public IReadOnlyList<TtsEngineInfo> AvailableEngines => _engineCatalog.Engines;
 
     /// <inheritdoc/>
+    public string ClientLanguageCode => LanguageCode(_clientState.ClientLanguage);
+
+    /// <inheritdoc/>
+    public bool ConfiguredEngineBlockedByLanguage =>
+        TtsEngineAvailability.IsBlockedByLanguage(AvailableEngines, _config.EchokrauTts.TtsBackendArg, ClientLanguageCode);
+
+    /// <inheritdoc/>
     public void SwitchTtsBackend(string engineId)
     {
         if (string.IsNullOrWhiteSpace(engineId)) return;
@@ -368,6 +377,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         return exe;
     }
 
+    /// <summary>Status text when the configured engine has no model for the game language.</summary>
+    internal static string LanguageBlockedStatus(string engineName, string language)
+        => string.Format(Loc.S(LanguageBlockedFormat), engineName, language);
+
+    internal const string LanguageBlockedFormat =
+        "{0} has no voice model for the game language '{1}'. Pick another engine in the Backend tab.";
+
     private static string LanguageCode(Dalamud.Game.ClientLanguage lang) => VoiceScdPaths.LanguageCodeForScd(lang);
 
     private int Port()
@@ -391,6 +407,19 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             _log.Warning(nameof(Launch),
                 $"Test install requested but {TestWrapperZipPath} is not there — aborting.", eventId);
+            return;
+        }
+        // Checked here, not only by the greyed Start button: a login or an engine switch also starts the
+        // wrapper, and the wrapper would only refuse this pair after the installer window is gone.
+        if (ConfiguredEngineBlockedByLanguage)
+        {
+            _log.Warning(nameof(Launch),
+                $"Engine {_config.EchokrauTts.TtsBackendArg} has no model for language {ClientLanguageCode} — not starting.", eventId);
+            CurrentInstallStatus = LanguageBlockedStatus(
+                TtsEngineAvailability.Find(AvailableEngines, _config.EchokrauTts.TtsBackendArg)?.Name
+                    ?? _config.EchokrauTts.TtsBackendArg,
+                ClientLanguageCode);
+            CurrentInstallProgress = 0f;
             return;
         }
         if (NeedsDownload(mode) && string.IsNullOrWhiteSpace(WrapperDownloadUrl))

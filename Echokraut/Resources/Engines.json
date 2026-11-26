@@ -47,7 +47,8 @@
       "hardware": "cpu",
       "cores": 4,
       "load": "medium",
-      "minVersion": "0.0.2.0"
+      "minVersion": "0.0.2.0",
+      "languages": ["de", "en", "es", "fr", "it", "pt"]
     },
     {
       "id": "moss",

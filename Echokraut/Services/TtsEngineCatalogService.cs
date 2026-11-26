@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -42,6 +43,7 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
     private readonly HttpClient _http;
 
     private volatile IReadOnlyList<TtsEngineInfo> _engines;
+    private readonly IReadOnlyList<TtsEngineInfo> _embedded;
     private readonly object _swapLock = new();
     private bool _pinnedLocal;
 
@@ -62,7 +64,7 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
         _http = http ?? throw new ArgumentNullException(nameof(http));
 
-        _engines = LoadEmbedded();
+        _engines = _embedded = LoadEmbedded();
         RemoteLoad = Task.Run(LoadRemote);
     }
 
@@ -101,6 +103,24 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
         return catalog.Engines.Count > 0 ? catalog.Engines : null;
     }
 
+    /// <summary>
+    /// Takes <see cref="TtsEngineInfo.Languages"/> from the embedded entry of the same id when a loaded
+    /// entry has none. Wrapper tags up to 0.0.2.0 publish no <c>languages</c>, so without this the remote
+    /// catalog (which replaces the embedded one) would offer Pocket to a Japanese client again.
+    /// A list the loaded catalog does carry always wins.
+    /// </summary>
+    public static IReadOnlyList<TtsEngineInfo> FillMissingLanguages(IReadOnlyList<TtsEngineInfo> loaded,
+        IReadOnlyList<TtsEngineInfo> embedded)
+    {
+        foreach (var engine in loaded)
+        {
+            if (engine.Languages.Count > 0) continue;
+            var known = embedded.FirstOrDefault(e => string.Equals(e.Id, engine.Id, StringComparison.OrdinalIgnoreCase));
+            if (known is { Languages.Count: > 0 }) engine.Languages = [.. known.Languages];
+        }
+        return loaded;
+    }
+
     private void LoadRemote()
     {
         var eventId = new EKEventId(0, TextSource.None);
@@ -111,7 +131,8 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
             try
             {
                 var json = _http.GetStringAsync(url).GetAwaiter().GetResult();
-                var engines = Parse(json);
+                var parsed = Parse(json);
+                var engines = parsed == null ? null : FillMissingLanguages(parsed, _embedded);
                 if (engines == null)
                 {
                     _log.Warning(nameof(LoadRemote), $"Engine catalog at {url} unusable, trying next source", eventId);
@@ -148,7 +169,8 @@ public class TtsEngineCatalogService : ITtsEngineCatalogService, IDisposable
         IReadOnlyList<TtsEngineInfo>? engines = null;
         try
         {
-            if (File.Exists(path)) engines = Parse(File.ReadAllText(path));
+            if (File.Exists(path) && Parse(File.ReadAllText(path)) is { } parsed)
+                engines = FillMissingLanguages(parsed, _embedded);
         }
         catch (Exception ex)
         {

@@ -42,19 +42,48 @@ public static class TtsEngineAvailability
     /// Optional quality/requirement suffix per engine (<see cref="TtsEngineRating.Format"/>), appended
     /// to the label. Passed in for the same reason as <paramref name="unavailableFormat"/>.
     /// </param>
+    /// <param name="language">
+    /// Game language code the wrapper is started with. An engine without a model for it is blocked like one
+    /// that needs a newer wrapper, labelled with <c>languageUnavailableFormat</c> (<c>"{0} (…)"</c>).
+    /// </param>
     /// <summary>
     /// The entries of the EchokrauTTS engine dropdown for this config (Backend tab, wizard, and the E2E stage
     /// <c>ui</c>, which compares the rendered list against it): gated by the installed wrapper once there is
     /// one, else by the release a fresh install would fetch; each label with its rating suffix.
     /// </summary>
     public static IReadOnlyList<TtsEngineOption> ForConfig(IReadOnlyList<TtsEngineInfo>? engines, EchokrauTtsData ek,
-        string? latestWrapperVersion, bool listUnavailable, Func<string, string> localize)
+        string? latestWrapperVersion, string? language, bool listUnavailable, Func<string, string> localize)
         => Build(engines,
             GatingVersion(ek.LocalInstall, ek.InstalledWrapperVersion, latestWrapperVersion),
             localize("{0} (from wrapper version {1})"),
             ek.TtsBackendArg,
             listUnavailable,
-            engine => TtsEngineRating.Format(engine, localize));
+            engine => TtsEngineRating.Format(engine, localize),
+            language,
+            localize(LanguageUnavailableFormat));
+
+    /// <summary>Localization key of the label for an engine without a model for the game language.</summary>
+    public const string LanguageUnavailableFormat = "{0} (not available in this game language)";
+
+    /// <summary>
+    /// Whether <paramref name="engine"/> has a model for <paramref name="language"/>. An empty language list
+    /// means every language; an unknown language (null/empty) blocks nothing — the plugin cannot tell.
+    /// </summary>
+    public static bool SupportsLanguage(TtsEngineInfo engine, string? language)
+        => string.IsNullOrWhiteSpace(language)
+           || engine.Languages.Count == 0
+           || engine.Languages.Any(l => string.Equals(l?.Trim(), language.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// True when the catalog lists <paramref name="engineId"/> and that entry has no model for
+    /// <paramref name="language"/>. An engine the catalog does not know is not blocked (nothing to judge by).
+    /// </summary>
+    public static bool IsBlockedByLanguage(IReadOnlyList<TtsEngineInfo>? engines, string? engineId, string? language)
+        => Find(engines, engineId) is { } engine && !SupportsLanguage(engine, language);
+
+    /// <summary>The catalog entry for <paramref name="engineId"/> (case-insensitive), null when unlisted.</summary>
+    public static TtsEngineInfo? Find(IReadOnlyList<TtsEngineInfo>? engines, string? engineId)
+        => (engines ?? []).FirstOrDefault(e => IdEquals(e.Id, engineId));
 
     public static IReadOnlyList<TtsEngineOption> Build(
         IReadOnlyList<TtsEngineInfo>? engines,
@@ -62,7 +91,9 @@ public static class TtsEngineAvailability
         string unavailableFormat,
         string? selectedId = null,
         bool listUnavailable = true,
-        Func<TtsEngineInfo, string>? rating = null)
+        Func<TtsEngineInfo, string>? rating = null,
+        string? language = null,
+        string languageUnavailableFormat = LanguageUnavailableFormat)
     {
         var options = new List<TtsEngineOption>();
 
@@ -77,6 +108,15 @@ public static class TtsEngineAvailability
             // stay comparable column by column.
             var suffix = rating?.Invoke(engine) ?? string.Empty;
             var rated = suffix.Length > 0 ? name + " " + suffix : name;
+
+            // No wrapper update brings a missing language model, so this wins over the version note.
+            if (!SupportsLanguage(engine, language))
+            {
+                if (listUnavailable || IdEquals(engine.Id, selectedId))
+                    options.Add(new TtsEngineOption(engine.Id, name,
+                        string.Format(languageUnavailableFormat, rated), false, string.Empty, engine.Description));
+                continue;
+            }
 
             if (available)
             {

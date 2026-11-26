@@ -1,3 +1,6 @@
+using Echokraut.Helper.Functional;
+using Echokraut.Localization;
+using Dalamud.Game;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -102,4 +105,60 @@ public class EchokrauTtsInstanceServiceTests
         Assert.Equal("0.0.2.0", service.LatestWrapperVersion);
         Assert.Equal([LatestUrl], handler.Urls);
     }
+
+    // ── Engine without a model for the game language (Pocket + Japanese client) ──
+
+    // Never written: both the guard and the missing-URL check return before anything touches the disk.
+    // No dashes/spaces, the install path validation refuses those.
+    private static readonly string InstallRoot = System.OperatingSystem.IsWindows() ? @"C:\EkLanguageGuard" : "/EkLanguageGuard";
+
+    private static EchokrauTtsInstanceService LanguageService(ClientLanguage language, string engine)
+    {
+        var urls = new Mock<IRemoteUrlService>();
+        urls.SetupGet(u => u.Urls).Returns(new RemoteUrlsData { EchokrauTtsVersion = "0.0.2.0" }); // no wrapper URL
+        var client = new Mock<IClientState>();
+        client.SetupGet(c => c.ClientLanguage).Returns(language);
+        var catalog = new Mock<ITtsEngineCatalogService>();
+        catalog.SetupGet(c => c.Engines).Returns(new List<TtsEngineInfo>
+        {
+            new() { Id = "xtts", Name = "XTTS", MinVersion = "0.0.0.1" },
+            new() { Id = "pocket", Name = "Pocket TTS", MinVersion = "0.0.2.0", Languages = ["de", "en", "es", "fr", "it", "pt"] },
+        });
+        var config = new Configuration { TtsInstallRoot = InstallRoot, EchokrauTts = { TtsEngine = engine } };
+        return new EchokrauTtsInstanceService(new Mock<ILogService>().Object, config, urls.Object, client.Object,
+            new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true);
+    }
+
+    [Fact]
+    public void Install_PocketOnJapaneseClient_IsRefusedWithTheReason_BeforeAnythingElse()
+    {
+        var service = LanguageService(ClientLanguage.Japanese, "pocket");
+
+        service.Install();
+
+        Assert.True(service.ConfiguredEngineBlockedByLanguage);
+        Assert.Equal("ja", service.ClientLanguageCode);
+        // Not the missing-URL status the next check would set: the guard stopped first.
+        Assert.Equal(string.Format(Loc.S(EchokrauTtsInstanceService.LanguageBlockedFormat), "Pocket TTS", "ja"),
+            service.CurrentInstallStatus);
+        Assert.False(service.Installing);
+        Assert.False(service.InstanceStarting);
+    }
+
+    [Theory]
+    [InlineData(ClientLanguage.German, "pocket")]
+    [InlineData(ClientLanguage.Japanese, "xtts")]
+    public void Install_EngineWithAModelForTheLanguage_PassesTheGuard(ClientLanguage language, string engine)
+    {
+        var service = LanguageService(language, engine);
+
+        service.Install();
+
+        Assert.False(service.ConfiguredEngineBlockedByLanguage);
+        Assert.Equal("EchokrauTTS download URL not configured", service.CurrentInstallStatus);
+    }
+
+    [Fact]
+    public void LanguageBlockedTexts_AreTranslated()
+        => LocAssert.Translated([EchokrauTtsInstanceService.LanguageBlockedFormat, TtsEngineAvailability.LanguageUnavailableFormat]);
 }

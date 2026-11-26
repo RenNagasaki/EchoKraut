@@ -69,6 +69,12 @@ public class TtsEngineInfo
     /// older than this can't run it, so it is listed but not selectable.</summary>
     [JsonPropertyName("minVersion")]
     public string MinVersion { get; set; } = string.Empty;
+
+    /// <summary>Optional game language codes (<c>de</c>/<c>en</c>/<c>fr</c>/<c>ja</c>, wrapper <c>--language</c>
+    /// values) the engine has a model for. Empty/absent = every language. Pocket TTS has no Japanese model:
+    /// started with <c>ja</c>, the wrapper refuses before installing anything.</summary>
+    [JsonPropertyName("languages")]
+    public List<string> Languages { get; set; } = new();
 }
 
 /// <summary>A catalog entry resolved against the locally installed wrapper: what the dropdown shows
@@ -77,7 +83,9 @@ public class TtsEngineInfo
 /// <param name="Name">Plain display name, without the "from wrapper version X" suffix.</param>
 /// <param name="Label">Dropdown text — the plain name when available, name + required version when not.</param>
 /// <param name="Description">English description from the catalog, empty when it carries none.</param>
-/// <param name="Available">False when the installed wrapper predates <see cref="TtsEngineInfo.MinVersion"/>.</param>
-/// <param name="MinVersion">The version that would unlock it (empty when already available).</param>
+/// <param name="Available">False when the installed wrapper predates <see cref="TtsEngineInfo.MinVersion"/>
+/// or the engine has no model for the game language (<see cref="TtsEngineInfo.Languages"/>).</param>
+/// <param name="MinVersion">The version that would unlock it (empty when available or blocked by the language,
+/// which no wrapper update unlocks).</param>
 public record TtsEngineOption(string Id, string Name, string Label, bool Available, string MinVersion,
                               string Description);

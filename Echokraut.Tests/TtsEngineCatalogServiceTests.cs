@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -162,5 +163,39 @@ public class TtsEngineCatalogServiceTests
             Release.Wait(TimeSpan.FromSeconds(10), ct);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
+    }
+
+    // ── languages: wrapper tags up to 0.0.2.0 publish none ──
+
+    [Fact]
+    public void RemoteCatalogWithoutLanguages_KeepsPocketWithoutJapanese_FromTheEmbeddedCopy()
+    {
+        // As published at wrapper tag 0.0.2.0: pocket without a languages field.
+        var handler = new GatedHandler(
+            """{"version":1,"engines":[{"id":"xtts","name":"XTTS","minVersion":"0.0.0.1"},{"id":"pocket","name":"Pocket TTS","minVersion":"0.0.2.0"}]}""");
+        using var sut = new TtsEngineCatalogService(new Mock<ILogService>().Object, Urls(), new HttpClient(handler));
+
+        handler.Release.Set();
+        Assert.True(sut.RemoteLoad.Wait(TimeSpan.FromSeconds(5)));
+
+        Assert.True(sut.RemoteLoaded);
+        Assert.Equal(["de", "en", "es", "fr", "it", "pt"], Assert.Single(sut.Engines, e => e.Id == "pocket").Languages);
+        Assert.Empty(Assert.Single(sut.Engines, e => e.Id == "xtts").Languages);
+    }
+
+    [Fact]
+    public void FillMissingLanguages_AListTheLoadedCatalogCarries_Wins()
+    {
+        var embedded = new List<TtsEngineInfo> { new() { Id = "pocket", Languages = ["de", "en"] } };
+        var loaded = new List<TtsEngineInfo>
+        {
+            new() { Id = "POCKET", Languages = ["de", "en", "ja"] },
+            new() { Id = "vall-e" }, // unknown to the embedded copy: stays "every language"
+        };
+
+        TtsEngineCatalogService.FillMissingLanguages(loaded, embedded);
+
+        Assert.Equal(["de", "en", "ja"], loaded[0].Languages);
+        Assert.Empty(loaded[1].Languages);
     }
 }
