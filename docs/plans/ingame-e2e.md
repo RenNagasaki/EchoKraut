@@ -618,7 +618,7 @@ installed build).
 | B7 | scenarios: narrator, phonetics, voice reassign, reload voices, local-save hit, volume, chat channels, passive bubble, harvest, AllTalk switch-off | R5, 5, 6, 7, 8 (≈ 12) | M |
 | B8 | request field `wrapperVersion` (older release in `first-time`) + mixed-state checks | R3 (1, recurring) | M |
 | B9 | game start + login from the Mac (scheduled task in the user session, XIVLauncher auto-login); character select needs a decision (below) | ⚡, 1, WORKLOG "Login + /ektest" (≈ 3) | M |
-| B10 | `tools/e2e/wrapper-cli.sh`: calls `../echokrautts/tools/windows-test.sh` with `--language fr/ja`, `pocket-6`, forced CPU backend and judges the NDJSON (no wrapper code change) | R1, R2, R4 (≈ 4) | S |
+| B10 | `tools/e2e/wrapper-cli.sh`: the install path of `../echokrautts/tools/windows-test.sh` (own PC script: that one takes no `--language`/free args) with `--language fr/ja`, `pocket-6`, forced CPU backend, judges the NDJSON (no wrapper code change); done, see B10 — result | R1, R2, R4 (≈ 4) | S |
 
 `/ektest` itself needs no trigger work: the request file already runs the same checks (`checks` stage); B9 only
 removes the manual game start and login.
@@ -817,7 +817,7 @@ B5's sweep presses only buttons without side effects.
   `first-time`, skipped without the field): `installed`, `greyed`, `update-offered`, `update`, `unlocked`; judgements in
   `E2eMixedWrapperChecks` (blocked = catalog `minVersion` above the tag, own `Version` compare). The clicks are the window's own
   handlers through `OwnedWindowActions` (`action:wrapper-update`, `action:engine-pick:<id>`), kept out of the B5 sweep
-  (`E2eSweepSteps.Action`). Backend-tab navigation shared with `ui` (`E2eBackendTab`). Details: `docs/claude/services/e2e-run.md` › Mixed wrapper state (B8).
+  (`E2eSweepSteps.Action`). Backend-tab navigation shared with `ui` (`E2eBackendTab`). Details: `docs/claude/services/e2e-run-wrapper.md` › Mixed wrapper state (B8).
 - Decision: expectations come from the catalog, never from release names — the stage serves the mixed state of every future release
   (a release that adds no engine skips `greyed`/`unlocked` and still checks the update).
 - Found on the way: `Util.GetHostPlatform()` in the `EchokrauTtsInstanceService` ctor crashes the test host outside Dalamud; the
@@ -836,3 +836,29 @@ B5's sweep presses only buttons without side effects.
 - Not in it: the mixed state with GitHub `main` as it is today (plugin 0.19.3.3 + `RemoteUrls` 0.0.1.9 + ELI-1.3.1.0) — that is the
   pre-push state, covered by the test plan's own R3 note (both values in one push).
 
+
+### B10 — result (2026-11-26)
+- Code: `tools/e2e/wrapper-cli.sh [--fresh] [qwen-cpu|pocket-ja|pocket6-fr …]` (Mac) → `wrapper-cli.ps1` (PC, one case per call) →
+  `wrapper_cli_judge.py` (Mac). Same install path as `../echokrautts/tools/windows-test.sh` (working tree copied by tar, then
+  `bootstrap\install_win.ps1 --start`), but its own script: `windows-test.sh` takes no `--language` and no free bootstrap args, and
+  `windows-test.ps1` posts `/tts` with `language=de` fixed. Own test folder on E: (never the E2E install root), uv cache and uv Python
+  inside it (C: stays untouched), port 8799. The PC side only records (NDJSON, stderr, `result.json`: ready, exit code, `/health`, `/tts`,
+  model files new or changed, `.venv*` sizes before/after); the judge matches every keyed text against the wrapper's own
+  `src/i18n.py` templates in the expected language (catalog imported from the sibling checkout, nothing duplicated).
+- Cases: `qwen-cpu` (`--tts-backend qwen-0.6b --gpu-backend cpu --language de`), `pocket-ja` (`--tts-backend pocket --language ja`),
+  `pocket6-fr` (`--tts-backend pocket --pocket-layers 6 --language fr`, then `/tts` in French).
+- Run `wrapper-cli-20261126-101029` (wrapper `fd6a205`, reused install): **19 PASS / 1 FAIL** (+ INFO lines):
+  - `qwen-cpu`: stops after 12 s with the `boot.unsupported_device` text ("… erkannt wurde 'cpu'. Wähle XTTS, F5 oder MOSS."), exit 1, no
+    `deps`/`model` step started, no model file, no Qwen venv. **FAIL:** the fatal error has **no `key`** — bootstrap's
+    `FatalError(i18n.t(...))` goes out as `str(exc)`, which drops the catalog key; holds for every `FatalError` text (also the JA case's
+    second fatal line `boot.model_failed`).
+  - `pocket-ja`: 12 keyed texts, all Japanese; stops with `model.download_failed` in Japanese, exit 1, no model file written. Findings
+    (INFO): the reason inside the Japanese frame is **German** (`pocket_backend.language_folder` raises a fixed German `ValueError`),
+    and the language is refused only in step `model` — **step `deps` installed the 6.3 GB `.venv` first**.
+  - `pocket6-fr`: `pocket.layers_fallback` in French ("… pas de modèle à 6 couches pour 'fr', utilisation de 24 couches"), ready after
+    36 s, `/health` pocket on cpu, `/tts` fr 3.5 s audio in 5.1 s; 12 keyed texts, all French. Download progress lines
+    (`Pocket french_24l: …`) carry no key (dev-style progress, not judged). The bootstrap exits 2 after a clean `shutdown` event (not judged).
+  - No mojibake, every stdout line JSON, in all three.
+- Test plan: R1 pocket-6 + `--language fr` ticked; R4 "no matching GPU backend + Qwen" ticked. Not ticked: R1 NDJSON language (fr/ja
+  texts pass, but fatal lines have no `key`), R2 Japanese client + Pocket (reason German, venv downloaded before the refusal); both got a
+  sub-item with the evidence. Wrapper findings → WORKLOG (no wrapper code changed here).
