@@ -78,6 +78,8 @@ Echokraut/
     GameSheetText        — sheet SeString → text with player/gender placeholders (harvest + continuation)
     SentenceContinuation — box ends mid-sentence → rest from the next sheet row (+ index)
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
+    LipSyncPlan          — lip sync target (visible only) + length (real audio, else text estimate)
+    PcmDuration          — PCM byte count → clip length
     InstallStatusText    — install-bar texts shared by AllTalk + EchokrauTTS (localized; never parse the status)
     VoiceClipGenerationText — VCM generation summary / per-clip reason texts (localized)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,

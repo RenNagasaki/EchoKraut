@@ -224,6 +224,9 @@ public sealed class Live3DAudioEngine : IDisposable
     public long UnderrunCount => Interlocked.Read(ref _underruns);
 
     public PlaybackState GetState(Guid id) => _sources.TryGetValue(id, out var s) ? s.State : PlaybackState.Stopped;
+
+    /// <summary>Clip length, known only for a seekable (fully loaded) source; null while a stream is still arriving.</summary>
+    public TimeSpan? GetKnownDuration(Guid id) => _sources.TryGetValue(id, out var s) ? s.KnownDuration : null;
     public void Pause(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Pause(); }
     public void Resume(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Resume(); }
     public void Stop(Guid id) { if (_sources.TryRemove(id, out var s)) s.StopAndDispose(); }
@@ -365,6 +368,7 @@ public sealed class Live3DAudioEngine : IDisposable
         bool _headerChecked;
 
         public PlaybackState State { get; private set; } = PlaybackState.Stopped;
+        public TimeSpan? KnownDuration { get; private set; }
 
         public double Volume
         {
@@ -453,6 +457,8 @@ public sealed class Live3DAudioEngine : IDisposable
             var startup = Stopwatch.StartNew();
 
             ResolveInputFormat();
+            if (_source.CanSeek)
+                KnownDuration = PcmDuration.FromBytes(_source.Length - _source.Position, _sr, _ch, _bitsIn);
             _engine._log.Debug(nameof(StartCore),
                 $"Input format resolved after {startup.ElapsedMilliseconds}ms " +
                 $"(this is the wait for the source's first bytes); {_sr}Hz {_ch}ch {_bitsIn}bit",

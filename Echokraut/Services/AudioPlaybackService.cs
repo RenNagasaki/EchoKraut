@@ -341,7 +341,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                 _audioEngine.SetSourcePoller(streamId, () => _speakerPositions.Get(streamId));
             }
 
-            _ = _lipSync.TryLipSync(message);
+            _ = _lipSync.TryLipSync(message, _audioEngine.GetKnownDuration(message.StreamId));
 
             _isPlaying = true;
             _recreationStarted = false;

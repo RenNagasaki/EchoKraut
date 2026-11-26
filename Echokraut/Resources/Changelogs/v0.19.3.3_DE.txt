@@ -187,6 +187,13 @@ VERBESSERUNGEN
 FEHLERBEHEBUNGEN
 ==============================================================================
 
+[Dialog] Lippenbewegung am sichtbaren NPC, passend zum Audio
+  In vielen Questszenen bewegte der NPC beim Sprechen den Mund nicht: die
+  Lippenbewegung ging an eine unsichtbare Kopie desselben NPCs. Unsichtbare
+  Kopien werden jetzt übersprungen. Bei gespeicherten Clips bewegt sich der Mund
+  jetzt so lange, wie das Audio wirklich dauert, statt nach einer aus dem Text
+  geschätzten Länge.
+
 [Audio] Kein Spielabsturz mehr bei 3D-Sprachzeilen
   Mit eingeschaltetem 3D-Audio konnte eine vorgelesene Chatzeile (und andere
   3D-Zeilen) das Spiel sofort beenden: Die Sprecherposition wurde ausserhalb des

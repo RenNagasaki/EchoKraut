@@ -169,6 +169,12 @@ IMPROVEMENTS
 BUG FIXES
 ==============================================================================
 
+[Dialogue] Lip sync on the visible NPC, timed to the audio
+  In many quest scenes the NPC kept its mouth still while speaking: the lip
+  movement went to a hidden copy of the same NPC. Hidden copies are now skipped.
+  For lines played from saved clips the mouth now moves for as long as the audio
+  actually lasts instead of a length guessed from the text.
+
 [Audio] No more game crash on 3D voice lines
   With 3D audio on, a voiced chat line (and other 3D lines) could close the
   game right away: the speaker position was read outside the game's main thread,

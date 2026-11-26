@@ -8,6 +8,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Task = System.Threading.Tasks.Task;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
+using Echokraut.Helper.Functional;
 using Echokraut.DataClasses;
 using System.Threading;
 using System.Text.RegularExpressions;
@@ -52,9 +54,9 @@ namespace Echokraut.Services
             return message.EventId.Id.ToString();
         }
 
-        public async Task TryLipSync(VoiceMessage message)
+        public async Task TryLipSync(VoiceMessage message, TimeSpan? audioDuration = null)
         {
-            var durationSeconds = EstimateSeconds(message.Text);
+            var durationSeconds = LipSyncPlan.DurationSeconds(audioDuration, message.Text, t => EstimateSeconds(t));
             if (durationSeconds < 0.2f) return;
 
             TryStopLipSync(message);
@@ -85,16 +87,16 @@ namespace Echokraut.Services
             CharacterModes characterMode = CharacterModes.EmoteLoop;
 
             int durationMs = (int)(durationSeconds * 1000);
-            int durationRounded = (int)Math.Floor(durationSeconds);
+            var blocks = LipSyncPlan.Blocks(durationSeconds);
             Dictionary<int, int> mouthMovement = new()
             {
-                [6] = durationRounded / 4,
-                [5] = durationRounded % 4 / 2,
-                [4] = durationRounded % 2
+                [6] = blocks.FourSecond,
+                [5] = blocks.TwoSecond,
+                [4] = blocks.OneSecond
             };
 
             _log.Debug(nameof(TryLipSync),
-                            $"durationMs[{durationMs}] durationRounded[{durationRounded}] fours[{mouthMovement[6]}] twos[{mouthMovement[5]}] ones[{mouthMovement[4]}]",
+                            $"durationMs[{durationMs}] source[{(audioDuration is { TotalSeconds: > 0 } ? "audio" : "text estimate")}] fours[{blocks.FourSecond}] twos[{blocks.TwoSecond}] ones[{blocks.OneSecond}]",
                             message.EventId);
 
             await Task.Run(async () =>
@@ -248,21 +250,22 @@ namespace Echokraut.Services
         }
 
         public IntPtr TryFindCharacter(string name, uint? baseId)
-        {
-            IntPtr baseIdCharacter = IntPtr.Zero;
+            => LipSyncPlan.SelectTarget(Candidates(), name, baseId ?? 0);
 
+        private IEnumerable<LipSyncCandidate> Candidates()
+        {
             foreach (IGameObject gameObject in _objectTable)
             {
-                if ((gameObject as ICharacter) == null) continue;
-
-                if (gameObject.BaseId == baseId && baseId != 0)
-                    baseIdCharacter = gameObject.Address;
-
-                if (!string.IsNullOrEmpty(name) && gameObject.Name.TextValue == name)
-                    return gameObject.Address;
+                bool isCharacter = gameObject is ICharacter;
+                yield return new LipSyncCandidate(gameObject.Address, gameObject.Name.TextValue, gameObject.BaseId,
+                                                  isCharacter, isCharacter && IsVisible(gameObject.Address));
             }
+        }
 
-            return baseIdCharacter;
+        private static unsafe bool IsVisible(IntPtr address)
+        {
+            var obj = (GameObject*)address;
+            return obj != null && obj->RenderFlags == VisibilityFlags.None;
         }
 
         public static double EstimateSeconds(string text, Options? opt = null)
