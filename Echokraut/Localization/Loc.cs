@@ -78,6 +78,10 @@ public static class Loc
         ["Players"] = new() { { DE, "Spieler" }, { FR, "Joueurs" }, { JP, "プレイヤー" } },
         ["Bubbles"] = new() { { DE, "Sprechblasen" }, { FR, "Bulles" }, { JP, "吹き出し" } },
         ["Voices"] = new() { { DE, "Stimmen" }, { FR, "Voix" }, { JP, "ボイス" } },
+        // ── Log sub-tabs (General, Dialogue, Chat, Bubbles, Backend are above) ──
+        ["Battle"] = new() { { DE, "Kampf" }, { FR, "Combat" }, { JP, "バトル" } },
+        ["Cutscene"] = new() { { DE, "Zwischensequenz" }, { FR, "Cinématique" }, { JP, "カットシーン" } },
+        ["Choice"] = new() { { DE, "Auswahl" }, { FR, "Choix" }, { JP, "選択肢" } },
 
         // ── Section headers ───────────────────────────────────────────────
         ["In-Game Controls:"] = new() { { DE, "Spielinterne Steuerung:" }, { FR, "Contrôles en jeu :" }, { JP, "ゲーム内コントロール:" } },

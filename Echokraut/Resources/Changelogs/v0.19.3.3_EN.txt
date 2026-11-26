@@ -262,3 +262,12 @@ BUG FIXES
   "Phonetics" empty until you searched or changed the page, and a
   reopened Voice Clip Manager stayed empty until you clicked a tab. Every list
   is now built again when its window opens.
+
+[Commands] /echokraut opens the Voice Clip Manager
+  /echokraut was not registered, so only /ek opened the Voice Clip Manager.
+  Both commands now open it (during the first-time setup both open the setup).
+
+[UI] Log tabs in your game language
+  The tabs on the Logs page ("General", "Dialogue", "Battle", "Bubbles",
+  "Cutscene", "Choice") stayed English in every language. They now follow the
+  game language (German, French, Japanese).

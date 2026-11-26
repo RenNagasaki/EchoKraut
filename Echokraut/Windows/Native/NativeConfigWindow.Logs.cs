@@ -36,6 +36,10 @@ public sealed unsafe partial class NativeConfigWindow
         ("Backend",    TextSource.Backend,                    true),
     };
 
+    internal static int LogTabCount => LogTabs.Length;
+
+    internal static string LogTabLabel(int index) => Loc.S(LogTabs[index].Label);
+
     private TabBarNode? _logsTabBar;
     // Live-generation snapshot for the Logs sub-tab bar — same gating pattern as the Settings
     // sub-tab bar: LiveOnly log tabs disappear in None mode and reappear when the user
@@ -116,14 +120,14 @@ public sealed unsafe partial class NativeConfigWindow
         {
             if (LogTabs[i].LiveOnly && !liveGen) continue;
             var idx = i;
-            _logsTabBar.AddTab(LogTabs[i].Label, () => ShowLogPanel(idx));
+            _logsTabBar.AddTab(LogTabLabel(i), () => ShowLogPanel(idx));
         }
 
         // Restore the previously-active sub-tab when its tab still exists; otherwise snap to
         // General (index 0). Panel indices stay the same regardless of which tabs are present.
         var activeStillVisible = !LogTabs[_activeLogTab].LiveOnly || liveGen;
         var targetIndex = activeStillVisible ? _activeLogTab : 0;
-        _logsTabBar.SelectTab(LogTabs[targetIndex].Label);
+        _logsTabBar.SelectTab(LogTabLabel(targetIndex));
         // Only force-show the panel + pagination if we're actually on the Logs top section.
         // Otherwise this rebuild (triggered by a mode flip while the user is on Settings)
         // would re-show the active log panel + its pagination arrows on top of whatever

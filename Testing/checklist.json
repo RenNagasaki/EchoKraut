@@ -12,7 +12,7 @@
             { "id": "inst-install", "text": "Plugin installs from the repository without an error", "critical": true },
             { "id": "inst-update", "text": "Updating from the previous version keeps settings and database", "critical": true },
             { "id": "inst-noerr", "text": "No \"Echokraut is creating errors\" popup from Dalamud after startup", "critical": true },
-            { "id": "inst-cmd", "text": "Both /echokraut and /ek open the window", "hint": "Both commands must be registered." },
+            { "id": "inst-cmd", "text": "Both /echokraut and /ek open the Voice Clip Manager", "hint": "Both commands must be registered. Before the first-time setup is finished, both open the setup instead.", "new": true },
             { "id": "inst-changelog", "text": "Changelog popup appears after the update and lists this version's entries" },
             { "id": "inst-version", "text": "Window title shows the correct version number" },
             { "id": "inst-default-path", "text": "A fresh installation suggests C:\\LocalTTS as the install folder", "hint": "Remove the plugin config (or use a clean profile) so the setup wizard runs, and read the install path it proposes. It must be C:\\LocalTTS, not C:\\alltalk_tts." },
@@ -175,7 +175,7 @@
             { "id": "ui-reopen-lists", "text": "After closing and reopening a window, its lists are filled right away", "hint": "Open Settings -> Voices, close the window, open it again and go to Voices: the voice list (and Phonetics, if you have corrections) shows its entries without searching or paging. Same for the Voice Clip Manager: close, reopen, the NPC list is there.", "new": true },
             { "id": "ui-log", "text": "Log tab keeps showing new entries and the filters take effect" },
             { "id": "ui-clamp", "text": "The window cannot be dragged fully off screen" },
-            { "id": "ui-lang", "text": "Language switching (EN/DE/FR/JA): no empty or truncated labels" },
+            { "id": "ui-lang", "text": "Language switching (EN/DE/FR/JA): no empty or truncated labels", "hint": "Includes the tabs on the Logs page (General, Dialogue, Battle, Bubbles, ...): in a German, French or Japanese client they must be translated.", "new": true },
             { "id": "ui-disabled-inert", "text": "Greyed-out controls do nothing when clicked (buttons, checkboxes, sliders, dropdowns)", "hint": "In \"Audio files only\" mode the dimmed generate buttons and the dimmed chat/voice options must not react at all." },
             { "id": "ui-mode-switch", "text": "Settings -> Backend: the SELECTED mode is the greyed-out one, the other two are clickable and switch modes", "hint": "Same in the setup wizard for AllTalk / EchokrauTTS. You must never end up unable to switch back.", "critical": true },
             { "id": "ui-click-no-advance", "text": "Clicking inside an Echokraut window during a dialogue does not advance the dialogue", "hint": "Start an NPC conversation, then open Configuration, Game Data Tools, the Voice Clip Manager, 'Configure' on a voice and 'Edit Character'. Click around in each of them - scroll, switch tabs, press buttons. The dialogue box behind must not skip a single line. Test this at a HUD scale other than 100% too (System Configuration -> Display Settings), which is where it used to fail.", "new": true, "critical": true }

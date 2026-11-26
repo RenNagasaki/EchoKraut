@@ -60,7 +60,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             steps.Add($"tab:logs/{LogTabs[i].Source}", () =>
             {
                 SelectTop(3, Loc.S("Logs"));
-                _logsTabBar?.SelectTab(LogTabs[index].Label);
+                _logsTabBar?.SelectTab(LogTabLabel(index));
                 ShowLogPanel(index);
             });
             steps.Pages($"logs/{LogTabs[i].Source}", _logsPaginationBars[i]);

@@ -894,5 +894,9 @@ while Whisper is available is intended. Details of the parts: `docs/claude/servi
   `20261126-162231`: `game-voice` **7/0/0** — assigned in the window → GameVoice without re-ranking, export in the resource
   format; "Edit Character": race + Cancel unchanged, field `-`/empty, a real voice saved and shown after a reopen; after the
   self-reload the build button was usable at once and the hint read the service's count (670 outdated, DE).
-- Not in it: the `/echokraut` alias and the three English log-tab labels (known findings, WORKLOG), Japanese-client engine
+- Known findings fixed: `/echokraut` registered as alias of `/ek` (Voice Clip Manager; wizard while FirstTime), log-tab
+  labels through `LogTabLabel(i)` = `Loc.S` for `AddTab` and every `SelectTab` (also the sweep), new keys Battle/Cutscene/Choice.
+  Run `20261126-165303` (`--no-remote --engines xtts --stages preconditions,backup,reset,first-time,ui --restore`): **22/0/0**,
+  `ui` **14/0/0** — `alias` pass, `loc` 452 distinct texts in the DE client, none an English fallback; restore SHA-256 identical.
+- Not in it: Japanese-client engine
   gating (only the texts are overridden), a bubble at a chosen spot (needs the user to place the character first).

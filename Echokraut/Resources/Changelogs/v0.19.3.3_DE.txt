@@ -290,3 +290,13 @@ FEHLERBEHEBUNGEN
   Listen unter "Stimmen" und "Phonetik" leer, bis man suchte oder die Seite
   wechselte, und die Sprachaufnahmen-Verwaltung blieb leer, bis man einen
   Tab anklickte. Jede Liste wird jetzt beim Öffnen ihres Fensters neu aufgebaut.
+
+[Befehle] /echokraut öffnet die Sprachaufnahmen-Verwaltung
+  /echokraut war nicht registriert, nur /ek öffnete die
+  Sprachaufnahmen-Verwaltung. Jetzt öffnen beide sie (während der
+  Ersteinrichtung öffnen beide die Einrichtung).
+
+[UI] Protokoll-Tabs in der Spielsprache
+  Die Tabs auf der Protokoll-Seite ("General", "Dialogue", "Battle", "Bubbles",
+  "Cutscene", "Choice") blieben in jeder Sprache englisch. Sie folgen jetzt der
+  Spielsprache (Deutsch, Französisch, Japanisch).

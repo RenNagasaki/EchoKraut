@@ -40,7 +40,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | `IVoiceMessageProcessor` | `VoiceMessageProcessor` | Builds `VoiceMessage` from addon events, applies muting, language detection, NPC data lookup. Also logs voice clips to DB. |
 | `ITextProcessingService` | `TextProcessingService` | Text cleanup: stutter removal, punctuation, SE tags. |
 | `ICharacterDataService` | `CharacterDataService` | Race/gender/name resolution from game objects + Lumina. |
-| `ICommandService` | `CommandService` | Chat commands (`/ek` = Voice Clip Manager, `/ekconfig`, `/ekfirst`, `/ekdata`, `/ekt*` toggles, `/ektest`; **no `/echokraut`** — E2E `ui:alias` fails on it, WORKLOG). Fires `ToggleConfigRequested`, `CancelAllRequested`, etc. |
+| `ICommandService` | `CommandService` | Chat commands (`/ek` and its alias `/echokraut` = Voice Clip Manager, `/ekconfig`, `/ekfirst`, `/ekdata`, `/ekt*` toggles, `/ektest`; `CommandKeys` = `/ek*` + `/echokraut`, E2E `ui:alias` checks the alias). Fires `ToggleConfigRequested`, `CancelAllRequested`, etc. |
 | `IVoiceTestService` | `VoiceTestService` | Shared play/stop voice testing for ImGui and Native UI. |
 | `IVoiceClipManagerService` | `VoiceClipManagerService` | Business logic for Voice Clip Manager: play/generate/delete audio, bulk ops. Generation only via `IBackendService.GenerateBatchVoiceAsync` (live lines first) → `docs/claude/services/voice-clip-manager.md`. |
 | `ILiveGenerationLogger` | `LiveGenerationLogger` | Records a `voice_clip_generations` row for audio produced by the live playback path. Called from `AudioPlaybackService.OnSourceEnded` after `WriteStreamToFile` succeeds. No-ops when `VoiceMessage.VoiceClipId == 0` (e.g. VoiceTest). |

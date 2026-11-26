@@ -47,12 +47,13 @@ public class CommandService : ICommandService
         _commandManager.AddHandler("/ektcutschoice", new CommandInfo(OnCommand) { HelpMessage = "Toggles cutscene choice voicing" });
         _commandManager.AddHandler("/ektchoice", new CommandInfo(OnCommand) { HelpMessage = "Toggles choice voicing" });
         _commandManager.AddHandler("/ek", new CommandInfo(OnCommand) { HelpMessage = "Opens the Voice Clip Manager" });
+        _commandManager.AddHandler("/echokraut", new CommandInfo(OnCommand) { HelpMessage = "Opens the Voice Clip Manager (same as /ek)" });
         _commandManager.AddHandler("/ekconfig", new CommandInfo(OnCommand) { HelpMessage = "Opens the configuration window" });
         _commandManager.AddHandler("/ekfirst", new CommandInfo(OnCommand) { HelpMessage = "Opens the first-time setup window" });
         _commandManager.AddHandler("/ekdata", new CommandInfo(OnCommand) { HelpMessage = "Opens the Game Data Tools window" });
         _commandManager.AddHandler("/ektest", new CommandInfo(OnCommand) { HelpMessage = "Runs the self-test and writes a report (\"/ektest all\" includes the interactive steps)" });
 
-        CommandKeys = _commandManager.Commands.Keys.ToList().FindAll(p => p.StartsWith("/ek"));
+        CommandKeys = _commandManager.Commands.Keys.ToList().FindAll(p => p.StartsWith("/ek") || p == "/echokraut");
         CommandKeys.Sort();
     }
 
@@ -64,6 +65,7 @@ public class CommandService : ICommandService
         switch (command)
         {
             case "/ek":
+            case "/echokraut":
                 ToggleVoiceClipManagerUi();
                 break;
             case "/ekconfig":
@@ -177,6 +179,7 @@ public class CommandService : ICommandService
     public void Dispose()
     {
         _commandManager.RemoveHandler("/ek");
+        _commandManager.RemoveHandler("/echokraut");
         _commandManager.RemoveHandler("/ekconfig");
         _commandManager.RemoveHandler("/ekt");
         _commandManager.RemoveHandler("/ekttalk");
