@@ -638,6 +638,7 @@ public class Program
     /// </summary>
     static async Task StartEchokrauTts(EchokrauTtsServeArgs serve)
     {
+        TryErrorFile(WrapperErrorFile.Clear);
         try
         {
             var wrapperFolder = Path.Join(serve.InstallRoot, Constants.ECHOKRAUTTSFOLDERNAME);
@@ -683,6 +684,8 @@ public class Program
         {
             Log($"Error while running EchokrauTTS: {ex}", ConsoleColor.Red);
             StopInstance();
+            // After StopInstance: the plugin reads this once the installer has exited.
+            TryErrorFile(dir => WrapperErrorFile.Write(dir, string.Empty, ex.Message));
         }
     }
 
@@ -1007,11 +1010,21 @@ public class Program
                 break;
             case "error":
                 Log($"EchokrauTTS error: {trimmed}", ConsoleColor.Red);
+                TryErrorFile(dir => WrapperErrorFile.RecordIfError(dir, trimmed));
                 break;
             default:
                 Log(trimmed, ConsoleColor.Yellow);
                 break;
         }
+    }
+
+    static string ExeDirectory => Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
+
+    /// <summary>The error file is a courtesy to the plugin; failing to touch it must not end the run.</summary>
+    static void TryErrorFile(Action<string> action)
+    {
+        try { action(ExeDirectory); }
+        catch (Exception ex) { Log($"Could not update {Constants.ECHOKRAUTTSERRORFILE}: {ex.Message}"); }
     }
 
     static void StopInstance()

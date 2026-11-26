@@ -13,6 +13,7 @@ gestartet und installiert bzw. betreibt das lokale TTS-Backend — entweder den 
 | `EchokrauTtsServeArgs.cs` | Getippte Sicht auf die Kommandozeilenargumente des `serve`/`update`-Modus |
 | `GoogleDriveHelper.cs` | Umgeht die Bestätigungsseite bei großen Google-Drive-Downloads |
 | `WrapperRestartPolicy.cs` | Neustart des Wrappers nach fatalem GPU-Fehler (Exit-Code 75), max. 3 in 15 min |
+| `WrapperErrorFile.cs` | Abbruchgrund für das Plugin: `Error.EchokrauTTS.json` neben der exe |
 | `WineLaunch.cs` | Linux: Datei-Protokoll zum nativen Wrapper, Pfadübersetzung über Wines `wine_get_unix_file_name` |
 | `launch_linux.sh` | Linux: native Startrampe (EmbeddedResource, wird zur Laufzeit in `echokrautts/.linux-run/` geschrieben) |
 
@@ -107,3 +108,15 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
   verirrtes `--qwen-xvec-only` per `parse_known_args`.) Braucht Wrapper 0.0.2.0 (Engines `qwen-0.6b`/`qwen-1.7b`).
 - Dazu `pocketDecodeSteps` (`args[10]` / Custom-Data `args[12]`) → `--pocket-decode-steps`, gleiche Regel (leer = nicht weitergeben).
 - Dazu `pocketLayers` (`args[11]` / Custom-Data `args[13]`) → `--pocket-layers` (24/6), gleiche Regel. Das Plugin schickt für 6 Layer nie Schritt 1 (getrennte Werte je Größe); der Wrapper hebt 1 bei 6 Layern zusätzlich auf 4.
+
+## Abbruchgrund ans Plugin (2026-11-26)
+- `HandleEchokrauTtsNdjson` schreibt beim Wrapper-Ereignis `error` `Error.EchokrauTTS.json` neben die exe
+  (`WrapperErrorFile`, `{"key","message"}`; `message` kommt schon in der Spielsprache, `key` fehlt bei
+  Wrapper 0.0.1.9 → leer). Der letzte Fehler gewinnt. Eine Ausnahme in `StartEchokrauTts` schreibt ihren
+  Text mit leerem `key` (nach `StopInstance`).
+- Gelöscht wird sie beim Beginn von `StartEchokrauTts` und vom Plugin (vor jedem Start, bei Stop).
+  **Nicht in `StopInstance`:** `ProcessExit` → `Dispose` → `StopInstance` läuft bei jedem Ende des
+  Installers, die Datei wäre weg, bevor das Plugin sie liest. Dateiname im Plugin gespiegelt
+  (`EchokrauTtsInstanceService.ErrorFileName`).
+- Kommt erst mit einem neuen `ELI-*`-Release an; ältere Installer schreiben keine Datei, das Plugin
+  verweist dann aufs Log.

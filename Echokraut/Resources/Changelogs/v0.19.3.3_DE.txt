@@ -132,6 +132,14 @@ VERBESSERUNGEN
   Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine
   gewaehlt ist - in den Backend-Einstellungen und in der Ersteinrichtung.
 
+[Backend] Die Backend-Einstellungen sagen, warum EchokrauTTS nicht startet
+  Beendet sich das lokale EchokrauTTS, bevor es bereit ist, steht der Grund
+  jetzt rot unter dem Installationspfad (z. B. "Pocket TTS hat kein Modell fuer
+  Sprache ja"), statt dass der Knopf stumm von "Starting..." auf "Start"
+  zurueckspringt. Braucht den aktualisierten lokalen Installer (wird
+  automatisch geholt); bis dahin verweist die Zeile auf
+  EchokrautLocalInstaller.log.
+
 [Backend] Wechsel weg von "Lokale TTS" beendet die lokale Engine
   Wer in den Backend-Einstellungen "Remote-Server" oder "Nur Audiodateien"
   waehlt, beendet jetzt zuerst die lokale EchokrauTTS-/AllTalk-Instanz - sie

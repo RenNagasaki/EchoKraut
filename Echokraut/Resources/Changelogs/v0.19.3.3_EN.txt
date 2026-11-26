@@ -121,6 +121,13 @@ IMPROVEMENTS
   size / decoding steps now only appear while their engine is selected, in
   the Backend settings and in the first-time setup.
 
+[Backend] The Backend settings say why EchokrauTTS did not start
+  When the local EchokrauTTS ends before it is ready, the reason now appears in
+  red below the install path (e.g. "Pocket TTS has no model for language ja"),
+  instead of the button silently going back from "Starting..." to "Start".
+  Needs the updated local installer (fetched automatically); until then the
+  line points to EchokrautLocalInstaller.log.
+
 [Backend] Switching away from "Local TTS" stops the local engine
   Choosing "Remote Server" or "Audio Files Only" in the Backend settings now
   stops the local EchokrauTTS/AllTalk instance first, so it no longer keeps

@@ -251,7 +251,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // unlock a newer one, so a blocked entry would be dead weight (Backend tab shows them).
         _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance,
             _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false,
-            setInstallRoot: _wizard.SetInstallRoot, startInstall: () => _ = _wizard.StartInstall());
+            setInstallRoot: _wizard.SetInstallRoot, startInstall: () => _ = _wizard.StartInstall(),
+            showLaunchFailure: false);
         _ekLocalAllNodes = _ekLocalNodes.AllNodes;
         foreach (var n in _ekLocalAllNodes) list.AddNode(n);
 

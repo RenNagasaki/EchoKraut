@@ -2,6 +2,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Dalamud.Game;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -161,4 +162,74 @@ public class EchokrauTtsInstanceServiceTests
     [Fact]
     public void LanguageBlockedTexts_AreTranslated()
         => LocAssert.Translated([EchokrauTtsInstanceService.LanguageBlockedFormat, TtsEngineAvailability.LanguageUnavailableFormat]);
+
+    // --- Why a launch ended: the installer's error file (Error.EchokrauTTS.json) ---
+
+    private static string WriteErrorFile(string content)
+    {
+        var dir = Directory.CreateTempSubdirectory("ek-launch-error-").FullName;
+        var path = Path.Join(dir, EchokrauTtsInstanceService.ErrorFileName);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    [Fact]
+    public void ErrorFileName_IsTheOneTheInstallerWrites()
+        => Assert.Equal("Error.EchokrauTTS.json", EchokrauTtsInstanceService.ErrorFileName);
+
+    [Fact]
+    public void ReadLaunchError_ReturnsTheWrappersMessage()
+    {
+        // Exactly what the installer's WrapperErrorFile.Write produces.
+        var path = WriteErrorFile("{\"key\":\"boot.unsupported_language\",\"message\":\"Pocket TTS hat kein Modell für Sprache ja (verfügbar: de, en). Wähle eine andere Engine oder Sprache.\"}");
+
+        Assert.Equal("Pocket TTS hat kein Modell für Sprache ja (verfügbar: de, en). Wähle eine andere Engine oder Sprache.",
+            EchokrauTtsInstanceService.ReadLaunchError(path));
+    }
+
+    [Fact]
+    public void ReadLaunchError_WithoutMessage_FallsBackToTheKey()
+        => Assert.Equal("boot.unexpected",
+            EchokrauTtsInstanceService.ReadLaunchError(WriteErrorFile("{\"key\":\"boot.unexpected\",\"message\":\"  \"}")));
+
+    [Theory]
+    [InlineData("{\"key\":\"\",\"message\":\"\"}")]
+    [InlineData("{not json")]
+    [InlineData("")]
+    public void ReadLaunchError_UnusableFile_IsNull(string content)
+        => Assert.Null(EchokrauTtsInstanceService.ReadLaunchError(WriteErrorFile(content)));
+
+    [Fact]
+    public void ReadLaunchError_NoFile_IsNull()
+        => Assert.Null(EchokrauTtsInstanceService.ReadLaunchError(
+            Path.Join(Path.GetTempPath(), Path.GetRandomFileName(), EchokrauTtsInstanceService.ErrorFileName)));
+
+    [Theory]
+    [InlineData(WrapperLaunchMode.Start)]
+    [InlineData(WrapperLaunchMode.Install)]
+    [InlineData(WrapperLaunchMode.Update)]
+    public void ExitStatus_WithAReason_ShowsIt_InEveryMode(WrapperLaunchMode mode)
+        => Assert.Equal(string.Format(Loc.S(EchokrauTtsInstanceService.LaunchFailedFormat), "kein Modell"),
+            EchokrauTtsInstanceService.ExitStatus(mode, "kein Modell"));
+
+    [Fact]
+    public void ExitStatus_PlainStartWithoutReason_PointsAtTheInstallerLog()
+        => Assert.Equal(Loc.S(EchokrauTtsInstanceService.StoppedWithoutReason),
+            EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Start, null));
+
+    [Fact]
+    public void ExitStatus_InstallWithoutReason_SaysWhatDidNotComplete()
+        => Assert.Equal("Failed: install did not complete", EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Install, null));
+
+    [Fact]
+    public void ExitStatus_StoppedOnPurpose_IsNoFailure()
+    {
+        Assert.Equal(string.Empty, EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Start, "stale reason", stoppedOnPurpose: true));
+        Assert.Equal("Failed: update did not complete",
+            EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Update, "stale reason", stoppedOnPurpose: true));
+    }
+
+    [Fact]
+    public void LaunchFailureTexts_AreTranslated()
+        => LocAssert.Translated([EchokrauTtsInstanceService.LaunchFailedFormat, EchokrauTtsInstanceService.StoppedWithoutReason]);
 }

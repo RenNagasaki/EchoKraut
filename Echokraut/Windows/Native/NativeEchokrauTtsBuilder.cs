@@ -30,7 +30,12 @@ public static class NativeEchokrauTtsBuilder
     public class LocalInstanceNodes
     {
         public TextInputNode InstallPathInput = null!;
+        /// <summary>Red line under the path: the path problem, else why the last launch ended
+        /// (<see cref="IEchokrauTtsInstanceService.LaunchFailure"/>).</summary>
         public TextNode ValidationLabel = null!;
+        /// <summary>Backend tab: yes. The first-time wizard shows the install status in its own
+        /// progress bar, so the reason would appear twice there.</summary>
+        public bool ShowLaunchFailure = true;
         public CheckboxNode AutoStartCheck = null!;
         public CheckboxNode ResponseCacheCheck = null!;
         /// <summary>Only in the first-time wizard: what the offered engines are for. Absent (not just
@@ -136,8 +141,9 @@ public static class NativeEchokrauTtsBuilder
         public void Update(Configuration config, IEchokrauTtsInstanceService instance, bool batchActive = false)
         {
             var (pathValid, validationMsg) = NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot);
-            ValidationLabel.IsVisible = !pathValid;
-            if (!pathValid) ValidationLabel.String = validationMsg;
+            var statusLine = StatusLine(pathValid, validationMsg, ShowLaunchFailure ? instance.LaunchFailure : null);
+            ValidationLabel.IsVisible = statusLine != null;
+            if (statusLine != null && ValidationLabel.String != statusLine) ValidationLabel.String = statusLine;
 
             InstallButton.String = InstallLabel(instance, config);
             // An engine without a model for the game language would only be refused by the wrapper; the
@@ -274,6 +280,14 @@ public static class NativeEchokrauTtsBuilder
             };
         }
 
+        /// <summary>What the red line under the path says, null to hide it. A bad path comes first:
+        /// nothing can launch until it is fixed.</summary>
+        internal static string? StatusLine(bool pathValid, string validationMsg, string? launchFailure)
+        {
+            if (!pathValid) return validationMsg;
+            return string.IsNullOrWhiteSpace(launchFailure) ? null : launchFailure;
+        }
+
         private static string InstallLabel(IEchokrauTtsInstanceService instance, Configuration config)
         {
             if (instance.Installing) return Loc.S("Installing...");
@@ -315,12 +329,13 @@ public static class NativeEchokrauTtsBuilder
     /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
     public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
         IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true,
-        Action<string>? setInstallRoot = null, Action? startInstall = null)
+        Action<string>? setInstallRoot = null, Action? startInstall = null, bool showLaunchFailure = true)
     {
         var nodes = new LocalInstanceNodes
         {
             CudaAvailable = cudaAvailable,
             ListUnavailableEngines = listUnavailableEngines,
+            ShowLaunchFailure = showLaunchFailure,
         };
 
         if (string.IsNullOrWhiteSpace(config.TtsInstallRoot))
@@ -335,13 +350,16 @@ public static class NativeEchokrauTtsBuilder
 
         nodes.ValidationLabel = new TextNode
         {
-            Size = new Vector2(width, 18),
+            // Two lines: the wrapper's reasons ("… has no model for language ja (available: …). Choose
+            // another engine or language.") do not fit one.
+            Size = new Vector2(width, 30),
             String = Loc.S("The Alltalk path must not be empty.\r\nPlease enter a valid path."),
             FontType = FontType.Axis,
             FontSize = 12,
             TextColor = new Vector4(1f, 0.3f, 0.3f, 1f),
             IsVisible = string.IsNullOrWhiteSpace(config.TtsInstallRoot),
         };
+        nodes.ValidationLabel.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
 
         nodes.AutoStartCheck = Check(Loc.S("Auto-start local instance on plugin load"), width,
             config.EchokrauTts.AutoStartLocalInstance,

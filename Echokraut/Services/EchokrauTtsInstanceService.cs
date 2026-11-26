@@ -31,6 +31,8 @@ namespace Echokraut.Services;
 public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, IDisposable
 {
     private const string ReadyFileName = "Ready.EchokrauTTS.txt";
+    // Written by the installer on the wrapper's 'error' event; must match Constants.ECHOKRAUTTSERRORFILE there.
+    internal const string ErrorFileName = "Error.EchokrauTTS.json";
     private const int DefaultPort = 8765;
 
     private readonly ILogService _log;
@@ -47,6 +49,10 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public bool InstanceStarting { get; private set; }
     public bool InstanceStopping { get; private set; }
     public string CurrentInstallStatus { get; private set; } = string.Empty;
+    public string LaunchFailure { get; private set; } = string.Empty;
+    // Bumped by StopInstance. A launch thread that sees it changed ended because of a stop, not a
+    // failure — also when the next launch (Reinstall = stop + install) already began meanwhile.
+    private int _stopGeneration;
     public float CurrentInstallProgress { get; private set; }
 
     // Result of the last "Check for updates". Null until the user asks; once set it takes precedence
@@ -577,6 +583,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// </summary>
     private void RunCustomDataInstall(bool shouldRestart, EKEventId eventId)
     {
+        var stopGeneration = Volatile.Read(ref _stopGeneration);
         try
         {
             Installing = true;
@@ -587,6 +594,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var installerExe = EnsureInstaller(eventId);
             var readyFile = Path.Join(Path.GetDirectoryName(installerExe), ReadyFileName);
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
+            var errorFile = Path.Join(Path.GetDirectoryName(installerExe), ErrorFileName);
+            ClearLaunchFailure(errorFile);
 
             if (shouldRestart) InstanceStarting = true;
             _launchedPort = Port();
@@ -617,8 +626,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             Installing = false;
             if (!File.Exists(readyFile))
             {
-                _log.Warning(nameof(RunCustomDataInstall), "Installer exited before EchokrauTTS became ready", eventId);
-                CurrentInstallStatus = "Failed: install did not complete";
+                ReportEndBeforeReady(WrapperLaunchMode.Install, errorFile, stopGeneration, nameof(RunCustomDataInstall), eventId);
                 InstanceRunning = false;
                 _instanceProcessIsRunning = false;
                 return;
@@ -637,9 +645,11 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
         catch (Exception ex)
         {
+            var failed = stopGeneration == Volatile.Read(ref _stopGeneration);
             StopInstance(eventId);
             Installing = false;
             CurrentInstallStatus = $"Failed: {ex.Message}";
+            if (failed) LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunCustomDataInstall), $"Error while installing EchokrauTTS custom data: {ex}", eventId);
         }
@@ -711,15 +721,65 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _ => "Starting EchokrauTTS instance",
     };
 
-    /// <summary>Status text when the installer exited before the ready file appeared. A plain start
-    /// shows nothing — there was no install phase to fail.</summary>
-    private static string FailureStatus(WrapperLaunchMode mode) => mode switch
+    /// <summary>Status text when the installer exited before the ready file appeared: the reason the
+    /// installer handed over (<see cref="ErrorFileName"/>), else what did not complete. An installer
+    /// older than the error file never writes one, so the plain start then points at its log.</summary>
+    /// <param name="stoppedOnPurpose">The user (or an engine switch) stopped it: no reason to show,
+    /// and a plain start that was stopped is no failure at all.</param>
+    internal static string ExitStatus(WrapperLaunchMode mode, string? reason, bool stoppedOnPurpose = false)
     {
-        WrapperLaunchMode.Update => "Failed: update did not complete",
-        WrapperLaunchMode.Install => "Failed: install did not complete",
-        WrapperLaunchMode.TestInstall => "Failed: test install did not complete",
-        _ => string.Empty,
-    };
+        if (!stoppedOnPurpose && !string.IsNullOrWhiteSpace(reason))
+            return string.Format(Loc.S(LaunchFailedFormat), reason);
+        return mode switch
+        {
+            WrapperLaunchMode.Update => "Failed: update did not complete",
+            WrapperLaunchMode.Install => "Failed: install did not complete",
+            WrapperLaunchMode.TestInstall => "Failed: test install did not complete",
+            _ => stoppedOnPurpose ? string.Empty : Loc.S(StoppedWithoutReason),
+        };
+    }
+
+    private void ReportEndBeforeReady(WrapperLaunchMode mode, string errorFile, int stopGeneration,
+        string caller, EKEventId eventId)
+    {
+        var stoppedOnPurpose = stopGeneration != Volatile.Read(ref _stopGeneration);
+        CurrentInstallStatus = ExitStatus(mode, stoppedOnPurpose ? null : ReadLaunchError(errorFile), stoppedOnPurpose);
+        if (!stoppedOnPurpose) LaunchFailure = CurrentInstallStatus;
+        _log.Warning(caller, stoppedOnPurpose
+            ? "Installer exited before EchokrauTTS became ready (stopped)"
+            : $"Installer exited before EchokrauTTS became ready: {CurrentInstallStatus}", eventId);
+    }
+
+    internal const string LaunchFailedFormat = "EchokrauTTS stopped: {0}";
+
+    internal const string StoppedWithoutReason =
+        "EchokrauTTS stopped before it was ready. The reason is in EchokrautLocalInstaller.log.";
+
+    /// <summary>The reason in the installer's error file: the wrapper's message (already in the game
+    /// language), else its key; null without a readable file.</summary>
+    internal static string? ReadLaunchError(string errorFile)
+    {
+        try
+        {
+            if (!File.Exists(errorFile)) return null;
+            var obj = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(errorFile));
+            var message = (string?)obj["message"];
+            if (!string.IsNullOrWhiteSpace(message)) return message.Trim();
+            var key = (string?)obj["key"];
+            return string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A new launch or a deliberate stop: the reason of an earlier end no longer applies.</summary>
+    private void ClearLaunchFailure(string errorFile)
+    {
+        LaunchFailure = string.Empty;
+        if (File.Exists(errorFile)) { try { File.Delete(errorFile); } catch { /* the next launch clears it */ } }
+    }
 
     /// <summary>
     /// Post-ready bookkeeping for the two download flavours. <b>An update must never reach
@@ -755,6 +815,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     private void RunInstance(WrapperLaunchMode mode, EKEventId eventId)
     {
+        var stopGeneration = Volatile.Read(ref _stopGeneration);
         try
         {
             if (IsInstallPhase(mode))
@@ -774,6 +835,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var installerExe = EnsureInstaller(eventId);
             var readyFile = Path.Join(Path.GetDirectoryName(installerExe), ReadyFileName);
             if (File.Exists(readyFile)) { try { File.Delete(readyFile); } catch { /* will be recreated */ } }
+            var errorFile = Path.Join(Path.GetDirectoryName(installerExe), ErrorFileName);
+            ClearLaunchFailure(errorFile);
 
             _launchedPort = Port();
             _instanceProcess = new Process { StartInfo = BuildProcessInfo(mode, installerExe) };
@@ -788,9 +851,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             InstanceStarting = false;
             if (!File.Exists(readyFile))
             {
-                _log.Warning(nameof(RunInstance), "Installer exited before EchokrauTTS became ready", eventId);
                 Installing = false;
-                CurrentInstallStatus = FailureStatus(mode);
+                ReportEndBeforeReady(mode, errorFile, stopGeneration, nameof(RunInstance), eventId);
                 InstanceRunning = false;
                 _instanceProcessIsRunning = false;
                 return;
@@ -809,9 +871,11 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
         catch (Exception ex)
         {
+            var failed = stopGeneration == Volatile.Read(ref _stopGeneration);
             StopInstance(eventId);
             Installing = false;
             CurrentInstallStatus = $"Failed: {ex.Message}";
+            if (failed) LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunInstance), $"Error while running EchokrauTTS instance: {ex}", eventId);
         }
@@ -831,6 +895,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             if (_instanceThread == null && _instanceProcess == null) return;
 
             _log.Info(nameof(StopInstance), "Stopping EchokrauTTS instance", eventId);
+            Interlocked.Increment(ref _stopGeneration);
             InstanceStopping = true;
 
             // Best-effort graceful shutdown so the Python server tears down cleanly + frees the port.
@@ -842,8 +907,10 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             }
             catch { /* server may already be down — fall through to kill */ }
 
-            var readyFile = Path.Join(_config.TtsInstallRoot, LocalInstallerProvisioner.InstallerFolderName, ReadyFileName);
+            var installerDir = Path.Join(_config.TtsInstallRoot, LocalInstallerProvisioner.InstallerFolderName);
+            var readyFile = Path.Join(installerDir, ReadyFileName);
             if (File.Exists(readyFile)) File.Delete(readyFile);
+            ClearLaunchFailure(Path.Join(installerDir, ErrorFileName));
 
             InstanceRunning = false;
             InstanceStarting = false;
