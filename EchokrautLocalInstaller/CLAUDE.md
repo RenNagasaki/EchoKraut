@@ -118,5 +118,6 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
   **Nicht in `StopInstance`:** `ProcessExit` → `Dispose` → `StopInstance` läuft bei jedem Ende des
   Installers, die Datei wäre weg, bevor das Plugin sie liest. Dateiname im Plugin gespiegelt
   (`EchokrauTtsInstanceService.ErrorFileName`).
-- Kommt erst mit einem neuen `ELI-*`-Release an; ältere Installer schreiben keine Datei, das Plugin
+- Kommt mit **ELI-1.3.3.0** an (1.3.2.0 war ein Pre-Release ohne die Datei, nie in `RemoteUrls.json`
+  auf `main`); ältere Installer schreiben keine Datei, das Plugin
   verweist dann aufs Log.
