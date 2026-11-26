@@ -29,6 +29,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
     private VoiceMessage? _currentlyPlaying;
 
     public bool IsGenerating { get; private set; }
+    public bool IsWaitingForLive => _backend.BatchWaitingForLive;
     public event Action? VoiceClipUpdated;
 
     public VoiceClipManagerService(
@@ -247,7 +248,21 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         }
     }
 
-    public async Task<bool> GenerateForVoiceClip(VoiceClipEntity voiceClip)
+    /// <summary>A clip whose generation keeps giving way to live lines is given up after this many tries.</summary>
+    internal const int MaxPreemptRetries = 10;
+
+    /// <summary>Generation for the clip, retried while live dialogue takes the engine over.</summary>
+    private async Task<VoiceClipGenerationResult> GenerateYieldingToLive(VoiceMessage message, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var result = await _backend.GenerateBatchVoiceAsync(message, ct);
+            if (result != VoiceClipGenerationResult.Preempted) return result;
+            if (attempt >= MaxPreemptRetries) return VoiceClipGenerationResult.BackendFailed;
+        }
+    }
+
+    public async Task<VoiceClipGenerationResult> GenerateForVoiceClip(VoiceClipEntity voiceClip, CancellationToken ct = default)
     {
         EKEventId eventId = new EKEventId(0, TextSource.None);
 
@@ -256,7 +271,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         if (!_config.HasLiveGeneration)
         {
             _log.Debug(nameof(GenerateForVoiceClip), $"Skipping generation for clip {voiceClip.Id}: live generation disabled (InstanceType=None)", eventId);
-            return false;
+            return VoiceClipGenerationResult.Disabled;
         }
 
         try
@@ -274,23 +289,24 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             if (string.IsNullOrEmpty(message.Speaker?.voice))
             {
                 _log.Warning(nameof(GenerateForVoiceClip), $"No voice assigned for voice clip {voiceClip.Id}", eventId);
-                return false;
+                return VoiceClipGenerationResult.NoVoice;
             }
 
             if (!HasUsableText(message.Text, voiceClip.Id, nameof(GenerateForVoiceClip), eventId))
-                return false;
+                return VoiceClipGenerationResult.UnresolvedPlayerName;
 
             _log.Info(nameof(GenerateForVoiceClip), $"Generating audio for voice clip {voiceClip.Id}: {message.Text}", eventId);
 
             // Explicit (re)generation: a cached copy from the wrapper would make it a no-op.
             message.NoCache = true;
 
-            var success = await _backend.GenerateVoice(message);
-            if (success && message.Stream != null)
+            var result = await GenerateYieldingToLive(message, ct);
+            if (result == VoiceClipGenerationResult.Generated && message.Stream != null)
             {
                 var savePath = _audioFiles.GetLocalAudioPath(_config.LocalSaveLocation, message);
-                await _audioFiles.WriteStreamToFile(eventId, message, message.Stream,
-                    _config.LocalSaveLocation, false);
+                await using (message.Stream)
+                    await _audioFiles.WriteStreamToFile(eventId, message, message.Stream,
+                        _config.LocalSaveLocation, false);
 
                 var playerId = GetEffectivePlayerId(voiceClip);
                 var playerName = _gameObjects.LocalPlayerName;
@@ -304,22 +320,26 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                 // variant doesn't fail the main generation.
                 if (_config.AutoGenerateShareableAliases && voiceClip.HasPlayerPlaceholder)
                 {
-                    await GenerateAliasVariant(voiceClip, isMale: true);
-                    await GenerateAliasVariant(voiceClip, isMale: false);
+                    await GenerateAliasVariant(voiceClip, isMale: true, ct);
+                    await GenerateAliasVariant(voiceClip, isMale: false, ct);
                 }
 
                 if (!IsGenerating) // suppress during batch — fires once at end
                     VoiceClipUpdated?.Invoke();
-                return true;
+                return VoiceClipGenerationResult.Generated;
             }
 
             _log.Error(nameof(GenerateForVoiceClip), $"Generation failed for voice clip {voiceClip.Id}", eventId);
-            return false;
+            return VoiceClipGenerationResult.BackendFailed;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
             _log.Error(nameof(GenerateForVoiceClip), $"Error generating voice clip {voiceClip.Id}: {ex.Message}", eventId);
-            return false;
+            return VoiceClipGenerationResult.BackendFailed;
         }
     }
 
@@ -328,7 +348,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
     /// it as its own row in voice_clip_generations (player_content_id=0, alias_gender=1|2).
     /// Best-effort — failures are logged at warning level and do not affect the main generation.
     /// </summary>
-    private async Task GenerateAliasVariant(VoiceClipEntity voiceClip, bool isMale)
+    private async Task GenerateAliasVariant(VoiceClipEntity voiceClip, bool isMale, CancellationToken ct)
     {
         var aliasGender = isMale ? 1 : 2;
         var eventId = new EKEventId(0, TextSource.None);
@@ -351,8 +371,8 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             if (!HasUsableText(message.Text, voiceClip.Id, nameof(GenerateAliasVariant), eventId))
                 return;
 
-            var success = await _backend.GenerateVoice(message);
-            if (!success || message.Stream == null)
+            var result = await GenerateYieldingToLive(message, ct);
+            if (result != VoiceClipGenerationResult.Generated || message.Stream == null)
             {
                 _log.Warning(nameof(GenerateAliasVariant),
                     $"Backend generation failed for alias gender={aliasGender} on clip {voiceClip.Id}", eventId);
@@ -360,8 +380,9 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             }
 
             var savePath = _audioFiles.GetLocalAudioPath(_config.LocalSaveLocation, message);
-            await _audioFiles.WriteStreamToFile(eventId, message, message.Stream,
-                _config.LocalSaveLocation, false);
+            await using (message.Stream)
+                await _audioFiles.WriteStreamToFile(eventId, message, message.Stream,
+                    _config.LocalSaveLocation, false);
 
             // playerContentId = 0 → alias rows are not bound to any specific player.
             // playerName carries the alias string for human-readable identification in the DB.
@@ -374,6 +395,10 @@ public class VoiceClipManagerService : IVoiceClipManagerService
 
             _log.Info(nameof(GenerateAliasVariant),
                 $"Alias variant gender={aliasGender} saved for clip {voiceClip.Id}: {savePath}", eventId);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -445,7 +470,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         return false;
     }
 
-    public async Task GenerateAllUnsaved(IEnumerable<VoiceClipEntity> voiceClips,
+    public async Task<BulkGenerationSummary> GenerateAllUnsaved(IEnumerable<VoiceClipEntity> voiceClips,
         Action<int, int>? onProgress = null, CancellationToken ct = default)
     {
         // Pre-check: if AllTalk isn't reachable, abort early instead of blasting hundreds
@@ -455,7 +480,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             _log.Warning(nameof(GenerateAllUnsaved),
                 "Backend not reachable — bulk generation aborted. Check AllTalk connection.",
                 new EKEventId(0, TextSource.None));
-            return;
+            return new BulkGenerationSummary { BackendUnreachable = true };
         }
 
         var list = new List<VoiceClipEntity>();
@@ -470,6 +495,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
 
         var total = list.Count;
         var completed = 0;
+        var summary = new BulkGenerationSummary { Total = total };
 
         IsGenerating = true;
         try
@@ -477,16 +503,22 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             foreach (var voiceClip in list)
             {
                 ct.ThrowIfCancellationRequested();
-                await GenerateForVoiceClip(voiceClip);
+                var result = await GenerateForVoiceClip(voiceClip, ct);
+                summary.Record(result, voiceClip.Character?.Name ?? "");
                 completed++;
                 onProgress?.Invoke(completed, total);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            summary.Stopped = true;
         }
         finally
         {
             IsGenerating = false;
             VoiceClipUpdated?.Invoke();
         }
+        return summary;
     }
 
     public void DeleteAllSaved(IEnumerable<VoiceClipEntity> voiceClips,

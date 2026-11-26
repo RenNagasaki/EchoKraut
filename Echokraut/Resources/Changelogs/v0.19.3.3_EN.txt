@@ -158,6 +158,12 @@ IMPROVEMENTS
   for a speech bubble and write in /say. The same steps are also in Dalamud's
   self-test window. The test sentence is not saved and leaves no entries behind.
 
+[Voice Clip Manager] Live dialogue comes first while generating in bulk
+  "Generate All Unsaved" no longer makes the NPC you are talking to wait: it
+  pauses while a line is generated or played and continues a moment later. With
+  EchokrauTTS a line that comes up during a clip takes over the engine right
+  away; the interrupted clip is generated again afterwards, never saved cut
+  short. The status bar shows "paused for live dialogue" meanwhile.
 
 ==============================================================================
 BUG FIXES
@@ -243,3 +249,10 @@ BUG FIXES
   the game language (German, French, Japanese). A refused start (no download
   URL, engine without a model for the game language) is now also shown in red
   on the Backend tab.
+
+[Voice Clip Manager] Clips that could not be generated are reported
+  "Generate All Unsaved" counted a clip without a fitting voice as done and only
+  wrote the reason into the log. The status bar now ends with a summary, e.g.
+  "38 generated - 5 without a voice (Thancred, ...)", and also says when the
+  backend was not reachable or a character has to be logged in. Generating a
+  single clip shows its reason there too.

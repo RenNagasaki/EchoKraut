@@ -48,6 +48,8 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     private CancellationTokenSource? _genAllCts;
     private bool _genAllRunning;
     private int _genAllDone;
+    // Written from the generation continuation, shown by the status-bar update.
+    private volatile string? _genAllResultText;
     private int _genAllTotal;
     private int _statusUpdateCounter;
     private bool _statusForceRecompute;
@@ -238,6 +240,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             _genAllCts?.Dispose();
             _genAllCts = new CancellationTokenSource();
             if (_genAllToggleButton != null) _genAllToggleButton.String = Loc.S("Stop");
+            _genAllResultText = null;
 
             // Gather ALL clips matching current language + quest type filter for active tab
             var allClips = new List<VoiceClipEntity>();
@@ -256,8 +259,9 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             {
                 _genAllDone = done;
                 _genAllTotal = total;
-            }, _genAllCts.Token).ContinueWith(_ =>
+            }, _genAllCts.Token).ContinueWith(t =>
             {
+                _genAllResultText = t.IsCompletedSuccessfully ? VoiceClipGenerationText.Summary(t.Result) : null;
                 _genAllRunning = false;
                 _genAllDone = 0;
                 _genAllTotal = 0;
@@ -724,8 +728,8 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             ? _questTypeLabels[Array.IndexOf(QuestTypeValues, _selectedQuestType)]
             : (_questTypeLabels != null ? _questTypeLabels[0] : Loc.S("All"));
         _statusBar.ActionText = isGenerating
-            ? Loc.S("Generating voice clips...")
-            : string.Format(Loc.S("{0} generation progress"), questLabel);
+            ? (_voiceClipManager.IsWaitingForLive ? VoiceClipGenerationText.WaitingForLiveText : Loc.S("Generating voice clips..."))
+            : _genAllResultText ?? string.Format(Loc.S("{0} generation progress"), questLabel);
 
         // Show overall generated/total counts — computed on background thread
         _statusUpdateCounter++;

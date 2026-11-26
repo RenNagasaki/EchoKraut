@@ -35,16 +35,6 @@
 - Defensive: if `LastSeenChangelogVersion` is corrupt/unparseable, the service returns an empty list (don't show the entire history) and warns. Same for unparseable plugin version.
 - Source of truth: the embedded `Resources/Changelogs/v{TO}_{LANG}.txt` files. For external use (GitHub releases, Discord, etc.) reformat from the same content — there's no separate public-facing copy in the repo to keep in sync.
 
-## Voice Clip Manager Service (`IVoiceClipManagerService` / `VoiceClipManagerService`)
-- Encapsulates voice clip actions so both ImGui and Native windows stay thin.
-- `PlayEncounter()` uses `TextSource.VoiceTest` to bypass dialog-closed check.
-- `StopPlayback()` stops current message + clears VoiceTest queue.
-- `DeleteAudioForEncounter()` calls `StopPlayback()` + `Thread.Sleep(100)` before delete (BASS holds file lock).
-- `GetAudioPath()` uses `SavePath` from DB if available, falls back to computed path.
-- `GenerateForEncounter()` saves path to DB via `UpdateVoiceClipSaved()`.
-- `BuildVoiceMessage()` constructs `EKEventId` from base via `new EKEventId(baseId.Id, baseId.TextSource)`.
-- **Auto alias generation**: when `Configuration.AutoGenerateShareableAliases` is on, every successful `GenerateForVoiceClip` for a clip with `HasPlayerPlaceholder` automatically calls `GenerateAliasVariant(clip, isMale: true)` and `GenerateAliasVariant(clip, isMale: false)` afterward. Each runs as its own backend call; alias-variant failure is logged at warning level and does not fail the main generation. The alias text is `TalkTextHelper.GetPlayerAlias(clip.Language, isMale)` — uses the **clip's** language, not the current client language. Audio file paths diverge naturally because the substituted text differs (alias name vs. real player name).
-
 ## Echolines community line database (client, phases 3 / 3b / 7)
 
 `ILineSubmissionService` / `LineSubmissionService` reports dialogue lines to the Echolines service so

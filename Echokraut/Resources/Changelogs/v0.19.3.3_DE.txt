@@ -175,6 +175,13 @@ VERBESSERUNGEN
   Dieselben Schritte gibt es auch im Selbsttest-Fenster von Dalamud. Der Testsatz
   wird nicht gespeichert und hinterlaesst keine Eintraege.
 
+[Voice Clip Manager] Live-Dialog hat Vorrang beim Generieren im Stapel
+  "Alle nicht gespeicherten generieren" laesst den NPC, mit dem du sprichst,
+  nicht mehr warten: Es pausiert, solange eine Zeile erzeugt oder abgespielt
+  wird, und macht kurz danach weiter. Mit EchokrauTTS uebernimmt eine Zeile, die
+  waehrend eines Clips kommt, sofort die Engine; der unterbrochene Clip wird
+  danach neu erzeugt und nie abgeschnitten gespeichert. Die Statusleiste zeigt
+  solange "pausiert fuer Live-Dialog".
 
 ==============================================================================
 FEHLERBEHEBUNGEN
@@ -269,3 +276,11 @@ FEHLERBEHEBUNGEN
   (Deutsch, Französisch, Japanisch). Ein verweigerter Start (keine Download-URL,
   Engine ohne Modell für die Spielsprache) steht jetzt außerdem rot im
   Backend-Tab.
+
+[Voice Clip Manager] Nicht erzeugte Clips werden gemeldet
+  "Alle nicht gespeicherten generieren" zaehlte einen Clip ohne passende Stimme
+  als erledigt und schrieb den Grund nur ins Log. Die Statusleiste endet jetzt
+  mit einer Zusammenfassung, z. B. "38 generiert - 5 ohne Stimme (Thancred, ...)",
+  und sagt auch, wenn das Backend nicht erreichbar war oder ein Charakter
+  eingeloggt sein muss. Beim Generieren eines einzelnen Clips steht der Grund
+  ebenfalls dort.

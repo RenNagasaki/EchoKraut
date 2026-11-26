@@ -216,7 +216,7 @@ public sealed partial class WrapperHttpStage
             var after = (await _http.HealthAsync(ct).ConfigureAwait(false))?.Cache;
 
             var problems = new List<string>();
-            if (!first || !second) problems.Add($"regenerate returned {first}/{second} (see log)");
+            if (first != VoiceClipGenerationResult.Generated || second != VoiceClipGenerationResult.Generated) problems.Add($"regenerate returned {first}/{second} (see log)");
             if (starts != 2) problems.Add($"{starts} tts request start line(s) for two regenerations, expected 2");
             if (before != null && after != null && JudgeCacheDelta(after.Minus(before), hits: 0, shared: 0, misses: 0, bypassed: 2) is { } delta)
                 problems.Add(delta);

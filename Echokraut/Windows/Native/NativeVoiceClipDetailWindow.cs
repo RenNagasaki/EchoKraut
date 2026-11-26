@@ -7,6 +7,7 @@ using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echotools.UI;
 using Echotools.UI.Nodes;
+using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
@@ -36,6 +37,8 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
     private int _genTotal;
     private CancellationTokenSource? _genCts;
     private bool _genRunning;
+    // Written from generation continuations, shown by the throttled progress-bar update.
+    private volatile string? _resultText;
 
     // Column widths (measured at setup)
     private float _colPlay;
@@ -159,6 +162,7 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
             if (_genToggleButton != null) _genToggleButton.String = Loc.S("Stop");
             _genDone = 0;
             _genTotal = 0;
+            _resultText = null;
             ShowProgressBar(true);
 
             _voiceClipManager.GenerateAllUnsaved(_voiceClips,
@@ -170,8 +174,9 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
                     _audioExistsCache.Clear();
                     _savedCountDirty = true;
                 },
-                _genCts.Token).ContinueWith(_ =>
+                _genCts.Token).ContinueWith(t =>
             {
+                _resultText = t.IsCompletedSuccessfully ? VoiceClipGenerationText.Summary(t.Result) : null;
                 _genRunning = false;
                 if (_genToggleButton != null) _genToggleButton.String = Loc.S("Generate All Unsaved");
                 ShowProgressBar(false);
@@ -562,9 +567,12 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
                     _voiceClipManager.PlayVoiceClip(capturedVoiceClip);
                 else
                 {
+                    _resultText = null;
                     _voiceClipManager.GenerateForVoiceClip(capturedVoiceClip).ContinueWith(t =>
                     {
-                        if (t.Result)
+                        var result = t.IsCompletedSuccessfully ? t.Result : VoiceClipGenerationResult.BackendFailed;
+                        _resultText = VoiceClipGenerationText.Single(result, capturedVoiceClip.Character?.Name ?? "");
+                        if (result == VoiceClipGenerationResult.Generated)
                             _voiceClipManager.PlayVoiceClip(capturedVoiceClip);
                         else
                             _playingVoiceClipId = null;
@@ -604,8 +612,11 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
                 _playingVoiceClipId = null;
                 if (capturedHasSaved)
                     _voiceClipManager.DeleteAudioForVoiceClip(capturedVoiceClip);
-                _voiceClipManager.GenerateForVoiceClip(capturedVoiceClip).ContinueWith(_ =>
+                _resultText = null;
+                _voiceClipManager.GenerateForVoiceClip(capturedVoiceClip).ContinueWith(t =>
                 {
+                    var result = t.IsCompletedSuccessfully ? t.Result : VoiceClipGenerationResult.BackendFailed;
+                    _resultText = VoiceClipGenerationText.Single(result, capturedVoiceClip.Character?.Name ?? "");
                     _audioExistsCache.Clear();
                     _savedCountDirty = true;
                 });
@@ -640,7 +651,16 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
     private void ShowProgressBar(bool generating)
     {
         if (_progressBar != null)
-            _progressBar.ActionText = generating ? Loc.S("Generating voice clips...") : Loc.S("Generation progress");
+            _progressBar.ActionText = ProgressActionText(generating);
+    }
+
+    private string ProgressActionText(bool generating)
+    {
+        if (generating)
+            return _voiceClipManager.IsWaitingForLive
+                ? VoiceClipGenerationText.WaitingForLiveText
+                : Loc.S("Generating voice clips...");
+        return _resultText ?? Loc.S("Generation progress");
     }
 
     private void UpdateProgressBar()
@@ -656,6 +676,7 @@ public sealed unsafe class NativeVoiceClipDetailWindow : NativeAddon, E2eUi.IE2e
         var saved = _cachedSavedCount;
         var fraction = total > 0 ? (float)saved / total : 0f;
         _progressBar.SetProgress(fraction, $"{saved}/{total}");
+        _progressBar.ActionText = ProgressActionText(_genRunning || _voiceClipManager.IsGenerating);
 
         if (_savedCountDirty && !_savedCountCalcRunning)
         {

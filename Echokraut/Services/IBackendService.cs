@@ -4,6 +4,7 @@ using Echokraut.Enums;
 using Echotools.Logging.Enums;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Echokraut.Services;
@@ -39,6 +40,20 @@ public interface IBackendService
     void InvalidateReachabilityCache();
     void ProcessVoiceMessage(VoiceMessage voiceMessage);
     Task<bool> GenerateVoice(VoiceMessage message);
+
+    /// <summary>
+    /// Generation for the Voice Clip Manager (bulk and single clips). Live dialogue comes first: it
+    /// waits until the live queue has been idle for a moment, and on EchokrauTTS a live line that
+    /// arrives meanwhile cancels the request (<see cref="VoiceClipGenerationResult.Preempted"/>, no
+    /// audio — the wrapper ends a cancelled stream cleanly, so a truncated clip would look complete).
+    /// On <see cref="VoiceClipGenerationResult.Generated"/> <c>message.Stream</c> holds the whole
+    /// clip in memory. Never goes through the voice message queue: its cancellation and epochs
+    /// belong to live lines.
+    /// </summary>
+    Task<VoiceClipGenerationResult> GenerateBatchVoiceAsync(VoiceMessage message, CancellationToken ct = default);
+
+    /// <summary>True while a <see cref="GenerateBatchVoiceAsync"/> call is waiting for live dialogue to finish.</summary>
+    bool BatchWaitingForLive { get; }
     Task<string> CheckReady(EKEventId eventId);
     void CancelAll();
     void GetVoiceOrRandom(EKEventId eventId, NpcMapData npcData);

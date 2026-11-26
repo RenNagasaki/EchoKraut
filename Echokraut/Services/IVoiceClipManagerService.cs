@@ -4,20 +4,25 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
+using Echokraut.Enums;
 
 namespace Echokraut.Services;
 
 public interface IVoiceClipManagerService
 {
     bool IsGenerating { get; }
+    /// <summary>True while a generation waits for live dialogue to finish (live lines come first).</summary>
+    bool IsWaitingForLive { get; }
     VoiceMessage BuildVoiceMessage(VoiceClipEntity voiceClip);
-    Task<bool> GenerateForVoiceClip(VoiceClipEntity voiceClip);
+    Task<VoiceClipGenerationResult> GenerateForVoiceClip(VoiceClipEntity voiceClip, CancellationToken ct = default);
     bool DeleteAudioForVoiceClip(VoiceClipEntity voiceClip);
     bool HasLocalAudio(VoiceClipEntity voiceClip);
     void PlayVoiceClip(VoiceClipEntity voiceClip);
     void StopPlayback();
     string GetAudioPath(VoiceClipEntity voiceClip);
-    Task GenerateAllUnsaved(IEnumerable<VoiceClipEntity> voiceClips,
+    /// <summary>Generates every clip without local audio; the summary says per reason what did not work.
+    /// A stop via <paramref name="ct"/> ends the run with <see cref="BulkGenerationSummary.Stopped"/>, it does not throw.</summary>
+    Task<BulkGenerationSummary> GenerateAllUnsaved(IEnumerable<VoiceClipEntity> voiceClips,
         Action<int, int>? onProgress = null, CancellationToken ct = default);
     void DeleteAllSaved(IEnumerable<VoiceClipEntity> voiceClips,
         Action<int, int>? onProgress = null);

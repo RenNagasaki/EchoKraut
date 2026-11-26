@@ -53,6 +53,33 @@ public class BackendService : IBackendService, IDisposable
 
     private volatile GenerationInFlight? _inFlight;
 
+    /// <summary>
+    /// The Voice Clip Manager request in flight (<see cref="GenerateBatchVoiceAsync"/>). Separate from
+    /// <see cref="_inFlight"/> because it runs beside the live loop, not inside it. Job id and
+    /// preemption are read and written under the slot's lock: the job id can arrive after the live
+    /// line already asked for the engine, and then the cancel has to go out from the id's side.
+    /// </summary>
+    private sealed class BatchSlot
+    {
+        public string? JobId;
+        public bool Preempted;
+        public bool CancelSent;
+    }
+
+    private volatile BatchSlot? _batchInFlight;
+    private readonly SemaphoreSlim _batchLock = new(1, 1);
+    private readonly TimeProvider _time;
+    private volatile bool _batchWaitingForLive;
+
+    /// <summary>How long the live queue must stay empty before a batch request may start: the
+    /// player usually advances to the next box within a few seconds, and a batch job started in
+    /// that gap is cancelled straight away.</summary>
+    internal TimeSpan LiveIdleGrace { get; set; } = TimeSpan.FromSeconds(2);
+    internal TimeSpan LiveIdlePoll { get; set; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>Test seam: one poll wait of <see cref="WaitForLiveIdleAsync"/> (tests release each tick themselves).</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? PollDelayForTests { get; set; }
+
     public event Action? VoicesMapped;
     public event Action? CharacterMapped;
 
@@ -66,8 +93,10 @@ public class BackendService : IBackendService, IDisposable
         IAudioFileService audioFiles,
         IDatabaseService db,
         IAudioPlaybackService audioPlayback,
-        IGameVoiceReferenceService gameVoice)
+        IGameVoiceReferenceService gameVoice,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -365,7 +394,20 @@ public class BackendService : IBackendService, IDisposable
         _queue.Enqueue(voiceMessage, isPriority);
     }
 
-    public async Task<bool> GenerateVoice(VoiceMessage message)
+    public Task<bool> GenerateVoice(VoiceMessage message) =>
+        GenerateVoiceCore(message, jobId => AttachLiveJobId(message, jobId));
+
+    // Attach the engine's job id to the in-flight record, so a cancellation aborts exactly this
+    // request. Guarded on the entry still being the current one: a late-arriving header must not
+    // resurrect a record the finally block already cleared, or graft this id onto the next line's entry.
+    private void AttachLiveJobId(VoiceMessage message, string jobId)
+    {
+        var current = _inFlight;
+        if (current != null && ReferenceEquals(current.Entry.Message, message))
+            _inFlight = current with { JobId = jobId };
+    }
+
+    private async Task<bool> GenerateVoiceCore(VoiceMessage message, Action<string> onJobStarted)
     {
         // None-mode hard gate — the plugin's "Audio Files Only" setup must never hit a TTS
         // backend. Today this only fires from VoiceClipManager actions and the runtime
@@ -408,19 +450,8 @@ public class BackendService : IBackendService, IDisposable
             var reference = await TryGetGameVoiceReferenceAsync(message);
             message.ReferenceSource = ReferenceSource.VoicePack;
 
-            // Attach the engine's job id to the in-flight record, so a cancellation aborts
-            // exactly this request. Guarded on the entry still being the current one: a
-            // late-arriving header must not resurrect a record the finally block already
-            // cleared, or graft this id onto the next line's entry.
-            void OnJobStarted(string jobId)
-            {
-                var current = _inFlight;
-                if (current != null && ReferenceEquals(current.Entry.Message, message))
-                    _inFlight = current with { JobId = jobId };
-            }
-
             var responseStream = await _backend.GenerateAudioStreamFromVoice(
-                eventId, message, voice, message.Language, OnJobStarted, reference);
+                eventId, message, voice, message.Language, onJobStarted, reference);
 
             // §5.3/§5.5: a server that refuses the reference must never cost the line — say it
             // once, re-probe later, and speak this line with the voice pack right away.
@@ -428,7 +459,7 @@ public class BackendService : IBackendService, IDisposable
             {
                 _gameVoice.ReportReferenceRejected(eventId);
                 responseStream = await _backend.GenerateAudioStreamFromVoice(
-                    eventId, message, voice, message.Language, OnJobStarted);
+                    eventId, message, voice, message.Language, onJobStarted);
             }
             else if (responseStream != null && reference != null)
             {
@@ -665,11 +696,169 @@ public class BackendService : IBackendService, IDisposable
 
         var eventId = current.Entry.Message.EventId;
         var jobId = current.JobId;
+        // AllTalk's stop is global: it also ends a batch request that is running, whose clip must
+        // then be retried instead of saved cut short.
+        if (_config.BackendSelection != TTSBackends.EchokrauTTS && _batchInFlight is { } batch)
+            lock (batch) batch.Preempted = true;
         _log.Info(nameof(OnSourceCancelled), "Aborting in-flight generation — line was skipped", eventId);
+        StopInBackground(backend, jobId, eventId, nameof(OnSourceCancelled));
+    }
+
+    public bool BatchWaitingForLive => _batchWaitingForLive;
+
+    public async Task<VoiceClipGenerationResult> GenerateBatchVoiceAsync(VoiceMessage message, CancellationToken ct = default)
+    {
+        if (!_config.HasLiveGeneration) return VoiceClipGenerationResult.Disabled;
+
+        await _batchLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await WaitForLiveIdleAsync(ct).ConfigureAwait(false);
+
+            var slot = new BatchSlot();
+            _batchInFlight = slot;
+            try
+            {
+                var ok = await GenerateVoiceCore(message, jobId => OnBatchJobStarted(slot, jobId, message.EventId))
+                    .ConfigureAwait(false);
+                // The engine works while the stream is read, so reading it belongs to the slot too.
+                if (ok && message.Stream != null && !IsPreempted(slot))
+                    ok = await BufferStreamAsync(message, ct).ConfigureAwait(false);
+
+                if (IsPreempted(slot))
+                {
+                    message.Stream?.Dispose();
+                    message.Stream = null!;
+                    _log.Info(nameof(GenerateBatchVoiceAsync), "Batch generation gave way to a live line", message.EventId);
+                    return VoiceClipGenerationResult.Preempted;
+                }
+                return ok && message.Stream != null ? VoiceClipGenerationResult.Generated : VoiceClipGenerationResult.BackendFailed;
+            }
+            finally
+            {
+                _batchInFlight = null;
+            }
+        }
+        finally
+        {
+            _batchLock.Release();
+        }
+    }
+
+    private async Task<bool> BufferStreamAsync(VoiceMessage message, CancellationToken ct)
+    {
+        var source = message.Stream;
+        var buffered = new MemoryStream();
+        try
+        {
+            await source.CopyToAsync(buffered, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            buffered.Dispose();
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(BufferStreamAsync), ex.Message, message.EventId);
+            buffered.Dispose();
+            return false;
+        }
+        finally
+        {
+            source.Dispose();
+        }
+        buffered.Position = 0;
+        message.Stream = buffered;
+        return true;
+    }
+
+    private static bool IsPreempted(BatchSlot slot)
+    {
+        lock (slot) return slot.Preempted;
+    }
+
+    private bool LiveBusy()
+    {
+        var s = _queue.GetStatistics();
+        return s.PendingGeneration + s.Generating + s.ReadyToPlay + s.Playing > 0;
+    }
+
+    internal async Task WaitForLiveIdleAsync(CancellationToken ct)
+    {
+        if (!LiveBusy()) return;
+        _batchWaitingForLive = true;
+        try
+        {
+            DateTimeOffset? idleSince = null;
+            while (true)
+            {
+                await (PollDelayForTests?.Invoke(LiveIdlePoll, ct) ?? Task.Delay(LiveIdlePoll, _time, ct)).ConfigureAwait(false);
+                if (LiveBusy())
+                {
+                    idleSince = null;
+                    continue;
+                }
+                idleSince ??= _time.GetUtcNow();
+                if (_time.GetUtcNow() - idleSince.Value >= LiveIdleGrace) return;
+            }
+        }
+        finally
+        {
+            _batchWaitingForLive = false;
+        }
+    }
+
+    private void OnBatchJobStarted(BatchSlot slot, string jobId, EKEventId eventId)
+    {
+        bool cancelNow;
+        lock (slot)
+        {
+            slot.JobId = jobId;
+            cancelNow = slot.Preempted && !slot.CancelSent;
+            if (cancelNow) slot.CancelSent = true;
+        }
+        if (cancelNow) CancelBatchJob(jobId, eventId);
+    }
+
+    /// <summary>
+    /// A live line is about to be generated. On EchokrauTTS a running batch request is cancelled by
+    /// its own job id, so the one worker is free for the line the player is waiting for. AllTalk has
+    /// no per-request cancel (its stop is global and would hit the live line too), there the batch
+    /// only waits between clips.
+    /// </summary>
+    private void PreemptBatch(EKEventId eventId)
+    {
+        if (_config.BackendSelection != TTSBackends.EchokrauTTS) return;
+        var slot = _batchInFlight;
+        if (slot == null) return;
+
+        string? jobId;
+        lock (slot)
+        {
+            if (slot.Preempted) return;
+            slot.Preempted = true;
+            jobId = slot.JobId;
+            if (jobId != null) slot.CancelSent = true;
+        }
+        if (jobId != null) CancelBatchJob(jobId, eventId);
+    }
+
+    private void CancelBatchJob(string jobId, EKEventId eventId)
+    {
+        var backend = _backend;
+        if (backend == null) return;
+        _log.Info(nameof(PreemptBatch), "Cancelling batch generation for a live line", eventId);
+        StopInBackground(backend, jobId, eventId, nameof(PreemptBatch));
+    }
+
+    // Fire-and-forget: callers run on the game thread or the generation loop and must not wait for HTTP.
+    private void StopInBackground(ITTSBackend backend, string? jobId, EKEventId eventId, string caller)
+    {
         _ = Task.Run(async () =>
         {
             try { await backend.StopGenerating(eventId, jobId); }
-            catch (Exception ex) { _log.Warning(nameof(OnSourceCancelled), ex.Message, eventId); }
+            catch (Exception ex) { _log.Warning(caller, ex.Message, eventId); }
         });
     }
 
@@ -731,6 +920,7 @@ public class BackendService : IBackendService, IDisposable
             // Generate audio. _generatingEntry is what lets a cancellation abort THIS request
             // (see OnSourceCancelled) instead of only discarding its result afterwards.
             _inFlight = new GenerationInFlight(entry, null);
+            PreemptBatch(eventId);
             bool success;
             try
             {

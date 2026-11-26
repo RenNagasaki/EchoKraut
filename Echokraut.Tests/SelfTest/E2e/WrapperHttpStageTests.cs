@@ -59,11 +59,11 @@ public class WrapperHttpStageTests
             Speaker = new NpcMapData(ObjectKind.EventNpc) { Name = "Echokraut Selftest", Race = NpcRaces.Hyur, Gender = Genders.Male },
         });
         // The VCM button's call: always no_cache.
-        _vcm.Setup(v => v.GenerateForVoiceClip(It.IsAny<VoiceClipEntity>())).Returns<VoiceClipEntity>(async c =>
+        _vcm.Setup(v => v.GenerateForVoiceClip(It.IsAny<VoiceClipEntity>(), It.IsAny<CancellationToken>())).Returns<VoiceClipEntity, CancellationToken>(async (c, _) =>
         {
             using var call = (await _wrapper.StartTtsAsync(_voice.BackendVoice, c.CleanedText, _wrapper.VcmSendsNoCache, CancellationToken.None))!;
             await call.ReadToEndAsync(CancellationToken.None);
-            return true;
+            return Echokraut.Enums.VoiceClipGenerationResult.Generated;
         });
     }
 
