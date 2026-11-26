@@ -48,3 +48,11 @@ next box is spoken without it. Off by default (Settings → General).
   the joined WAVs until regenerated; skipping box N early (cancel on advance) still strips box N+1.
 - Tests: `SentenceContinuationTests`, `SentenceContinuationIndexTests`, `DialogContinuationServiceTests`,
   `LogOrUpdateVoiceClipOrphanTests` (CleanedTextChanged).
+- Open ideas (not built):
+  - Live hyphenation: a line break inside a word reaches the Talk text as `Vor-bereitungen` (sheet:
+    `Vorbereitungen`) and is spoken that way; the box-pair join above only covers a page break.
+  - Echolines "paged" flag from the game's own layout: render the row invisibly in a text node with the
+    Talk font/width and read back the line breaks. First check in game whether pages come from the text
+    node or from the Talk/event logic, and whether the hyphenation comes along.
+  - Cross-check in an EN client (same scene `AktKma101_04357`): index numbers, split points, an ellipsis
+    before a capital `I` must not join.
