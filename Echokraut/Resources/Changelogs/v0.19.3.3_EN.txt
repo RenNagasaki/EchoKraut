@@ -230,3 +230,8 @@ BUG FIXES
   was open could crash the game a few seconds later: the window was still
   closing when the plugin was already gone. Echokraut now waits until its
   windows are really closed before it unloads, where the game allows it.
+
+[Backend] Stopping EchokrauTTS while it starts no longer reports an error
+  Pressing Stop while the local EchokrauTTS was still "Starting..." wrote an
+  error to the log and left "Failed: Object reference not set..." as the
+  install status. The stop now ends the start quietly.

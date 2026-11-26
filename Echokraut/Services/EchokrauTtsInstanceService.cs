@@ -170,8 +170,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private static readonly HttpClient _updateCheckClient = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly HttpClient _releaseClient;
 
+    private static readonly HttpClient _shutdownClient = new() { Timeout = TimeSpan.FromSeconds(3) };
+    private readonly HttpClient _localShutdownClient;
+    private readonly Func<ProcessStartInfo, IWrapperProcess> _startProcess;
+    private const int ReadyPollMilliseconds = 2000;
+
     private Task? _instanceThread;
-    private Process? _instanceProcess;
+    private IWrapperProcess? _instanceProcess;
     private volatile bool _instanceProcessIsRunning;
     // Port the tracked local process was started with. StopInstance aims /shutdown at it, never at
     // BaseUrl: after a switch to Remote, BaseUrl names the remote server (which must not be shut down).
@@ -179,8 +184,11 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
-        string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null)
+        string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null,
+        Func<ProcessStartInfo, IWrapperProcess>? startProcess = null, HttpClient? shutdownClient = null)
     {
+        _startProcess = startProcess ?? WrapperProcess.Start;
+        _localShutdownClient = shutdownClient ?? _shutdownClient;
         _releaseClient = releaseClient ?? _updateCheckClient;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -268,7 +276,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = Task.Run(() => RunCustomDataInstall(shouldRestart, eventId));
+            _instanceThread = LastRun = Task.Run(() => RunCustomDataInstall(shouldRestart, eventId));
         }
         catch (Exception ex)
         {
@@ -398,6 +406,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         catch { return DefaultPort; }
     }
 
+    /// <summary>The most recent launch thread, for tests to await (StopInstance forgets <c>_instanceThread</c>).</summary>
+    internal Task? LastRun { get; private set; }
+
     private void Launch(WrapperLaunchMode mode)
     {
         var eventId = new EKEventId(0, TextSource.Backend);
@@ -441,7 +452,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = Task.Run(() => RunInstance(mode, eventId));
+            _instanceThread = LastRun = Task.Run(() => RunInstance(mode, eventId));
         }
         catch (Exception ex)
         {
@@ -599,17 +610,14 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             if (shouldRestart) InstanceStarting = true;
             _launchedPort = Port();
-            _instanceProcess = new Process { StartInfo = BuildCustomDataProcessInfo(shouldRestart, installerExe) };
-            _instanceProcess.Start();
-            _instanceProcessIsRunning = true;
+            using var process = StartTracked(BuildCustomDataProcessInfo(shouldRestart, installerExe));
+            using var release = new TrackedProcessRelease(this, process);
 
             if (!shouldRestart)
             {
                 // Installer applies the custom data and exits — no serving process to track.
-                _instanceProcess.WaitForExit();
+                process.WaitForExit();
                 _instanceProcessIsRunning = false;
-                _instanceProcess.Dispose();
-                _instanceProcess = null;
                 _instanceThread = null;
                 Installing = false;
                 CurrentInstallStatus = "Done";
@@ -619,8 +627,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             }
 
             // Installer applies the custom data then relaunches the wrapper (serve): poll ready.
-            while (!File.Exists(readyFile) && !_instanceProcess.HasExited)
-                Thread.Sleep(2000);
+            WaitForReadyOrExit(process, readyFile);
 
             InstanceStarting = false;
             Installing = false;
@@ -638,7 +645,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _log.Info(nameof(RunCustomDataInstall), "Custom data installed, instance restarted", eventId);
             OnInstanceReady?.Invoke();
 
-            _instanceProcess.WaitForExit();
+            process.WaitForExit();
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
             _log.Info(nameof(RunCustomDataInstall), "EchokrauTTS instance stopped", eventId);
@@ -839,14 +846,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             ClearLaunchFailure(errorFile);
 
             _launchedPort = Port();
-            _instanceProcess = new Process { StartInfo = BuildProcessInfo(mode, installerExe) };
-            _instanceProcess.Start();
-            _instanceProcessIsRunning = true;
+            using var process = StartTracked(BuildProcessInfo(mode, installerExe));
+            using var release = new TrackedProcessRelease(this, process);
 
             // The bootstrap installs-then-serves in one long-running process: wait for the ready
             // file (written by the installer on the NDJSON 'ready' event), NOT for exit.
-            while (!File.Exists(readyFile) && !_instanceProcess.HasExited)
-                Thread.Sleep(2000);
+            WaitForReadyOrExit(process, readyFile);
 
             InstanceStarting = false;
             if (!File.Exists(readyFile))
@@ -864,7 +869,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _log.Info(nameof(RunInstance), "EchokrauTTS instance ready", eventId);
             OnInstanceReady?.Invoke();
 
-            _instanceProcess.WaitForExit();
+            process.WaitForExit();
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
             _log.Info(nameof(RunInstance), "EchokrauTTS instance stopped", eventId);
@@ -878,6 +883,42 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             if (failed) LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunInstance), $"Error while running EchokrauTTS instance: {ex}", eventId);
+        }
+    }
+
+    // The launch thread owns the process: it waits on its local reference and disposes it when done.
+    // StopInstance only takes it out of the field and kills it, so it can never pull the object out
+    // from under a thread that is still waiting on it (NullReferenceException / disposed Process).
+    private IWrapperProcess StartTracked(ProcessStartInfo startInfo)
+    {
+        var process = _startProcess(startInfo);
+        _instanceProcess = process;
+        _instanceProcessIsRunning = true;
+        return process;
+    }
+
+    private sealed class TrackedProcessRelease(EchokrauTtsInstanceService owner, IWrapperProcess process) : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref owner._instanceProcess, null, process);
+    }
+
+    private static void WaitForReadyOrExit(IWrapperProcess process, string readyFile)
+    {
+        while (!File.Exists(readyFile))
+        {
+            if (process.WaitForExit(ReadyPollMilliseconds)) return;
+        }
+    }
+
+    private static void KillIfRunning(IWrapperProcess process)
+    {
+        try
+        {
+            if (!process.HasExited) process.Kill();
+        }
+        catch (InvalidOperationException)
+        {
+            // Exited and already released by the launch thread in the meantime.
         }
     }
 
@@ -901,8 +942,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             // Best-effort graceful shutdown so the Python server tears down cleanly + frees the port.
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-                http.PostAsync(LocalShutdownUrl(_launchedPort ?? DefaultPort, _config.EchokrauTts.ShutdownPath),
+                _localShutdownClient.PostAsync(LocalShutdownUrl(_launchedPort ?? DefaultPort, _config.EchokrauTts.ShutdownPath),
                     new StringContent("")).GetAwaiter().GetResult();
             }
             catch { /* server may already be down — fall through to kill */ }
@@ -916,10 +956,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             InstanceStarting = false;
             _instanceProcessIsRunning = false;
 
-            if (_instanceProcess is { HasExited: false })
-                _instanceProcess.Kill(true);
-            _instanceProcess?.Dispose();
-            _instanceProcess = null;
+            if (Interlocked.Exchange(ref _instanceProcess, null) is { } process)
+                KillIfRunning(process);
             _instanceThread = null;
             _launchedPort = null;
             InstanceStopping = false;

@@ -1,6 +1,7 @@
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Dalamud.Game;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -11,6 +12,8 @@ using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Services;
+using Echotools.Logging.DataClasses;
+using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using Moq;
 using Xunit;
@@ -232,4 +235,104 @@ public class EchokrauTtsInstanceServiceTests
     [Fact]
     public void LaunchFailureTexts_AreTranslated()
         => LocAssert.Translated([EchokrauTtsInstanceService.LaunchFailedFormat, EchokrauTtsInstanceService.StoppedWithoutReason]);
+
+    // --- Stop while "Starting...": the launch thread and StopInstance share the process ---
+
+    /// <summary>Behaves like a real <see cref="System.Diagnostics.Process"/> after Dispose: every member throws.</summary>
+    private sealed class FakeWrapperProcess : IWrapperProcess
+    {
+        private readonly ManualResetEventSlim _exited = new();
+        private volatile bool _disposed;
+        public Action? DuringFirstWait;
+        private int _waits;
+
+        public bool Disposed => _disposed;
+
+        public bool HasExited { get { ThrowIfDisposed(); return _exited.IsSet; } }
+
+        public bool WaitForExit(int milliseconds)
+        {
+            ThrowIfDisposed();
+            // The poll timed out and the user pressed Stop in that moment: report "still running".
+            if (Interlocked.Increment(ref _waits) == 1) { DuringFirstWait?.Invoke(); return false; }
+            return _exited.IsSet;
+        }
+
+        public void WaitForExit() { ThrowIfDisposed(); _exited.Wait(); }
+
+        public void Kill() { ThrowIfDisposed(); _exited.Set(); }
+
+        public void Dispose() => _disposed = true;
+
+        private void ThrowIfDisposed()
+        {
+            if (_disposed) throw new InvalidOperationException("No process is associated with this object.");
+        }
+    }
+
+    private sealed class OkHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+    }
+
+    private static (EchokrauTtsInstanceService Service, FakeWrapperProcess Process, Mock<ILogService> Log)
+        StopDuringStartService(Configuration config)
+    {
+        // No dashes: the install path validation refuses them.
+        config.TtsInstallRoot = Path.Join(Path.GetTempPath(), "ek_stop_" + Guid.NewGuid().ToString("N"));
+        config.InstalledInstallerVersion = "1.3.3.0";
+        var installerDir = Path.Join(config.TtsInstallRoot, LocalInstallerProvisioner.InstallerFolderName);
+        Directory.CreateDirectory(installerDir);
+        File.WriteAllText(Path.Join(installerDir, LocalInstallerProvisioner.InstallerExeName), "");
+
+        var urls = new Mock<IRemoteUrlService>();
+        urls.SetupGet(u => u.Urls).Returns(new RemoteUrlsData { EchokrauTtsVersion = "0.0.2.0", InstallerVersion = "1.3.3.0" });
+        var client = new Mock<IClientState>();
+        client.SetupGet(c => c.ClientLanguage).Returns(ClientLanguage.German);
+        var catalog = new Mock<ITtsEngineCatalogService>();
+        catalog.SetupGet(c => c.Engines).Returns(new List<TtsEngineInfo>());
+        var log = new Mock<ILogService>();
+        var process = new FakeWrapperProcess();
+        var service = new EchokrauTtsInstanceService(log.Object, config, urls.Object, client.Object,
+            new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true,
+            startProcess: _ => process, shutdownClient: new HttpClient(new OkHandler()));
+        process.DuringFirstWait = () => service.StopInstance(new EKEventId(0, TextSource.Backend));
+        return (service, process, log);
+    }
+
+    [Fact]
+    public async Task StopWhileWaitingForReady_EndsQuietly_WithoutAFailedStatus()
+    {
+        var (service, process, log) = StopDuringStartService(new Configuration());
+
+        service.StartInstance();
+        await service.LastRun!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(string.Empty, service.CurrentInstallStatus);
+        Assert.Equal(string.Empty, service.LaunchFailure);
+        Assert.False(service.InstanceStarting);
+        Assert.False(service.InstanceRunning);
+        Assert.True(process.Disposed);
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task StopWhileCustomDataRestartWaitsForReady_EndsWithoutAnError()
+    {
+        var config = new Configuration { EchokrauTts = { AutoStartLocalInstance = true, CustomVoicesUrl = "https://example.org/voices.zip" } };
+        var (service, process, log) = StopDuringStartService(config);
+
+        service.InstallCustomData(new EKEventId(0, TextSource.Backend));
+        await service.LastRun!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // An interrupted custom-data install did not complete; that is the status, not an exception text.
+        Assert.Equal(EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Install, null, stoppedOnPurpose: true),
+            service.CurrentInstallStatus);
+        Assert.Equal(string.Empty, service.LaunchFailure);
+        Assert.False(service.Installing);
+        Assert.False(service.InstanceStarting);
+        Assert.True(process.Disposed);
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
 }

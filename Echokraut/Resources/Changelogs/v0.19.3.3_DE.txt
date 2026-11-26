@@ -256,3 +256,8 @@ FEHLERBEHEBUNGEN
   abstuerzen: Das Fenster schloss sich noch, als das Plugin schon weg war.
   Echokraut wartet jetzt, bis seine Fenster wirklich zu sind, bevor es sich
   entlaedt, soweit das Spiel es zulaesst.
+
+[Backend] Stopp waehrend EchokrauTTS startet meldet keinen Fehler mehr
+  Ein Klick auf Stopp, waehrend das lokale EchokrauTTS noch bei "Starting..."
+  stand, schrieb einen Fehler ins Log und hinterliess "Failed: Object reference
+  not set..." als Installationsstatus. Der Stopp beendet den Start jetzt still.
