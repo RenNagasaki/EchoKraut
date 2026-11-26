@@ -145,6 +145,8 @@ public class EchokrauTtsInstanceServiceTests
         // Not the missing-URL status the next check would set: the guard stopped first.
         Assert.Equal(string.Format(Loc.S(EchokrauTtsInstanceService.LanguageBlockedFormat), "Pocket TTS", "ja"),
             service.CurrentInstallStatus);
+        // The Backend tab and the E2E wait read the refusal from LaunchFailure, not from the localized status.
+        Assert.Equal(service.CurrentInstallStatus, service.LaunchFailure);
         Assert.False(service.Installing);
         Assert.False(service.InstanceStarting);
     }
@@ -159,8 +161,26 @@ public class EchokrauTtsInstanceServiceTests
         service.Install();
 
         Assert.False(service.ConfiguredEngineBlockedByLanguage);
-        Assert.Equal("EchokrauTTS download URL not configured", service.CurrentInstallStatus);
+        Assert.Equal(Loc.S(EchokrauTtsInstanceService.DownloadUrlNotConfigured), service.CurrentInstallStatus);
+        Assert.Equal(service.CurrentInstallStatus, service.LaunchFailure);
     }
+
+    [Fact]
+    public void Install_AfterARefusal_ReplacesTheEarlierReason()
+    {
+        var service = LanguageService(ClientLanguage.Japanese, "pocket");
+        service.Install();
+        Assert.Equal(string.Format(Loc.S(EchokrauTtsInstanceService.LanguageBlockedFormat), "Pocket TTS", "ja"), service.LaunchFailure);
+
+        service.SwitchTtsBackend("xtts");
+        service.Install();
+
+        Assert.Equal(Loc.S(EchokrauTtsInstanceService.DownloadUrlNotConfigured), service.LaunchFailure);
+    }
+
+    [Fact]
+    public void InstallStatusTexts_AreTranslated()
+        => LocAssert.Translated([.. EchokrauTtsInstanceService.StatusKeys, .. InstallStatusText.Keys, .. AlltalkInstanceService.StatusKeys]);
 
     [Fact]
     public void LanguageBlockedTexts_AreTranslated()
@@ -222,13 +242,13 @@ public class EchokrauTtsInstanceServiceTests
 
     [Fact]
     public void ExitStatus_InstallWithoutReason_SaysWhatDidNotComplete()
-        => Assert.Equal("Failed: install did not complete", EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Install, null));
+        => Assert.Equal(Loc.S(EchokrauTtsInstanceService.InstallIncomplete), EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Install, null));
 
     [Fact]
     public void ExitStatus_StoppedOnPurpose_IsNoFailure()
     {
         Assert.Equal(string.Empty, EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Start, "stale reason", stoppedOnPurpose: true));
-        Assert.Equal("Failed: update did not complete",
+        Assert.Equal(Loc.S(EchokrauTtsInstanceService.UpdateIncomplete),
             EchokrauTtsInstanceService.ExitStatus(WrapperLaunchMode.Update, "stale reason", stoppedOnPurpose: true));
     }
 

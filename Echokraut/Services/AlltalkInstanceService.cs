@@ -1,3 +1,4 @@
+using Echokraut.Localization;
 using Echotools.Logging.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
@@ -61,6 +62,13 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
         IsCudaInstalled = IsCudaInstalledCheck(new EKEventId(0, TextSource.Backend));
     }
 
+    internal const string PreparingInstaller = "Preparing installer...";
+    internal const string InstallingAlltalk = "Installing AllTalk (downloads + setup, may take 10+ minutes)...";
+    internal const string Finalizing = "Finalizing...";
+
+    /// <summary>Every status key this service shows on its own, for the translation test.</summary>
+    internal static readonly string[] StatusKeys = [PreparingInstaller, InstallingAlltalk, Finalizing];
+
     public void Install()
     {
         var eventId = new EKEventId(0, TextSource.Backend);
@@ -76,7 +84,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
             _installThread = Task.Run(() =>
             {
                 Installing = true;
-                CurrentInstallStatus = "Preparing installer...";
+                CurrentInstallStatus = Loc.S(PreparingInstaller);
                 CurrentInstallProgress = 0.05f;
                 try
                 {
@@ -113,7 +121,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
 
                 _installProcess = new Process { StartInfo = processInfo };
                 _installProcess.Start();
-                CurrentInstallStatus = "Installing AllTalk (downloads + setup, may take 10+ minutes)...";
+                CurrentInstallStatus = Loc.S(InstallingAlltalk);
                 CurrentInstallProgress = 0.10f;
                 _installProcess.WaitForExit();
 
@@ -128,7 +136,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
                     var alltalkFolder = TtsPaths.AllTalkRoot(_config.TtsInstallRoot);
                     var voicesDir = Path.Join(alltalkFolder, "voices");
                     _log.Info(nameof(Install), $"Downloading voice pack into {voicesDir}...", eventId);
-                    CurrentInstallStatus = "Downloading voices...";
+                    CurrentInstallStatus = InstallStatusText.DownloadingVoicesText;
                     CurrentInstallProgress = 0.50f;
                     // Subscribe to pack progress for the duration of this run so the First-Time
                     // window's progress bar shows real granularity instead of the indeterminate
@@ -138,7 +146,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
                         var ratio = total > 0 ? Math.Clamp((float)current / total, 0f, 1f) : 0f;
                         CurrentInstallProgress = 0.50f + ratio * 0.45f;
                         if (!string.IsNullOrEmpty(label))
-                            CurrentInstallStatus = $"Voices — {label} ({current}/{total})";
+                            CurrentInstallStatus = InstallStatusText.VoiceProgress(label, current, total);
                     };
                     try
                     {
@@ -169,14 +177,14 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
                         "Custom voices provided — skipping voice pack download.", eventId);
                 }
 
-                CurrentInstallStatus = "Finalizing...";
+                CurrentInstallStatus = Loc.S(Finalizing);
                 CurrentInstallProgress = 0.95f;
                 _config.Alltalk.BaseUrl = "http://127.0.0.1:7851";
                 _config.Alltalk.LocalInstall = true;
                 _config.FirstTime = false;
                 _config.Save();
                 Installing = false;
-                CurrentInstallStatus = "Done";
+                CurrentInstallStatus = InstallStatusText.DoneText;
                 CurrentInstallProgress = 1.0f;
                 _log.Info(nameof(Install), "Done!", eventId);
 
@@ -193,7 +201,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
                     // catch uses so the First-Time wizard's progress label tells the user.
                     _log.Error(nameof(Install),
                         $"Install task failed: {ex}", eventId);
-                    CurrentInstallStatus = $"Failed: {ex.Message}";
+                    CurrentInstallStatus = InstallStatusText.Failed(ex.Message);
                     CurrentInstallProgress = 0f;
                     Installing = false;
                 }
@@ -202,7 +210,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
         catch (Exception ex)
         {
             _log.Error(nameof(Install), $"Error while installing alltalk locally: {ex}", eventId);
-            CurrentInstallStatus = $"Failed: {ex.Message}";
+            CurrentInstallStatus = InstallStatusText.Failed(ex.Message);
             CurrentInstallProgress = 0f;
             StopInstall(eventId);
         }

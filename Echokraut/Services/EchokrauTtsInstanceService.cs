@@ -412,6 +412,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private void Launch(WrapperLaunchMode mode)
     {
         var eventId = new EKEventId(0, TextSource.Backend);
+        LaunchFailure = string.Empty;
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
         if (!pathValid)
         {
@@ -436,6 +437,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 TtsEngineAvailability.Find(AvailableEngines, _config.EchokrauTts.TtsBackendArg)?.Name
                     ?? _config.EchokrauTts.TtsBackendArg,
                 ClientLanguageCode);
+            LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             return;
         }
@@ -444,7 +446,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _log.Warning(nameof(Launch),
                 "EchokrauTTS wrapper URL is not configured (RemoteUrls.echokrauTtsUrl) — local install " +
                 "is unavailable until the wrapper release is published. Use Remote mode meanwhile.", eventId);
-            CurrentInstallStatus = "EchokrauTTS download URL not configured";
+            CurrentInstallStatus = LaunchFailure = Loc.S(DownloadUrlNotConfigured);
             return;
         }
 
@@ -488,12 +490,30 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     };
 
-    private static string InstallStatusText(WrapperLaunchMode mode) => mode switch
+    private static string LaunchStatusText(WrapperLaunchMode mode) => Loc.S(mode switch
     {
-        WrapperLaunchMode.Update => "Updating the EchokrauTTS wrapper (voices and models are kept)...",
-        WrapperLaunchMode.TestInstall => "Test-installing EchokrauTTS from a local zip...",
-        _ => "Installing EchokrauTTS (downloads model + deps, may take a while)...",
-    };
+        WrapperLaunchMode.Update => UpdatingWrapper,
+        WrapperLaunchMode.TestInstall => TestInstalling,
+        _ => InstallingEchokrauTts,
+    });
+
+    internal const string UpdatingWrapper = "Updating the EchokrauTTS wrapper (voices and models are kept)...";
+    internal const string TestInstalling = "Test-installing EchokrauTTS from a local zip...";
+    internal const string InstallingEchokrauTts = "Installing EchokrauTTS (downloads model + deps, may take a while)...";
+    internal const string UnpackingTestZip = "Unpacking the local test zip...";
+    internal const string InstallingCustomData = "Installing custom data (downloads may take a while)...";
+    internal const string DownloadUrlNotConfigured = "EchokrauTTS download URL not configured";
+    internal const string UpdateIncomplete = "Failed: update did not complete";
+    internal const string InstallIncomplete = "Failed: install did not complete";
+    internal const string TestInstallIncomplete = "Failed: test install did not complete";
+
+    /// <summary>Every status key this service shows, for the translation test.</summary>
+    internal static readonly string[] StatusKeys =
+    [
+        UpdatingWrapper, TestInstalling, InstallingEchokrauTts, UnpackingTestZip, InstallingCustomData,
+        DownloadUrlNotConfigured, UpdateIncomplete, InstallIncomplete, TestInstallIncomplete,
+        LaunchFailedFormat, StoppedWithoutReason, LanguageBlockedFormat,
+    ];
 
     /// <summary>
     /// Unpack the developer's locally built wrapper zip over <c>echokrautts/</c>, standing in for the
@@ -509,7 +529,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         var wrapperFolder = TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot);
         _log.Info(nameof(ExtractTestZip),
             $"Extracting test wrapper {TestWrapperZipPath} into {wrapperFolder}", eventId);
-        CurrentInstallStatus = "Unpacking the local test zip...";
+        CurrentInstallStatus = Loc.S(UnpackingTestZip);
         CurrentInstallProgress = 0.20f;
 
         Directory.CreateDirectory(wrapperFolder);
@@ -529,7 +549,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         var ekRoot = TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot);
         var samplesDir = TtsPaths.EchokrauTtsSamples(_config.TtsInstallRoot);
         _log.Info(nameof(DownloadVoicePack), $"Downloading voice pack into {samplesDir}...", eventId);
-        CurrentInstallStatus = "Downloading voices...";
+        CurrentInstallStatus = InstallStatusText.DownloadingVoicesText;
         CurrentInstallProgress = 0.50f;
 
         Action<string, int, int> onPackProgress = (label, current, total) =>
@@ -537,7 +557,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var ratio = total > 0 ? Math.Clamp((float)current / total, 0f, 1f) : 0f;
             CurrentInstallProgress = 0.50f + ratio * 0.45f;
             if (!string.IsNullOrEmpty(label))
-                CurrentInstallStatus = $"Voices — {label} ({current}/{total})";
+                CurrentInstallStatus = InstallStatusText.VoiceProgress(label, current, total);
         };
         try
         {
@@ -598,7 +618,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         try
         {
             Installing = true;
-            CurrentInstallStatus = "Installing custom data (downloads may take a while)...";
+            CurrentInstallStatus = Loc.S(InstallingCustomData);
             CurrentInstallProgress = 0.10f;
             _log.Info(nameof(RunCustomDataInstall), $"Installing EchokrauTTS custom data (shouldRestart={shouldRestart})", eventId);
 
@@ -620,7 +640,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 _instanceProcessIsRunning = false;
                 _instanceThread = null;
                 Installing = false;
-                CurrentInstallStatus = "Done";
+                CurrentInstallStatus = InstallStatusText.DoneText;
                 CurrentInstallProgress = 1.0f;
                 _log.Info(nameof(RunCustomDataInstall), "Custom data installed", eventId);
                 return;
@@ -639,7 +659,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 return;
             }
 
-            CurrentInstallStatus = "Done";
+            CurrentInstallStatus = InstallStatusText.DoneText;
             CurrentInstallProgress = 1.0f;
             InstanceRunning = true;
             _log.Info(nameof(RunCustomDataInstall), "Custom data installed, instance restarted", eventId);
@@ -655,7 +675,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var failed = stopGeneration == Volatile.Read(ref _stopGeneration);
             StopInstance(eventId);
             Installing = false;
-            CurrentInstallStatus = $"Failed: {ex.Message}";
+            CurrentInstallStatus = InstallStatusText.Failed(ex.Message);
             if (failed) LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunCustomDataInstall), $"Error while installing EchokrauTTS custom data: {ex}", eventId);
@@ -677,7 +697,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _config.Save();
         RefreshUpdateStateAfterInstall();
         Installing = false;
-        CurrentInstallStatus = "Done";
+        CurrentInstallStatus = InstallStatusText.DoneText;
         CurrentInstallProgress = 1.0f;
     }
 
@@ -694,7 +714,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _config.Save();
         RefreshUpdateStateAfterInstall();
         Installing = false;
-        CurrentInstallStatus = "Done";
+        CurrentInstallStatus = InstallStatusText.DoneText;
         CurrentInstallProgress = 1.0f;
     }
 
@@ -739,9 +759,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             return string.Format(Loc.S(LaunchFailedFormat), reason);
         return mode switch
         {
-            WrapperLaunchMode.Update => "Failed: update did not complete",
-            WrapperLaunchMode.Install => "Failed: install did not complete",
-            WrapperLaunchMode.TestInstall => "Failed: test install did not complete",
+            WrapperLaunchMode.Update => Loc.S(UpdateIncomplete),
+            WrapperLaunchMode.Install => Loc.S(InstallIncomplete),
+            WrapperLaunchMode.TestInstall => Loc.S(TestInstallIncomplete),
             _ => stoppedOnPurpose ? string.Empty : Loc.S(StoppedWithoutReason),
         };
     }
@@ -828,7 +848,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             if (IsInstallPhase(mode))
             {
                 Installing = true;
-                CurrentInstallStatus = InstallStatusText(mode);
+                CurrentInstallStatus = LaunchStatusText(mode);
                 CurrentInstallProgress = 0.10f;
             }
             InstanceStarting = true;
@@ -879,7 +899,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var failed = stopGeneration == Volatile.Read(ref _stopGeneration);
             StopInstance(eventId);
             Installing = false;
-            CurrentInstallStatus = $"Failed: {ex.Message}";
+            CurrentInstallStatus = InstallStatusText.Failed(ex.Message);
             if (failed) LaunchFailure = CurrentInstallStatus;
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunInstance), $"Error while running EchokrauTTS instance: {ex}", eventId);

@@ -261,3 +261,11 @@ FEHLERBEHEBUNGEN
   Ein Klick auf Stopp, waehrend das lokale EchokrauTTS noch bei "Starting..."
   stand, schrieb einen Fehler ins Log und hinterliess "Failed: Object reference
   not set..." als Installationsstatus. Der Stopp beendet den Start jetzt still.
+
+[UI] Installationstexte in der Spielsprache
+  Die Statuszeile unter dem Installationsbalken der Ersteinrichtung zeigte in
+  jeder Sprache englische Texte wie "Done" oder "Installing AllTalk...", ebenso
+  die rote Fehlerzeile im Backend-Tab. Sie folgen jetzt der Spielsprache
+  (Deutsch, Französisch, Japanisch). Ein verweigerter Start (keine Download-URL,
+  Engine ohne Modell für die Spielsprache) steht jetzt außerdem rot im
+  Backend-Tab.

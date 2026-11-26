@@ -235,3 +235,11 @@ BUG FIXES
   Pressing Stop while the local EchokrauTTS was still "Starting..." wrote an
   error to the log and left "Failed: Object reference not set..." as the
   install status. The stop now ends the start quietly.
+
+[UI] Install progress texts in your game language
+  The status line under the install progress bar of the first-time setup
+  showed English texts such as "Done" or "Installing AllTalk..." in every
+  language, and so did the red error line on the Backend tab. They now follow
+  the game language (German, French, Japanese). A refused start (no download
+  URL, engine without a model for the game language) is now also shown in red
+  on the Backend tab.

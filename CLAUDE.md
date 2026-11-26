@@ -78,6 +78,7 @@ Echokraut/
     GameSheetText        — sheet SeString → text with player/gender placeholders (harvest + continuation)
     SentenceContinuation — box ends mid-sentence → rest from the next sheet row (+ index)
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
+    InstallStatusText    — install-bar texts shared by AllTalk + EchokrauTTS (localized; never parse the status)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
   Localization/          — Loc.cs with DE/FR/JP translations

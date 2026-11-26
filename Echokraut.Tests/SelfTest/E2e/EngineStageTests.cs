@@ -32,6 +32,7 @@ public class EngineStageTests : IDisposable
     private bool _running = true;
     private bool _starting;
     private string _status = "";
+    private string _failure = "";
     private int _voices = 3;
     private long? _free = 100L * 1024 * 1024 * 1024;
 
@@ -51,6 +52,7 @@ public class EngineStageTests : IDisposable
         _engine.SetupGet(e => e.InstanceRunning).Returns(() => _running);
         _engine.SetupGet(e => e.InstanceStarting).Returns(() => _starting);
         _engine.SetupGet(e => e.CurrentInstallStatus).Returns(() => _status);
+        _engine.SetupGet(e => e.LaunchFailure).Returns(() => _failure);
         _engine.Setup(e => e.SwitchTtsBackend(It.IsAny<string>())).Callback((string id) =>
         {
             _switches.Add(id);
@@ -117,7 +119,7 @@ public class EngineStageTests : IDisposable
             "[2026-11-25 10:00:01.000] {\"event\":\"progress\",\"step\":\"deps\",\"message\":\"Abhängigkeiten installiert\",\"key\":\"step.deps_installed\"}\n");
         _running = !_failing.Contains(id) && !_hanging.Contains(id);
         _starting = _hanging.Contains(id);
-        _status = _failing.Contains(id) ? "Failed: boom" : "";
+        _status = _failure = _failing.Contains(id) ? "Failed: boom" : "";
     }
 
     private EngineStage Stage(bool withChecks = true,

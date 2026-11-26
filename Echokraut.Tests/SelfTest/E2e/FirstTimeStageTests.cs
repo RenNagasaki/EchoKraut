@@ -35,6 +35,7 @@ public class FirstTimeStageTests
     private bool _running;
     private bool _installing;
     private string _status = "";
+    private string _failure = "";
 
     public FirstTimeStageTests()
     {
@@ -50,6 +51,7 @@ public class FirstTimeStageTests
         _engine.SetupGet(e => e.InstanceRunning).Returns(() => _running);
         _engine.SetupGet(e => e.Installing).Returns(() => _installing);
         _engine.SetupGet(e => e.CurrentInstallStatus).Returns(() => _status);
+        _engine.SetupGet(e => e.LaunchFailure).Returns(() => _failure);
         _engine.Setup(e => e.Install()).Callback(() =>
         {
             _config.EchokrauTts.LocalInstall = true;
@@ -245,12 +247,16 @@ public class FirstTimeStageTests
     [Fact]
     public async Task InstallFails_FailsFast()
     {
-        _engine.Setup(e => e.Install()).Callback(() => _status = "Failed: install did not complete");
+        _engine.Setup(e => e.Install()).Callback(() =>
+        {
+            _installing = true;
+            _status = _failure = "Fehlgeschlagen: Installation wurde nicht abgeschlossen";
+        });
 
         var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("Failed: install did not complete", r.Detail);
+        Assert.Contains("Fehlgeschlagen: Installation wurde nicht abgeschlossen", r.Detail);
     }
 
     [Fact]
@@ -316,7 +322,8 @@ public class FirstTimeStageTests
     // ── Judge ────────────────────────────────────────────────────────────────────────────────────
 
     private static InstallSnapshot Snap(bool installing = false, bool starting = false, bool running = false,
-        string status = "", bool reachable = false) => new(installing, starting, running, status, reachable);
+        string status = "", bool reachable = false, string failure = "")
+        => new(installing, starting, running, status, reachable, failure);
 
     [Fact]
     public void Judge_RunningAndReachable_Ready() =>
@@ -327,12 +334,16 @@ public class FirstTimeStageTests
         Assert.Equal(InstallVerdict.Waiting, Judge(Snap(running: true), true, 0, false));
 
     [Fact]
-    public void Judge_FailedStatus_Failed() =>
-        Assert.Equal(InstallVerdict.Failed, Judge(Snap(installing: true, status: "Failed: boom"), true, 0, false));
+    public void Judge_LaunchFailure_Failed() =>
+        Assert.Equal(InstallVerdict.Failed, Judge(Snap(installing: true, status: "Fehlgeschlagen: boom", failure: "Fehlgeschlagen: boom"), true, 0, false));
+
+    [Fact]
+    public void Judge_StatusTextAlone_DecidesNothing() =>
+        Assert.Equal(InstallVerdict.Waiting, Judge(Snap(installing: true, status: "Failed: looks like an error"), true, 0, false));
 
     [Fact]
     public void Judge_UrlNotConfigured_Failed() =>
-        Assert.Equal(InstallVerdict.Failed, Judge(Snap(status: "EchokrauTTS download URL not configured"), false, 1, false));
+        Assert.Equal(InstallVerdict.Failed, Judge(Snap(failure: "EchokrauTTS-Download-URL ist nicht eingerichtet"), false, 1, false));
 
     [Fact]
     public void Judge_OneInactivePollAfterActive_StillWaiting() =>

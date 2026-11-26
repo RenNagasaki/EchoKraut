@@ -24,9 +24,11 @@ public interface IEchokrauTtsInstanceService
     /// <summary>Human-readable label for the current install phase (UI progress bar).</summary>
     string CurrentInstallStatus { get; }
 
-    /// <summary>Why the last launch ended before the wrapper was ready (the wrapper's own text, in the
-    /// game language), empty otherwise. Cleared when a launch begins and on a deliberate stop. Shown
-    /// on the Backend tab, which otherwise only saw "Starting..." fall back to "Start".</summary>
+    /// <summary>Why the last launch ended before the wrapper was ready, or why it was refused (no download
+    /// URL, engine without a model for the game language), in the game language; empty otherwise. Cleared
+    /// when a launch begins and on a deliberate stop. Shown on the Backend tab, which otherwise only saw
+    /// "Starting..." fall back to "Start". The E2E wait judges a failure by it, never by the status text,
+    /// which is localized.</summary>
     string LaunchFailure { get; }
 
     /// <summary>Coarse 0..1 install progress estimate.</summary>
