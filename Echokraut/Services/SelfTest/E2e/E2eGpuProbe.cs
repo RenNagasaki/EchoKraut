@@ -94,15 +94,22 @@ public sealed class NvidiaSmiGpuProbe : IE2eGpuProbe
     }
 }
 
-/// <summary>Samples <see cref="IE2eGpuProbe"/> in the background until <see cref="StopAsync"/>.</summary>
+/// <summary>
+/// Samples <see cref="IE2eGpuProbe"/> in the background until <see cref="StopAsync"/>. A window that ends before the
+/// background loop took its first reading gets one reading at the stop, so every window has a value.
+/// </summary>
 public sealed class E2eGpuSampler
 {
     private readonly List<E2eGpuSample> _samples = new();
+    private readonly IE2eGpuProbe _probe;
+    private readonly CancellationToken _outer;
     private readonly CancellationTokenSource _cts;
     private readonly Task _loop;
 
     private E2eGpuSampler(IE2eGpuProbe probe, TimeSpan interval, CancellationToken ct)
     {
+        _probe = probe;
+        _outer = ct;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _loop = Task.Run(async () =>
         {
@@ -124,6 +131,11 @@ public sealed class E2eGpuSampler
         try { await _loop.ConfigureAwait(false); }
         catch (OperationCanceledException) { /* stopped */ }
         _cts.Dispose();
+        bool empty;
+        lock (_samples) empty = _samples.Count == 0;
+        if (empty && !_outer.IsCancellationRequested
+            && await _probe.SampleAsync(_outer).ConfigureAwait(false) is { } last)
+            lock (_samples) _samples.Add(last);
         lock (_samples) return E2eGpuStats.Of(_samples);
     }
 }

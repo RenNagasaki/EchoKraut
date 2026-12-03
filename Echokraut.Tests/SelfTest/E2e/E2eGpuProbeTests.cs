@@ -54,4 +54,41 @@ public class E2eGpuProbeTests
         Assert.NotNull(stats);
         Assert.True(stats!.Samples >= 3);
     }
+
+    /// <summary>No reading until <see cref="Ready"/>; counts every call.</summary>
+    private sealed class LateProbe : IE2eGpuProbe
+    {
+        public int Calls;
+        public volatile bool Ready;
+
+        public Task<E2eGpuSample?> SampleAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult<E2eGpuSample?>(Ready ? new(4200, 8000, 60) : null);
+        }
+    }
+
+    [Fact]
+    public async Task Sampler_WindowShorterThanTheInterval_StillHasTheReadingAtTheStop()
+    {
+        var probe = new LateProbe();
+        var sampler = E2eGpuSampler.Start(probe, TimeSpan.FromHours(1), CancellationToken.None);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref probe.Calls) >= 1, TimeSpan.FromSeconds(10)));
+        probe.Ready = true;
+        var stats = await sampler.StopAsync();
+        Assert.Equal(new E2eGpuStats(1, 4200, 8000, 60, 60), stats);
+    }
+
+    [Fact]
+    public async Task Sampler_StoppedByTheRun_TakesNoReadingAtTheStop()
+    {
+        var probe = new LateProbe();
+        using var run = new CancellationTokenSource();
+        var sampler = E2eGpuSampler.Start(probe, TimeSpan.FromHours(1), run.Token);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref probe.Calls) >= 1, TimeSpan.FromSeconds(10)));
+        probe.Ready = true;
+        run.Cancel();
+        Assert.Null(await sampler.StopAsync());
+        Assert.Equal(1, probe.Calls);
+    }
 }

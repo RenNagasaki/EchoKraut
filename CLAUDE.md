@@ -186,8 +186,9 @@ nächsten Release ersetzen, nicht daneben einen zweiten anlegen.
 - **Deterministic tests (2026-11-25):** no `Thread.Sleep`/`Task.Delay` to "let something finish", no wall-clock asserts (`DateTime.UtcNow - started`).
   Time → inject `TimeProvider` (optional ctor param, default `TimeProvider.System`; tests use `FakeTimeProvider` from
   `Microsoft.Extensions.TimeProvider.Testing`): `VoiceMessageQueue`/`VoiceMessageEntry`, `GameVoiceReferenceService` (first-line budget),
-  `InteractivePlaybackCheck`. Fire-and-forget → an `internal Task` seam the test awaits: `TtsEngineCatalogService.RemoteLoad`,
+  `InteractivePlaybackCheck`, `BubbleScenario`/`BubbleWaitStage` (bubble wait deadline; new lines = ids not queued before the start, no clock compare). Fire-and-forget → an `internal Task` seam the test awaits: `TtsEngineCatalogService.RemoteLoad`,
   `AudioFileService.LastUpload`, `DalamudSelfTestStep.PendingRun`. Deadline waits with a positive assert (`WaitUntil`, `SpinUntil`, `.WaitAsync(deadline)`) are fine.
+- Short real-time waits in a test (200 ms deadline, 1 ms poll) flake under a full parallel run: the E2E bubble and telemetry tests did (2026-12-03). `E2eGpuSampler` takes a reading at the stop when its loop had none, so a fast window still has VRAM.
 - No reflection on private members in tests: the instance is already in the fixture (e.g. `_mapping` in `GameVoiceReferenceServiceTests`)
   or the class gets a small `internal` query (`Loc.Translation(key, lang)`, used by `LocAssert.Translated`).
 - `DatabaseService` in tests: prefer a real in-memory SQLite DB (`DataSource=:memory:`, see `LiveGenerationLoggerTests`) and assert the stored row

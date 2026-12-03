@@ -61,7 +61,6 @@ public sealed partial class E2eScenariosTests : IDisposable
         VolumeScenario.SettleDelay = TimeSpan.Zero;
         VolumeScenario.PlayingWait = TimeSpan.FromSeconds(5);
         VolumeScenario.ChannelWait = TimeSpan.FromMilliseconds(100);
-        BubbleScenario.BubbleWait = TimeSpan.FromMilliseconds(200);
         AllTalkOffScenario.StopWait = TimeSpan.FromMilliseconds(100);
         AllTalkOffScenario.VramWait = TimeSpan.FromMilliseconds(100);
         AllTalkOffScenario.Poll = TimeSpan.FromMilliseconds(1);

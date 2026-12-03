@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -28,13 +30,12 @@ internal static class PlaybackWatch
     }
 
     /// <summary>The first entry in any state (also finished ones still retained) that matches <paramref name="match"/>.</summary>
-    public static VoiceMessageEntry? FindEntry(IVoiceMessageQueue queue, Func<VoiceMessageEntry, bool> match)
-    {
-        foreach (var state in Enum.GetValues<VoiceMessageState>())
-            foreach (var entry in queue.GetEntriesByState(state))
-                if (match(entry)) return entry;
-        return null;
-    }
+    public static VoiceMessageEntry? FindEntry(IVoiceMessageQueue queue, Func<VoiceMessageEntry, bool> match) =>
+        AllEntries(queue).FirstOrDefault(match);
+
+    /// <summary>Every entry the queue holds, in state order (also finished ones still retained).</summary>
+    public static IEnumerable<VoiceMessageEntry> AllEntries(IVoiceMessageQueue queue) =>
+        Enum.GetValues<VoiceMessageState>().SelectMany(queue.GetEntriesByState);
 
     /// <summary>Polls <see cref="FindEntry"/> until an entry matches (the caller's timeout ends it).</summary>
     public static async Task<VoiceMessageEntry> WaitForEntryAsync(IVoiceMessageQueue queue,

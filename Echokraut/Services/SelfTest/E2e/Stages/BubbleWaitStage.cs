@@ -15,7 +15,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// to <see cref="E2eRequest.BubbleWaitMinutes"/> for a bubble line. Unlike the <c>scenarios:bubble</c> sub-scenario no
 /// bubble is a fail here (the spot was chosen for it); a played line must name its speaker.
 /// </summary>
-public sealed class BubbleWaitStage(Configuration config, IVoiceMessageQueue queue) : E2eStage
+public sealed class BubbleWaitStage(Configuration config, IVoiceMessageQueue queue, TimeProvider? time = null) : E2eStage
 {
     public const string StageId = "bubble-wait";
     internal const int DefaultMinutes = 5;
@@ -30,7 +30,7 @@ public sealed class BubbleWaitStage(Configuration config, IVoiceMessageQueue que
         if (!ctx.State.ConfigIsE2e) return SelfTestResult.Skip("Only on an E2E config (after reset), never on the real one.");
         if (LiveGeneration.SkipIfNone(config) is { } skip) return skip;
         var wait = TimeSpan.FromMinutes(ctx.Request.BubbleWaitMinutes ?? DefaultMinutes);
-        var (entry, result) = await BubbleScenario.WaitAsync(ctx, config, queue, wait, ct).ConfigureAwait(false);
+        var (entry, result) = await BubbleScenario.WaitAsync(ctx, config, queue, wait, time ?? TimeProvider.System, ct).ConfigureAwait(false);
         if (result.Outcome != SelfTestOutcome.Pass || entry == null) return result;
         return Judge(entry.Message.Speaker?.Name) is { } problem
             ? SelfTestResult.Fail($"{problem} | {result.Detail}")

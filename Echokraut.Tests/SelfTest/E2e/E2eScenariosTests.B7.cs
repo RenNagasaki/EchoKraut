@@ -16,6 +16,7 @@ using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -468,7 +469,13 @@ public sealed partial class E2eScenariosTests
 
     // ── bubble ──────────────────────────────────────────────────────────────────────────────────
 
-    private BubbleScenario Bubble() => new(_config, _queue);
+    /// <summary>Never advanced: the bubble wait can not run out while the test is slow to queue its line.</summary>
+    private readonly FakeTimeProvider _bubbleClock = new();
+
+    /// <summary>Every reading jumps past the bubble wait: the first check after the start is already too late.</summary>
+    private static FakeTimeProvider ExpiringClock() => new() { AutoAdvanceAmount = BubbleScenario.BubbleWait };
+
+    private BubbleScenario Bubble(TimeProvider? time = null) => new(_config, _queue, time ?? _bubbleClock);
 
     [Fact]
     public async Task Bubble_ABubbleLinePlays_Passes_AndRestoresTheOptions()
@@ -487,9 +494,19 @@ public sealed partial class E2eScenariosTests
     public async Task Bubble_NoBubble_IsSkipped()
     {
         Enqueue(TextSource.AddonTalk, "Not a bubble.", _npc);
-        var r = await Bubble().RunAsync(Ctx(), Soon());
+        var r = await Bubble(ExpiringClock()).RunAsync(Ctx(), Soon());
         Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.StartsWith(BubbleScenario.NoBubble, r.Detail);
         Assert.False(_config.VoiceBubblesInCity);
+    }
+
+    [Fact]
+    public async Task Bubble_OnlyABubbleQueuedBeforeTheStart_IsSkipped()
+    {
+        Enqueue(TextSource.AddonBubble, "Old kupo.", _npc);
+        var r = await Bubble(ExpiringClock()).RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.StartsWith(BubbleScenario.NoBubble, r.Detail);
     }
 
     // ── harvest ─────────────────────────────────────────────────────────────────────────────────
