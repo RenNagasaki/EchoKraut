@@ -12,7 +12,6 @@ using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using Echokraut.Helper.Functional;
 using Echokraut.DataClasses;
 using System.Threading;
-using System.Text.RegularExpressions;
 
 namespace Echokraut.Services
 {
@@ -29,23 +28,18 @@ namespace Echokraut.Services
             _objectTable = objectTable ?? throw new ArgumentNullException(nameof(objectTable));
         }
 
-        public sealed record Options(
-            double SyllablesPerSecond = 5.0,
-            double CommaPause = 0.12,
-            double ColonPause = 0.18,
-            double DashPause = 0.15,
-            double EndPause = 0.30,
-            double NewlinePause = 0.20,
-            bool TreatHyphenAsDash = false
-        );
-
-        // ActionTimeline exd sheet
+        // ActionTimeline exd sheet; the speak timeline loops for as long as the override is set.
         private const ushort SpeakNone = 0;
         private const ushort SpeakNormalLong = 631;
-        private const ushort SpeakNormalMiddle = 630;
-        private const ushort SpeakNormalShort = 629;
 
-        private ConcurrentDictionary<string, CancellationTokenSource> _runningTasks = [];
+        private const int PollMs = 50;
+        private const uint LipsSlot = 7;
+        private static readonly TimeSpan MaxGameLipsHold = TimeSpan.FromSeconds(15);
+        private readonly ConcurrentDictionary<string, CancellationTokenSource> _gameLipsHolds = [];
+        // Safety net if neither Ended nor TryStopLipSync ever arrives.
+        private static readonly TimeSpan MaxLipSync = TimeSpan.FromMinutes(5);
+
+        private readonly ConcurrentDictionary<string, CancellationTokenSource> _runningTasks = [];
 
         private string GetTaskId(VoiceMessage message)
         {
@@ -54,16 +48,13 @@ namespace Echokraut.Services
             return message.EventId.Id.ToString();
         }
 
-        public async Task TryLipSync(VoiceMessage message, TimeSpan? audioDuration = null)
+        public async Task TryLipSync(VoiceMessage message, Func<VoiceAudibility> audibility)
         {
-            var durationSeconds = LipSyncPlan.DurationSeconds(audioDuration, message.Text, t => EstimateSeconds(t));
-            if (durationSeconds < 0.2f) return;
-
             TryStopLipSync(message);
+            ReleaseGameLips(GetTaskId(message));
 
             IntPtr character =
-                await _framework.RunOnFrameworkThread(() => TryFindCharacter(message.Speaker.Name,
-                                                                message.SpeakerObj?.BaseId ?? 0));
+                await _framework.RunOnFrameworkThread(() => FindSpeaker(message));
             if (character == IntPtr.Zero)
             {
                 _log.Debug(nameof(TryLipSync),
@@ -72,7 +63,7 @@ namespace Echokraut.Services
                 return;
             }
 
-            CancellationTokenSource cts = new();
+            CancellationTokenSource cts = new(MaxLipSync);
             string taskId = GetTaskId(message);
             if (!_runningTasks.TryAdd(taskId, cts))
             {
@@ -84,82 +75,51 @@ namespace Echokraut.Services
 
             CancellationToken token = cts.Token;
             CharacterModes initialCharacterMode = TryGetCharacterMode(character);
-            CharacterModes characterMode = CharacterModes.EmoteLoop;
+            bool moving = false;
+            var started = DateTime.UtcNow;
 
-            int durationMs = (int)(durationSeconds * 1000);
-            var blocks = LipSyncPlan.Blocks(durationSeconds);
-            Dictionary<int, int> mouthMovement = new()
+            try
             {
-                [6] = blocks.FourSecond,
-                [5] = blocks.TwoSecond,
-                [4] = blocks.OneSecond
-            };
+                while (!token.IsCancellationRequested)
+                {
+                    var state = audibility();
+                    if (state == VoiceAudibility.Ended) break;
 
-            _log.Debug(nameof(TryLipSync),
-                            $"durationMs[{durationMs}] source[{(audioDuration is { TotalSeconds: > 0 } ? "audio" : "text estimate")}] fours[{blocks.FourSecond}] twos[{blocks.TwoSecond}] ones[{blocks.OneSecond}]",
-                            message.EventId);
+                    bool audible = state == VoiceAudibility.Audible;
+                    if (audible != moving)
+                    {
+                        moving = audible;
+                        _log.Debug(nameof(TryLipSync),
+                                   $"Lips {(moving ? "start" : "stop")} after {(DateTime.UtcNow - started).TotalMilliseconds:0}ms",
+                                   message.EventId);
+                        await ApplyLips(message, moving ? CharacterModes.EmoteLoop : initialCharacterMode,
+                                        moving ? SpeakNormalLong : SpeakNone);
+                    }
 
-            await Task.Run(async () =>
+                    await Task.Delay(PollMs, token);
+                }
+            }
+            catch (TaskCanceledException) { }
+            catch (Exception ex)
             {
-                try
-                {
-                    await Task.Delay(100, token);
+                _log.Error(nameof(TryLipSync), ex.ToString(), message.EventId);
+            }
+            finally
+            {
+                await ApplyLips(message, initialCharacterMode, SpeakNone);
 
-                    if (mouthMovement[6] > 0)
-                    {
-                        int delay = CalculateAdjustedDelay(message, mouthMovement[6] * 4000, 6);
-                        _log.Debug(nameof(TryLipSync), $"Starting 4s lip movement. Delay: {delay}",
-                                        message.EventId);
-                        await AnimateLipSync(message, initialCharacterMode, characterMode, SpeakNormalLong, delay,
-                                             token);
-                    }
-
-                    if (mouthMovement[5] > 0)
-                    {
-                        int delay = CalculateAdjustedDelay(message, mouthMovement[5] * 2000, 5);
-                        _log.Debug(nameof(TryLipSync), $"Starting 2s lip movement. Delay: {delay}",
-                                        message.EventId);
-                        await AnimateLipSync(message, initialCharacterMode, characterMode, SpeakNormalMiddle, delay,
-                                             token);
-                    }
-
-                    if (mouthMovement[4] > 0)
-                    {
-                        int delay = CalculateAdjustedDelay(message, mouthMovement[4] * 1000, 4);
-                        _log.Debug(nameof(TryLipSync), $"Starting 1s lip movement. Delay: {delay}",
-                                        message.EventId);
-                        await AnimateLipSync(message, initialCharacterMode, characterMode, SpeakNormalShort, delay,
-                                             token);
-                    }
-
-                    _log.Debug(nameof(TryLipSync), "LipSync completed successfully",
-                                    message.EventId);
-                }
-                catch (TaskCanceledException)
-                {
-                    _log.Debug(nameof(TryLipSync), "LipSync was cancelled", message.EventId);
-                }
-                catch (Exception ex)
-                {
-                    _log.Error(nameof(TryLipSync), ex.ToString(), message.EventId);
-                } finally
-                {
-                    await _framework.RunOnFrameworkThread(() =>
-                    {
-                        IntPtr character = TryFindCharacter(message.Speaker.Name, message.SpeakerObj?.BaseId ?? 0);
-                        TrySetCharacterMode(character, initialCharacterMode);
-                        TrySetLipsOverride(character, SpeakNone);
-                    });
-
-                    if (_runningTasks.TryRemove(taskId, out CancellationTokenSource? oldCts))
-                        oldCts.Dispose();
-                }
-            }, token);
+                // Only our own entry: a newer line of the same speaker may already have registered.
+                _runningTasks.TryRemove(new KeyValuePair<string, CancellationTokenSource>(taskId, cts));
+                cts.Dispose();
+                _log.Debug(nameof(TryLipSync), $"LipSync ended after {(DateTime.UtcNow - started).TotalMilliseconds:0}ms",
+                           message.EventId);
+            }
         }
 
         public void TryStopLipSync(VoiceMessage message)
         {
             string taskId = GetTaskId(message);
+            ReleaseGameLips(taskId);
             if (_runningTasks.TryRemove(taskId, out CancellationTokenSource? cts))
             {
                 try
@@ -167,66 +127,89 @@ namespace Echokraut.Services
                     _log.Debug(nameof(TryStopLipSync), $"StopLipSync cancelling CTS for {taskId}",
                                     message.EventId);
                     cts.Cancel();
-                    cts.Dispose();
                 }
-                catch (Exception ex)
-                {
-                    _log.Error(nameof(TryStopLipSync), ex.ToString(), message.EventId);
-                }
+                catch (ObjectDisposedException) { }
             }
         }
 
-        private async Task AnimateLipSync(
-            VoiceMessage message, CharacterModes initialMode, CharacterModes targetMode, ushort speakValue, int delayMs,
-            CancellationToken token)
-        {
-            if (token.IsCancellationRequested) return;
-
-            await _framework.RunOnFrameworkThread(() =>
+        private Task ApplyLips(VoiceMessage message, CharacterModes mode, ushort speak)
+            => _framework.RunOnFrameworkThread(() =>
             {
-                IntPtr character = TryFindCharacter(message.Speaker.Name, message.SpeakerObj?.BaseId ?? 0);
-                TrySetCharacterMode(character, targetMode);
-                TrySetLipsOverride(character, speakValue);
+                IntPtr c = FindSpeaker(message);
+                TrySetCharacterMode(c, mode);
+                TrySetLipsOverride(c, speak);
             });
 
-            await Task.Delay(delayMs, token);
-
-            if (!token.IsCancellationRequested)
-            {
-                await _framework.RunOnFrameworkThread(() =>
-                {
-                    IntPtr character = TryFindCharacter(message.Speaker.Name, message.SpeakerObj?.BaseId ?? 0);
-                    TrySetCharacterMode(character, initialMode);
-                    TrySetLipsOverride(character, SpeakNone);
-                });
-                _log.Debug(nameof(AnimateLipSync),
-                                $"LipSync {speakValue} block finished after {delayMs}ms", message.EventId);
-            }
-        }
-
-        private int CalculateAdjustedDelay(VoiceMessage message, int durationMs, int lipSyncType)
+        public void HoldGameLips(string speakerName, uint baseId, EKEventId eventId)
         {
-            int animationLoop = lipSyncType switch
+            if (string.IsNullOrEmpty(speakerName)) return;
+            ReleaseGameLips(speakerName);
+            var cts = new CancellationTokenSource(MaxGameLipsHold);
+            if (!_gameLipsHolds.TryAdd(speakerName, cts)) { cts.Dispose(); return; }
+
+            // Called from the Talk addon update: kick at once, every frame of delay shows on the face.
+            ushort first = _framework.IsInFrameworkUpdateThread ? ClearGameLips(speakerName, baseId) : (ushort)0;
+
+            _ = Task.Run(async () =>
             {
-                4 => 1000,
-                5 => 2000,
-                6 => 4000,
-                _ => 4000
-            };
-
-            int halfStep = animationLoop / 2;
-
-            for (int i = 1; i <= 10; i++)
-            {
-                int ideal = i * animationLoop;
-                if (durationMs <= ideal + halfStep)
-                    return ideal - 50;
-            }
-
-            _log.Debug(nameof(CalculateAdjustedDelay),
-                            $"CalculateAdjustedDelay fell through: {durationMs}, {lipSyncType}", message.EventId);
-            return 404;
+                try
+                {
+                    ushort cleared = first;
+                    while (!cts.Token.IsCancellationRequested)
+                    {
+                        if (cleared != 0)
+                        {
+                            _log.Debug(nameof(HoldGameLips), $"Stopped the game's own lip timeline {cleared} on {speakerName}", eventId);
+                            // Our override replaced the game's; drop it on the very next frame.
+                            await _framework.DelayTicks(1, cts.Token);
+                        }
+                        else
+                        {
+                            await Task.Delay(PollMs, cts.Token);
+                        }
+                        cleared = await _framework.RunOnFrameworkThread(() => cts.Token.IsCancellationRequested ? (ushort)0 : ClearGameLips(speakerName, baseId));
+                    }
+                }
+                catch (TaskCanceledException) { }
+                catch (Exception ex)
+                {
+                    _log.Error(nameof(HoldGameLips), ex.ToString(), eventId);
+                }
+                finally
+                {
+                    _gameLipsHolds.TryRemove(new KeyValuePair<string, CancellationTokenSource>(speakerName, cts));
+                    cts.Dispose();
+                }
+            });
         }
+
+        public void ReleaseGameLips(string speakerName)
+        {
+            if (!_gameLipsHolds.TryRemove(speakerName, out var cts)) return;
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
+        // Clearing the slot id alone leaves the running animation on the face (measured 2026-12-02);
+        // ending a lips override does stop it, so the game's timeline is replaced by ours for one
+        // frame and the override is dropped on the next poll. Returns the game timeline it replaced.
+        private unsafe ushort ClearGameLips(string speakerName, uint baseId)
+        {
+            Character* character = (Character*)TryFindCharacter(speakerName, baseId);
+            if (character == null) return 0;
+            if (character->Timeline.LipsOverride == SpeakNormalLong)
+            {
+                character->Timeline.SetLipsOverrideTimeline(SpeakNone);
+                return 0;
+            }
+            if (character->Timeline.LipsOverride != 0) return 0;
+            ushort current = character->Timeline.TimelineSequencer.GetSlotTimeline(LipsSlot);
+            if (current == 0) return 0;
+            character->Timeline.SetLipsOverrideTimeline(SpeakNormalLong);
+            return current;
+        }
+
+        private IntPtr FindSpeaker(VoiceMessage message)
+            => TryFindCharacter(message.Speaker.Name, message.SpeakerObj?.BaseId ?? 0);
 
         private unsafe void TrySetLipsOverride(IntPtr _character, ushort lipsOverride)
         {
@@ -266,42 +249,6 @@ namespace Echokraut.Services
         {
             var obj = (GameObject*)address;
             return obj != null && obj->RenderFlags == VisibilityFlags.None;
-        }
-
-        public static double EstimateSeconds(string text, Options? opt = null)
-        {
-            if (string.IsNullOrWhiteSpace(text)) return 0.0;
-            var o = opt ?? new Options();
-
-            var cleaned = text.Replace("\r", "");
-            var words = Regex.Split(cleaned, @"\s+")
-                             .Where(w => w.Length > 0)
-                             .ToArray();
-
-            long syllables = 0;
-            foreach (var w0 in words)
-            {
-                var w = w0.ToLowerInvariant();
-                w = Regex.Replace(w, "qu", "q");
-                var core = Regex.Replace(w, @"^[^\p{L}]+|[^\p{L}]+$", "");
-                var m = Regex.Matches(core, @"[aeiouyäöüy]+", RegexOptions.IgnoreCase);
-                var count = m.Count;
-                if (count == 0 && core.Length > 0) count = 1;
-                syllables += count;
-            }
-
-            double pauses = 0.0;
-            var endMatches = Regex.Matches(cleaned, @"(\.\.\.|…|[.!?])");
-            pauses += endMatches.Count * o.EndPause;
-            pauses += cleaned.Count(c => c == ',') * o.CommaPause;
-            pauses += cleaned.Count(c => c == ';' || c == ':') * o.ColonPause;
-            var dashCount = Regex.Matches(cleaned, "[–—]").Count
-                            + (o.TreatHyphenAsDash ? cleaned.Count(c => c == '-') : 0);
-            pauses += dashCount * o.DashPause;
-            pauses += cleaned.Count(c => c == '\n') * o.NewlinePause;
-
-            double speechSeconds = syllables / Math.Max(1e-6, o.SyllablesPerSecond);
-            return speechSeconds + pauses;
         }
     }
 }

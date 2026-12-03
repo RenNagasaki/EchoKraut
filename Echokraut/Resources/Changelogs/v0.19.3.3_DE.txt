@@ -190,9 +190,11 @@ FEHLERBEHEBUNGEN
 [Dialog] Lippenbewegung am sichtbaren NPC, passend zum Audio
   In vielen Questszenen bewegte der NPC beim Sprechen den Mund nicht: die
   Lippenbewegung ging an eine unsichtbare Kopie desselben NPCs. Unsichtbare
-  Kopien werden jetzt übersprungen. Bei gespeicherten Clips bewegt sich der Mund
-  jetzt so lange, wie das Audio wirklich dauert, statt nach einer aus dem Text
-  geschätzten Länge.
+  Kopien werden jetzt übersprungen. Der Mund folgt jetzt dem Audio statt einer
+  aus dem Text geschätzten Länge: er setzt ein, wenn die Stimme hörbar wird,
+  pausiert mit ihr und hört mit ihr auf, auch bei langen Zeilen. Die kurze
+  Mundbewegung, die das Spiel selbst beim Öffnen einer Dialogbox macht, wartet
+  bis die Stimme einsetzt; Zeilen, die Echokraut nicht vertont, behalten sie.
 
 [Audio] Kein Spielabsturz mehr bei 3D-Sprachzeilen
   Mit eingeschaltetem 3D-Audio konnte eine vorgelesene Chatzeile (und andere

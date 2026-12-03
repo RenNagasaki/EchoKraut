@@ -225,8 +225,8 @@ public sealed class Live3DAudioEngine : IDisposable
 
     public PlaybackState GetState(Guid id) => _sources.TryGetValue(id, out var s) ? s.State : PlaybackState.Stopped;
 
-    /// <summary>Clip length, known only for a seekable (fully loaded) source; null while a stream is still arriving.</summary>
-    public TimeSpan? GetKnownDuration(Guid id) => _sources.TryGetValue(id, out var s) ? s.KnownDuration : null;
+    /// <summary>True while the voice of this source is being heard: past its leading silence, channel playing.</summary>
+    public bool IsAudible(Guid id) => _sources.TryGetValue(id, out var s) && s.IsAudible;
     public void Pause(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Pause(); }
     public void Resume(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Resume(); }
     public void Stop(Guid id) { if (_sources.TryRemove(id, out var s)) s.StopAndDispose(); }
@@ -368,7 +368,23 @@ public sealed class Live3DAudioEngine : IDisposable
         bool _headerChecked;
 
         public PlaybackState State { get; private set; } = PlaybackState.Stopped;
-        public TimeSpan? KnownDuration { get; private set; }
+
+        // Output byte (same count as _pushedOutBytes) of the first sample above the onset threshold; -1 until found.
+        long _audibleAtOutByte = -1;
+
+        public bool IsAudible
+        {
+            get
+            {
+                long onset = Interlocked.Read(ref _audibleAtOutByte);
+                if (onset < 0) return false;
+                lock (_bassLock)
+                {
+                    if (_h == 0 || Bass.ChannelIsActive(_h) != PlaybackState.Playing) return false;
+                    return Bass.ChannelGetPosition(_h, PositionFlags.Bytes) >= onset;
+                }
+            }
+        }
 
         public double Volume
         {
@@ -457,8 +473,6 @@ public sealed class Live3DAudioEngine : IDisposable
             var startup = Stopwatch.StartNew();
 
             ResolveInputFormat();
-            if (_source.CanSeek)
-                KnownDuration = PcmDuration.FromBytes(_source.Length - _source.Position, _sr, _ch, _bitsIn);
             _engine._log.Debug(nameof(StartCore),
                 $"Input format resolved after {startup.ElapsedMilliseconds}ms " +
                 $"(this is the wait for the source's first bytes); {_sr}Hz {_ch}ch {_bitsIn}bit",
@@ -1378,6 +1392,13 @@ public sealed class Live3DAudioEngine : IDisposable
 
         async Task PushAll(byte[] data)
         {
+            if (Interlocked.Read(ref _audibleAtOutByte) < 0)
+            {
+                int onset = AudibleOnset.FirstAudibleByte(data, _bytesPerSampleOut == 4);
+                if (onset >= 0)
+                    Interlocked.Exchange(ref _audibleAtOutByte, Interlocked.Read(ref _pushedOutBytes) + onset);
+            }
+
             int offset = 0;
             while (offset < data.Length && !_cts.IsCancellationRequested)
             {

@@ -325,7 +325,8 @@ public static class ServiceBuilder
             c.GetService<ITextProcessingService>(),
             c.GetService<ISoundHelper>(),
             c.GetService<IDialogStateService>(),
-            framework));
+            framework,
+            c.GetService<ILipSyncHelper>()));
 
         container.RegisterFactory<IAddonBattleTalkHelper>(c => new AddonBattleTalkHelper(
             c.GetService<IVoiceMessageProcessor>(),

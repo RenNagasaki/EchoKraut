@@ -1,3 +1,4 @@
+using Echokraut.Helper.Functional;
 ﻿using Echotools.Logging.Services;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -341,15 +342,23 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                 _audioEngine.SetSourcePoller(streamId, () => _speakerPositions.Get(streamId));
             }
 
-            _ = _lipSync.TryLipSync(message, _audioEngine.GetKnownDuration(message.StreamId));
+            var playingId = message.StreamId;
+            _ = _lipSync.TryLipSync(message, () => VoiceAudibilityOf(playingId));
 
             _isPlaying = true;
             _recreationStarted = false;
 
             _log.Info(nameof(PlayAudioAsync), $"Lipsync data text: {message.Speaker.Name}", eventId);
 
-            while (_audioEngine.GetState(message.StreamId) != PlaybackState.Stopped)
-                await Task.Delay(50, cancellationToken);
+            try
+            {
+                while (_audioEngine.GetState(message.StreamId) != PlaybackState.Stopped)
+                    await Task.Delay(50, cancellationToken);
+            }
+            finally
+            {
+                _lipSync.TryStopLipSync(message);
+            }
 
             _queue.MarkAsCompleted(entry.Id);
             _isPlaying = false;
@@ -365,6 +374,12 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
             _queue.MarkAsFailed(entry.Id, ex);
             _isPlaying = false;
         }
+    }
+
+    private VoiceAudibility VoiceAudibilityOf(Guid streamId)
+    {
+        if (_audioEngine.GetState(streamId) == PlaybackState.Stopped) return VoiceAudibility.Ended;
+        return _audioEngine.IsAudible(streamId) ? VoiceAudibility.Audible : VoiceAudibility.Silent;
     }
 
     public void Dispose()

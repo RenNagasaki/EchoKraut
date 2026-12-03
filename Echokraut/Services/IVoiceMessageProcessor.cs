@@ -20,9 +20,11 @@ public interface IVoiceMessageProcessor
     /// <summary>
     /// Process a speech event and queue it for voice generation.
     /// </summary>
+    /// <returns>True when the line was handed to the backend, false when it was dropped (no backend,
+    /// muted, volume 0, nothing speakable, error).</returns>
     /// <param name="worldEnglish">Optional English world name (server) for player speakers from chat,
     /// used to enrich Race/Gender via Lodestone lookup when the player isn't currently visible.</param>
-    Task ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
+    Task<bool> ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "");
 
     /// <summary>

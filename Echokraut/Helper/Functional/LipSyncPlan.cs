@@ -5,7 +5,7 @@ namespace Echokraut.Helper.Functional;
 
 public readonly record struct LipSyncCandidate(IntPtr Address, string Name, uint BaseId, bool IsCharacter, bool IsVisible);
 
-public readonly record struct LipSyncBlocks(int FourSecond, int TwoSecond, int OneSecond);
+public enum VoiceAudibility { Silent, Audible, Ended }
 
 public static class LipSyncPlan
 {
@@ -25,14 +25,5 @@ public static class LipSyncPlan
                 return c.Address;
         }
         return baseIdMatch;
-    }
-
-    public static double DurationSeconds(TimeSpan? audioDuration, string text, Func<string, double> estimate)
-        => audioDuration is { TotalSeconds: > 0 } d ? d.TotalSeconds : estimate(text);
-
-    public static LipSyncBlocks Blocks(double durationSeconds)
-    {
-        int whole = (int)Math.Floor(Math.Max(0, durationSeconds));
-        return new LipSyncBlocks(whole / 4, whole % 4 / 2, whole % 2);
     }
 }

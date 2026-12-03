@@ -172,8 +172,11 @@ BUG FIXES
 [Dialogue] Lip sync on the visible NPC, timed to the audio
   In many quest scenes the NPC kept its mouth still while speaking: the lip
   movement went to a hidden copy of the same NPC. Hidden copies are now skipped.
-  For lines played from saved clips the mouth now moves for as long as the audio
-  actually lasts instead of a length guessed from the text.
+  The mouth now follows the audio instead of a length guessed from the text: it
+  starts when the voice becomes audible, pauses with it and stops when it ends,
+  also for long lines. The game's own short mouth movement when a dialogue box
+  opens is held back until the voice starts; lines Echokraut does not voice keep
+  it.
 
 [Audio] No more game crash on 3D voice lines
   With 3D audio on, a voiced chat line (and other 3D lines) could close the

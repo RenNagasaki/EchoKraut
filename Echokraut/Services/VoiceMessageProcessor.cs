@@ -117,9 +117,9 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
     }
 
-    public async Task ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
+    public async Task<bool> ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "")
-        => await ProcessCoreAsync(eventId, speaker, speakerName, textValue, worldEnglish, selfTest: false).ConfigureAwait(false);
+        => (await ProcessCoreAsync(eventId, speaker, speakerName, textValue, worldEnglish, selfTest: false).ConfigureAwait(false)).Queued != null;
 
     public Task<SelfTestSpeech> ProcessSelfTestSpeechAsync(EKEventId eventId, string speakerName, string text)
         => ProcessCoreAsync(eventId, null, speakerName, text, "", selfTest: true);

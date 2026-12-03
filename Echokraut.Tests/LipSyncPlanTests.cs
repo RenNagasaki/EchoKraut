@@ -57,26 +57,4 @@ public class LipSyncPlanTests
         var target = LipSyncPlan.SelectTarget([Npc(1, ""), Npc(2, "X", 7)], "", 7);
         Assert.Equal((IntPtr)2, target);
     }
-
-    [Fact]
-    public void DurationSeconds_PrefersKnownAudioLength()
-        => Assert.Equal(7.5, LipSyncPlan.DurationSeconds(TimeSpan.FromSeconds(7.5), "Hi.", _ => 1.0));
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0.0)]
-    public void DurationSeconds_WithoutAudioLength_UsesTextEstimate(double? seconds)
-    {
-        TimeSpan? audio = seconds is { } s ? TimeSpan.FromSeconds(s) : null;
-        Assert.Equal(3.25, LipSyncPlan.DurationSeconds(audio, "Hi.", _ => 3.25));
-    }
-
-    [Theory]
-    [InlineData(0.9, 0, 0, 0)]
-    [InlineData(1.0, 0, 0, 1)]
-    [InlineData(7.9, 1, 1, 1)]
-    [InlineData(10.0, 2, 1, 0)]
-    [InlineData(-3.0, 0, 0, 0)]
-    public void Blocks_SplitsWholeSecondsIntoFourTwoOne(double seconds, int fours, int twos, int ones)
-        => Assert.Equal(new LipSyncBlocks(fours, twos, ones), LipSyncPlan.Blocks(seconds));
 }

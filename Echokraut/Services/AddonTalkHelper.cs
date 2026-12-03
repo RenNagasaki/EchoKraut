@@ -33,6 +33,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
     private readonly IGameObjectService _gameObjects;
     private readonly ITextProcessingService _textProcessing;
     private readonly ISoundHelper _soundHelper;
+    private readonly ILipSyncHelper _lipSync;
     private readonly IFramework _framework;
 
     /// <summary>
@@ -68,8 +69,10 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         ITextProcessingService textProcessing,
         ISoundHelper soundHelper,
         IDialogStateService dialogState,
-        IFramework framework)
+        IFramework framework,
+        ILipSyncHelper lipSync)
     {
+        _lipSync = lipSync ?? throw new ArgumentNullException(nameof(lipSync));
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
         _audioPlayback = audioPlayback ?? throw new ArgumentNullException(nameof(audioPlayback));
@@ -259,18 +262,21 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
 
         // Find the game object this speaker is representing
         var speakerObj = speaker != null ? _gameObjects.GetGameObjectByName(speaker, eventId) : null;
+        var lipsSpeaker = speakerObj?.Name.TextValue ?? speaker ?? "";
+        _lipSync.HoldGameLips(lipsSpeaker, speakerObj?.BaseId ?? 0, eventId);
 
         _audioPlayback.InDialog = true;
 
         wasTalking = true;
-        if (speakerObj != null)
+        var queued = speakerObj != null
+            ? _voiceProcessor.ProcessSpeechAsync(eventId, speakerObj, speakerObj.Name, text)
+            : _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text);
+        // The game's lip movement was held back for our voice; a line that will not be voiced gets it back.
+        _ = queued.ContinueWith(t =>
         {
-            _ = _voiceProcessor.ProcessSpeechAsync(eventId, speakerObj, speakerObj.Name, text);
-        }
-        else
-        {
-            _ = _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text);
-        }
+            if (!t.IsCompletedSuccessfully || !t.Result)
+                _lipSync.ReleaseGameLips(lipsSpeaker);
+        }, TaskScheduler.Default);
     }
 
     public unsafe AddonTalkText? ReadText()
