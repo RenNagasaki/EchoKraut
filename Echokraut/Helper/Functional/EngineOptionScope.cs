@@ -10,6 +10,7 @@ public enum EngineOptionGroup
     Xtts,
     Qwen,
     Pocket,
+    OmniVoice,
 }
 
 /// <summary>
@@ -29,6 +30,7 @@ public static class EngineOptionScope
             // Qwen ships in several sizes (qwen-0.6b, qwen-1.7b, …) that share the same options.
             EngineOptionGroup.Qwen => id.StartsWith("qwen", StringComparison.OrdinalIgnoreCase),
             EngineOptionGroup.Pocket => id.Equals("pocket", StringComparison.OrdinalIgnoreCase),
+            EngineOptionGroup.OmniVoice => id.Equals("omnivoice", StringComparison.OrdinalIgnoreCase),
             _ => true,
         };
     }

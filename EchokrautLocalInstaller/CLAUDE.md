@@ -109,6 +109,15 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
 - Dazu `pocketDecodeSteps` (`args[10]` / Custom-Data `args[12]`) → `--pocket-decode-steps`, gleiche Regel (leer = nicht weitergeben).
 - Dazu `pocketLayers` (`args[11]` / Custom-Data `args[13]`) → `--pocket-layers` (24/6), gleiche Regel. Das Plugin schickt für 6 Layer nie Schritt 1 (getrennte Werte je Größe); der Wrapper hebt 1 bei 6 Layern zusätzlich auf 4.
 
+## OmniVoice steps (ELI-1.3.4.0, 2026-12-03)
+- One more optional positional value: `omnivoiceSteps` (`args[13]`, custom data `args[15]`) -> `--omnivoice-steps`
+  (wrapper 0.0.3.0 accepts 4..64, default 16; the plugin sends 8/16/32). Blank or missing slot = flag omitted,
+  so an older plugin (13-element command line) leaves the wrapper default. `Describe()` shows
+  ` | omnivoiceSteps=<v> | ` (parsed by the plugin's `E2eInstallerLog.ParseMode`, splits on `" | "`).
+- Version 1.3.4.0 because ELI-1.3.3.0 is already tagged. An ELI-1.3.3.0 ignores the extra slot, so with it a
+  steps change has no effect (the plugin only persists it). Release order: wrapper 0.0.3.0 tag -> ELI-1.3.4.0
+  -> `RemoteUrls.json` in one push.
+
 ## Abbruchgrund ans Plugin (2026-11-26)
 - `HandleEchokrauTtsNdjson` schreibt beim Wrapper-Ereignis `error` `Error.EchokrauTTS.json` neben die exe
   (`WrapperErrorFile`, `{"key","message"}`; `message` kommt schon in der Spielsprache, `key` fehlt bei

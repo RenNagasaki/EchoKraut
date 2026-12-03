@@ -79,7 +79,7 @@ public sealed partial class EngineStage : E2eStage
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
     // Every engine of decision D1, the switch back after the loop and the option restarts (B3).
-    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 2
+    public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 3
         + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count);
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
@@ -135,6 +135,7 @@ public sealed partial class EngineStage : E2eStage
                 outcomes.Add(voice);
         }
 
+        SkipOmniVoiceStepsWithoutEngine(ctx, outcomes);
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
         CheckInstallerLog(ctx, outcomes);
 

@@ -34,6 +34,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     // Written by the installer on the wrapper's 'error' event; must match Constants.ECHOKRAUTTSERRORFILE there.
     internal const string ErrorFileName = "Error.EchokrauTTS.json";
     private const int DefaultPort = 8765;
+    private const int HealthProbeAttempts = 3;
+    private static readonly TimeSpan HealthProbeInterval = TimeSpan.FromSeconds(1);
 
     private readonly ILogService _log;
     private readonly Configuration _config;
@@ -54,6 +56,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     // failure — also when the next launch (Reinstall = stop + install) already began meanwhile.
     private int _stopGeneration;
     public float CurrentInstallProgress { get; private set; }
+
+    /// <inheritdoc/>
+    public int? ActiveOmniVoiceSteps { get; private set; }
+
+    /// <summary>The most recent <c>/health</c> probe after a ready point, for tests to await.</summary>
+    internal Task LastHealthProbe { get; private set; } = Task.CompletedTask;
 
     // Result of the last "Check for updates". Null until the user asks; once set it takes precedence
     // over the RemoteUrls baseline for BOTH the tag and the download URL — they must stay paired, or
@@ -172,6 +180,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     private static readonly HttpClient _shutdownClient = new() { Timeout = TimeSpan.FromSeconds(3) };
     private readonly HttpClient _localShutdownClient;
+    private readonly HttpClient _healthClient;
+    private readonly TimeProvider _timeProvider;
     private readonly Func<ProcessStartInfo, IWrapperProcess> _startProcess;
     private const int ReadyPollMilliseconds = 2000;
 
@@ -185,10 +195,13 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
         string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null,
-        Func<ProcessStartInfo, IWrapperProcess>? startProcess = null, HttpClient? shutdownClient = null)
+        Func<ProcessStartInfo, IWrapperProcess>? startProcess = null, HttpClient? shutdownClient = null,
+        HttpClient? healthClient = null, TimeProvider? timeProvider = null)
     {
         _startProcess = startProcess ?? WrapperProcess.Start;
         _localShutdownClient = shutdownClient ?? _shutdownClient;
+        _healthClient = healthClient ?? _localShutdownClient;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _releaseClient = releaseClient ?? _updateCheckClient;
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
@@ -360,6 +373,31 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                               $"(decode steps {_config.EchokrauTts.PocketDecodeStepsArg})");
     }
 
+    /// <inheritdoc/>
+    public void SetOmniVoiceSteps(int steps)
+    {
+        if (Array.IndexOf(EchokrauTtsData.OmniVoiceStepOptions, steps) < 0) return;
+        if (_config.EchokrauTts.OmniVoiceSteps == steps) return;
+
+        var effectiveBefore = _config.EchokrauTts.OmniVoiceStepsEffective;
+        _config.EchokrauTts.OmniVoiceSteps = steps;
+        _config.Save();
+        if (effectiveBefore == steps) return;
+
+        // A restart provisions the remote installer when it differs, so a newer remote one also counts.
+        if (OmniVoiceStepsText.InstallerPassesSteps(_config.InstalledInstallerVersion)
+            || OmniVoiceStepsText.InstallerPassesSteps(_remoteUrls.Urls.InstallerVersion))
+        {
+            RestartLocalIfRunning($"OmniVoice steps set to {_config.EchokrauTts.OmniVoiceStepsArg}");
+            return;
+        }
+
+        _log.Info(nameof(SetOmniVoiceSteps),
+            $"OmniVoice steps set to {_config.EchokrauTts.OmniVoiceStepsArg}; not restarting: installer " +
+            $"{_config.InstalledInstallerVersion} (remote {_remoteUrls.Urls.InstallerVersion}) does not pass it before " +
+            $"{OmniVoiceStepsText.MinInstallerVersion}", new EKEventId(0, TextSource.Backend));
+    }
+
     /// <summary>
     /// Persist-then-apply helper for local-instance settings that only take effect at wrapper startup
     /// (engine, fp16, Qwen options). Logs the change; if a local instance is running/starting,
@@ -463,7 +501,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes>
+    // echokrautts|updateechokrautts <installRoot> <echokrauTtsUrl-or-empty> <isWindows> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes> <omnivoiceSteps>
     // The update mode takes the SAME arguments; it only changes how the zip is unpacked (samples/
     // and models/ are skipped so user voices and downloaded models survive).
     private ProcessStartInfo BuildProcessInfo(WrapperLaunchMode mode, string installerExe) => new(installerExe)
@@ -487,6 +525,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,
             _config.EchokrauTts.ResponseCacheMinutesArg,
+            _config.EchokrauTts.OmniVoiceStepsArg,
         }
     };
 
@@ -581,7 +620,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         }
     }
 
-    // installcustomdataek <installRoot> <customModelUrl> <customVoicesUrl> <isWindows> <shouldRestart> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes>
+    // installcustomdataek <installRoot> <customModelUrl> <customVoicesUrl> <isWindows> <shouldRestart> <port> <language> <parentPid> <ttsBackend> <xttsFp16> <qwenTemperature> <pocketDecodeSteps> <pocketLayers> <responseCacheMinutes> <omnivoiceSteps>
     private ProcessStartInfo BuildCustomDataProcessInfo(bool shouldRestart, string installerExe) => new(installerExe)
     {
         UseShellExecute = true,
@@ -603,6 +642,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _config.EchokrauTts.PocketDecodeStepsArg,
             _config.EchokrauTts.PocketLayersArg,
             _config.EchokrauTts.ResponseCacheMinutesArg,
+            _config.EchokrauTts.OmniVoiceStepsArg,
         }
     };
 
@@ -629,6 +669,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             ClearLaunchFailure(errorFile);
 
             if (shouldRestart) InstanceStarting = true;
+            ActiveOmniVoiceSteps = null;
             _launchedPort = Port();
             using var process = StartTracked(BuildCustomDataProcessInfo(shouldRestart, installerExe));
             using var release = new TrackedProcessRelease(this, process);
@@ -655,6 +696,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             {
                 ReportEndBeforeReady(WrapperLaunchMode.Install, errorFile, stopGeneration, nameof(RunCustomDataInstall), eventId);
                 InstanceRunning = false;
+                ClearActiveStepsUnlessStopped(stopGeneration);
                 _instanceProcessIsRunning = false;
                 return;
             }
@@ -662,12 +704,14 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             CurrentInstallStatus = InstallStatusText.DoneText;
             CurrentInstallProgress = 1.0f;
             InstanceRunning = true;
+            StartHealthProbe(stopGeneration, eventId);
             _log.Info(nameof(RunCustomDataInstall), "Custom data installed, instance restarted", eventId);
             OnInstanceReady?.Invoke();
 
             process.WaitForExit();
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
+            ClearActiveStepsUnlessStopped(stopGeneration);
             _log.Info(nameof(RunCustomDataInstall), "EchokrauTTS instance stopped", eventId);
         }
         catch (Exception ex)
@@ -865,6 +909,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             var errorFile = Path.Join(Path.GetDirectoryName(installerExe), ErrorFileName);
             ClearLaunchFailure(errorFile);
 
+            ActiveOmniVoiceSteps = null;
             _launchedPort = Port();
             using var process = StartTracked(BuildProcessInfo(mode, installerExe));
             using var release = new TrackedProcessRelease(this, process);
@@ -879,6 +924,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 Installing = false;
                 ReportEndBeforeReady(mode, errorFile, stopGeneration, nameof(RunInstance), eventId);
                 InstanceRunning = false;
+                ClearActiveStepsUnlessStopped(stopGeneration);
                 _instanceProcessIsRunning = false;
                 return;
             }
@@ -886,12 +932,14 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             CompleteDownloadPhase(mode, eventId);
 
             InstanceRunning = true;
+            StartHealthProbe(stopGeneration, eventId);
             _log.Info(nameof(RunInstance), "EchokrauTTS instance ready", eventId);
             OnInstanceReady?.Invoke();
 
             process.WaitForExit();
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
+            ClearActiveStepsUnlessStopped(stopGeneration);
             _log.Info(nameof(RunInstance), "EchokrauTTS instance stopped", eventId);
         }
         catch (Exception ex)
@@ -904,6 +952,59 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             CurrentInstallProgress = 0f;
             _log.Error(nameof(RunInstance), $"Error while running EchokrauTTS instance: {ex}", eventId);
         }
+    }
+
+    /// <summary>The wrapper of this launch is gone. After a stop the value is already cleared, and the next
+    /// launch may own it by now, so only a launch that ended on its own clears it.</summary>
+    private void ClearActiveStepsUnlessStopped(int stopGeneration)
+    {
+        if (stopGeneration == Volatile.Read(ref _stopGeneration)) ActiveOmniVoiceSteps = null;
+    }
+
+    /// <summary>
+    /// Reads <c>omnivoice_steps</c> from the local wrapper's <c>/health</c> after a ready point. Always the
+    /// loopback port this launch used, never <c>BaseUrl</c> (that may name a remote server).
+    /// </summary>
+    private void StartHealthProbe(int stopGeneration, EKEventId eventId)
+    {
+        var url = LocalShutdownUrl(_launchedPort ?? DefaultPort, _config.EchokrauTts.HealthPath);
+        LastHealthProbe = Task.Run(() => ProbeHealthAsync(url, stopGeneration, eventId));
+    }
+
+    private async Task ProbeHealthAsync(string url, int stopGeneration, EKEventId eventId)
+    {
+        int? steps = null;
+        string? failure = null;
+        for (var attempt = 1; attempt <= HealthProbeAttempts; attempt++)
+        {
+            if (attempt > 1) await Task.Delay(HealthProbeInterval, _timeProvider).ConfigureAwait(false);
+            if (stopGeneration != Volatile.Read(ref _stopGeneration)) return;
+            try
+            {
+                using var res = await _healthClient.GetAsync(url).ConfigureAwait(false);
+                if (res.IsSuccessStatusCode)
+                {
+                    var body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    steps = Echokraut.Backend.EchokrauTtsBackend.ParseHealth(body)?.omnivoice_steps;
+                    failure = null;
+                    break;
+                }
+                failure = $"{(int)res.StatusCode} {res.ReasonPhrase}";
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+            }
+        }
+
+        // A stop (or the next launch) overtook the probe: this answer belongs to a wrapper that is gone.
+        if (stopGeneration != Volatile.Read(ref _stopGeneration)) return;
+        ActiveOmniVoiceSteps = steps;
+        // A stop between the check and the write has already cleared the value; keep it cleared.
+        if (stopGeneration != Volatile.Read(ref _stopGeneration)) ActiveOmniVoiceSteps = null;
+        if (failure != null)
+            _log.Warning(nameof(ProbeHealthAsync),
+                $"Health probe of the local EchokrauTTS failed after {HealthProbeAttempts} attempts: {failure}", eventId);
     }
 
     // The launch thread owns the process: it waits on its local reference and disposes it when done.
@@ -974,6 +1075,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             InstanceRunning = false;
             InstanceStarting = false;
+            ActiveOmniVoiceSteps = null;
             _instanceProcessIsRunning = false;
 
             if (Interlocked.Exchange(ref _instanceProcess, null) is { } process)

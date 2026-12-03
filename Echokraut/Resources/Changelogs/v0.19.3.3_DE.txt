@@ -43,6 +43,25 @@ GROSSE NEUERUNGEN
   - Braucht EchokrauTTS mit einer passenden Engine (nicht AllTalk, nicht MOSS auf
     PyTorch); sonst steht das in den Einstellungen und das Stimmenpaket spricht.
 
+[Stimmen] Neue EchokrauTTS-Engine: OmniVoice
+  Die bisher am besten klingende EchokrauTTS-Engine: sehr nah an der
+  Referenzstimme, und sie verschluckt kaum ein Wort. Sie steht jetzt ganz oben
+  in der Engine-Liste.
+
+  - Einstellungen -> Backend -> EchokrauTTS -> TTS-Engine: "OmniVoice".
+  - Braucht eine NVIDIA-Grafikkarte mit etwa 4 GB freiem VRAM neben dem Spiel.
+    Die Sprache beginnt, sobald die ganze Zeile erzeugt ist (kein Streaming).
+  - "OmniVoice: Diffusionsschritte": 16 ist empfohlen (etwa 2 s bis die Zeile
+    beginnt, auf einer schnellen Karte); 8 ist etwa doppelt so schnell, kann bei
+    kurzen Zeilen aber Woerter verschlucken; 32 ist am langsamsten und nur
+    minimal besser. Eine Aenderung startet die Engine neu, es wird nichts erneut
+    heruntergeladen. Unter der Auswahl steht, mit welchem Wert die laufende
+    Engine tatsaechlich arbeitet.
+  - Stimmproben brauchen ein passendes Transkript. Fehlt es, wird die Zeile
+    uebersprungen und das Log sagt warum, statt einen Fehler anzuzeigen.
+  - Braucht EchokrauTTS 0.0.3.0 und den lokalen Installer 1.3.4.0; bis dahin
+    steht beim Eintrag "(ab Wrapper-Version 0.0.3.0)".
+
 [Stimmen] Neue EchokrauTTS-Engines: Qwen 0.6B und Qwen 1.7B
   Zwei neue Stimm-Engines, die von allen bisherigen am naechsten an die
   Referenzstimmen herankommen; das erste Wort ist nach etwa einer Drittelsekunde

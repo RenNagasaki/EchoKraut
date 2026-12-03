@@ -50,13 +50,84 @@ namespace Echokraut.Backend
 
         private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
 
+        private const int RefusalDetailMaxLength = 300;
+
+        private readonly HttpClient _ttsClient;
+
         // No IAudioFileService dependency: unlike AllTalk's non-streaming branch, this backend
         // never writes to disk itself — the SaveToLocal path in AudioPlaybackService.OnSourceEnded
         // handles persistence from the returned stream.
-        public EchokrauTtsBackend(Configuration config, ILogService log)
+        /// <param name="ttsClient">Client for <c>/tts</c>; tests pass one with a fake handler.</param>
+        public EchokrauTtsBackend(Configuration config, ILogService log, HttpClient? ttsClient = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _log = log ?? throw new ArgumentNullException(nameof(log));
+            _ttsClient = ttsClient ?? _streamingClient;
+        }
+
+        /// <summary>Parses a <c>/health</c> body; null when it is not a JSON object of that shape.</summary>
+        internal static EchokrauTtsHealthResponse? ParseHealth(string body)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<EchokrauTtsHealthResponse>(body, JsonOpts);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Log text for a refused <c>/tts</c>: status and reason, then the wrapper's FastAPI <c>detail</c>
+        /// when it is a string (e.g. the localized "OmniVoice needs the transcript" 422), otherwise the
+        /// trimmed body (also for FastAPI's own validation 422, whose <c>detail</c> is an array), at most
+        /// 300 characters of it.
+        /// </summary>
+        internal static string DescribeRefusal(int status, string? reason, string body)
+        {
+            var detail = RefusalDetail(body);
+            if (detail.Length > RefusalDetailMaxLength) detail = detail[..RefusalDetailMaxLength];
+            var head = string.IsNullOrWhiteSpace(reason) ? status.ToString() : $"{status} {reason.Trim()}";
+            return detail.Length == 0 ? head : $"{head}: {detail}";
+        }
+
+        private static string RefusalDetail(string body)
+        {
+            var trimmed = (body ?? string.Empty).Trim();
+            try
+            {
+                using var doc = JsonDocument.Parse(trimmed);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("detail", out var detail)
+                    && detail.ValueKind == JsonValueKind.String)
+                    return (detail.GetString() ?? string.Empty).Trim();
+            }
+            catch (JsonException)
+            {
+                // Not JSON (proxy error page, plain text): the body itself is the detail.
+            }
+            return trimmed;
+        }
+
+        /// <summary>Logs a refused <c>/tts</c> with the wrapper's own reason: Warning for 4xx (the request
+        /// was refused, the line is skipped or falls back), Error for 5xx (a wrapper failure).</summary>
+        private async Task LogRefusal(HttpResponseMessage res, string what, EKEventId eventId)
+        {
+            string body;
+            try
+            {
+                body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException)
+            {
+                body = string.Empty;
+            }
+            var text = $"{what}: {DescribeRefusal((int)res.StatusCode, res.ReasonPhrase, body)}";
+            if ((int)res.StatusCode >= 500)
+                _log.Error(nameof(GenerateAudioStreamFromVoice), text, eventId);
+            else
+                _log.Warning(nameof(GenerateAudioStreamFromVoice), text, eventId);
         }
 
         /// <summary>Joins the configured base URL and an endpoint path, collapsing any double slash.</summary>
@@ -195,17 +266,16 @@ namespace Echokraut.Backend
                 // whether Configuration.StreamingGeneration is on — with it off, buffering the whole
                 // clip here is correct behaviour, not a bug.
                 var headerWait = System.Diagnostics.Stopwatch.StartNew();
-                var res = await _streamingClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
-                if (reference != null && !res.IsSuccessStatusCode)
+                var res = await _ttsClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode)
                 {
-                    // Not an Error: BackendService retries the line with the voice pack right away
-                    // (e.g. 501 = this runtime cannot keep a reference in memory).
-                    _log.Warning(nameof(GenerateAudioStreamFromVoice),
-                        $"Inline reference refused: {(int)res.StatusCode} {res.ReasonPhrase}", eventId);
+                    // With a reference BackendService retries the line with the voice pack right away
+                    // (e.g. 501 = this runtime cannot keep a reference in memory); without one it is skipped.
+                    await LogRefusal(res, reference != null ? "Inline reference refused" : "Generation refused", eventId)
+                        .ConfigureAwait(false);
                     res.Dispose();
                     return null;
                 }
-                res.EnsureSuccessStatusCode();
                 _log.Debug(nameof(GenerateAudioStreamFromVoice),
                     $"Response headers after {headerWait.ElapsedMilliseconds}ms " +
                     $"(streaming={_config.StreamingGeneration}, transferEncodingChunked={res.Headers.TransferEncodingChunked}, " +
@@ -272,7 +342,7 @@ namespace Echokraut.Backend
                 using var res = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
                 if (!res.IsSuccessStatusCode) return null;
                 var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                return JsonSerializer.Deserialize<EchokrauTtsHealthResponse>(body, JsonOpts);
+                return ParseHealth(body);
             }
             catch (Exception ex)
             {

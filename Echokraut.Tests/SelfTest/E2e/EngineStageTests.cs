@@ -29,6 +29,7 @@ public class EngineStageTests : IDisposable
     private readonly HashSet<string> _failing = new();
     private readonly HashSet<string> _hanging = new();
     private readonly Dictionary<string, SelfTestResult> _generation = new();
+    private readonly List<int> _omniVoiceSteps = new();
     private bool _running = true;
     private bool _starting;
     private string _status = "";
@@ -38,6 +39,7 @@ public class EngineStageTests : IDisposable
 
     public EngineStageTests()
     {
+        _healthOmniVoiceSteps = () => _config.EchokrauTts.OmniVoiceStepsEffective;
         _state.ConfigIsE2e = true;
         _state.Request = _state.Request with { InstallRoot = _root };
         WriteVoicePack();
@@ -76,6 +78,13 @@ public class EngineStageTests : IDisposable
         {
             if (_config.EchokrauTts.TrySetPocketDecodeSteps(st)) Restart();
         });
+        _engine.Setup(e => e.SetOmniVoiceSteps(It.IsAny<int>())).Callback((int st) =>
+        {
+            _omniVoiceSteps.Add(st);
+            if (Array.IndexOf(EchokrauTtsData.OmniVoiceStepOptions, st) < 0 || _config.EchokrauTts.OmniVoiceSteps == st) return;
+            _config.EchokrauTts.OmniVoiceSteps = st;
+            Restart();
+        });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns(() =>
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
@@ -112,10 +121,10 @@ public class EngineStageTests : IDisposable
         var d = _config.EchokrauTts;
         string V(string key, string value) => _logOverride.GetValueOrDefault(key, value);
         File.AppendAllText(LogPath,
-            $"[2026-11-25 10:00:00.000] Mode: echokrautts | installRoot={_root} | url=(none) | port=7851 | language=de | parentPid=1 " +
+            $"[2026-11-25 10:00:00.000] Mode: echokrautts | installRoot={_root} | url={V("url", "(none)")} | port=7851 | language=de | parentPid=1 " +
             $"| ttsBackend={id} | xttsFp16={d.XttsFp16Arg} | qwenTemperature={V("qwenTemperature", d.QwenTemperatureArg)} " +
             $"| pocketDecodeSteps={V("pocketDecodeSteps", d.PocketDecodeStepsArg)} | pocketLayers={d.PocketLayersArg} " +
-            "| responseCacheMinutes= | preserveUserData=False | isWindows=True\n" +
+            $"| responseCacheMinutes= | omnivoiceSteps={d.OmniVoiceStepsArg} | preserveUserData=False | isWindows=True\n" +
             "[2026-11-25 10:00:01.000] {\"event\":\"progress\",\"step\":\"deps\",\"message\":\"Abhängigkeiten installiert\",\"key\":\"step.deps_installed\"}\n");
         _running = !_failing.Contains(id) && !_hanging.Contains(id);
         _starting = _hanging.Contains(id);
@@ -313,8 +322,14 @@ public class EngineStageTests : IDisposable
     private readonly FakeGpu _gpu = new(3000);
     private readonly FakeFootprint _footprint = new();
 
+    /// <summary>What the fake <c>/health</c> reports as <c>omnivoice_steps</c>; by default the configured value.</summary>
+    private Func<int?> _healthOmniVoiceSteps;
+
     private E2eTelemetryProbes Probes(E2eFrameMonitor frames) =>
-        new(frames, _gpu, _ => Task.FromResult<EchokrauTtsHealthResponse?>(new() { device = "cuda", backend = "xtts" }),
+        new(frames, _gpu, _ => Task.FromResult<EchokrauTtsHealthResponse?>(new()
+            {
+                device = "cuda", backend = _config.EchokrauTts.TtsBackendArg, omnivoice_steps = _healthOmniVoiceSteps(),
+            }),
             () => 0, _footprint, idleWindow: TimeSpan.FromMilliseconds(5), gpuInterval: TimeSpan.FromMilliseconds(1));
 
     private EngineStage TelemetryStage(E2eFrameMonitor frames) =>
@@ -535,5 +550,129 @@ public class EngineStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.QwenTemperaturePart).Outcome);
         Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.PocketLayersPart).Outcome);
         Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith("options-")));
+    }
+
+    [Theory]
+    [InlineData(16, new[] { 8, 32, 16 })]
+    [InlineData(8, new[] { 16, 32, 8 })]
+    [InlineData(32, new[] { 8, 16, 32 })]
+    public async Task OmniVoiceSteps_OtherValuesAscending_ThenTheOriginal(int original, int[] expected)
+    {
+        _config.EchokrauTts.OmniVoiceSteps = original;
+        WithEngines("omnivoice");
+        Request("omnivoice");
+
+        var r = await TelemetryStage(new E2eFrameMonitor()).RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Pass, part.Outcome);
+        Assert.Equal(expected, _omniVoiceSteps);
+        foreach (var steps in expected)
+            Assert.Contains($"steps {steps}: restart + ready", part.Detail);
+        Assert.Contains($"url=(none) omnivoiceSteps={expected[0]}, health omnivoice_steps={expected[0]}", part.Detail);
+        Assert.Contains($"url=(none) omnivoiceSteps={expected[1]}, health omnivoice_steps={expected[1]}", part.Detail);
+        Assert.Equal(original, _config.EchokrauTts.OmniVoiceSteps);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.OmniVoiceOriginalMark));
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_WithoutProbes_PassesOnTheModeLine_AndSaysHealthWasNotChecked()
+    {
+        WithEngines("omnivoice");
+        Request("omnivoice");
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Pass, part.Outcome);
+        Assert.StartsWith("health not checked", part.Detail);
+        Assert.DoesNotContain("health omnivoice_steps", part.Detail);
+        Assert.Equal(new[] { 8, 32, 16 }, _omniVoiceSteps);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_HealthReportsAnotherValue_Fails_AndPutsTheOriginalBack()
+    {
+        _healthOmniVoiceSteps = () => 16;
+        WithEngines("omnivoice");
+        Request("omnivoice");
+
+        await TelemetryStage(new E2eFrameMonitor()).RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Contains("steps 8: health omnivoice_steps=16, expected 8", part.Detail);
+        Assert.Contains("diffusion steps put back to 16, restarted", part.Detail);
+        Assert.Equal(new[] { 8 }, _omniVoiceSteps);
+        Assert.Equal(16, _config.EchokrauTts.OmniVoiceSteps);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.OmniVoiceOriginalMark));
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_RestartDownloadsTheWrapper_Fails()
+    {
+        WithEngines("omnivoice");
+        Request("omnivoice");
+        _engine.Setup(e => e.SetOmniVoiceSteps(8)).Callback(() =>
+        {
+            _config.EchokrauTts.OmniVoiceSteps = 8;
+            _logOverride["url"] = "https://github.com/o/w/releases/download/0.0.2.0/EchokrauTTS.zip";
+            Restart();
+        });
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Contains("steps 8: installer log url=https://github.com/o/w/releases/download/0.0.2.0/EchokrauTTS.zip, expected (none)",
+            part.Detail);
+        Assert.Equal(16, _config.EchokrauTts.OmniVoiceSteps);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_EngineNotInTheRun_IsSkipped()
+    {
+        Request("xtts");
+
+        var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.Equal("Engine omnivoice is not in the run's engine list.", part.Detail);
+        Assert.Empty(_omniVoiceSteps);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_InstallerOlderThan1340_IsSkippedWithoutAChange()
+    {
+        _config.InstalledInstallerVersion = "ELI-1.3.3.0";
+        WithEngines("omnivoice");
+        Request("omnivoice");
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.StartsWith("Installer older than 1.3.4.0 (ELI-1.3.3.0)", part.Detail);
+        Assert.Empty(_omniVoiceSteps);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.OmniVoiceOriginalMark));
+    }
+
+    [Fact]
+    public async Task InterruptedOmniVoiceSteps_IsPutBackAndSkipped()
+    {
+        _config.EchokrauTts.OmniVoiceSteps = 32;
+        _state.Marks[EngineStage.OmniVoiceOriginalMark] = "8";
+        Request("xtts");
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(8, _config.EchokrauTts.OmniVoiceSteps);
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.Equal("Interrupted by a reload; diffusion steps put back to 8.", part.Detail);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.OmniVoiceOriginalMark));
     }
 }

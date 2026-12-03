@@ -30,8 +30,9 @@ public sealed record E2eRequest(
     /// <summary>Longest wait the opt-in stage <c>bubble-wait</c> accepts (plan › C4).</summary>
     public const int MaxBubbleWaitMinutes = 30;
 
-    /// <summary>Decision D1: every EchokrauTTS sub-engine (still filtered by catalog and wrapper version at run time).</summary>
-    public static readonly IReadOnlyList<string> AllEngines = ["qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss"];
+    /// <summary>Decision D1: every EchokrauTTS sub-engine, best-first like the catalog (still filtered by catalog and
+    /// wrapper version at run time).</summary>
+    public static readonly IReadOnlyList<string> AllEngines = ["omnivoice", "qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss"];
 
     // The id ends up in file names (e2e-<id>.json) and in every log line the watcher greps.
     private static readonly Regex IdPattern = new("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", RegexOptions.CultureInvariant);

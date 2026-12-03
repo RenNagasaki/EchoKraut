@@ -41,6 +41,23 @@ MAJOR NEW FEATURES
   - Needs EchokrauTTS with an engine that supports it (not AllTalk, not MOSS on
     PyTorch); otherwise the settings say so and the voice pack speaks.
 
+[Voices] New EchokrauTTS engine: OmniVoice
+  The best-sounding EchokrauTTS engine so far: very close to the reference
+  voice and it rarely drops a word. It is now first in the engine list.
+
+  - Settings -> Backend -> EchokrauTTS -> TTS engine: "OmniVoice".
+  - Needs an NVIDIA graphics card with about 4 GB of free VRAM next to the
+    game. Speech starts once the whole line is generated (no streaming).
+  - "OmniVoice: diffusion steps": 16 is recommended (about 2 s until the line
+    starts on a fast card); 8 is about twice as fast but can drop words on
+    short lines; 32 is slowest and only marginally better. Changing it restarts
+    the engine, nothing is downloaded again. Below the choice the settings show
+    which value the running engine actually uses.
+  - Voice samples need a matching transcript. If one is missing, the line is
+    skipped and the log says why, instead of showing an error.
+  - Needs EchokrauTTS 0.0.3.0 and the local installer 1.3.4.0; until then the
+    entry reads "(from wrapper version 0.0.3.0)".
+
 [Voices] New EchokrauTTS engines: Qwen 0.6B and Qwen 1.7B
   Two new voice engines that come closest to the reference voices of all
   engines so far, with the first word heard after about a third of a second.

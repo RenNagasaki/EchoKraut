@@ -63,7 +63,7 @@
     `Launch` re-checks `TestInstallAvailable` because dimming a KamiToolKit node does not block clicks.
   - Installer side: `updateechokrautts` takes the SAME args as `echokrautts` and only changes unpacking — `ExtractPreservingUserData` walks the zip entry-by-entry and skips anything whose **first** path segment is in `Constants.PRESERVEDECHOKRAUTTSFOLDERS` (`samples`, `models`). First segment only, so a python package named `models` deeper in the tree still updates. Zip-slip guarded, nothing is ever deleted (a file dropped by the new release stays behind — the safe direction for a mode that promises data survival).
   - `LatestWrapperVersion` is exposed on `IEchokrauTtsInstanceService` rather than injecting `IRemoteUrlService` into the windows — that service already owns the wrapper lifecycle and holds the URL config.
-  - ⚠ **Needs the installer re-release**: an installer that predates the mode falls through the arg switch and exits immediately, which the plugin reports as "Installer exited before EchokrauTTS became ready". Order on release: publish the `ELI-*` release, then bump `installerUrl` + `installerVersion` in `RemoteUrls.json` (`RemoteUrlsReachabilityTests` fails on an unpublished tag). The asset name is free — `LocalInstallerProvisioner` takes the file name from the URL (since `ELI-1.3.1.0`: `EchokrautLocalInstaller-<ver>.zip`). Current: `ELI-1.3.2.0` + wrapper `0.0.2.0`.
+  - ⚠ **Needs the installer re-release**: an installer that predates the mode falls through the arg switch and exits immediately, which the plugin reports as "Installer exited before EchokrauTTS became ready". Order on release: publish the `ELI-*` release, then bump `installerUrl` + `installerVersion` in `RemoteUrls.json` (`RemoteUrlsReachabilityTests` fails on an unpublished tag). The asset name is free — `LocalInstallerProvisioner` takes the file name from the URL (since `ELI-1.3.1.0`: `EchokrautLocalInstaller-<ver>.zip`). Current on `main` in `RemoteUrls.json`: `ELI-1.3.3.0` + wrapper `0.0.2.0`; ELI-1.3.4.0 (OmniVoice steps slot) + wrapper 0.0.3.0 are pending release.
 - **Custom data (own model + samples)** — analog to AllTalk's "Install only custom data". `EchokrauTtsData.CustomModelUrl`/`CustomVoicesUrl` (direct or Google Drive zip URLs) → `IEchokrauTtsInstanceService.InstallCustomData(eventId, installProcess:false)` runs the installer's **`installcustomdataek`** mode off-thread: model zip → `echokrautts/models/echokraut_custom` (replaces prior custom model; installer flattens a single wrapping folder), voice samples zip → `echokrautts/samples` (**additive** — existing voices preserved). Then restarts the wrapper (when running or auto-start on) so the model reloads. **Voice-pack skip:** when `CustomVoicesUrl` is set, the fresh-install voice pack download is skipped in BOTH `AlltalkInstanceService.Install` and `EchokrauTtsInstanceService.RunInstance` — the pack service wipes the voices/samples folder before unpacking, so running it would clobber the user's custom voices (AllTalk installs them during the install step; EchokrauTTS gets them via a separate custom-data install). The **wrapper auto-detects** `models/echokraut_custom` for the ACTIVE engine: F5 picks the first `*.safetensors`/`*.pt`/`*.ckpt` (+ optional `vocab.txt`/`arch.txt`) via `models.resolve_custom_model`; XTTS uses the dir when it holds `config.json` + a weight file via `xtts_backend._resolve_custom_model_dir`. No config passing — presence of the folder is the signal. UI = 2 URL inputs + button in the shared `NativeEchokrauTtsBuilder`. **Needs the installer re-release** (new mode lives in the installer binary).
 - **Voice pack per client language.** `VoicePackService` no longer takes one fixed URL: it resolves
   `RemoteUrlsData.VoicePackUrls` (language key → URL, same keys as `VoiceNameUrls`) against the
@@ -93,4 +93,28 @@
   - A dropdown cannot grey out a single entry, so an engine the installed wrapper is too old for is refused **in the
     click handler** (`OnOptionSelected` puts the label back); the `"(from wrapper version X)"` suffix is only the
     explanation. Same rule as the Update button: the look never guards, the code does.
+  - **Embedded copy = wrapper file + plugin-only fields (2026-12-03).** `Resources/Engines.json` follows the wrapper's
+    `engines.json` (version 1, best-first: `omnivoice` first since wrapper 0.0.3.0) PLUS the Pocket `languages` list,
+    which the wrapper file does not carry and `FillMissingLanguages` takes from the embedded copy. Never replace it
+    byte for byte. `OmniVoiceEngineTests` pins every id/name/quality/minVersion/description to the wrapper values.
+  - **Shipped-catalog rule:** `TtsEngineAvailabilityTests.ShippedWrapperVersion_RunsOrGatesEveryShippedEngine_OnAFreshInstall`
+    accepts an engine the shipped wrapper version cannot run only when it is gated (`(from wrapper version X)`, hidden
+    in the wizard); an unparseable minVersion counts as not runnable. So the catalog may list an engine ahead of the
+    `RemoteUrls` wrapper bump (user decision 2026-12-03, OmniVoice ships with plugin 0.19.3.3).
+- **OmniVoice steps start option (2026-12-03).** `EchokrauTtsData.OmniVoiceSteps` travels as the last installer arg
+  (`[13]` / custom data `[15]`, installer flag `--omnivoice-steps`, ELI-1.3.4.0); config details in
+  `docs/claude/dataclasses/tts-engine-config.md`. A change is a restart, never a reinstall.
+  - **Active value:** after each ready point (`RunInstance`, `RunCustomDataInstall`) the service probes the LOCAL
+    `http://127.0.0.1:<launched port>/health` (never `BaseUrl`, which may point to a remote server) for
+    `omnivoice_steps` (only reported by engine omnivoice): 3 attempts 1 s apart via the injected `TimeProvider`,
+    client = `_localShutdownClient` unless a test passes `healthClient`. A stop overtaking the probe
+    (`_stopGeneration` changed) discards the answer; `ActiveOmniVoiceSteps` is reset at launch and on every stop
+    path. Test seam `internal Task LastHealthProbe`. Parsing shared with `GetHealthAsync` via
+    `EchokrauTtsBackend.ParseHealth`.
+- **Refused `/tts` requests (2026-12-03).** `EchokrauTtsBackend.DescribeRefusal(status, reason, body)` logs the wrapper's
+  FastAPI `detail` string (else the trimmed body, max 300 chars) in both non-success branches of
+  `GenerateAudioStreamFromVoice`: Warning for 4xx (e.g. 422 `omnivoice.no_ref_text`, OmniVoice sample without
+  transcript), Error for 5xx (keeps the Dalamud error popup for real wrapper failures). Inline-reference branch:
+  returns null, `BackendService` retries with the voice pack (unchanged). Voice-pack branch: returns null instead of
+  throwing, the line is skipped.
 - **⚠ Deploy coupling:** Local EchokrauTTS only works once the user publishes the installer (`ELI-1.1.0.0`) + wrapper releases AND points `RemoteUrls.json` `installerUrl`/`installerVersion`/`echokrauTtsUrl` at them. Remote EchokrauTTS works today. `RemoteUrlsData` must copy `InstallerVersion` + `EchokrauTtsUrl` in `MergeWithFallback` (else BLK-5 is off).

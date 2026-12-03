@@ -270,6 +270,7 @@ public sealed partial class UiStage : E2eStage
         [
             (EngineOptionGroup.Pocket, Loc.S("Pocket TTS: model size")),
             (EngineOptionGroup.Qwen, Loc.S("Qwen: calmer delivery (temperature 0.7 instead of 0.9)")),
+            (EngineOptionGroup.OmniVoice, Loc.S("OmniVoice: diffusion steps")),
         ];
         foreach (var (group, label) in options)
         {
@@ -277,7 +278,7 @@ public sealed partial class UiStage : E2eStage
             var applies = EngineOptionScope.AppliesTo(group, engineId);
             // Qwen's checkbox exists only with a GPU, so only "shown although not its engine" is judged for it.
             if (shown && !applies) yield return $"'{label}' shown for engine {engineId}";
-            if (!shown && applies && group == EngineOptionGroup.Pocket) yield return $"'{label}' missing for engine {engineId}";
+            if (!shown && applies && group is EngineOptionGroup.Pocket or EngineOptionGroup.OmniVoice) yield return $"'{label}' missing for engine {engineId}";
         }
     }
 

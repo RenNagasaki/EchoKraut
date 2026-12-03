@@ -184,6 +184,23 @@ namespace Echokraut.DataClasses
         /// <summary>The wrapper arg value for <see cref="PocketLayers"/>.</summary>
         public string PocketLayersArg => PocketLayersEffective.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// OmniVoice only: diffusion steps (<c>--omnivoice-steps</c>), the engine's speed/quality trade-off.
+        /// The wrapper accepts 4..64; the plugin offers 8 / 16 (default, recommended) / 32. A start option,
+        /// so a change restarts the local instance.
+        /// </summary>
+        public int OmniVoiceSteps { get; set; } = DefaultOmniVoiceSteps;
+
+        public const int DefaultOmniVoiceSteps = 16;
+        public static readonly int[] OmniVoiceStepOptions = [8, 16, 32];
+
+        /// <summary>The configured steps, 16 for anything the plugin does not offer.</summary>
+        public int OmniVoiceStepsEffective =>
+            Array.IndexOf(OmniVoiceStepOptions, OmniVoiceSteps) >= 0 ? OmniVoiceSteps : DefaultOmniVoiceSteps;
+
+        /// <summary>The wrapper arg value for <see cref="OmniVoiceSteps"/>.</summary>
+        public string OmniVoiceStepsArg => OmniVoiceStepsEffective.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         /// <summary>The wrapper arg value for <see cref="QwenTemperature"/> — invariant culture, or a
         /// German client would send <c>0,7</c>, which the wrapper's float parser rejects.</summary>
         public string QwenTemperatureArg =>

@@ -30,6 +30,14 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - FP16 → XTTS, Qwen checkboxes → `qwen*`, Pocket captions/dropdowns → `pocket`; the mapping is
   `Helper/Functional/EngineOptionScope`. Both callers (Backend tab, wizard) AND
   `LocalInstanceNodes.IsShownFor(node, config)` into their own visibility, and re-flow when
-  `LayoutKey(config)` (the engine id) changes. The Backend tab also re-flows the frame after the
+  `LayoutKey(config)` (engine id plus status-line visibility, see OmniVoice below) changes. The Backend tab also re-flows the frame after the
   section is expanded: its toggle shows every node and re-flows before the engine filter runs.
 - A new engine option: add its node to `GroupOf` (and a group to `EngineOptionScope` if needed).
+- **OmniVoice steps (2026-12-03):** caption + `StringDropDownNode` (8/16/32 via `OmniVoiceStepsText.Options`) +
+  status label (`OmniVoiceStepsText.Status`, two lines, WordWrap) in `EngineOptionGroup.OmniVoice`, built always
+  (no CUDA condition, like Pocket). The status label is shown only with a non-empty text, so `LayoutKey` is
+  `"{engine}|{statusShown}"`. Because the windows call `IsShownFor` BEFORE the builder's `Update`, the shown flag
+  goes through `FrameLatch` (`Update` stages, `IsShownFor` of the status label begins the frame, `LayoutKey` reads
+  the applied value): visibility and re-flow switch on the same frame. The pick runs `SetOmniVoiceSteps` in
+  `Task.Run` (restart blocks on `/shutdown`), is refused while starting/stopping, and a collapsed dropdown
+  re-syncs to `OmniVoiceStepsEffective` once no pick task is pending.

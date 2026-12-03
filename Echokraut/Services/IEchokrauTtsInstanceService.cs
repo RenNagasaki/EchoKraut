@@ -177,4 +177,18 @@ public interface IEchokrauTtsInstanceService
     /// local instance. No-op when unchanged or unknown.
     /// </summary>
     void SetPocketLayers(int layers);
+
+    /// <summary>
+    /// OmniVoice option: diffusion steps (8 / 16 / 32, <c>--omnivoice-steps</c>). Ignores any other value.
+    /// Persists a changed value; restarts a running/starting local instance only when the effective value
+    /// changed and the installed or the remote installer forwards it (ELI-1.3.4.0 or newer), otherwise
+    /// the value only takes effect with a later installer.
+    /// </summary>
+    void SetOmniVoiceSteps(int steps);
+
+    /// <summary>
+    /// Diffusion steps the running local wrapper reports on <c>/health</c> (<c>omnivoice_steps</c>), read
+    /// once after it became ready. Null while not running, for another engine, or when the probe failed.
+    /// </summary>
+    int? ActiveOmniVoiceSteps { get; }
 }

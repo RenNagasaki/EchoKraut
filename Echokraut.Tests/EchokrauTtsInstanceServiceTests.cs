@@ -15,6 +15,7 @@ using Echokraut.Services;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -354,5 +355,356 @@ public class EchokrauTtsInstanceServiceTests
         Assert.False(service.InstanceStarting);
         Assert.True(process.Disposed);
         log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    // --- A launch that reaches ready: start arguments, OmniVoice steps, the /health probe ---
+
+    /// <summary>A wrapper that is ready at once and runs until killed.</summary>
+    private sealed class RunningProcess : IWrapperProcess
+    {
+        private readonly ManualResetEventSlim _exited = new();
+        public bool HasExited => _exited.IsSet;
+        public bool WaitForExit(int milliseconds) => _exited.Wait(milliseconds);
+        public void WaitForExit() => _exited.Wait();
+        public void Kill() => _exited.Set();
+        public void Dispose() { }
+    }
+
+    /// <summary>Answers /health per attempt (1-based); /shutdown and everything else get 200.</summary>
+    private sealed class HealthHandler(Func<int, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        private int _healthCalls;
+        public readonly List<string> HealthUrls = [];
+        public Action? DuringFirstHealthCall;
+
+        public int HealthCalls => Volatile.Read(ref _healthCalls);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/health", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            lock (HealthUrls) HealthUrls.Add(request.RequestUri.ToString());
+            var call = Interlocked.Increment(ref _healthCalls);
+            if (call == 1) DuringFirstHealthCall?.Invoke();
+            return Task.FromResult(answer(call));
+        }
+    }
+
+    private static HttpResponseMessage Health(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+
+    private const string HealthWith32 = "{\"status\":\"ok\",\"backend\":\"omnivoice\",\"omnivoice_steps\":32}";
+
+    private sealed class ReadyHarness : IDisposable
+    {
+        public readonly Configuration Config;
+        public readonly RemoteUrlsData Urls;
+        public readonly Mock<ILogService> Log = new();
+        public readonly FakeTimeProvider Time = new();
+        public readonly HealthHandler Handler;
+        public readonly EchokrauTtsInstanceService Service;
+        public readonly List<List<string>> Starts = [];
+        public readonly List<RunningProcess> Processes = [];
+        private readonly SemaphoreSlim _ready = new(0);
+        private readonly SemaphoreSlim _started = new(0);
+
+        public ReadyHarness(Func<int, HttpResponseMessage>? health = null, string installer = "ELI-1.3.4.0",
+            Action<Configuration>? configure = null)
+        {
+            Config = new Configuration
+            {
+                // No dashes: the install path validation refuses them.
+                TtsInstallRoot = Path.Join(Path.GetTempPath(), "ek_ready_" + Guid.NewGuid().ToString("N")),
+                InstalledInstallerVersion = installer,
+            };
+            configure?.Invoke(Config);
+            var installerDir = Path.Join(Config.TtsInstallRoot, LocalInstallerProvisioner.InstallerFolderName);
+            Directory.CreateDirectory(installerDir);
+            File.WriteAllText(Path.Join(installerDir, LocalInstallerProvisioner.InstallerExeName), "");
+            var readyFile = Path.Join(installerDir, "Ready.EchokrauTTS.txt");
+
+            Urls = new RemoteUrlsData { EchokrauTtsVersion = "0.0.3.0", InstallerVersion = installer };
+            var urls = new Mock<IRemoteUrlService>();
+            urls.SetupGet(u => u.Urls).Returns(Urls);
+            var client = new Mock<IClientState>();
+            client.SetupGet(c => c.ClientLanguage).Returns(ClientLanguage.German);
+            var catalog = new Mock<ITtsEngineCatalogService>();
+            catalog.SetupGet(c => c.Engines).Returns(new List<TtsEngineInfo>());
+            Handler = new HealthHandler(health ?? (_ => Health("{\"status\":\"ok\"}")));
+
+            Service = new EchokrauTtsInstanceService(Log.Object, Config, urls.Object, client.Object,
+                new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true,
+                startProcess: info =>
+                {
+                    var process = new RunningProcess();
+                    lock (Starts)
+                    {
+                        Starts.Add([.. info.ArgumentList]);
+                        Processes.Add(process);
+                    }
+                    File.WriteAllText(readyFile, "");
+                    _started.Release();
+                    return process;
+                },
+                shutdownClient: new HttpClient(new OkHandler()), healthClient: new HttpClient(Handler), timeProvider: Time);
+            Service.OnInstanceReady += () => _ready.Release();
+        }
+
+        /// <summary>Waits until the next launch is ready and its /health probe is done.</summary>
+        public async Task WaitReadyAndProbed()
+        {
+            Assert.True(await _ready.WaitAsync(TimeSpan.FromSeconds(30)), "the wrapper never became ready");
+            await FinishProbe();
+        }
+
+        public async Task WaitStarted(int count)
+        {
+            for (var i = 0; i < count; i++)
+                Assert.True(await _started.WaitAsync(TimeSpan.FromSeconds(30)), "no wrapper start");
+        }
+
+        /// <summary>Lets the probe run to its end: the fake clock moves on until no retry waits any more.</summary>
+        public async Task FinishProbe()
+        {
+            var probe = Service.LastHealthProbe;
+            for (var i = 0; i < 3000 && !probe.IsCompleted; i++)
+            {
+                Time.Advance(TimeSpan.FromSeconds(1));
+                await Task.WhenAny(probe, Task.Delay(10));
+            }
+            Assert.True(probe.IsCompleted, "the health probe never finished");
+            await probe;
+        }
+
+        public void Dispose()
+        {
+            Service.StopInstance(new EKEventId(0, TextSource.Backend));
+            Service.LastRun?.Wait(TimeSpan.FromSeconds(30));
+            try { Directory.Delete(Config.TtsInstallRoot, recursive: true); } catch (IOException) { /* temp dir */ }
+        }
+    }
+
+    [Fact]
+    public async Task ServeArguments_CarryTheOmniVoiceSteps_AsTheLastSlot13()
+    {
+        using var h = new ReadyHarness(configure: c => c.EchokrauTts.OmniVoiceSteps = 32);
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        var args = Assert.Single(h.Starts);
+        Assert.Equal("echokrautts", args[0]);
+        Assert.Equal(14, args.Count);
+        Assert.Equal("32", args[13]);
+        Assert.Equal(h.Config.EchokrauTts.ResponseCacheMinutesArg, args[12]);
+    }
+
+    [Fact]
+    public async Task ServeArguments_StrayStoredSteps_PassTheDefault()
+    {
+        using var h = new ReadyHarness(configure: c => c.EchokrauTts.OmniVoiceSteps = 12);
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal("16", Assert.Single(h.Starts)[13]);
+    }
+
+    [Fact]
+    public async Task CustomDataArguments_CarryTheOmniVoiceSteps_AsTheLastSlot15()
+    {
+        using var h = new ReadyHarness(configure: c =>
+        {
+            c.EchokrauTts.OmniVoiceSteps = 8;
+            c.EchokrauTts.AutoStartLocalInstance = true;
+            c.EchokrauTts.CustomVoicesUrl = "https://example.org/voices.zip";
+        });
+
+        h.Service.InstallCustomData(new EKEventId(0, TextSource.Backend));
+        await h.WaitReadyAndProbed();
+
+        var args = Assert.Single(h.Starts);
+        Assert.Equal("installcustomdataek", args[0]);
+        Assert.Equal(16, args.Count);
+        Assert.Equal("8", args[15]);
+    }
+
+    [Fact]
+    public async Task SetOmniVoiceSteps_RunningWithANewInstaller_PersistsAndRestartsWithTheValue()
+    {
+        using var h = new ReadyHarness();
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+        await h.WaitStarted(1);
+
+        h.Service.SetOmniVoiceSteps(8);
+        await h.WaitStarted(1);
+
+        Assert.Equal(8, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.Equal(2, h.Starts.Count);
+        Assert.Equal("16", h.Starts[0][13]);
+        Assert.Equal("8", h.Starts[1][13]);
+        Assert.True(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task SetOmniVoiceSteps_OldInstalledAndRemoteInstaller_PersistsWithoutARestart()
+    {
+        using var h = new ReadyHarness(installer: "ELI-1.3.3.0");
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        h.Service.SetOmniVoiceSteps(8);
+
+        Assert.Equal(8, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.Single(h.Starts);
+        Assert.False(h.Processes[0].HasExited);
+        Assert.True(h.Service.InstanceRunning);
+    }
+
+    [Fact]
+    public async Task SetOmniVoiceSteps_OldInstalledButNewRemoteInstaller_Restarts_AndTheRestartFetchesIt()
+    {
+        using var h = new ReadyHarness(installer: "ELI-1.3.3.0");
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+        var firstRun = h.Service.LastRun!;
+        // RemoteUrls.json moved on after the start; no installer URL, so the restart's fetch fails offline.
+        h.Urls.InstallerVersion = "ELI-1.3.4.0";
+
+        h.Service.SetOmniVoiceSteps(32);
+        await h.Service.LastRun!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(32, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.NotSame(firstRun, h.Service.LastRun);
+        Assert.True(h.Processes[0].HasExited);
+        h.Log.Verify(l => l.Info(nameof(LocalInstallerProvisioner.Ensure), "Downloading local installer (ELI-1.3.4.0)",
+            It.IsAny<EchoEventId>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(0)]
+    [InlineData(64)]
+    public async Task SetOmniVoiceSteps_ValueNotOffered_IsIgnored(int steps)
+    {
+        using var h = new ReadyHarness();
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        h.Service.SetOmniVoiceSteps(steps);
+
+        Assert.Equal(16, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.Single(h.Starts);
+        Assert.False(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task SetOmniVoiceSteps_Unchanged_DoesNotRestart()
+    {
+        using var h = new ReadyHarness(configure: c => c.EchokrauTts.OmniVoiceSteps = 32);
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        h.Service.SetOmniVoiceSteps(32);
+
+        Assert.Equal(32, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.Single(h.Starts);
+        Assert.False(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task SetOmniVoiceSteps_StrayStoredValue_IsNormalized_WithoutARestart()
+    {
+        // 12 already ran as 16, so storing 16 changes nothing the wrapper sees.
+        using var h = new ReadyHarness(configure: c => c.EchokrauTts.OmniVoiceSteps = 12);
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        h.Service.SetOmniVoiceSteps(16);
+
+        Assert.Equal(16, h.Config.EchokrauTts.OmniVoiceSteps);
+        Assert.Single(h.Starts);
+        Assert.False(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task HealthProbe_ReadsTheStepsFromTheLocalPort_NotFromBaseUrl()
+    {
+        using var h = new ReadyHarness(_ => Health(HealthWith32), configure: c => c.EchokrauTts.BaseUrl = "http://localhost:9123");
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal(32, h.Service.ActiveOmniVoiceSteps);
+        Assert.Equal(["http://127.0.0.1:9123/health"], h.Handler.HealthUrls);
+    }
+
+    [Fact]
+    public async Task HealthProbe_FieldMissing_IsNull()
+    {
+        using var h = new ReadyHarness(_ => Health("{\"status\":\"ok\",\"backend\":\"xtts\"}"));
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Null(h.Service.ActiveOmniVoiceSteps);
+        Assert.Equal(1, h.Handler.HealthCalls);
+    }
+
+    [Fact]
+    public async Task HealthProbe_FirstAttemptRefused_RetriesAndReadsTheValue()
+    {
+        using var h = new ReadyHarness(call => call == 1
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : Health(HealthWith32));
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal(32, h.Service.ActiveOmniVoiceSteps);
+        Assert.Equal(2, h.Handler.HealthCalls);
+        h.Log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task HealthProbe_ThreeFailures_IsNull_AndWarns()
+    {
+        using var h = new ReadyHarness(call => call == 2
+            ? throw new HttpRequestException("connection refused")
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Null(h.Service.ActiveOmniVoiceSteps);
+        Assert.Equal(3, h.Handler.HealthCalls);
+        h.Log.Verify(l => l.Warning(It.IsAny<string>(), It.Is<string>(m => m.Contains("500")), It.IsAny<EchoEventId>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task HealthProbe_OvertakenByAStop_StaysNull()
+    {
+        using var h = new ReadyHarness(_ => Health(HealthWith32));
+        h.Handler.DuringFirstHealthCall = () => h.Service.StopInstance(new EKEventId(0, TextSource.Backend));
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal(1, h.Handler.HealthCalls);
+        Assert.Null(h.Service.ActiveOmniVoiceSteps);
+        Assert.False(h.Service.InstanceRunning);
+    }
+
+    [Fact]
+    public async Task StopInstance_ClearsTheActiveSteps()
+    {
+        using var h = new ReadyHarness(_ => Health(HealthWith32));
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+        Assert.Equal(32, h.Service.ActiveOmniVoiceSteps);
+
+        h.Service.StopInstance(new EKEventId(0, TextSource.Backend));
+
+        Assert.Null(h.Service.ActiveOmniVoiceSteps);
     }
 }

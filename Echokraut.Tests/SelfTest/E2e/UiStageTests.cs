@@ -224,6 +224,40 @@ public class UiStageTests
     }
 
     [Fact]
+    public async Task BackendReopen_OmniVoiceStepsMissingForEngineOmniVoice_Fails()
+    {
+        _config.EchokrauTts.TtsEngine = "omnivoice";
+        BackendTab(_ => ["Reinstall", "Start"]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("'OmniVoice: diffusion steps' missing for engine omnivoice", r.Detail);
+    }
+
+    [Fact]
+    public async Task BackendReopen_OmniVoiceStepsShownForAnotherEngine_Fails()
+    {
+        BackendTab(_ => ["Reinstall", "Start", "OmniVoice: diffusion steps"]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("'OmniVoice: diffusion steps' shown for engine xtts", r.Detail);
+    }
+
+    [Fact]
+    public async Task BackendReopen_OmniVoiceStepsShownForEngineOmniVoice_Pass()
+    {
+        _config.EchokrauTts.TtsEngine = "omnivoice";
+        BackendTab(_ => ["Reinstall", "Start", "OmniVoice: diffusion steps"]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
     public async Task BackendReopen_SectionCollapsedAfterReopen_Fails()
     {
         BackendTab(_ => ["Reinstall"], keepsExpandedOnReopen: false);

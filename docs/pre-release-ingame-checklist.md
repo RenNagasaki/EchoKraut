@@ -33,7 +33,13 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.19.3.3 · Installer ELI-1.3.3.0 · EchokrauTTS 0.0.2.0
+## 🎯 Release-Testplan: Plugin 0.19.3.3 · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
+
+> **Extended 2026-12-03 (user decision: OmniVoice ships with plugin 0.19.3.3):** wrapper 0.0.3.0 (engine
+> `omnivoice`, echokrautts `258592e`) and installer ELI-1.3.4.0 (`--omnivoice-steps`) join this release. R1-R3
+> below were run against ELI-1.3.3.0 / 0.0.2.0 and stay valid; the OmniVoice items are in **R2b**, the new
+> release steps in **R6**. **Release order:** wrapper 0.0.3.0 tag -> ELI-1.3.4.0 release -> `RemoteUrls.json`
+> (`echokrauTtsVersion`, `installerVersion`, `installerUrl`) in ONE push, GitHub mirror included.
 
 > Gilt nur für dieses Release, beim nächsten durch einen neuen Block ersetzen. Basis (2026-11-13):
 > GitHub-Releases **0.0.1.9** (Wrapper, `dc3f82a`), **ELI-1.3.1.0** (≈ `e8ee7e3`), **0.19.3.2** (Plugin,
@@ -140,6 +146,30 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
 - [x] **W** Changelog-Popup 0.19.3.3 erscheint einmal; Version im Fenstertitel
   - E2E `20261125-180742` (`ui:changelog`): `LastSeenChangelogVersion` = 0.19.3.2 → Reload → Popup öffnet sich von selbst, Titel „Neuerungen“ + „Echokraut v0.19.3.3“, nur v0.19.3.3 ungelesen, kein Wizard daneben; „Gelesen“ → Reload → weder Popup noch Wizard
 
+### R2b. OmniVoice + diffusion steps (W, in game; wrapper 0.0.3.0 + ELI-1.3.4.0)
+Needs the local test switch (embedded `RemoteUrls.json` = ELI-1.3.4.0 / 0.0.3.0) until the release push.
+Unit tests already cover: arg slots `[13]`/`[15]`, installer flag and `Describe()`, setter restart rule,
+`/health` probe, status texts, `DescribeRefusal`, catalog fields, E2E part logic.
+- [ ] **W** Fresh install of engine `omnivoice` (wizard + Backend tab): listed first, downloads, `ready`, speaks a line
+- [ ] **W** Steps dropdown 8 / 16 / 32: each switch restarts WITHOUT a download (installer log `Mode:` line
+  `omnivoiceSteps=<n>` + `url=(none)`), status line "Running with <n> diffusion steps", `/health omnivoice_steps` = n
+- [ ] **W** Dropdown look in Backend tab AND wizard, also in FR/JA client: labels not clipped, status line does not
+  overlap, the last controls of the section still visible; controls only for engine `omnivoice`
+- [ ] **W** A line with a game-voice reference (opt-in) on OmniVoice: NPC speaks with the game voice
+- [ ] **W** Sample WITHOUT transcript -> wrapper answers 422 (`omnivoice.no_ref_text`): `dalamud.log` Warning
+  "... refused: 422 ...: <wrapper text>", no Dalamud error popup, the line is skipped / falls back to the voice pack
+- [ ] **W** E2E part `options:omnivoice-steps` green (targets around the original, restored afterwards)
+- Mixed states (expected behaviour + evidence):
+  - [ ] (1) Plugin **0.19.3.2** after `RemoteUrls` points to 0.0.3.0: OmniVoice selectable from the tag catalog,
+    description untranslated, no steps UI, wrapper default 16; a 422 shows as a generic error log (old code). Evidence: in game
+  - [ ] (2) Plugin 0.19.3.3 while ELI-1.3.3.0 is still provisioned: steps change is persisted, NO restart, status
+    shows the mismatch text "... takes effect after the next installer update". Evidence: `EchokrauTtsInstanceServiceTests`
+    (old installed + old remote installer), in game open
+  - [x] (3) ELI-1.3.4.0 + plugin 0.19.3.2 (13-element command line): no `--omnivoice-steps`, wrapper default 16.
+    Evidence: `EchokrauTtsServeArgsTests.OmniVoiceSteps_NotForwardedForOlderPluginOrBlankSlot`
+  - [x] (4) Plugin 0.19.3.3 + wrapper 0.0.2.0: OmniVoice gated "(from wrapper version 0.0.3.0)", hidden in the
+    wizard. Evidence: `TtsEngineAvailabilityTests.ShippedWrapperVersion_RunsOrGatesEveryShippedEngine_OnAFreshInstall`
+
 ### R3. Mischstände während des Rollouts (W, wichtig wegen der Reihenfolge)
 Das alte Plugin 0.19.3.2 liest `RemoteUrls.json` von `main` und `engines.json` am Tag des installierten
 Wrappers. Sobald 0.0.2.0 getaggt und eingespielt ist, **sieht das alte Plugin Qwen und Pocket als
@@ -177,6 +207,9 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] Wrapper 0.0.2.0 getaggt → `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.2.0/engines.json` liefert die Datei mit den Bewertungen; Docker-Release-Workflow grün
 - [ ] ELI-1.3.3.0 hochgeladen (VirusTotal sauber) → Zip-Name passt zu `installerUrl`; nach `RemoteUrls.json` (installerUrl/Version **und** echokrauTtsUrl/Version 0.0.2.0) lädt das Plugin den neuen Installer beim nächsten Start
 - [ ] Plugin 0.19.3.3 aus dem Repository installiert (kein Dev-Build): Quick-Smoke + R2 Engine-Liste + ein Qwen-Satz
+- [ ] Wrapper 0.0.3.0 tagged -> `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.3.0/engines.json` lists `omnivoice` first
+- [ ] ELI-1.3.4.0 uploaded (VirusTotal clean), then ONE `RemoteUrls.json` push (`echokrauTtsVersion` 0.0.3.0,
+  `installerVersion`/`installerUrl` ELI-1.3.4.0) -> plugin reloads the installer on next start; steps switch now restarts
 
 ---
 

@@ -34,6 +34,9 @@ namespace Echokraut.DataClasses
 
         /// <summary>Vector space of <c>/speaker-embedding</c> (e.g. <c>xtts-v2-speaker</c>); null without one.</summary>
         public string? speaker_encoder { get; set; }
+
+        /// <summary>Diffusion steps the running wrapper uses; only reported for engine <c>omnivoice</c>.</summary>
+        public int? omnivoice_steps { get; set; }
     }
 
     /// <summary>Response of EchokrauTTS <c>POST /speaker-embedding</c>.</summary>

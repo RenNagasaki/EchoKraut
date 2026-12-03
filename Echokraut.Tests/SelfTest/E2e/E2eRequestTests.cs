@@ -6,15 +6,14 @@ namespace Echokraut.Tests.SelfTest.E2e;
 public class E2eRequestTests
 {
     [Fact]
-    public void Parse_Minimal_DefaultsToAllSixEnginesAndAllStages()
+    public void Parse_Minimal_DefaultsToAllSevenEnginesBestFirstAndAllStages()
     {
         var (r, error) = E2eRequest.Parse("""{ "id": "20261122-1", "installRoot": "E:\\EkE2E" }""");
 
         Assert.Null(error);
         Assert.Equal("20261122-1", r!.Id);
         Assert.Equal(@"E:\EkE2E", r.InstallRoot);
-        Assert.Equal(E2eRequest.AllEngines, r.Engines);
-        Assert.Equal(6, r.Engines.Count);
+        Assert.Equal(new[] { "omnivoice", "qwen-1.7b", "qwen-0.6b", "xtts", "f5", "pocket", "moss" }, r.Engines);
         Assert.Null(r.Stages);
         Assert.True(r.Includes("anything"));
         Assert.False(r.Includes("restore", explicitOnly: true));

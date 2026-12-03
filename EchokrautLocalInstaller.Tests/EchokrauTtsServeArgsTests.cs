@@ -144,4 +144,46 @@ public class EchokrauTtsServeArgsTests
         };
         Assert.Equal("0", EchokrauTtsServeArgs.FromCustomDataMode(custom).ResponseCacheMinutes);
     }
+
+    [Fact]
+    public void OmniVoiceSteps_IsForwardedWhenSent_InBothModes()
+    {
+        var wrapper = EchokrauTtsServeArgs.FromWrapperMode(
+            WrapperArgs.Concat(new[] { "0.9", "4", "24", "0", "8" }).ToArray());
+        var list = wrapper.BootstrapArguments(includeParentPid: false);
+        Assert.Equal("8", wrapper.OmniVoiceSteps);
+        Assert.Equal(new[] { "--omnivoice-steps", "8" }, list.Skip(list.ToList().IndexOf("--omnivoice-steps")).Take(2));
+
+        string[] custom =
+        {
+            "installcustomdataek", @"C:\LocalTTS", "", "", "False", "True", "8765", "de", "280",
+            "omnivoice", "false", "0.9", "4", "24", "0", "8",
+        };
+        var serve = EchokrauTtsServeArgs.FromCustomDataMode(custom);
+        Assert.Equal("8", serve.OmniVoiceSteps);
+        var customList = serve.BootstrapArguments(includeParentPid: false);
+        Assert.Equal(new[] { "--omnivoice-steps", "8" }, customList.Skip(customList.ToList().IndexOf("--omnivoice-steps")).Take(2));
+    }
+
+    [Fact]
+    public void OmniVoiceSteps_NotForwardedForOlderPluginOrBlankSlot()
+    {
+        var older = EchokrauTtsServeArgs.FromWrapperMode(
+            WrapperArgs.Concat(new[] { "0.9", "4", "24", "0" }).ToArray());
+        Assert.Equal("", older.OmniVoiceSteps);
+        Assert.DoesNotContain("--omnivoice-steps", older.BootstrapArguments(includeParentPid: false));
+
+        var blank = EchokrauTtsServeArgs.FromWrapperMode(
+            WrapperArgs.Concat(new[] { "0.9", "4", "24", "0", " " }).ToArray());
+        Assert.DoesNotContain("--omnivoice-steps", blank.BootstrapArguments(includeParentPid: false));
+    }
+
+    [Fact]
+    public void Describe_ListsOmniVoiceStepsAsOwnSegment()
+    {
+        var serve = EchokrauTtsServeArgs.FromWrapperMode(
+            WrapperArgs.Concat(new[] { "0.9", "4", "24", "0", "32" }).ToArray());
+
+        Assert.Contains(" | omnivoiceSteps=32 | ", serve.Describe());
+    }
 }

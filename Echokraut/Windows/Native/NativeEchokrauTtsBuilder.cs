@@ -55,6 +55,16 @@ public static class NativeEchokrauTtsBuilder
         public StringDropDownNode PocketLayersDropDown = null!;
         public TextNode PocketStepsCaption = null!;
         public StringDropDownNode PocketStepsDropDown = null!;
+        // OmniVoice runs on the GPU, but the engine dropdown already decides whether it can be picked.
+        public TextNode OmniVoiceStepsCaption = null!;
+        public StringDropDownNode OmniVoiceStepsDropDown = null!;
+        /// <summary>Which steps value the running wrapper really uses; hidden while there is nothing to say.</summary>
+        public TextNode OmniVoiceStatusLabel = null!;
+        internal IReadOnlyList<PocketOption> OmniVoiceStepOptions = [];
+        // The handler persists on the thread pool; until that finished, the config still holds the
+        // old value and the per-frame resync must not put the old label back.
+        internal Task OmniVoiceStepsPick = Task.CompletedTask;
+        private readonly FrameLatch _omniVoiceStatusShown = new();
         public bool CudaAvailable;
         /// <summary>Whether the engine dropdown also lists engines the wrapper in question cannot run
         /// (Backend tab: yes, first-time wizard: no). Kept so the per-frame refresh stays consistent
@@ -109,7 +119,7 @@ public static class NativeEchokrauTtsBuilder
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
         // layout slots in the collapsible section.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -122,12 +132,30 @@ public static class NativeEchokrauTtsBuilder
         /// (fp16 → XTTS, Qwen checkboxes → Qwen, Pocket dropdowns → Pocket) only show while their
         /// engine is selected; every other node is engine-independent. Callers AND this into their
         /// own section visibility and re-flow the list when <see cref="LayoutKey"/> changes.
+        /// <para>The OmniVoice status line also needs a text: both windows ask this before
+        /// <see cref="Update"/> and <see cref="LayoutKey"/> after it, so the status decided by the
+        /// previous frame's <c>Update</c> is applied here, at frame start, and the key reads the same
+        /// applied value; visibility and re-flow then change on the same frame.</para>
         /// </summary>
         public bool IsShownFor(NodeBase node, Configuration config)
-            => EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
+        {
+            var applies = EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
+            if (node != OmniVoiceStatusLabel) return applies;
+            var statusShown = _omniVoiceStatusShown.BeginFrame();
+            return applies && statusShown;
+        }
 
         /// <summary>Changes exactly when the set of engine options on screen changes.</summary>
-        public string LayoutKey(Configuration config) => config.EchokrauTts.TtsBackendArg;
+        public string LayoutKey(Configuration config)
+        {
+            var engine = config.EchokrauTts.TtsBackendArg;
+            return ComposeLayoutKey(engine,
+                _omniVoiceStatusShown.Applied && EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine));
+        }
+
+        internal static string ComposeLayoutKey(string engine, bool statusShown) => $"{engine}|{statusShown}";
+
+        internal static bool StatusShown(string status) => !string.IsNullOrEmpty(status);
 
         private EngineOptionGroup GroupOf(NodeBase node)
         {
@@ -135,6 +163,8 @@ public static class NativeEchokrauTtsBuilder
             if (node == QwenCalmCheck) return EngineOptionGroup.Qwen;
             if (node == PocketLayersCaption || node == PocketLayersDropDown
                 || node == PocketStepsCaption || node == PocketStepsDropDown) return EngineOptionGroup.Pocket;
+            if (node == OmniVoiceStepsCaption || node == OmniVoiceStepsDropDown
+                || node == OmniVoiceStatusLabel) return EngineOptionGroup.OmniVoice;
             return EngineOptionGroup.None;
         }
 
@@ -159,6 +189,7 @@ public static class NativeEchokrauTtsBuilder
             Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
 
             RefreshEngineOptions(config, instance);
+            UpdateOmniVoiceSteps(config, instance);
 
             StartButton.String = StartLabel(instance);
             // Nothing to start before an install: the wrapper lives under the install root and Start
@@ -198,6 +229,28 @@ public static class NativeEchokrauTtsBuilder
             // The description lists exactly the engines above it, so it follows the same rebuild.
             if (EngineDescription != null)
                 EngineDescription.String = TtsEngineDescriptions.Compose(options, Loc.S);
+        }
+
+        /// <summary>
+        /// OmniVoice status line, plus the dropdown put back to the configured value when it changed
+        /// elsewhere (E2E, the other window). Never while the popup is open or a pick is still saving.
+        /// </summary>
+        private void UpdateOmniVoiceSteps(Configuration config, IEchokrauTtsInstanceService instance)
+        {
+            var status = OmniVoiceStepsText.Status(config.EchokrauTts.OmniVoiceStepsEffective,
+                instance.ActiveOmniVoiceSteps, instance.InstanceRunning, config.InstalledInstallerVersion, Loc.S);
+            _omniVoiceStatusShown.Stage(StatusShown(status));
+            if (OmniVoiceStatusLabel.String != status) OmniVoiceStatusLabel.String = status;
+
+            if (!OmniVoiceStepsDropDown.IsCollapsed || !OmniVoiceStepsPick.IsCompleted) return;
+            var current = PocketOptionLabels.LabelOf(OmniVoiceStepOptions, config.EchokrauTts.OmniVoiceStepsEffective);
+            if (OmniVoiceStepsDropDown.SelectedOption != current) ShowOmniVoiceSteps(current);
+        }
+
+        internal void ShowOmniVoiceSteps(string label)
+        {
+            OmniVoiceStepsDropDown.SelectedOption = label;
+            OmniVoiceStepsDropDown.LabelNode.String = label;
         }
 
         /// <summary>
@@ -309,6 +362,25 @@ public static class NativeEchokrauTtsBuilder
         public TextNode ConnectionResultLabel = null!;
 
         public NodeBase[] AllNodes => [BaseUrlInput, TestConnectionButton, ConnectionResultLabel];
+    }
+
+    /// <summary>
+    /// A flag decided in one frame and applied at the start of the next: <see cref="Stage"/> records it,
+    /// <see cref="BeginFrame"/> makes it current, <see cref="Applied"/> reads the current value.
+    /// </summary>
+    internal sealed class FrameLatch
+    {
+        private bool _pending;
+
+        public bool Applied { get; private set; }
+
+        public void Stage(bool value) => _pending = value;
+
+        public bool BeginFrame()
+        {
+            Applied = _pending;
+            return Applied;
+        }
     }
 
     /// <summary>
@@ -521,6 +593,8 @@ public static class NativeEchokrauTtsBuilder
             instance.SetPocketDecodeSteps(picked.Value); // persists + restarts if running
         };
 
+        BuildOmniVoiceSteps(nodes, config, instance, width);
+
         // Custom data (already-prepared model + voice samples). The model zip lands in
         // echokrautts/models/echokraut_custom (auto-detected by the active engine), the voices zip is
         // merged into echokrautts/samples. Reuses the AllTalk model/button Loc keys; the voices hint
@@ -581,6 +655,53 @@ public static class NativeEchokrauTtsBuilder
         nodes.StartStopRow.AddNode(nodes.StopButton);
 
         return nodes;
+    }
+
+    /// <summary>
+    /// OmniVoice diffusion steps (8/16/32) with the status line under it. A pick persists and restarts a
+    /// running instance on the thread pool: the restart blocks on the wrapper's /shutdown.
+    /// </summary>
+    private static void BuildOmniVoiceSteps(LocalInstanceNodes nodes, Configuration config,
+        IEchokrauTtsInstanceService instance, float width)
+    {
+        nodes.OmniVoiceStepsCaption = new TextNode
+        {
+            Size = new Vector2(width, 18),
+            String = Loc.S(OmniVoiceStepsText.Caption),
+            TextColor = LabelColor,
+        };
+        nodes.OmniVoiceStepOptions = OmniVoiceStepsText.Options(Loc.S);
+        nodes.OmniVoiceStepsDropDown = new StringDropDownNode
+        {
+            Size = new Vector2(width, 24),
+            Options = nodes.OmniVoiceStepOptions.Select(o => o.Label).ToList(),
+        };
+        nodes.ShowOmniVoiceSteps(
+            PocketOptionLabels.LabelOf(nodes.OmniVoiceStepOptions, config.EchokrauTts.OmniVoiceStepsEffective));
+        nodes.OmniVoiceStepsDropDown.OnOptionSelected = option =>
+        {
+            var picked = nodes.OmniVoiceStepOptions.FirstOrDefault(o => o.Label == option);
+            // A restart in the middle of a start/stop would race it; the pick is refused instead.
+            if (picked is not { Allowed: true } || instance.InstanceStarting || instance.InstanceStopping)
+            {
+                nodes.ShowOmniVoiceSteps(PocketOptionLabels.LabelOf(nodes.OmniVoiceStepOptions,
+                    config.EchokrauTts.OmniVoiceStepsEffective));
+                return;
+            }
+            nodes.ShowOmniVoiceSteps(option);
+            nodes.OmniVoiceStepsPick = Task.Run(() => instance.SetOmniVoiceSteps(picked.Value));
+        };
+
+        // Two lines: the mismatch text does not fit one.
+        nodes.OmniVoiceStatusLabel = new TextNode
+        {
+            Size = new Vector2(width, 30),
+            String = string.Empty,
+            FontType = FontType.Axis,
+            FontSize = 12,
+            TextColor = LabelColor,
+        };
+        nodes.OmniVoiceStatusLabel.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
     }
 
     /// <summary>

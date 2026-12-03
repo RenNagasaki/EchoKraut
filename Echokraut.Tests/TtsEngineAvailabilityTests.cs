@@ -197,19 +197,82 @@ public class TtsEngineAvailabilityTests
     private static IReadOnlyList<TtsEngineInfo> ShippedCatalog() =>
         Echokraut.Services.TtsEngineCatalogService.Parse(System.IO.File.ReadAllText(TestPaths.EnginesJsonPath))!;
 
-    [Fact]
-    public void ShippedWrapperVersion_OffersEveryShippedEngine_OnAFreshInstall()
+    /// <summary>
+    /// What a fresh install may show for each engine, judged against the wrapper version it fetches. An
+    /// engine that version runs must be offered everywhere; any other one must be gated: listed blocked
+    /// with the "(from wrapper version X)" label on the Backend tab and hidden in the wizard. "Runs" is
+    /// decided by a strict parse here, so an unparseable minVersion counts as not runnable.
+    /// </summary>
+    private static List<string> FreshInstallViolations(IReadOnlyList<TtsEngineInfo> engines, string latest)
     {
-        // A fresh install fetches echokrauTtsVersion; every engine in the shipped catalog must be
-        // runnable by that release, otherwise the wizard offers nothing it could install.
+        var gating = TtsEngineAvailability.GatingVersion(false, null, latest);
+        var listed = TtsEngineAvailability.Build(engines, gating, Format, listUnavailable: true);
+        var wizard = TtsEngineAvailability.Build(engines, gating, Format, listUnavailable: false);
+        var violations = new List<string>();
+        foreach (var engine in engines)
+        {
+            var inList = listed.SingleOrDefault(o => o.Id == engine.Id);
+            var inWizard = wizard.SingleOrDefault(o => o.Id == engine.Id);
+            if (RunnableBy(latest, engine.MinVersion))
+            {
+                if (inList is not { Available: true } || inWizard is not { Available: true })
+                    violations.Add($"{engine.Id}: runnable by {latest} but not offered");
+                continue;
+            }
+            if (inList == null || inList.Available
+                || inList.Label != string.Format(Format, engine.Name, engine.MinVersion))
+                violations.Add($"{engine.Id}: needs {engine.MinVersion} but is not listed as gated");
+            if (inWizard != null)
+                violations.Add($"{engine.Id}: needs {engine.MinVersion} but the wizard lists it");
+        }
+        return violations;
+    }
+
+    private static bool RunnableBy(string wrapperVersion, string minVersion)
+        => System.Version.TryParse(wrapperVersion, out var have)
+           && System.Version.TryParse(minVersion, out var need)
+           && have >= need;
+
+    [Fact]
+    public void ShippedWrapperVersion_RunsOrGatesEveryShippedEngine_OnAFreshInstall()
+    {
+        // A fresh install fetches echokrauTtsVersion. An engine of a newer wrapper (OmniVoice before
+        // 0.0.3.0 is released) is fine as long as nothing offers it before that release is out.
         var latest = Echokraut.Services.RemoteUrlService.LoadEmbeddedFallback().EchokrauTtsVersion;
-        var engines = ShippedCatalog();
 
-        var options = TtsEngineAvailability.Build(engines,
-            TtsEngineAvailability.GatingVersion(false, null, latest), Format, listUnavailable: false);
+        Assert.Empty(FreshInstallViolations(ShippedCatalog(), latest));
+    }
 
-        Assert.Equal(engines.Count, options.Count);
-        Assert.All(options, o => Assert.True(o.Available, $"{o.Id} needs a newer wrapper than {latest}"));
+    [Fact]
+    public void FreshInstallRule_GatedEngine_Passes()
+    {
+        List<TtsEngineInfo> engines =
+        [
+            new() { Id = "xtts", Name = "XTTS", MinVersion = "0.0.0.1" },
+            new() { Id = "omnivoice", Name = "OmniVoice", MinVersion = "0.0.3.0" },
+        ];
+
+        Assert.Empty(FreshInstallViolations(engines, "0.0.2.0"));
+    }
+
+    [Theory]
+    [InlineData("garbage")]
+    [InlineData("v0.0.3.0")]
+    public void FreshInstallRule_EngineOfferedAlthoughNotRunnable_Fails(string minVersion)
+    {
+        // IsAtLeast lets an unparseable minVersion pass, so the wizard would offer an engine nobody
+        // can say the fetched wrapper has: the rule must catch that.
+        List<TtsEngineInfo> engines =
+        [
+            new() { Id = "xtts", Name = "XTTS", MinVersion = "0.0.0.1" },
+            new() { Id = "future", Name = "Future", MinVersion = minVersion },
+        ];
+
+        Assert.Equal(
+        [
+            $"future: needs {minVersion} but is not listed as gated",
+            $"future: needs {minVersion} but the wizard lists it",
+        ], FreshInstallViolations(engines, "0.0.2.0"));
     }
 
     [Fact]

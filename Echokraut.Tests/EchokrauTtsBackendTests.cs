@@ -1,9 +1,17 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
 using Echokraut.Backend;
 using Echokraut.DataClasses;
+using Echotools.Logging.DataClasses;
+using Echotools.Logging.Enums;
+using Echotools.Logging.Services;
+using Moq;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -172,5 +180,122 @@ public class EchokrauTtsBackendTests
         var reference = new InlineVoiceReference(new short[24000], "secret line", new[] { "a" });
         Assert.DoesNotContain("secret", reference.ToString());
         Assert.Equal(1.0, reference.Seconds, 3);
+    }
+
+    // ── Refused /tts: the wrapper's own reason in the log ──
+
+    private const string NoTranscript = "OmniVoice braucht das Transkript der Referenz.";
+
+    [Fact]
+    public void ParseHealth_ReadsOmniVoiceSteps()
+    {
+        var health = EchokrauTtsBackend.ParseHealth("{\"status\":\"ok\",\"backend\":\"omnivoice\",\"omnivoice_steps\":32}");
+
+        Assert.Equal("ok", health!.status);
+        Assert.Equal(32, health.omnivoice_steps);
+    }
+
+    [Fact]
+    public void ParseHealth_OtherEngine_LeavesStepsNull()
+        => Assert.Null(EchokrauTtsBackend.ParseHealth("{\"status\":\"ok\",\"backend\":\"xtts\"}")!.omnivoice_steps);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html>bad gateway</html>")]
+    public void ParseHealth_NoJson_IsNull(string body)
+        => Assert.Null(EchokrauTtsBackend.ParseHealth(body));
+
+    [Fact]
+    public void DescribeRefusal_StringDetail_IsTheWrappersText()
+        => Assert.Equal("422 Unprocessable Entity: " + NoTranscript,
+            EchokrauTtsBackend.DescribeRefusal(422, "Unprocessable Entity", "{\"detail\":\"" + NoTranscript + "\"}"));
+
+    [Fact]
+    public void DescribeRefusal_ArrayDetail_IsTheTrimmedBody()
+    {
+        // FastAPI's own validation error: detail is a list of objects, not a message.
+        const string body = "{\"detail\":[{\"loc\":[\"body\",\"text\"],\"msg\":\"field required\"}]}";
+
+        Assert.Equal("422 Unprocessable Entity: " + body,
+            EchokrauTtsBackend.DescribeRefusal(422, "Unprocessable Entity", "  " + body + "\n"));
+    }
+
+    [Fact]
+    public void DescribeRefusal_NonJsonBody_IsTheTrimmedBody()
+        => Assert.Equal("502 Bad Gateway: upstream down",
+            EchokrauTtsBackend.DescribeRefusal(502, "Bad Gateway", "\n upstream down \n"));
+
+    [Fact]
+    public void DescribeRefusal_LongBody_IsCutAt300Characters()
+    {
+        var body = new string('x', 1000);
+
+        Assert.Equal("500 Internal Server Error: " + new string('x', 300),
+            EchokrauTtsBackend.DescribeRefusal(500, "Internal Server Error", body));
+    }
+
+    [Fact]
+    public void DescribeRefusal_EmptyBodyAndNoReason_IsTheStatusOnly()
+        => Assert.Equal("404", EchokrauTtsBackend.DescribeRefusal(404, null, "   "));
+
+    private sealed class FixedHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    private static async Task<(Stream? Result, Mock<ILogService> Log)> Generate(HttpStatusCode status, string body,
+        InlineVoiceReference? reference)
+    {
+        var log = new Mock<ILogService>();
+        var backend = new EchokrauTtsBackend(new Configuration(), log.Object, new HttpClient(new FixedHandler(status, body)));
+        var line = new VoiceMessage { Text = "Hallo.", OriginalText = "Hallo." };
+        var result = await backend.GenerateAudioStreamFromVoice(new EKEventId(1, TextSource.AddonTalk), line,
+            "Male_All_NPC001.wav", ClientLanguage.German, reference: reference);
+        return (result, log);
+    }
+
+    private static readonly InlineVoiceReference Reference = new(new short[] { 1, 2 }, "", new[] { "vo_1" });
+
+    [Fact]
+    public async Task Generate_422WithReference_LogsTheWrapperTextAsWarning_AndReturnsNull()
+    {
+        var (result, log) = await Generate((HttpStatusCode)422, "{\"detail\":\"" + NoTranscript + "\"}", Reference);
+
+        Assert.Null(result);
+        log.Verify(l => l.Warning(nameof(EchokrauTtsBackend.GenerateAudioStreamFromVoice),
+            "Inline reference refused: 422 Unprocessable Entity: " + NoTranscript, It.IsAny<EchoEventId>()), Times.Once);
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Generate_422WithVoicePack_LogsTheWrapperTextAsWarning_InsteadOfAnException()
+    {
+        var (result, log) = await Generate((HttpStatusCode)422, "{\"detail\":\"" + NoTranscript + "\"}", null);
+
+        Assert.Null(result);
+        log.Verify(l => l.Warning(nameof(EchokrauTtsBackend.GenerateAudioStreamFromVoice),
+            "Generation refused: 422 Unprocessable Entity: " + NoTranscript, It.IsAny<EchoEventId>()), Times.Once);
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Generate_500_StaysAnError_WithTheBody()
+    {
+        var (result, log) = await Generate(HttpStatusCode.InternalServerError, "CUDA out of memory", null);
+
+        Assert.Null(result);
+        log.Verify(l => l.Error(nameof(EchokrauTtsBackend.GenerateAudioStreamFromVoice),
+            "Generation refused: 500 Internal Server Error: CUDA out of memory", It.IsAny<EchoEventId>()), Times.Once);
+        log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Generate_Success_ReturnsTheAudio()
+    {
+        var (result, log) = await Generate(HttpStatusCode.OK, "PCM", null);
+
+        Assert.Equal("PCM", new StreamReader(result!).ReadToEnd());
+        log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
     }
 }
