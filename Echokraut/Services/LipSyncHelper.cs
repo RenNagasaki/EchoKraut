@@ -30,7 +30,7 @@ namespace Echokraut.Services
 
         // ActionTimeline exd sheet; the speak timeline loops for as long as the override is set.
         private const ushort SpeakNone = 0;
-        private const ushort SpeakNormalLong = 631;
+        private const ushort SpeakNormalLong = GameLipsHold.SpeakNormalLong;
 
         private const int PollMs = 50;
         private const uint LipsSlot = 7;
@@ -147,27 +147,29 @@ namespace Echokraut.Services
             var cts = new CancellationTokenSource(MaxGameLipsHold);
             if (!_gameLipsHolds.TryAdd(speakerName, cts)) { cts.Dispose(); return; }
 
-            // Called from the Talk addon update: kick at once, every frame of delay shows on the face.
-            ushort first = _framework.IsInFrameworkUpdateThread ? ClearGameLips(speakerName, baseId) : (ushort)0;
+            // Called from the addon update: kick at once, every frame of delay shows on the face.
+            ushort first = _framework.IsInFrameworkUpdateThread ? HoldStep(speakerName, baseId, false) : (ushort)0;
 
             _ = Task.Run(async () =>
             {
+                bool kickPending = first != 0;
                 try
                 {
-                    ushort cleared = first;
+                    ushort kicked = first;
                     while (!cts.Token.IsCancellationRequested)
                     {
-                        if (cleared != 0)
+                        if (kicked != 0)
                         {
-                            _log.Debug(nameof(HoldGameLips), $"Stopped the game's own lip timeline {cleared} on {speakerName}", eventId);
-                            // Our override replaced the game's; drop it on the very next frame.
+                            _log.Debug(nameof(HoldGameLips), $"Stopped the game's own lip timeline {kicked} on {speakerName}", eventId);
                             await _framework.DelayTicks(1, cts.Token);
                         }
                         else
                         {
                             await Task.Delay(PollMs, cts.Token);
                         }
-                        cleared = await _framework.RunOnFrameworkThread(() => cts.Token.IsCancellationRequested ? (ushort)0 : ClearGameLips(speakerName, baseId));
+                        bool pending = kickPending;
+                        kicked = await _framework.RunOnFrameworkThread(() => cts.Token.IsCancellationRequested ? (ushort)0 : HoldStep(speakerName, baseId, pending));
+                        kickPending = kicked != 0;
                     }
                 }
                 catch (TaskCanceledException) { }
@@ -177,10 +179,43 @@ namespace Echokraut.Services
                 }
                 finally
                 {
+                    // Released between kick and drop: our one-frame override would otherwise stay on the face.
+                    if (kickPending)
+                        await DropPendingKick(speakerName, baseId, eventId);
                     _gameLipsHolds.TryRemove(new KeyValuePair<string, CancellationTokenSource>(speakerName, cts));
                     cts.Dispose();
                 }
             });
+        }
+
+        private async Task DropPendingKick(string speakerName, uint baseId, EKEventId eventId)
+        {
+            try
+            {
+                await _framework.RunOnFrameworkThread(() => HoldStep(speakerName, baseId, true, kickAllowed: false));
+            }
+            catch (Exception ex)
+            {
+                _log.Error(nameof(HoldGameLips), ex.ToString(), eventId);
+            }
+        }
+
+        public Task<bool> HoldGameLipsWhile(string speakerName, uint baseId, EKEventId eventId, Func<Task<bool>> process)
+        {
+            HoldGameLips(speakerName, baseId, eventId);
+            Task<bool> voiced;
+            try { voiced = process(); }
+            catch
+            {
+                ReleaseGameLips(speakerName);
+                throw;
+            }
+            _ = voiced.ContinueWith(t =>
+            {
+                if (!t.IsCompletedSuccessfully || !t.Result)
+                    ReleaseGameLips(speakerName);
+            }, TaskScheduler.Default);
+            return voiced;
         }
 
         public void ReleaseGameLips(string speakerName)
@@ -189,23 +224,24 @@ namespace Echokraut.Services
             try { cts.Cancel(); } catch (ObjectDisposedException) { }
         }
 
-        // Clearing the slot id alone leaves the running animation on the face (measured 2026-12-02);
-        // ending a lips override does stop it, so the game's timeline is replaced by ours for one
-        // frame and the override is dropped on the next poll. Returns the game timeline it replaced.
-        private unsafe ushort ClearGameLips(string speakerName, uint baseId)
+        // Clearing the slot id alone leaves the running animation on the face (measured 2026-12-02).
+        // Returns the game timeline it replaced by a kick, 0 otherwise.
+        private unsafe ushort HoldStep(string speakerName, uint baseId, bool kickPending, bool kickAllowed = true)
         {
             Character* character = (Character*)TryFindCharacter(speakerName, baseId);
             if (character == null) return 0;
-            if (character->Timeline.LipsOverride == SpeakNormalLong)
-            {
-                character->Timeline.SetLipsOverrideTimeline(SpeakNone);
-                return 0;
-            }
-            if (character->Timeline.LipsOverride != 0) return 0;
             ushort current = character->Timeline.TimelineSequencer.GetSlotTimeline(LipsSlot);
-            if (current == 0) return 0;
-            character->Timeline.SetLipsOverrideTimeline(SpeakNormalLong);
-            return current;
+            switch (GameLipsHold.Next(character->Timeline.LipsOverride, current, _runningTasks.ContainsKey(speakerName), kickPending))
+            {
+                case GameLipsStep.DropKick:
+                    character->Timeline.SetLipsOverrideTimeline(SpeakNone);
+                    return 0;
+                case GameLipsStep.Kick when kickAllowed:
+                    character->Timeline.SetLipsOverrideTimeline(SpeakNormalLong);
+                    return current;
+                default:
+                    return 0;
+            }
         }
 
         private IntPtr FindSpeaker(VoiceMessage message)

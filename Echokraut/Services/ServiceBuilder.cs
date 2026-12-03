@@ -337,7 +337,8 @@ public static class ServiceBuilder
             c.GetService<IGameObjectService>(),
             c.GetService<ITextProcessingService>(),
             c.GetService<ISoundHelper>(),
-            c.GetService<IDialogStateService>()));
+            c.GetService<IDialogStateService>(),
+            c.GetService<ILipSyncHelper>()));
 
         container.RegisterFactory<IAddonSelectStringHelper>(c => new AddonSelectStringHelper(
             c.GetService<IVoiceMessageProcessor>(),
@@ -370,7 +371,8 @@ public static class ServiceBuilder
             c.GetService<ILogService>(),
             configuration,
             c.GetService<ILuminaService>(),
-            c.GetService<ISoundHelper>()));
+            c.GetService<ISoundHelper>(),
+            c.GetService<ILipSyncHelper>()));
 
         container.RegisterFactory<IChatTalkHelper>(c => new ChatTalkHelper(
             c.GetService<IVoiceMessageProcessor>(),

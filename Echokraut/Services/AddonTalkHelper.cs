@@ -263,20 +263,12 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         // Find the game object this speaker is representing
         var speakerObj = speaker != null ? _gameObjects.GetGameObjectByName(speaker, eventId) : null;
         var lipsSpeaker = speakerObj?.Name.TextValue ?? speaker ?? "";
-        _lipSync.HoldGameLips(lipsSpeaker, speakerObj?.BaseId ?? 0, eventId);
-
         _audioPlayback.InDialog = true;
 
         wasTalking = true;
-        var queued = speakerObj != null
+        _ = _lipSync.HoldGameLipsWhile(lipsSpeaker, speakerObj?.BaseId ?? 0, eventId, () => speakerObj != null
             ? _voiceProcessor.ProcessSpeechAsync(eventId, speakerObj, speakerObj.Name, text)
-            : _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text);
-        // The game's lip movement was held back for our voice; a line that will not be voiced gets it back.
-        _ = queued.ContinueWith(t =>
-        {
-            if (!t.IsCompletedSuccessfully || !t.Result)
-                _lipSync.ReleaseGameLips(lipsSpeaker);
-        }, TaskScheduler.Default);
+            : _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text));
     }
 
     public unsafe AddonTalkText? ReadText()

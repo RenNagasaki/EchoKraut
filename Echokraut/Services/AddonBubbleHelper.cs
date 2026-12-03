@@ -35,6 +35,7 @@ namespace Echokraut.Services
         private readonly Configuration _configuration;
         private readonly ILuminaService _lumina;
         private readonly ISoundHelper _soundHelper;
+        private readonly ILipSyncHelper _lipSync;
 
         private unsafe delegate nint OpenChatBubbleDelegate(nint self, GameObject* actor, nint textPtr, bool notSure, int attachmentPointID);
         private readonly Hook<OpenChatBubbleDelegate> mOpenChatBubbleHook = null!;
@@ -54,7 +55,8 @@ namespace Echokraut.Services
             ILogService log,
             Configuration configuration,
             ILuminaService lumina,
-            ISoundHelper soundHelper)
+            ISoundHelper soundHelper,
+            ILipSyncHelper lipSync)
         {
             _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
             _condition = condition ?? throw new ArgumentNullException(nameof(condition));
@@ -66,6 +68,7 @@ namespace Echokraut.Services
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _lumina = lumina ?? throw new ArgumentNullException(nameof(lumina));
             _soundHelper = soundHelper ?? throw new ArgumentNullException(nameof(soundHelper));
+            _lipSync = lipSync ?? throw new ArgumentNullException(nameof(lipSync));
             _soundHelper.BattleBubbleVoiceLine += NotifyNextIsVoice;
 
             unsafe
@@ -160,7 +163,9 @@ namespace Echokraut.Services
                         // accumulated DB I/O on the game thread freezes the client.
                         if (dispatch)
                         {
-                            _ = Task.Run(() => _voiceProcessor.ProcessSpeechAsync(eventId, actorObject, capturedName, capturedText));
+                            var lipsBaseId = pActor != null ? pActor->BaseId : 0;
+                            _ = _lipSync.HoldGameLipsWhile(capturedName.TextValue, lipsBaseId, eventId,
+                                () => Task.Run(() => _voiceProcessor.ProcessSpeechAsync(eventId, actorObject, capturedName, capturedText)));
                         }
                     }
                 }

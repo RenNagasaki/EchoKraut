@@ -195,6 +195,8 @@ FEHLERBEHEBUNGEN
   pausiert mit ihr und hört mit ihr auf, auch bei langen Zeilen. Die kurze
   Mundbewegung, die das Spiel selbst beim Öffnen einer Dialogbox macht, wartet
   bis die Stimme einsetzt; Zeilen, die Echokraut nicht vertont, behalten sie.
+  Das gilt auch für Kampfdialoge und Sprechblasen, und eine neue Zeile desselben
+  NPCs hält den Mund der noch laufenden Zeile nicht mehr an.
 
 [Audio] Kein Spielabsturz mehr bei 3D-Sprachzeilen
   Mit eingeschaltetem 3D-Audio konnte eine vorgelesene Chatzeile (und andere

@@ -57,4 +57,29 @@ public class LipSyncPlanTests
         var target = LipSyncPlan.SelectTarget([Npc(1, ""), Npc(2, "X", 7)], "", 7);
         Assert.Equal((IntPtr)2, target);
     }
+
+    [Fact]
+    public void GameLipsHold_GameTimelineOnSlot_Kicks()
+        => Assert.Equal(GameLipsStep.Kick, GameLipsHold.Next(0, 634, ownLipsRunning: false, kickPending: false));
+
+    [Fact]
+    public void GameLipsHold_EmptySlot_Leaves()
+        => Assert.Equal(GameLipsStep.Leave, GameLipsHold.Next(0, 0, ownLipsRunning: false, kickPending: false));
+
+    [Fact]
+    public void GameLipsHold_OwnKickPending_DropsIt()
+        => Assert.Equal(GameLipsStep.DropKick, GameLipsHold.Next(GameLipsHold.SpeakNormalLong, 634, ownLipsRunning: false, kickPending: true));
+
+    [Fact]
+    public void GameLipsHold_SpeakOverrideWithoutOwnKick_Leaves()
+        => Assert.Equal(GameLipsStep.Leave, GameLipsHold.Next(GameLipsHold.SpeakNormalLong, 634, ownLipsRunning: false, kickPending: false));
+
+    [Fact]
+    public void GameLipsHold_OtherOverride_Leaves()
+        => Assert.Equal(GameLipsStep.Leave, GameLipsHold.Next(612, 634, ownLipsRunning: false, kickPending: true));
+
+    // A queued line of the same speaker must not stop the lips of the line that is still playing.
+    [Fact]
+    public void GameLipsHold_OwnLipsRunning_LeavesTheirOverride()
+        => Assert.Equal(GameLipsStep.Leave, GameLipsHold.Next(GameLipsHold.SpeakNormalLong, 634, ownLipsRunning: true, kickPending: true));
 }

@@ -27,3 +27,20 @@ public static class LipSyncPlan
         return baseIdMatch;
     }
 }
+
+public enum GameLipsStep { Leave, Kick, DropKick }
+
+public static class GameLipsHold
+{
+    public const ushort SpeakNormalLong = 631;
+
+    // Ending a lips override stops the game's slot-7 animation, clearing the slot does not, so the
+    // game's timeline is replaced by ours for one frame and dropped on the next.
+    public static GameLipsStep Next(ushort lipsOverride, ushort lipsSlotTimeline, bool ownLipsRunning, bool kickPending)
+    {
+        if (ownLipsRunning) return GameLipsStep.Leave;
+        if (kickPending && lipsOverride == SpeakNormalLong) return GameLipsStep.DropKick;
+        if (lipsOverride != 0 || lipsSlotTimeline == 0) return GameLipsStep.Leave;
+        return GameLipsStep.Kick;
+    }
+}

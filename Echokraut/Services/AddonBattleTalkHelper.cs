@@ -24,6 +24,7 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
     private readonly IGameObjectService _gameObjects;
     private readonly ITextProcessingService _textProcessing;
     private readonly ISoundHelper _soundHelper;
+    private readonly ILipSyncHelper _lipSync;
 
     private readonly VoiceLineSkipGuard _voiceSkip = new();
 
@@ -40,7 +41,8 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
         IGameObjectService gameObjects,
         ITextProcessingService textProcessing,
         ISoundHelper soundHelper,
-        IDialogStateService dialogState)
+        IDialogStateService dialogState,
+        ILipSyncHelper lipSync)
     {
         _voiceProcessor = voiceProcessor ?? throw new ArgumentNullException(nameof(voiceProcessor));
         _addonLifecycle = addonLifecycle ?? throw new ArgumentNullException(nameof(addonLifecycle));
@@ -50,6 +52,7 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
         _gameObjects = gameObjects ?? throw new ArgumentNullException(nameof(gameObjects));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
         _soundHelper = soundHelper ?? throw new ArgumentNullException(nameof(soundHelper));
+        _lipSync = lipSync ?? throw new ArgumentNullException(nameof(lipSync));
         _soundHelper.BattleBubbleVoiceLine += NotifyNextIsVoice;
         HookIntoFrameworkUpdate();
         _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
@@ -126,16 +129,10 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
         // Find the game object this speaker is representing
         var speakerObj = speaker != null ? _gameObjects.GetGameObjectByName(speaker, eventId) : null;
 
-        if (speakerObj != null)
-        {
-            _ = _voiceProcessor.ProcessSpeechAsync(eventId, speakerObj, speakerObj.Name, text);
-        }
-        else
-        {
-            _ = _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text);
-        }
-
-        return;
+        var lipsSpeaker = speakerObj?.Name.TextValue ?? speaker ?? "";
+        _ = _lipSync.HoldGameLipsWhile(lipsSpeaker, speakerObj?.BaseId ?? 0, eventId, () => speakerObj != null
+            ? _voiceProcessor.ProcessSpeechAsync(eventId, speakerObj, speakerObj.Name, text)
+            : _voiceProcessor.ProcessSpeechAsync(eventId, null, state.Speaker ?? "", text));
     }
 
     public void Dispose()

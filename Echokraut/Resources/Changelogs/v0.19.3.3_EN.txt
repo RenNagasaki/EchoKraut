@@ -176,7 +176,8 @@ BUG FIXES
   starts when the voice becomes audible, pauses with it and stops when it ends,
   also for long lines. The game's own short mouth movement when a dialogue box
   opens is held back until the voice starts; lines Echokraut does not voice keep
-  it.
+  it. The same applies to battle dialogue and speech bubbles, and a new line of
+  the same NPC no longer stops the mouth of the line still playing.
 
 [Audio] No more game crash on 3D voice lines
   With 3D audio on, a voiced chat line (and other 3D lines) could close the
