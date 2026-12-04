@@ -3,7 +3,8 @@
 # Prints one "OK ..." / "FAIL ..." line per check; exit 1 when any check fails.
 param(
     [string]$RemoteUrl = "",
-    [int]$MinFreeEGb = 60
+    [string]$InstallRoot = "E:\EkE2E",
+    [int]$MinFreeGb = 60
 )
 $ErrorActionPreference = "Stop"
 $failed = $false
@@ -14,11 +15,12 @@ function Report([bool]$ok, [string]$text) {
 $game = Get-Process ffxiv_dx11 -ErrorAction SilentlyContinue
 Report ($null -ne $game) "game running (ffxiv_dx11)"
 
-$e = Get-PSDrive E -ErrorAction SilentlyContinue
-if ($null -eq $e) { Report $false "drive E: exists" }
+$letter = $InstallRoot.Substring(0, 1)
+$drive = Get-PSDrive $letter -ErrorAction SilentlyContinue
+if ($null -eq $drive) { Report $false "drive ${letter}: of install root exists" }
 else {
-    $freeE = [math]::Round($e.Free / 1GB, 1)
-    Report ($freeE -ge $MinFreeEGb) "E: free $freeE GB (need $MinFreeEGb)"
+    $free = [math]::Round($drive.Free / 1GB, 1)
+    Report ($free -ge $MinFreeGb) "${letter}: free $free GB (need $MinFreeGb, install root $InstallRoot)"
 }
 
 $cfg = Join-Path $env:APPDATA "XIVLauncher\pluginConfigs\Echokraut"

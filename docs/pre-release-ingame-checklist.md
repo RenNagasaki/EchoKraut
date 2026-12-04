@@ -151,14 +151,18 @@ Needs the local test switch (embedded `RemoteUrls.json` = ELI-1.3.4.0 / 0.0.3.0)
 Unit tests already cover: arg slots `[13]`/`[15]`, installer flag and `Describe()`, setter restart rule,
 `/health` probe, status texts, `DescribeRefusal`, catalog fields, E2E part logic.
 - [ ] **W** Fresh install of engine `omnivoice` (wizard + Backend tab): listed first, downloads, `ready`, speaks a line
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`): switch xtts -> omnivoice installs `.venv-omnivoice`, ready, first audio 812 ms, cuda, VRAM +7.8 GB, 0 hitches. Open: "listed first" in wizard + Backend tab (look check)
 - [ ] **W** Steps dropdown 8 / 16 / 32: each switch restarts WITHOUT a download (installer log `Mode:` line
   `omnivoiceSteps=<n>` + `url=(none)`), status line "Running with <n> diffusion steps", `/health omnivoice_steps` = n
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`) `options:omnivoice-steps`: 8 / 32 / 16 each restart + ready 36-38 s, `url=(none)`, Mode line and `/health` = target. Open: the status line text (look check)
 - [ ] **W** Dropdown look in Backend tab AND wizard, also in FR/JA client: labels not clipped, status line does not
   overlap, the last controls of the section still visible; controls only for engine `omnivoice`
-- [ ] **W** A line with a game-voice reference (opt-in) on OmniVoice: NPC speaks with the game voice
+- [x] **W** A line with a game-voice reference (opt-in) on OmniVoice: NPC speaks with the game voice
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`) `game-voice:engine-omnivoice`: `inline_reference` true, Alphinaud GameVoice, first audio 459 ms (ranking 42 s), no audio file written; stage `game-voice` 7/0/0 on omnivoice
 - [ ] **W** Sample WITHOUT transcript -> wrapper answers 422 (`omnivoice.no_ref_text`): `dalamud.log` Warning
   "... refused: 422 ...: <wrapper text>", no Dalamud error popup, the line is skipped / falls back to the voice pack
-- [ ] **W** E2E part `options:omnivoice-steps` green (targets around the original, restored afterwards)
+- [x] **W** E2E part `options:omnivoice-steps` green (targets around the original, restored afterwards)
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`)
 - Mixed states (expected behaviour + evidence):
   - [ ] (1) Plugin **0.19.3.2** after `RemoteUrls` points to 0.0.3.0: OmniVoice selectable from the tag catalog,
     description untranslated, no steps UI, wrapper default 16; a 422 shows as a generic error log (old code). Evidence: in game

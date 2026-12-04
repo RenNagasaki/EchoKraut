@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Starts an in-game E2E run (plan docs/plans/ingame-e2e.md): PC-side preconditions, then the request.
-# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper] [--wrapper-version TAG] [--bubble-wait MIN]
+# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper] [--wrapper-version TAG] [--bubble-wait MIN] [--min-free GB]
 # --restore appends the opt-in stage "restore": the run ends on the real config again (needs --stages).
 # --test-wrapper: first-time installs the zip pushed by push-test-wrapper.sh instead of the release.
 # --wrapper-version TAG: first-time installs that published wrapper release (mixed state, stage wrapper-mixed).
 # --bubble-wait MIN: adds the opt-in stage bubble-wait (needs --stages): stand the character where NPCs talk in
 #   speech bubbles BEFORE starting; the stage only waits up to MIN minutes (1-30) for one, it never moves the character.
+# --min-free GB: free space the install root's drive needs (default 60, sized for all engines).
 # Prints the run id on the last line; follow it with tools/e2e/watch.sh <id>.
 source "$(dirname "$0")/lib.sh"
 
-id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0; wrapper_version=""; bubble_wait=""
+id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0; wrapper_version=""; bubble_wait=""; min_free=60
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -21,6 +22,7 @@ while [[ $# -gt 0 ]]; do
     --test-wrapper) test_wrapper=1; shift ;;
     --wrapper-version) wrapper_version="$2"; shift 2 ;;
     --bubble-wait) bubble_wait="$2"; shift 2 ;;
+    --min-free) min_free="$2"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 64 ;;
   esac
 done
@@ -44,9 +46,9 @@ fi
 
 eke2e_upload_tools
 if [[ -n "$remote" ]]; then
-  eke2e_ps preconditions.ps1 -RemoteUrl "'$remote'" || { echo "preconditions failed - no request sent" >&2; exit 1; }
+  eke2e_ps preconditions.ps1 -InstallRoot "'$root'" -MinFreeGb $min_free -RemoteUrl "'$remote'" || { echo "preconditions failed - no request sent" >&2; exit 1; }
 else
-  eke2e_ps preconditions.ps1 || { echo "preconditions failed - no request sent" >&2; exit 1; }
+  eke2e_ps preconditions.ps1 -InstallRoot "'$root'" -MinFreeGb $min_free || { echo "preconditions failed - no request sent" >&2; exit 1; }
 fi
 
 tmp="$(mktemp)"
