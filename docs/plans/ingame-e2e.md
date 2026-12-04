@@ -539,6 +539,9 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R2 "assign game voices" + export for the repo | b · B6 | service calls (not the window): assign a token → next line `ReferenceSource == GameVoice`, no re-rank in the log; export file matches the resource format |
 | R2 "edit character" game-voice field `-` / empty | b · B6 | set the field, generate, assert reference source both ways |
 | R2 changelog popup once, version in the title | b · B5 | E2E config with `LastSeenChangelogVersion` = previous version, reload → window open once, reload → not again; window title |
+| R2b OmniVoice steps look (Backend tab + wizard, FR/JA), engine listed first | b | `ui:omnivoice-steps` (2026-12-04): scrolled to the end, group not cut/overlapping, below it inside the scroll clip, exactly 8/16/32, status = `OmniVoiceStepsText.Status` |
+| R2b sample without transcript → 422 | b | `refusal:omnivoice-no-transcript` (2026-12-04): default transcribes (sidecar), ASR off in the E2E root's wrapper config → Warning `refused: 422`, no Error |
+| R2b mixed state (2): installer < ELI-1.3.4.0 | b | `ui:omnivoice-old-installer` (2026-12-04): installed + remote installer old → steps saved, no restart (four signals), mismatch text |
 
 ### R3-R6
 | Item | Class | How / why |

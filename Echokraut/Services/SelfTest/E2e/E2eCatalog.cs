@@ -8,6 +8,7 @@ using Echokraut.DataClasses;
 using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 
 namespace Echokraut.Services.SelfTest.E2e;
@@ -58,7 +59,9 @@ public static class E2eCatalog
                 new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
                     c.GetService<INpcDataService>()),
                 Check("generation"), Check("pipeline"),
-                SystemDriveFree, probes: Probes(c, frames, health), gameVoice: gameVoice.RunOnEngineAsync),
+                SystemDriveFree, probes: Probes(c, frames, health), gameVoice: gameVoice.RunOnEngineAsync,
+                generateWithVoice: (key, text, ct) => GenerateWithVoiceAsync(c, clientState, key, text, ct),
+                eventLog: id => EventLogAsync(c.GetService<ILogService>(), framework, id)),
             // On the engine the loop left on (plan › B4): response cache, cancel refcount, VCM regenerate, repeat hit.
             new WrapperHttpStage(config, new EchokrauTtsWrapperHttp(config),
                 root => new E2eInstallerWrapperLog(root), c.GetService<INpcDataService>(),
@@ -177,7 +180,71 @@ public static class E2eCatalog
             OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, frames,
             seed: new E2eListSeed(c.GetService<IDatabaseService>(), npcData, c.GetService<IBackendService>()),
             voiceKey: () => npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsEnabled)?.BackendVoice,
-            voices: () => npcData.GetEchokrautVoices());
+            voices: () => npcData.GetEchokrautVoices(),
+            remoteUrls: c.GetService<IRemoteUrlService>(),
+            wrapperLog: root => new E2eInstallerWrapperLog(root),
+            backendLog: () => BackendLogAsync(c.GetService<ILogService>(), framework));
+    }
+
+    /// <summary>
+    /// One generation straight through the backend (no queue, nothing stored) with the voice key <paramref name="key"/>
+    /// and no character, so no game-voice reference applies: the bytes read to the end, the error, the event id.
+    /// </summary>
+    private static async Task<(long Bytes, string? Error, int EventId)> GenerateWithVoiceAsync(ServiceContainer c,
+        IClientState clientState, string key, string text, System.Threading.CancellationToken ct)
+    {
+        var log = c.GetService<ILogService>();
+        var started = log.Start(nameof(GenerateWithVoiceAsync), TextSource.Backend);
+        var eventId = new EKEventId(started.Id, started.TextSource);
+        var message = new VoiceMessage
+        {
+            Source = TextSource.Backend,
+            Speaker = new NpcMapData(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None) { Name = key, voice = key },
+            Text = text,
+            OriginalText = text,
+            Language = clientState.ClientLanguage,
+            EventId = eventId,
+            NoCache = true,
+        };
+        try
+        {
+            if (!await c.GetService<IBackendService>().GenerateVoice(message).ConfigureAwait(false) || message.Stream == null)
+                return (0, "no audio returned", started.Id);
+            var buffer = new byte[16 * 1024];
+            long total = 0;
+            int n;
+            try
+            {
+                while ((n = await message.Stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0) total += n;
+            }
+            catch (OperationCanceledException)
+            {
+                return (total, "cancelled while reading the audio", started.Id);
+            }
+            return (total, null, started.Id);
+        }
+        finally
+        {
+            message.Stream?.Dispose();
+            log.End(nameof(GenerateWithVoiceAsync), eventId);
+        }
+    }
+
+    /// <summary>The Backend log entries of one event, drained on the framework thread first.</summary>
+    private static async Task<IReadOnlyList<Echotools.Logging.DataClasses.LogMessage>> EventLogAsync(ILogService log, IFramework framework,
+        int eventId) =>
+        (await BackendLogAsync(log, framework).ConfigureAwait(false)).Where(m => m.EventId?.Id == eventId).ToList();
+
+    /// <summary>A copy of the Backend log entries, drained on the framework thread first.</summary>
+    private static async Task<IReadOnlyList<Echotools.Logging.DataClasses.LogMessage>> BackendLogAsync(ILogService log, IFramework framework)
+    {
+        List<Echotools.Logging.DataClasses.LogMessage> copy = [];
+        await framework.RunOnFrameworkThread(() =>
+        {
+            log.UpdateMainThreadLogs();
+            copy = log.GetLogsForSource(TextSource.Backend).ToList();
+        }).ConfigureAwait(false);
+        return copy;
     }
 
     private static ScenariosStage Scenarios(ServiceContainer c, Configuration config, IFramework framework,

@@ -59,18 +59,7 @@ public static class E2eUiChecks
         if (expected.Count == 0) return "no expected entries";
         if (!closed.Any(t => t.Text == selected)) problems.Add($"closed dropdown does not show the selected {Quote(selected)}");
 
-        var labels = expected.ToHashSet(StringComparer.Ordinal);
-        // One closed occurrence per label is the dropdown's own label (or another node showing the same text).
-        var closedCount = closed.Where(t => labels.Contains(t.Text)).GroupBy(t => t.Text).ToDictionary(g => g.Key, g => g.Count());
-        var rendered = new List<OwnedWindowText>();
-        foreach (var group in open.Where(t => labels.Contains(t.Text)).GroupBy(t => t.Text))
-        {
-            var extra = group.OrderBy(t => t.ScreenY).ToList();
-            var skip = closedCount.GetValueOrDefault(group.Key);
-            // The label occurrence stays where it was; the option sits elsewhere. Drop the ones nearest the label.
-            rendered.AddRange(skip >= extra.Count ? [] : extra.Skip(skip));
-        }
-        rendered = rendered.OrderBy(t => t.ScreenY).ToList();
+        var rendered = RenderedOptions(closed, open, expected);
 
         if (rendered.Count == 0) problems.Add("no option appeared when opened");
         else
@@ -84,6 +73,144 @@ public static class E2eUiChecks
         }
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
+
+    /// <summary>The option nodes an opened dropdown added for <paramref name="expected"/> labels, top to bottom.</summary>
+    private static List<OwnedWindowText> RenderedOptions(IReadOnlyList<OwnedWindowText> closed, IReadOnlyList<OwnedWindowText> open,
+        IReadOnlyList<string> expected)
+    {
+        var labels = expected.ToHashSet(StringComparer.Ordinal);
+        // One closed occurrence per label is the dropdown's own label (or another node showing the same text).
+        var closedCount = closed.Where(t => labels.Contains(t.Text)).GroupBy(t => t.Text).ToDictionary(g => g.Key, g => g.Count());
+        var rendered = new List<OwnedWindowText>();
+        foreach (var group in open.Where(t => labels.Contains(t.Text)).GroupBy(t => t.Text))
+        {
+            var extra = group.OrderBy(t => t.ScreenY).ToList();
+            var skip = closedCount.GetValueOrDefault(group.Key);
+            // The label occurrence stays where it was; the option sits elsewhere. Drop the ones nearest the label.
+            rendered.AddRange(skip >= extra.Count ? [] : extra.Skip(skip));
+        }
+        return rendered.OrderBy(t => t.ScreenY).ToList();
+    }
+
+    /// <summary>
+    /// A short dropdown that must show every entry at once (the OmniVoice diffusion steps): <see cref="DropdownProblem"/>,
+    /// plus exactly as many options as expected, each fully inside the area its panel shows.
+    /// </summary>
+    public static string? FullDropdownProblem(IReadOnlyList<OwnedWindowText> closed, IReadOnlyList<OwnedWindowText> open,
+        IReadOnlyList<string> expected, string selected)
+    {
+        var problems = new List<string>();
+        if (DropdownProblem(closed, open, expected, selected) is { } basic) problems.Add(basic);
+        var rendered = RenderedOptions(closed, open, expected);
+        if (rendered.Count > 0 && rendered.Count != expected.Count)
+        {
+            var shown = rendered.Select(r => r.Text).ToHashSet(StringComparer.Ordinal);
+            var missing = expected.Where(e => !shown.Contains(e)).ToList();
+            problems.Add($"{rendered.Count} of {expected.Count} options shown"
+                + (missing.Count > 0 ? $", missing {string.Join(", ", missing.Select(Quote))}" : ""));
+        }
+        foreach (var hidden in rendered.Where(r => !r.InClip)) problems.Add($"option {Quote(hidden.Text)} outside the visible area");
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>
+    /// Texts of <paramref name="group"/> (indexes into <paramref name="all"/>) that overlap another text of
+    /// <paramref name="all"/>. Compared by index, never by value: two equal records at one place (a stale node under a
+    /// fresh one) are exactly the overlap to catch. Each pair is named once. Null when nothing overlaps.
+    /// </summary>
+    public static string? OverlapProblem(IReadOnlyCollection<int> group, IReadOnlyList<OwnedWindowText> all)
+    {
+        var problems = new List<string>();
+        foreach (var own in group.Order())
+        {
+            var a = all[own];
+            for (var i = 0; i < all.Count; i++)
+            {
+                if (i == own || (group.Contains(i) && i < own)) continue;
+                var b = all[i];
+                if (ProbeGeometry.Overlap(a.Rect, b.Rect))
+                    problems.Add($"{Quote(a.Text)} {Describe(a.Rect)} overlaps {Quote(b.Text)} {Describe(b.Rect)}");
+            }
+        }
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>
+    /// An option group as the user must see it: every <paramref name="required"/> text shown, no <paramref name="absent"/>
+    /// text shown, none of the group cut off or outside its panel's visible area, none overlapping another text, and every
+    /// text below the group up to the next section header (<paramref name="isSectionHeader"/>) inside the visible area.
+    /// </summary>
+    public static string? OptionGroupProblem(IReadOnlyList<OwnedWindowText> texts, IReadOnlyList<string> required,
+        IEnumerable<string> absent, Func<string, bool> isSectionHeader)
+    {
+        var problems = new List<string>();
+        var group = new List<int>();
+        foreach (var text in required)
+        {
+            var index = -1;
+            for (var i = 0; i < texts.Count && index < 0; i++)
+                if (string.Equals(texts[i].Text, text, StringComparison.Ordinal)) index = i;
+            if (index < 0) problems.Add($"{Quote(text)} not shown");
+            else if (!group.Contains(index)) group.Add(index);
+        }
+        foreach (var text in absent.Where(a => a.Length > 0 && texts.Any(t => string.Equals(t.Text, a, StringComparison.Ordinal))))
+            problems.Add($"{Quote(text)} shown");
+        if (group.Count > 0)
+        {
+            if (CutProblem(group.Select(i => texts[i])) is { } cut) problems.Add(cut);
+            if (OverlapProblem(group, texts) is { } overlap) problems.Add(overlap);
+            var top = group.Min(i => texts[i].ScreenY);
+            var end = texts.Where(t => t.ScreenY > top && isSectionHeader(t.Text)).Select(t => t.ScreenY).DefaultIfEmpty(float.MaxValue).Min();
+            for (var i = 0; i < texts.Count; i++)
+            {
+                var t = texts[i];
+                if (group.Contains(i) || t.ScreenY <= top || t.ScreenY >= end || t.InClip) continue;
+                problems.Add($"{Quote(t.Text)} {Describe(t.Rect)} below the options outside the visible area");
+            }
+        }
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>
+    /// Mixed state 2 (installer too old to pass the OmniVoice steps): the change of <paramref name="target"/> steps must not
+    /// restart the engine. Proof: an Info entry of the change naming "not restarting" among <paramref name="added"/> log
+    /// entries, the engine never starting, never down, and no new installer Mode line. One problem per missing proof.
+    /// </summary>
+    public static IReadOnlyList<string> NoRestartProblems(IReadOnlyList<Echotools.Logging.DataClasses.LogMessage> added, int target,
+        bool sawStarting, bool sawStopped, int newModeLines)
+    {
+        var problems = new List<string>();
+        var change = $"OmniVoice steps set to {target.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        var info = added.Any(m => m.Type == Echotools.Logging.Enums.LogType.Info
+            && m.Message.Contains(change, StringComparison.Ordinal) && m.Message.Contains("not restarting", StringComparison.Ordinal));
+        if (!info)
+        {
+            var restart = added.FirstOrDefault(m => m.Message.Contains(change, StringComparison.Ordinal));
+            problems.Add(restart == null
+                ? $"no log entry '{change}; not restarting'"
+                : $"log says {Quote(restart.Message)} instead of 'not restarting'");
+        }
+        if (sawStarting) problems.Add("engine was starting (restarted)");
+        if (sawStopped) problems.Add("engine was not running for a moment");
+        if (newModeLines > 0) problems.Add($"{newModeLines} new installer Mode line(s) (restarted)");
+        return problems;
+    }
+
+    /// <summary>Texts not fully inside their panel's visible area or cut off (wide single line, too tall wrapped text).</summary>
+    public static string? CutProblem(IEnumerable<OwnedWindowText> texts)
+    {
+        var problems = new List<string>();
+        foreach (var t in texts)
+        {
+            if (!t.InClip) problems.Add($"{Quote(t.Text)} {Describe(t.Rect)} outside the visible area");
+            if (t.Overflows) problems.Add($"{Quote(t.Text)} cut off ({t.DrawWidth:0} px text in {t.NodeWidth:0} px)");
+            if (t.CutVertically) problems.Add($"{Quote(t.Text)} cut off ({t.DrawHeight:0} px high text in {t.NodeHeight:0} px)");
+        }
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    private static string Describe(ProbeRect r) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"at ({r.X:0},{r.Y:0}) {r.Width:0}x{r.Height:0}");
 
     /// <summary>Null when at least <paramref name="minShare"/> of the window's width and height is on the screen.</summary>
     public static string? ClampProblem(OwnedWindowState state, float minShare = 0.5f)

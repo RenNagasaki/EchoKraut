@@ -1,3 +1,4 @@
+using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Windows.E2eUi;
 
@@ -11,6 +12,13 @@ namespace Echokraut.Windows.Native;
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 {
+    /// <summary>Scrolls the Backend tab to its end / start (a view state, like the section toggle).</summary>
+    public const string ScrollEndStep = "scroll:backend:end";
+    public const string ScrollStartStep = "scroll:backend:start";
+
+    /// <summary>Dropdown name of the OmniVoice diffusion steps (steps <c>dropdown:omnivoice-steps:open/close</c>).</summary>
+    public const string OmniVoiceStepsDropDown = "omnivoice-steps";
+
     E2eSweepSteps IE2eSweepable.SweepSteps()
     {
         var steps = new E2eSweepSteps();
@@ -37,7 +45,13 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.DropDown("backend", _backendDropDown);
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
+        var backendPanel = _settingsPanels[4];
+        if (backendPanel != null) steps.Add(ScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
         steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
+        // Only while the engine shows it: opening a hidden dropdown would draw its list over the panel.
+        if (EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, _config.EchokrauTts.TtsBackendArg))
+            steps.DropDown(OmniVoiceStepsDropDown, _ekLocalNodes?.OmniVoiceStepsDropDown);
+        if (backendPanel != null) steps.Add(ScrollStartStep, () => backendPanel.ScrollPosition = 0);
         steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
         AddWrapperActions(steps);
 

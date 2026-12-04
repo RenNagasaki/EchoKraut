@@ -19,17 +19,24 @@ internal static unsafe class AtkTextCollector
         var texts = new List<OwnedWindowText>();
         if (addon == null || addon->RootNode == null) return texts;
         var seen = new HashSet<nint>();
-        Walk(addon->RootNode, texts, seen);
+        var scale = addon->Scale > 0 ? addon->Scale : 1f;
+        Walk(addon->RootNode, texts, seen, scale, null);
         return texts;
     }
 
-    private static void Walk(AtkResNode* node, List<OwnedWindowText> texts, HashSet<nint> seen)
+    /// <param name="clip">The area the node's parent chain shows (intersection of every clipping ancestor); null = none.</param>
+    private static void Walk(AtkResNode* node, List<OwnedWindowText> texts, HashSet<nint> seen, float scale, ProbeRect? clip)
     {
         if (node == null || seen.Count >= MaxNodes || !seen.Add((nint)node)) return;
         if (!node->IsVisible()) return;
 
         if (node->Type == NodeType.Text)
-            Add((AtkTextNode*)node, texts);
+            Add((AtkTextNode*)node, texts, scale, clip);
+
+        // A clipping node limits only what lies below it, never its siblings.
+        var childClip = (node->NodeFlags & NodeFlags.Clip) != 0
+            ? ProbeGeometry.Intersect(clip, ProbeGeometry.NodeRect(node->ScreenX, node->ScreenY, node->Width, node->Height, scale))
+            : clip;
 
         // KamiToolKit attaches a component's children as SIBLINGS of the component's root node (its collision
         // node, NodeBase.Linking: AsLastChild → AfterAllSiblings of UldManager.RootNode), so the whole sibling
@@ -38,27 +45,28 @@ internal static unsafe class AtkTextCollector
         if ((ushort)node->Type >= 1000)
         {
             var component = ((AtkComponentNode*)node)->Component;
-            if (component != null) WalkChain(component->UldManager.RootNode, texts, seen);
+            if (component != null) WalkChain(component->UldManager.RootNode, texts, seen, scale, childClip);
         }
 
-        WalkChain(node->ChildNode, texts, seen);
+        WalkChain(node->ChildNode, texts, seen, scale, childClip);
     }
 
     /// <summary><paramref name="start"/> and every sibling in both directions (the seen set stops loops and double counts).</summary>
-    private static void WalkChain(AtkResNode* start, List<OwnedWindowText> texts, HashSet<nint> seen)
+    private static void WalkChain(AtkResNode* start, List<OwnedWindowText> texts, HashSet<nint> seen, float scale, ProbeRect? clip)
     {
-        for (var n = start; n != null; n = n->PrevSiblingNode) Walk(n, texts, seen);
+        for (var n = start; n != null; n = n->PrevSiblingNode) Walk(n, texts, seen, scale, clip);
         if (start != null)
-            for (var n = start->NextSiblingNode; n != null; n = n->NextSiblingNode) Walk(n, texts, seen);
+            for (var n = start->NextSiblingNode; n != null; n = n->NextSiblingNode) Walk(n, texts, seen, scale, clip);
     }
 
-    private static void Add(AtkTextNode* node, List<OwnedWindowText> texts)
+    private static void Add(AtkTextNode* node, List<OwnedWindowText> texts, float scale, ProbeRect? clip)
     {
         var text = new ReadOnlySeString(node->GetText().AsSpan()).ExtractText().Trim();
         if (text.Length == 0) return;
         ushort w = 0, h = 0;
         node->GetTextDrawSize(&w, &h, considerScale: false);
         var wraps = (node->TextFlags & (TextFlags.WordWrap | TextFlags.MultiLine)) != 0;
-        texts.Add(new OwnedWindowText(text, node->AtkResNode.Width, w, wraps, node->AtkResNode.ScreenX, node->AtkResNode.ScreenY));
+        var res = &node->AtkResNode;
+        texts.Add(ProbeGeometry.Text(text, res->ScreenX, res->ScreenY, res->Width, res->Height, w, h, wraps, scale, clip));
     }
 }

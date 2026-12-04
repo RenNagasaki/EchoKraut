@@ -76,13 +76,76 @@ public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind
     int Min, int Max, int Value);
 
 /// <summary>
-/// One visible text node of a window: its text, the width the node has, the width the text needs and where it
-/// sits on the screen (to read lists top to bottom).
+/// One visible text node of a window: its text, the size the node has, the size the text needs and where it
+/// sits on the screen (to read lists top to bottom). Sizes are in screen pixels like the position (scaled by the
+/// window's scale). <see cref="InClip"/> is false when the text reaches out of the area a clipping ancestor (a scroll
+/// panel) shows, so part of it is not drawn.
 /// </summary>
-public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWidth, bool Wraps, float ScreenX = 0, float ScreenY = 0)
+public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWidth, bool Wraps, float ScreenX = 0, float ScreenY = 0,
+    float NodeHeight = 0, float DrawHeight = 0, bool InClip = true)
 {
     /// <summary>A single-line text that needs more room than its node gives it (1 px slack for rounding).</summary>
-    public bool Overflows => !Wraps && NodeWidth > 0 && DrawWidth > NodeWidth + 1f;
+    public bool Overflows => !Wraps && NodeWidth > 0 && DrawWidth > NodeWidth + ProbeGeometry.Slack;
+
+    /// <summary>A wrapping text whose lines need more height than its node gives it (1 px slack).</summary>
+    public bool CutVertically => Wraps && NodeHeight > 0 && DrawHeight > NodeHeight + ProbeGeometry.Slack;
+
+    /// <summary>The area the text takes on the screen: the larger of node and drawn size per axis.</summary>
+    public ProbeRect Rect => new(ScreenX, ScreenY, Math.Max(NodeWidth, DrawWidth), Math.Max(NodeHeight, DrawHeight));
+}
+
+/// <summary>An axis-aligned screen rectangle in pixels.</summary>
+public readonly record struct ProbeRect(float X, float Y, float Width, float Height)
+{
+    public float Right => X + Width;
+    public float Bottom => Y + Height;
+}
+
+/// <summary>
+/// The pure geometry behind <see cref="OwnedWindowText"/> (the ATK walk only reads node fields and calls these):
+/// scaling node sizes into screen pixels, intersecting clip areas down the node tree, and the inside test.
+/// </summary>
+public static class ProbeGeometry
+{
+    /// <summary>Rounding slack in pixels for every size comparison.</summary>
+    public const float Slack = 1f;
+
+    /// <summary>A node rect on the screen: the position is already in screen pixels, the size is scaled.</summary>
+    public static ProbeRect NodeRect(float screenX, float screenY, float width, float height, float scale) =>
+        new(screenX, screenY, width * scale, height * scale);
+
+    /// <summary>
+    /// A text node as the probe reports it: node and drawn sizes scaled like <see cref="NodeRect"/>, <c>InClip</c> judged
+    /// against <paramref name="clip"/>.
+    /// </summary>
+    public static OwnedWindowText Text(string text, float screenX, float screenY, float nodeWidth, float nodeHeight,
+        float drawWidth, float drawHeight, bool wraps, float scale, ProbeRect? clip)
+    {
+        var node = NodeRect(screenX, screenY, nodeWidth, nodeHeight, scale);
+        var drawn = NodeRect(screenX, screenY, drawWidth, drawHeight, scale);
+        var item = new OwnedWindowText(text, node.Width, drawn.Width, wraps, screenX, screenY, node.Height, drawn.Height);
+        return item with { InClip = Inside(item.Rect, clip) };
+    }
+
+    /// <summary>The area both clips show; null for "no clip yet". Disjoint clips give an empty rect.</summary>
+    public static ProbeRect? Intersect(ProbeRect? clip, ProbeRect next)
+    {
+        if (clip is not { } c) return next;
+        var x = Math.Max(c.X, next.X);
+        var y = Math.Max(c.Y, next.Y);
+        var right = Math.Min(c.Right, next.Right);
+        var bottom = Math.Min(c.Bottom, next.Bottom);
+        return new ProbeRect(x, y, Math.Max(0, right - x), Math.Max(0, bottom - y));
+    }
+
+    /// <summary>True when <paramref name="inner"/> lies inside <paramref name="clip"/> (1 px slack); no clip = inside.</summary>
+    public static bool Inside(ProbeRect inner, ProbeRect? clip) =>
+        clip is not { } c
+        || (inner.X >= c.X - Slack && inner.Y >= c.Y - Slack && inner.Right <= c.Right + Slack && inner.Bottom <= c.Bottom + Slack);
+
+    /// <summary>True when the two rects share more than the slack on both axes.</summary>
+    public static bool Overlap(ProbeRect a, ProbeRect b) =>
+        Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X) > Slack && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y) > Slack;
 }
 
 /// <summary>

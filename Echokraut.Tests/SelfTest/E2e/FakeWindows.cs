@@ -16,6 +16,8 @@ internal sealed class FakeWindows
         public Vector2 Size = new(400, 300);
         public bool Clamps = true;
         public List<string> Texts = [];
+        /// <summary>Texts with geometry (height, clip); used instead of <see cref="Texts"/> when set.</summary>
+        public Func<List<OwnedWindowText>>? Items;
         public Dictionary<string, Action> Steps = new();
     }
 
@@ -39,7 +41,7 @@ internal sealed class FakeWindows
         if (p.Kind == OwnedWindowProbeKind.Snapshot)
         {
             p.Windows = Windows.Select(kv => new OwnedWindowState(kv.Key, kv.Value.Open, kv.Value.Open, kv.Value.Position,
-                kv.Value.Size, Screen, kv.Value.Open ? kv.Value.Texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList() : [])).ToList();
+                kv.Value.Size, Screen, kv.Value.Open ? kv.Value.Items?.Invoke() ?? kv.Value.Texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList() : [])).ToList();
             return;
         }
         var w = Windows[p.WindowId!];

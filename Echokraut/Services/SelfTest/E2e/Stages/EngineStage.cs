@@ -51,14 +51,20 @@ public sealed partial class EngineStage : E2eStage
     private readonly TimeSpan _voicesWait;
     private readonly E2eTelemetryProbes? _probes;
     private readonly Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? _gameVoice;
+    private readonly Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? _generateWithVoice;
+    private readonly Func<int, Task<IReadOnlyList<LogMessage>>>? _eventLog;
 
     /// <param name="gameVoice">B6: the game-voice part per passed engine (<see cref="GameVoiceStage.RunOnEngineAsync"/>),
     /// run only when the stage <c>game-voice</c> belongs to the run; null = none.</param>
     public EngineStage(IEchokrauTtsInstanceService engine, Configuration config, E2eEngineWait wait,
         SelfTestCheck? generation, SelfTestCheck? pipeline, Func<long?> systemDriveFree,
         TimeSpan? readyWait = null, TimeSpan? voicesWait = null, E2eTelemetryProbes? probes = null,
-        Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? gameVoice = null)
+        Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? gameVoice = null,
+        Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? generateWithVoice = null,
+        Func<int, Task<IReadOnlyList<LogMessage>>>? eventLog = null)
     {
+        _generateWithVoice = generateWithVoice;
+        _eventLog = eventLog;
         _probes = probes;
         _gameVoice = gameVoice;
         _engine = engine;
@@ -78,9 +84,10 @@ public sealed partial class EngineStage : E2eStage
     internal TimeSpan PerEngine => _readyWait + _voicesWait
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
-    // Every engine of decision D1, the switch back after the loop and the option restarts (B3).
+    // Every engine of decision D1, the switch back after the loop, the option restarts (B3) and the transcript part (R2b).
     public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 3
-        + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count);
+        + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count)
+        + (_generateWithVoice == null ? TimeSpan.Zero : NoTranscriptTimeout + _readyWait);
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
 
@@ -97,6 +104,7 @@ public sealed partial class EngineStage : E2eStage
 
         var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
         RestoreInterruptedOptions(ctx);
+        await RestoreInterruptedRefusalAsync(ctx, ct).ConfigureAwait(false);
         CheckVoicePack(ctx, outcomes);
         string? lowDisk = null;
         foreach (var requested in ctx.Request.Engines)
@@ -130,6 +138,9 @@ public sealed partial class EngineStage : E2eStage
             if (result.Outcome == SelfTestOutcome.Pass
                 && await RunOptionsAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } option)
                 outcomes.Add((option.Id, option.Result.Outcome));
+            if (result.Outcome == SelfTestOutcome.Pass
+                && await RunNoTranscriptAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } refusal)
+                outcomes.Add(refusal);
             if (result.Outcome == SelfTestOutcome.Pass
                 && await RunGameVoiceAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } voice)
                 outcomes.Add(voice);

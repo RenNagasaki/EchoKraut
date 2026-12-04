@@ -8,6 +8,7 @@ using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
+using Echotools.Logging.DataClasses;
 
 namespace Echokraut.Services.SelfTest.E2e.Stages;
 
@@ -47,6 +48,11 @@ public sealed partial class UiStage : E2eStage
     private readonly E2eListSeed? _seed;
     private readonly Func<string?> _voiceKey;
     private readonly Func<IReadOnlyList<EchokrautVoice>> _voices;
+    private readonly IRemoteUrlService? _remoteUrls;
+    private readonly Func<string, IE2eWrapperLog> _wrapperLog;
+    private readonly Func<Task<IReadOnlyList<LogMessage>>> _backendLog;
+    private readonly TimeSpan _noRestartWindow;
+    private readonly TimeSpan _statusWait;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -55,8 +61,15 @@ public sealed partial class UiStage : E2eStage
         Configuration config, IFirstTimeWizardController wizard, IChangelogService changelog, IEchokrauTtsInstanceService engine,
         E2eSelfReload? reload, E2eEngineWait? engineWait, Func<Action, Task> onFramework, Func<ClientLanguage> language,
         string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null,
-        E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null)
+        E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null,
+        IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
+        Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null)
     {
+        _remoteUrls = remoteUrls;
+        _wrapperLog = wrapperLog ?? (root => new E2eInstallerWrapperLog(root));
+        _backendLog = backendLog ?? (() => Task.FromResult<IReadOnlyList<LogMessage>>([]));
+        _noRestartWindow = noRestartWindow ?? TimeSpan.FromSeconds(10);
+        _statusWait = statusWait ?? TimeSpan.FromSeconds(30);
         _voices = voices ?? (() => []);
         _seed = seed;
         _voiceKey = voiceKey ?? (() => null);
@@ -80,7 +93,8 @@ public sealed partial class UiStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
-    public override TimeSpan Timeout => TimeSpan.FromMinutes(12) + (_reload?.StageTimeout ?? TimeSpan.Zero);
+    // The two OmniVoice parts: three language rounds each plus the status and no-restart waits.
+    public override TimeSpan Timeout => TimeSpan.FromMinutes(18) + 2 * _statusWait + _noRestartWindow + (_reload?.StageTimeout ?? TimeSpan.Zero);
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -92,6 +106,8 @@ public sealed partial class UiStage : E2eStage
         new("alias", (_, _) => Task.FromResult(AliasResult())),
         new("backend-reopen", BackendReopenAsync),
         new("engine-dropdown", EngineDropdownAsync),
+        new("omnivoice-steps", OmniVoiceStepsAsync),
+        new("omnivoice-old-installer", OmniVoiceOldInstallerAsync),
         new("wizard", WizardAsync),
         new("sweep", SweepAsync),
         new("controls", ControlsAsync),

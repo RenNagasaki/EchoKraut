@@ -61,6 +61,39 @@ public sealed class E2eBackendTab
         await _ui.StepAsync(OwnedWindowIds.Config, EkLocalToggle, ct).ConfigureAwait(false);
     }
 
+    public sealed record StepsDropdown(OwnedWindowState? AtEnd, OwnedWindowState? Open, string? Error);
+
+    /// <summary>
+    /// The EchokrauTTS local section expanded and the tab scrolled to its end (where the engine options sit), read
+    /// as it stands (AtEnd) and with the OmniVoice diffusion steps dropdown opened; then closed, scrolled back and
+    /// folded back as it was. Open is null without an error when the dropdown step does not exist (engine not omnivoice).
+    /// </summary>
+    public async Task<StepsDropdown> ReadOmniVoiceStepsAsync(CancellationToken ct)
+    {
+        var opened = await OpenAsync(expand: true, ct).ConfigureAwait(false);
+        if (opened.Error != null) return new(null, null, opened.Error);
+        var dropdown = $"dropdown:{Windows.Native.NativeConfigWindow.OmniVoiceStepsDropDown}";
+        try
+        {
+            if (await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.ScrollEndStep, ct).ConfigureAwait(false) is { } scrollError)
+                return new(null, null, scrollError);
+            var atEnd = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
+            if (atEnd is not { IsOpen: true }) return new(null, null, "config window closed after scrolling");
+            if (await _ui.StepAsync(OwnedWindowIds.Config, dropdown + ":open", ct).ConfigureAwait(false) is { } openError)
+                return new(atEnd, null, openError);
+            var open = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
+            await _ui.StepAsync(OwnedWindowIds.Config, dropdown + ":close", ct).ConfigureAwait(false);
+            return open is { IsOpen: true }
+                ? new(atEnd, open, null)
+                : new(atEnd, null, "config window closed while the steps dropdown was open");
+        }
+        finally
+        {
+            await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.ScrollStartStep, ct).ConfigureAwait(false);
+            await FoldBackAsync(opened.Expanded, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The section header "[+] EchokrauTTS local instance" / "[-] …" with the given mark, null when not shown.</summary>
     public static OwnedWindowText? Header(OwnedWindowState state, string mark, string title = "EchokrauTTS local instance")
         => state.Texts.FirstOrDefault(t => t.Text == $"{mark} {Loc.S(title)}");

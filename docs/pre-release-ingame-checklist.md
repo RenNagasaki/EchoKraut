@@ -151,16 +151,21 @@ Needs the local test switch (embedded `RemoteUrls.json` = ELI-1.3.4.0 / 0.0.3.0)
 Unit tests already cover: arg slots `[13]`/`[15]`, installer flag and `Describe()`, setter restart rule,
 `/health` probe, status texts, `DescribeRefusal`, catalog fields, E2E part logic.
 - [ ] **W** Fresh install of engine `omnivoice` (wizard + Backend tab): listed first, downloads, `ready`, speaks a line
-  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`): switch xtts -> omnivoice installs `.venv-omnivoice`, ready, first audio 812 ms, cuda, VRAM +7.8 GB, 0 hitches. Open: "listed first" in wizard + Backend tab (look check)
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`): switch xtts -> omnivoice installs `.venv-omnivoice`, ready, first audio 812 ms, cuda, VRAM +7.8 GB, 0 hitches. Open: "listed first" in wizard + Backend tab -> E2E part `ui:omnivoice-steps` (first engine entry in both)
 - [ ] **W** Steps dropdown 8 / 16 / 32: each switch restarts WITHOUT a download (installer log `Mode:` line
   `omnivoiceSteps=<n>` + `url=(none)`), status line "Running with <n> diffusion steps", `/health omnivoice_steps` = n
-  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`) `options:omnivoice-steps`: 8 / 32 / 16 each restart + ready 36-38 s, `url=(none)`, Mode line and `/health` = target. Open: the status line text (look check)
+  - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`) `options:omnivoice-steps`: 8 / 32 / 16 each restart + ready 36-38 s, `url=(none)`, Mode line and `/health` = target. Open: the status line text -> E2E part `ui:omnivoice-steps` (status = `OmniVoiceStepsText.Status`)
 - [ ] **W** Dropdown look in Backend tab AND wizard, also in FR/JA client: labels not clipped, status line does not
   overlap, the last controls of the section still visible; controls only for engine `omnivoice`
+  - E2E part `ui:omnivoice-steps`: Backend tab + wizard scrolled to the end, client language + FR/JA via `Loc.Override`
+    (never the client language); "only for omnivoice" is `ui:backend-reopen`
 - [x] **W** A line with a game-voice reference (opt-in) on OmniVoice: NPC speaks with the game voice
   - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`) `game-voice:engine-omnivoice`: `inline_reference` true, Alphinaud GameVoice, first audio 459 ms (ranking 42 s), no audio file written; stage `game-voice` 7/0/0 on omnivoice
 - [ ] **W** Sample WITHOUT transcript -> wrapper answers 422 (`omnivoice.no_ref_text`): `dalamud.log` Warning
   "... refused: 422 ...: <wrapper text>", no Dalamud error popup, the line is skipped / falls back to the voice pack
+  - Needs the wrapper's ASR fallback off: a default install transcribes a sample without transcript
+    (`asr_for_missing_ref_text` true). E2E part `refusal:omnivoice-no-transcript` checks both: (a) default -> audio +
+    `.txt` sidecar, (b) ASR off in the E2E root's wrapper config -> Warning `refused: 422`, no Error, no audio
 - [x] **W** E2E part `options:omnivoice-steps` green (targets around the original, restored afterwards)
   - E2E `20261204-004108` (21/0/0, DE client, plugin test build with embedded RemoteUrls = ELI-1.3.4.0 / 0.0.3.0, installer from the GitHub pre-release ELI-1.3.4.0, test wrapper echokrautts `258592e`)
 - Mixed states (expected behaviour + evidence):
@@ -168,7 +173,8 @@ Unit tests already cover: arg slots `[13]`/`[15]`, installer flag and `Describe(
     description untranslated, no steps UI, wrapper default 16; a 422 shows as a generic error log (old code). Evidence: in game
   - [ ] (2) Plugin 0.19.3.3 while ELI-1.3.3.0 is still provisioned: steps change is persisted, NO restart, status
     shows the mismatch text "... takes effect after the next installer update". Evidence: `EchokrauTtsInstanceServiceTests`
-    (old installed + old remote installer), in game open
+    (old installed + old remote installer), in game -> E2E part `ui:omnivoice-old-installer` (no restart by four signals,
+    mismatch text in client language + FR/JA)
   - [x] (3) ELI-1.3.4.0 + plugin 0.19.3.2 (13-element command line): no `--omnivoice-steps`, wrapper default 16.
     Evidence: `EchokrauTtsServeArgsTests.OmniVoiceSteps_NotForwardedForOlderPluginOrBlankSlot`
   - [x] (4) Plugin 0.19.3.3 + wrapper 0.0.2.0: OmniVoice gated "(from wrapper version 0.0.3.0)", hidden in the

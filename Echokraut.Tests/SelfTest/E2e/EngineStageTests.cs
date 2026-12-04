@@ -177,7 +177,10 @@ public class EngineStageTests : IDisposable
         Assert.Null(_state.ResultOf("game-voice:engine-xtts"));
     }
 
-    private E2eContext Ctx() => new(_state, () => { }, _ => { });
+    private E2eContext Ctx() => new(_state, () => _savedCreatedIds = _state.CreatedIds.ToList(), _ => { });
+
+    /// <summary>The created ids as of the last state save (what survives a reload).</summary>
+    private List<string> _savedCreatedIds = [];
 
     private E2eStageReport Part(string id) => _state.ResultOf(EngineStage.PartId(id))!;
 
@@ -674,5 +677,182 @@ public class EngineStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
         Assert.Equal("Interrupted by a reload; diffusion steps put back to 8.", part.Detail);
         Assert.False(_state.Marks.ContainsKey(EngineStage.OmniVoiceOriginalMark));
+    }
+
+    // ── refusal:omnivoice-no-transcript (R2b) ──────────────────────────────
+
+    private const string AsrOnConfig = "{\n  \"port\": 7851,\n  \"asr_for_missing_ref_text\": true\n}\n";
+    private string WrapperConfigPath => Path.Combine(Echokraut.Helper.Functional.TtsPaths.EchokrauTtsRoot(_root), "config.json");
+    private string Samples => Echokraut.Helper.Functional.TtsPaths.EchokrauTtsSamples(_root);
+    private readonly Dictionary<int, List<Echotools.Logging.DataClasses.LogMessage>> _events = new();
+    private readonly List<(string Key, bool Asr)> _generations = new();
+    private Echotools.Logging.Enums.LogType _refusalType = Echotools.Logging.Enums.LogType.Warning;
+    private bool _bomSeen;
+    private bool _idsSavedBeforeGeneration = true;
+    private int _eventId;
+
+    /// <summary>
+    /// The wrapper as the part meets it: a sample without transcript is transcribed (sidecar written, audio) while the
+    /// config's ASR fallback is on or missing, refused with 422 (logged by the plugin) when it is off.
+    /// </summary>
+    private Task<(long Bytes, string? Error, int EventId)> Generate(string key, string text, CancellationToken ct)
+    {
+        var id = ++_eventId;
+        var copy = Path.Combine(Samples, key);
+        _idsSavedBeforeGeneration &= _savedCreatedIds.Contains(CleanupStage.WavPrefix + copy)
+                                     && _savedCreatedIds.Contains(CleanupStage.WavPrefix + Path.ChangeExtension(copy, ".txt"));
+        var bytes = File.ReadAllBytes(WrapperConfigPath);
+        _bomSeen |= bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        var asr = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(WrapperConfigPath))?[E2eRefusalChecks.AsrKey]?.GetValue<bool>() ?? true;
+        _generations.Add((key, asr));
+        var wav = Path.Combine(Samples, key);
+        var txt = Path.ChangeExtension(wav, ".txt");
+        if (!File.Exists(wav)) return Task.FromResult((0L, (string?)"voice not found", id));
+        if (File.Exists(txt)) return Task.FromResult((1000L, (string?)null, id));
+        if (asr)
+        {
+            File.WriteAllText(txt, "Transcribed.");
+            return Task.FromResult((48_000L, (string?)null, id));
+        }
+        _events[id] = [new() { Type = _refusalType, Method = "m", Message = "Generation refused: 422 Unprocessable Entity: omnivoice.no_ref_text",
+            EventId = new Echotools.Logging.DataClasses.EchoEventId(id, Echotools.Logging.Enums.TextSource.Backend) }];
+        return Task.FromResult((0L, (string?)"no audio returned", id));
+    }
+
+    private EngineStage RefusalStage() =>
+        new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
+            new FakeCheck("generation", _ => Task.FromResult(SelfTestResult.Pass("ok"))),
+            FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")),
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30),
+            generateWithVoice: Generate,
+            eventLog: id => Task.FromResult<IReadOnlyList<Echotools.Logging.DataClasses.LogMessage>>(_events.GetValueOrDefault(id) ?? []));
+
+    private void OmniVoiceRun(bool withConfig = true)
+    {
+        _config.InstalledInstallerVersion = "ELI-1.3.3.0"; // the option part skips without a change
+        WithEngines("omnivoice");
+        Request("omnivoice");
+        if (withConfig) File.WriteAllText(WrapperConfigPath, AsrOnConfig);
+    }
+
+    private string CopyKey => $"{EngineStage.NoTranscriptPrefix}{_state.Id}.wav";
+
+    [Fact]
+    public async Task NoTranscript_AsrOnSpeaks_AsrOffRefused_Pass_AndEverythingPutBack()
+    {
+        OmniVoiceRun();
+
+        await RefusalStage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.NoTranscriptPart);
+        Assert.Equal(SelfTestOutcome.Pass, part.Outcome);
+        Assert.Contains("ASR on: 48000 bytes, transcript written", part.Detail);
+        Assert.Contains("ASR off: 422 logged as Warning, no audio, no Error", part.Detail);
+        Assert.Contains("wrapper config put back, restarted", part.Detail);
+        Assert.Equal(new[] { (CopyKey, true), (CopyKey, false) }, _generations);
+        Assert.Equal(AsrOnConfig, File.ReadAllText(WrapperConfigPath));
+        Assert.False(_bomSeen);
+        Assert.True(_idsSavedBeforeGeneration);
+        Assert.False(File.Exists(Path.Combine(Samples, CopyKey)));
+        Assert.False(File.Exists(Path.Combine(Samples, Path.ChangeExtension(CopyKey, ".txt"))));
+        Assert.True(File.Exists(Path.Combine(Samples, "Male_All_NPC001.txt")));
+        Assert.DoesNotContain(_state.CreatedIds, id => id.Contains(EngineStage.NoTranscriptPrefix, StringComparison.Ordinal));
+        Assert.False(_state.Marks.ContainsKey(EngineStage.AsrConfigMark));
+        _engine.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task NoTranscript_RefusalLoggedAsError_Fails_AndStillPutsTheConfigBack()
+    {
+        OmniVoiceRun();
+        _refusalType = Echotools.Logging.Enums.LogType.Error;
+
+        await RefusalStage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.NoTranscriptPart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Contains("ASR off: refusal logged as Error", part.Detail);
+        Assert.Contains("1 Error entry", part.Detail);
+        Assert.Equal(AsrOnConfig, File.ReadAllText(WrapperConfigPath));
+        Assert.False(File.Exists(Path.Combine(Samples, CopyKey)));
+    }
+
+    [Fact]
+    public async Task NoTranscript_NoWrapperConfig_IsSkipped_NotPassed()
+    {
+        OmniVoiceRun(withConfig: false);
+        _generations.Clear();
+        var stage = new EngineStage(_engine.Object, _config,
+            new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
+            new FakeCheck("generation", _ => Task.FromResult(SelfTestResult.Pass("ok"))), FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")),
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30),
+            generateWithVoice: (key, _, _) =>
+            {
+                var txt = Path.ChangeExtension(Path.Combine(Samples, key), ".txt");
+                File.WriteAllText(txt, "Transcribed.");
+                return Task.FromResult((100L, (string?)null, 1));
+            }, eventLog: _ => Task.FromResult<IReadOnlyList<Echotools.Logging.DataClasses.LogMessage>>([]));
+
+        await stage.RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.NoTranscriptPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.StartsWith("ASR off not checked: no wrapper config at", part.Detail);
+        Assert.Contains("ASR on: 100 bytes, transcript written", part.Detail);
+        _engine.Verify(e => e.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task NoTranscript_NoSampleWithTranscript_IsSkipped()
+    {
+        OmniVoiceRun();
+        File.Delete(Path.Combine(Samples, "Male_All_NPC001.txt"));
+
+        await RefusalStage().RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.NoTranscriptPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.StartsWith("No top-level voice-pack WAV with a transcript", part.Detail);
+        Assert.Empty(_generations);
+    }
+
+    [Fact]
+    public async Task NoTranscript_InterruptedWithAsrOff_ConfigPutBack_EngineRestarted_PartSkipped()
+    {
+        OmniVoiceRun();
+        File.WriteAllText(WrapperConfigPath, E2eRefusalChecks.WithAsr(AsrOnConfig, enabled: false));
+        _state.Marks[EngineStage.AsrConfigMark] = AsrOnConfig;
+        Request("xtts");
+
+        await RefusalStage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(AsrOnConfig, File.ReadAllText(WrapperConfigPath));
+        var part = Result(EngineStage.NoTranscriptPart);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.Equal("Interrupted by a reload; wrapper config put back, restarted.", part.Detail);
+        Assert.False(_state.Marks.ContainsKey(EngineStage.AsrConfigMark));
+    }
+
+    [Fact]
+    public async Task NoTranscript_NotWired_IsNotReported()
+    {
+        OmniVoiceRun();
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Null(_state.ResultOf(EngineStage.NoTranscriptPart));
+    }
+
+    [Fact]
+    public async Task NoTranscript_OtherEngine_DoesNotRun()
+    {
+        OmniVoiceRun();
+        WithEngines("xtts");
+        Request("xtts");
+
+        await RefusalStage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Null(_state.ResultOf(EngineStage.NoTranscriptPart));
+        Assert.Empty(_generations);
     }
 }

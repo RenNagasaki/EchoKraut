@@ -2,7 +2,7 @@
 
 Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts below are new. Never loads by itself.
 
-**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:commands` (`ICommandManager.ProcessCommand`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` open + close their window, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Backend tab labels = every `Loc.S(key)` shown, identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config, VCM (+ the detail window its first row opens) and Game Data Tools under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
+**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:commands` (`ICommandManager.ProcessCommand`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` open + close their window, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Backend tab labels = every `Loc.S(key)` shown, identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:omnivoice-steps` + `:omnivoice-old-installer` (`UiStage.OmniVoice.cs`, release test plan R2b; only EchokrauTTS Local with engine `omnivoice`, else skipped), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config, VCM (+ the detail window its first row opens) and Game Data Tools under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
 
 ## Controls (C1-C4, 2026-11-26)
 - Probe kind `Controls` (`IOwnedWindowsService.Probe` → `E2eSweepSteps.Controls`): `OwnedWindowControl(Name, Kind, Options,
@@ -41,3 +41,28 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   the line must name its speaker.
 - C3 parts live in `GameVoiceStage.Windows.cs` (`game-voice:assign-window`, `:npc-edit`, `:after-reload`): see
   `e2e-run.md` › Game voice.
+
+## OmniVoice steps parts (R2b, 2026-12-04)
+
+- Probe geometry (`OwnedWindowText`): sizes are multiplied by `addon->Scale`, so they share the unit of `ScreenX/Y`;
+  `NodeHeight`/`DrawHeight`; `InClip` = the text lies inside the intersection of every `NodeFlags.Clip` ancestor
+  (scroll panels), passed down to children only, never to siblings. Math in `ProbeGeometry` (unit-tested), the unsafe
+  collector only reads node fields.
+- Sweep steps: `scroll:backend:end|start`, `scroll:wizard:end|start` (Echotools `ScrollingListNode.ScrollPosition`
+  `int.MaxValue`/`0`), `dropdown:omnivoice-steps:open|close` (config window: while the engine is `omnivoice`; wizard: the
+  wizard's engine and steps dropdowns only while the node is visible).
+- `ui:omnivoice-steps`: waits (`statusWait`, 30 s) for `InstanceRunning` + `/health` steps, else expects the status line
+  hidden. Per language (client, then French + Japanese through `Loc.Override`, windows reopened): Backend tab via
+  `E2eBackendTab.ReadOmniVoiceStepsAsync` (expand, scroll to the end, open/close the steps dropdown, scroll back, fold
+  back) and wizard step 1 (EchokrauTTS + Local through the controller, never installing; engine/mode put back).
+  `E2eUiChecks.OptionGroupProblem`: caption, selected label and `OmniVoiceStepsText.Status(...)` shown, every other status
+  absent, none cut (`Overflows`, `CutVertically`, `!InClip`), no overlap by index (`OverlapProblem`), every text below
+  up to the next `[+]`/`[-]` header inside the clip. `FullDropdownProblem`: exactly the three options, each `InClip`.
+  First engine entry must be `omnivoice` (Backend tab with unavailable engines, wizard without).
+- `ui:omnivoice-old-installer` (mixed state 2): marks `ui-omnivoice-steps` (raw steps) and `ui-omnivoice-remote-installer`
+  first; `InstalledInstallerVersion` through `E2eOptions` and the in-memory `IRemoteUrlService.Urls.InstallerVersion` set
+  to `ELI-1.3.3.0`; `SetOmniVoiceSteps(other value)`; judged by `E2eUiChecks.NoRestartProblems`: Info entry with
+  "not restarting" among the Backend log entries added after a snapshot (event id 0, so found by text), never
+  `InstanceStarting`, never down during `noRestartWindow` (10 s), no new installer `Mode:` line; then the mismatch text in
+  full in client language, French, Japanese. Put back on every path (raw steps written directly, no restart); a stage
+  restarted by a reload restores from the marks first.

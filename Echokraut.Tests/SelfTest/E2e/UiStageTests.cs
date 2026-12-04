@@ -9,6 +9,8 @@ using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Windows.Native;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
@@ -21,6 +23,7 @@ using Xunit;
 namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>Stage <c>ui</c> against a simulated set of own windows (the window manager's side of the probes).</summary>
+[Collection(LocOverrideCollection.Name)]
 public class UiStageTests
 {
     // As Plugin.PluginVersion spells it (with "v"); the changelog resources and entries name it "v0.19.3.3" too.
@@ -90,10 +93,24 @@ public class UiStageTests
             TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
             _windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.FromMilliseconds(50)),
         null, a => { a(); return Task.CompletedTask; }, () => _language, Version,
-        poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30));
+        poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30),
+        remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
+        backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
+        noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5));
+
+    private readonly Mock<IRemoteUrlService> _remoteUrls = new();
+    private readonly FakeWrapperLog _wrapperLog = new();
+    private readonly List<LogMessage> _backendLog = [];
+
+    internal sealed class FakeWrapperLog : IE2eWrapperLog
+    {
+        public readonly List<string> Lines = [];
+        public long Mark() => Lines.Count;
+        public IReadOnlyList<string> Since(long mark) => Lines.Skip((int)mark).ToList();
+    }
 
     private static readonly string[] AllParts =
-        ["commands", "alias", "backend-reopen", "engine-dropdown", "wizard", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
+        ["commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -439,5 +456,284 @@ public class UiStageTests
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("not in the title bar", r.Detail);
         Assert.Contains($"{OwnedWindowIds.Changelog} opened again", r.Detail);
+    }
+
+    // ── OmniVoice steps (R2b) ──────────────────────────────────────────────
+
+    private readonly RemoteUrlsData _urls = new() { InstallerVersion = "ELI-1.3.4.0" };
+    private int? _active = 16;
+    private bool _stepsOpen;
+    private bool _engineOpen;
+    private bool _scrolledToEnd;
+    private int _shownOptions = 3;
+    private Func<string, OwnedWindowText, OwnedWindowText> _tweak = (_, t) => t;
+
+    /// <summary>Engine omnivoice running with <see cref="_active"/> steps; catalog omnivoice first, then xtts.</summary>
+    private void OmniVoice()
+    {
+        _config.EchokrauTts.TtsEngine = "omnivoice";
+        _config.EchokrauTts.OmniVoiceSteps = 16;
+        _config.InstalledInstallerVersion = "ELI-1.3.4.0";
+        _remoteUrls.Setup(r => r.Urls).Returns(_urls);
+        _ek.Setup(e => e.InstanceRunning).Returns(() => _active != null);
+        _ek.Setup(e => e.ActiveOmniVoiceSteps).Returns(() => _active);
+        _ek.Setup(e => e.AvailableEngines).Returns(new List<TtsEngineInfo>
+        {
+            new() { Id = "omnivoice", Name = "OmniVoice" }, new() { Id = "xtts", Name = "XTTS" },
+        });
+        var config = _windows[OwnedWindowIds.Config];
+        config.Steps["tab:settings/backend"] = () => { };
+        config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
+        config.Steps[NativeConfigWindow.ScrollEndStep] = () => _scrolledToEnd = true;
+        config.Steps[NativeConfigWindow.ScrollStartStep] = () => _scrolledToEnd = false;
+        config.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = true;
+        config.Steps["dropdown:omnivoice-steps:close"] = () => _stepsOpen = false;
+        config.Steps["dropdown:engine:open"] = () => _engineOpen = true;
+        config.Steps["dropdown:engine:close"] = () => _engineOpen = false;
+        config.Items = () => Rows(_ekLocalExpanded ? "[-]" : "[+]", _ekLocalExpanded);
+        var wizard = _windows[OwnedWindowIds.FirstTime];
+        wizard.Steps[NativeFirstTimeWindow.ScrollEndStep] = () => _scrolledToEnd = true;
+        wizard.Steps[NativeFirstTimeWindow.ScrollStartStep] = () => _scrolledToEnd = false;
+        wizard.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = true;
+        wizard.Steps["dropdown:omnivoice-steps:close"] = () => _stepsOpen = false;
+        wizard.Steps["dropdown:engine:open"] = () => _engineOpen = true;
+        wizard.Steps["dropdown:engine:close"] = () => _engineOpen = false;
+        wizard.Items = () => Rows(null, _wizard.Step == 1 && _config.EchokrauTts.InstanceType == AlltalkInstanceType.Local);
+    }
+
+    /// <summary>What the window draws, in the current plugin language, 24 px rows, everything inside the scroll area.</summary>
+    /// <param name="headerMark">Backend tab: the local section header's mark; null = the wizard (no header).</param>
+    private List<OwnedWindowText> Rows(string? headerMark, bool local)
+    {
+        var rows = new List<string>();
+        if (headerMark != null) rows.Add($"{headerMark} {Echokraut.Localization.Loc.S("EchokrauTTS local instance")}");
+        if (local)
+        {
+            var engines = TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, null, null,
+                listUnavailable: headerMark != null, Echokraut.Localization.Loc.S);
+            rows.Add(TtsEngineAvailability.LabelFor(engines, _config.EchokrauTts.TtsBackendArg));
+            rows.Add(Echokraut.Localization.Loc.S("OmniVoice: diffusion steps"));
+            var options = OmniVoiceStepsText.Options(Echokraut.Localization.Loc.S);
+            rows.Add(PocketOptionLabels.LabelOf(options, _config.EchokrauTts.OmniVoiceStepsEffective));
+            var status = OmniVoiceStepsText.Status(_config.EchokrauTts.OmniVoiceStepsEffective, _active, _active != null,
+                _config.InstalledInstallerVersion, Echokraut.Localization.Loc.S);
+            if (status.Length > 0) rows.Add(status);
+            rows.Add(Echokraut.Localization.Loc.S("Reinstall"));
+            if (_stepsOpen) rows.AddRange(options.Take(_shownOptions).Select(o => o.Label));
+            if (_engineOpen) rows.AddRange(engines.Select(o => o.Label));
+        }
+        return rows.Select((text, i) => _tweak(text, new OwnedWindowText(text, 400, 120, false, 10, 100 + i * 24, 20, 20))).ToList();
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_AllShownInFull_PassInEveryLanguage_AndPutsEverythingBack()
+    {
+        OmniVoice();
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("English (client), French, Japanese", r.Detail);
+        Assert.Contains("status 'Running with 16 diffusion steps'", r.Detail);
+        Assert.False(_ekLocalExpanded);
+        Assert.False(_scrolledToEnd);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+        Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
+        Assert.Equal(Dalamud.Game.ClientLanguage.English, Echokraut.Localization.Loc.Language);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_StatusCutBelowTheScrollArea_FailsInBothWindows()
+    {
+        OmniVoice();
+        _tweak = (text, t) => text.StartsWith("Running with", StringComparison.Ordinal) ? t with { InClip = false } : t;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("English (client): Backend tab: 'Running with 16 diffusion steps' at (10,", r.Detail);
+        Assert.Contains("English (client): wizard: 'Running with 16 diffusion steps' at (10,", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_TwoLineStatusInAOneLineNode_Fails()
+    {
+        OmniVoice();
+        _tweak = (text, t) => text.StartsWith("Running with", StringComparison.Ordinal) ? t with { Wraps = true, DrawHeight = 40 } : t;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Contains("'Running with 16 diffusion steps' cut off (40 px high text in 20 px)", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_DropdownShowsOnlyTwoOptions_Fails()
+    {
+        OmniVoice();
+        _shownOptions = 2;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("Backend tab steps dropdown: 2 of 3 options shown, missing '32 - slowest, marginally better'", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_EngineNotRunning_ExpectsTheStatusLineHidden()
+    {
+        OmniVoice();
+        _active = null;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("status line hidden", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_OtherEngine_IsSkipped()
+    {
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.Contains("active engine is xtts, not omnivoice", r.Detail);
+    }
+
+    // ── mixed state 2 ───────────────────────────────────────────────────────
+
+    /// <summary>The service's rule for an old installer: persist, log Info "not restarting", no restart.</summary>
+    private void OldInstallerKeepsRunning() =>
+        _ek.Setup(e => e.SetOmniVoiceSteps(It.IsAny<int>())).Callback((int s) =>
+        {
+            _config.EchokrauTts.OmniVoiceSteps = s;
+            _backendLog.Add(new LogMessage
+            {
+                Type = Echotools.Logging.Enums.LogType.Info, Method = "SetOmniVoiceSteps",
+                Message = $"OmniVoice steps set to {s}; not restarting: installer {_config.InstalledInstallerVersion} " +
+                          $"(remote {_urls.InstallerVersion}) does not pass it before 1.3.4.0",
+                EventId = new EchoEventId(0, Echotools.Logging.Enums.TextSource.Backend),
+            });
+        });
+
+    [Fact]
+    public async Task OldInstaller_NoRestart_MismatchShown_Pass_AndEverythingPutBack()
+    {
+        OmniVoice();
+        OldInstallerKeepsRunning();
+        var state = OnlyPart("omnivoice-old-installer");
+
+        var r = await RunPart("omnivoice-old-installer", state);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("steps 8 saved", r.Detail);
+        _ek.Verify(e => e.SetOmniVoiceSteps(8), Times.Once);
+        Assert.Equal(16, _config.EchokrauTts.OmniVoiceSteps);
+        Assert.Equal("ELI-1.3.4.0", _config.InstalledInstallerVersion);
+        Assert.Equal("ELI-1.3.4.0", _urls.InstallerVersion);
+        Assert.DoesNotContain(UiStage.OmniVoiceStepsMark, state.Marks.Keys);
+        Assert.DoesNotContain(UiStage.OmniVoiceRemoteInstallerMark, state.Marks.Keys);
+        Assert.Empty(state.TouchedOptions);
+    }
+
+    [Fact]
+    public async Task OldInstaller_ServiceRestarts_FailsWithEverySignal_AndStillPutsBack()
+    {
+        OmniVoice();
+        var starting = false;
+        _ek.Setup(e => e.InstanceStarting).Returns(() => starting);
+        _ek.Setup(e => e.SetOmniVoiceSteps(It.IsAny<int>())).Callback((int s) =>
+        {
+            _config.EchokrauTts.OmniVoiceSteps = s;
+            starting = true;
+            _wrapperLog.Lines.Add("Mode: start | ttsBackend=omnivoice | omnivoiceSteps=8");
+            _backendLog.Add(new LogMessage { Type = Echotools.Logging.Enums.LogType.Info, Method = "m",
+                Message = "Restarting local instance: OmniVoice steps set to 8",
+                EventId = new EchoEventId(0, Echotools.Logging.Enums.TextSource.Backend) });
+        });
+
+        var r = await RunPart("omnivoice-old-installer");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("instead of 'not restarting'", r.Detail);
+        Assert.Contains("engine was starting (restarted)", r.Detail);
+        Assert.Contains("1 new installer Mode line(s) (restarted)", r.Detail);
+        Assert.Equal(16, _config.EchokrauTts.OmniVoiceSteps);
+        Assert.Equal("ELI-1.3.4.0", _config.InstalledInstallerVersion);
+        Assert.Equal("ELI-1.3.4.0", _urls.InstallerVersion);
+    }
+
+    [Fact]
+    public async Task OldInstaller_RestartedStage_PutsBackFromTheMarksFirst()
+    {
+        OmniVoice();
+        _config.EchokrauTts.TtsEngine = "xtts";
+        _config.EchokrauTts.OmniVoiceSteps = 8;
+        _config.InstalledInstallerVersion = UiStage.OldInstallerVersion;
+        _urls.InstallerVersion = UiStage.OldInstallerVersion;
+        var state = OnlyPart("omnivoice-old-installer");
+        state.Marks[UiStage.OmniVoiceStepsMark] = "32";
+        state.Marks[UiStage.OmniVoiceRemoteInstallerMark] = "ELI-1.3.4.0";
+        state.TouchedOptions[nameof(Configuration.InstalledInstallerVersion)] = "\"ELI-1.3.4.0\"";
+
+        var r = await RunPart("omnivoice-old-installer", state);
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.Equal(32, _config.EchokrauTts.OmniVoiceSteps);
+        Assert.Equal("ELI-1.3.4.0", _config.InstalledInstallerVersion);
+        Assert.Equal("ELI-1.3.4.0", _urls.InstallerVersion);
+        Assert.Empty(state.Marks.Keys.Where(k => k.StartsWith("ui-omnivoice", StringComparison.Ordinal)));
+        Assert.Empty(state.TouchedOptions);
+    }
+
+    [Fact]
+    public async Task OldInstaller_EngineNotRunning_Fails_WithoutChangingAnything()
+    {
+        OmniVoice();
+        _active = null;
+
+        var r = await RunPart("omnivoice-old-installer");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("engine not running with known steps", r.Detail);
+        _ek.Verify(e => e.SetOmniVoiceSteps(It.IsAny<int>()), Times.Never);
+        Assert.Equal("ELI-1.3.4.0", _config.InstalledInstallerVersion);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_BackendTabEngineDropdownNotOmniVoiceFirst_Fails()
+    {
+        OmniVoice();
+        // The opened list (rows after "Reinstall") starts with something other than OmniVoice.
+        _tweak = (text, t) => _engineOpen && t.ScreenY > 230 && text.StartsWith("OmniVoice", StringComparison.Ordinal) ? t with { Text = "something else" } : t;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("Backend tab engine dropdown:", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_RemoteMode_IsSkipped()
+    {
+        OmniVoice();
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.Contains("EchokrauTTS is not in Local mode", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_AllTalkBackend_IsSkipped()
+    {
+        OmniVoice();
+        _config.BackendSelection = TTSBackends.Alltalk;
+
+        var r = await RunPart("omnivoice-old-installer");
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.Contains("backend is not EchokrauTTS", r.Detail);
+        _ek.Verify(e => e.SetOmniVoiceSteps(It.IsAny<int>()), Times.Never);
     }
 }

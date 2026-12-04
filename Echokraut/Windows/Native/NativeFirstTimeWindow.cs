@@ -486,14 +486,33 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         }
     }
 
+    /// <summary>Scrolls the wizard's list to its end / start (a view state).</summary>
+    public const string ScrollEndStep = "scroll:wizard:end";
+    public const string ScrollStartStep = "scroll:wizard:start";
+
     /// <summary>
-    /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): Back (the button's own action) and the
-    /// "Test connection" button of the active engine's remote section (asks the backend, writes the result label).
+    /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): Back (the button's own action), the
+    /// "Test connection" button of the active engine's remote section (asks the backend, writes the result label),
+    /// scrolling and the EchokrauTTS local section's dropdowns opened and closed (never a pick).
     /// Engine and mode choices change the config — the stage calls the controller for those and puts them back.
     /// </summary>
-    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
-        .Add("back", _wizard.Back)
-        .Add("test-connection", TestConnection);
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
+    {
+        var steps = new E2eUi.E2eSweepSteps()
+            .Add("back", _wizard.Back)
+            .Add("test-connection", TestConnection);
+        var list = _list;
+        if (list != null)
+        {
+            steps.Add(ScrollEndStep, () => list.ScrollPosition = int.MaxValue);
+            steps.Add(ScrollStartStep, () => list.ScrollPosition = 0);
+        }
+        // Only while shown (step 1, EchokrauTTS local, its engine): opening a hidden dropdown draws its list over the page.
+        if (_ekLocalNodes?.EngineDropDown is { IsVisible: true } engine) steps.DropDown("engine", engine);
+        if (_ekLocalNodes?.OmniVoiceStepsDropDown is { IsVisible: true } omniVoice)
+            steps.DropDown(NativeConfigWindow.OmniVoiceStepsDropDown, omniVoice);
+        return steps;
+    }
 
     private void TestConnection()
     {

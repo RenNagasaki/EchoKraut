@@ -226,4 +226,148 @@ public class E2eUiChecksTests
     {
         Assert.Equal(new Vector2(0.25f, 1f), W(1820, 0).VisibleFraction);
     }
+
+    // ── OmniVoice steps group (R2b) ──────────────────────────────────────────
+
+    private static OwnedWindowText G(string text, float y, float h = 20, bool inClip = true, bool wraps = false, float drawH = 0,
+        float nodeWidth = 300, float drawWidth = 120) =>
+        new(text, nodeWidth, drawWidth, wraps, 10, y, h, drawH == 0 ? h : drawH, inClip);
+
+    private const string Caption = "OmniVoice: diffusion steps";
+    private const string Selected = "16 - recommended";
+    private const string Status = "Running with 16 diffusion steps";
+    private static bool Header(string t) => t.StartsWith("[-] ", System.StringComparison.Ordinal) || t.StartsWith("[+] ", System.StringComparison.Ordinal);
+
+    [Fact]
+    public void OptionGroupProblem_GroupInFullAndNothingBelowCut_IsNull()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G("[-] EchokrauTTS local instance", 0, inClip: false), G(Caption, 100), G(Selected, 122),
+            G(Status, 146), G("Install", 170), G("[+] Other section", 400, inClip: false)];
+
+        Assert.Null(E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected, Status], ["Running with 8 diffusion steps"], Header));
+    }
+
+    [Fact]
+    public void OptionGroupProblem_MissingStatus_AndForbiddenStatusShown_AreNamed()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122), G("Running with 8 diffusion steps", 146)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected, Status], ["Running with 8 diffusion steps"], Header);
+
+        Assert.Equal("'Running with 16 diffusion steps' not shown; 'Running with 8 diffusion steps' shown", problem);
+    }
+
+    [Fact]
+    public void OptionGroupProblem_TwoLineStatusInOneLineNode_IsCutVertically()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122), G(Status, 146, h: 20, wraps: true, drawH: 40)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected, Status], [], Header);
+
+        Assert.Equal($"'{Status}' cut off (40 px high text in 20 px)", problem);
+    }
+
+    [Fact]
+    public void OptionGroupProblem_StatusOverlappingTheNextRow_IsNamedWithBothPlaces()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122), G(Status, 146, h: 40), G("Install", 170)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected, Status], [], Header);
+
+        Assert.Equal($"'{Status}' at (10,146) 300x40 overlaps 'Install' at (10,170) 300x20", problem);
+    }
+
+    [Fact]
+    public void OptionGroupProblem_SameTextTwiceAtOnePlace_CountsAsOverlap()
+    {
+        // A stale node under a fresh one: equal records, told apart by index only.
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122), G(Selected, 122)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected], [], Header);
+
+        Assert.Equal($"'{Selected}' at (10,122) 300x20 overlaps '{Selected}' at (10,122) 300x20", problem);
+    }
+
+    [Fact]
+    public void OptionGroupProblem_TextBelowOutsideTheScrollArea_IsNamed_TextsAfterTheNextHeaderAreNot()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122), G("Start", 300, inClip: false),
+            G("[+] Remote", 330, inClip: false), G("URL", 360, inClip: false)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected], [], Header);
+
+        Assert.Equal("'Start' at (10,300) 300x20 below the options outside the visible area", problem);
+    }
+
+    [Fact]
+    public void OptionGroupProblem_GroupItselfOutsideTheScrollArea_IsNamed()
+    {
+        IReadOnlyList<OwnedWindowText> texts = [G(Caption, 100), G(Selected, 122, inClip: false)];
+
+        var problem = E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected], [], Header);
+
+        Assert.Equal($"'{Selected}' at (10,122) 300x20 outside the visible area", problem);
+    }
+
+    private static readonly IReadOnlyList<string> Steps = ["8 - fastest", "16 - recommended", "32 - slowest"];
+
+    [Fact]
+    public void FullDropdownProblem_AllThreeOptionsInside_IsNull()
+    {
+        IReadOnlyList<OwnedWindowText> closed = [G(Selected, 100)];
+        IReadOnlyList<OwnedWindowText> open = [G(Selected, 100), G("8 - fastest", 124), G(Selected, 148), G("32 - slowest", 172)];
+
+        Assert.Null(E2eUiChecks.FullDropdownProblem(closed, open, Steps, Selected));
+    }
+
+    [Fact]
+    public void FullDropdownProblem_OnlyTwoOptionsShown_NamesTheCountAndTheMissingOne()
+    {
+        IReadOnlyList<OwnedWindowText> closed = [G(Selected, 100)];
+        IReadOnlyList<OwnedWindowText> open = [G(Selected, 100), G("8 - fastest", 124), G(Selected, 148)];
+
+        Assert.Equal("2 of 3 options shown, missing '32 - slowest'", E2eUiChecks.FullDropdownProblem(closed, open, Steps, Selected));
+    }
+
+    [Fact]
+    public void FullDropdownProblem_OptionBelowThePanel_IsOutsideTheVisibleArea()
+    {
+        IReadOnlyList<OwnedWindowText> closed = [G(Selected, 100)];
+        IReadOnlyList<OwnedWindowText> open = [G(Selected, 100), G("8 - fastest", 124), G(Selected, 148), G("32 - slowest", 172, inClip: false)];
+
+        Assert.Equal("option '32 - slowest' outside the visible area", E2eUiChecks.FullDropdownProblem(closed, open, Steps, Selected));
+    }
+
+    // ── mixed state 2: no restart ───────────────────────────────────────────
+
+    private static Echotools.Logging.DataClasses.LogMessage Log(Echotools.Logging.Enums.LogType type, string message) =>
+        new() { Type = type, Message = message, Method = "m", EventId = new Echotools.Logging.DataClasses.EchoEventId(0, Echotools.Logging.Enums.TextSource.Backend) };
+
+    [Fact]
+    public void NoRestartProblems_InfoNotRestarting_NoStartNoModeLine_IsEmpty()
+    {
+        var added = new[] { Log(Echotools.Logging.Enums.LogType.Info, "OmniVoice steps set to 8; not restarting: installer ELI-1.3.3.0 (remote ELI-1.3.3.0) does not pass it before 1.3.4.0") };
+
+        Assert.Empty(E2eUiChecks.NoRestartProblems(added, 8, sawStarting: false, sawStopped: false, newModeLines: 0));
+    }
+
+    [Fact]
+    public void NoRestartProblems_RestartLogged_NamesTheEntryAndEverySignal()
+    {
+        var added = new[] { Log(Echotools.Logging.Enums.LogType.Info, "OmniVoice steps set to 8") };
+
+        var problems = E2eUiChecks.NoRestartProblems(added, 8, sawStarting: true, sawStopped: true, newModeLines: 1);
+
+        Assert.Equal(["log says 'OmniVoice steps set to 8' instead of 'not restarting'", "engine was starting (restarted)",
+            "engine was not running for a moment", "1 new installer Mode line(s) (restarted)"], problems);
+    }
+
+    [Fact]
+    public void NoRestartProblems_OtherTargetsEntry_DoesNotCount()
+    {
+        var added = new[] { Log(Echotools.Logging.Enums.LogType.Info, "OmniVoice steps set to 32; not restarting: installer old") };
+
+        Assert.Equal(["no log entry 'OmniVoice steps set to 8; not restarting'"],
+            E2eUiChecks.NoRestartProblems(added, 8, false, false, 0));
+    }
 }
