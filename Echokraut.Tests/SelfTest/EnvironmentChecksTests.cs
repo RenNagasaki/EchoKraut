@@ -6,6 +6,7 @@ using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using Echokraut.Helper.Functional;
 using Echokraut.Services;
+using Echokraut.Services.GameHooks;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.Checks;
 using Moq;
@@ -110,4 +111,36 @@ public class EnvironmentChecksTests
 
         Assert.Equal(expected, result.Outcome);
     }
+
+    private static Task<SelfTestResult> Hooks(params GameHookState[] states)
+    {
+        var status = new GameHookStatus();
+        foreach (var s in states) status.Record(s);
+        return new GameHooksCheck(status).RunAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task GameHooks_AllActive_Passes()
+    {
+        var r = await Hooks(new("LoadSoundFile", true, null), new("PlaySpecificSound", true, null), new("OpenChatBubble", true, null));
+
+        Assert.Equal(SelfTestResult.Pass("All 3 game hooks active."), r);
+    }
+
+    [Fact]
+    public async Task GameHooks_OneFailed_FailsNamingItAndItsReason()
+    {
+        var r = await Hooks(new("LoadSoundFile", true, null), new("OpenChatBubble", false, "OutOfMemoryException: no buffer"));
+
+        Assert.Equal(SelfTestResult.Fail("OpenChatBubble: OutOfMemoryException: no buffer - a game restart restores them."), r);
+    }
+
+    [Fact]
+    public async Task GameHooks_NoneRecorded_Fails()
+    {
+        Assert.Equal(SelfTestResult.Fail("No game hook was set up."), await Hooks());
+    }
+
+    [Fact]
+    public void GameHooks_NameIsTranslated() => LocAssert.Translated(new[] { "Game hooks" });
 }

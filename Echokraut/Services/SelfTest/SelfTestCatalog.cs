@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Services.GameHooks;
 using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest.Checks;
 using Echotools.Logging.Enums;
@@ -21,6 +22,7 @@ public static class SelfTestCatalog
 
         return new List<SelfTestCheck>
         {
+            new GameHooksCheck(c.GetService<IGameHookStatus>()),
             new PlayerCheck(clientState, framework, c.GetService<IGameObjectService>()),
             new GameDataCheck(clientState, c.GetService<IDialogSheetSource>(), c.GetService<IGameVoiceDataSource>()),
             new DatabaseCheck(c.GetService<IDatabaseService>()),

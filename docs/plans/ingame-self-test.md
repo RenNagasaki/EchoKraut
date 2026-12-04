@@ -25,6 +25,7 @@ so drawing there is allowed. No third state: "skipped" shows as Pass in the wind
 ## Checks
 | Id | What | Skipped when |
 |---|---|---|
+| `game-hooks` | every game hook of this load is active (`IGameHookStatus`); a Fail names hook + reason | — |
 | `player` | logged in, player name + content id cached (framework thread) | — |
 | `game-data` | 20 dialogue sheets + ENpcResident names in the client language | — |
 | `database` | SQLite answers (clip count, muted dialogues) | — |

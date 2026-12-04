@@ -33,6 +33,15 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private const string ReadyFileName = "Ready.EchokrauTTS.txt";
     // Written by the installer on the wrapper's 'error' event; must match Constants.ECHOKRAUTTSERRORFILE there.
     internal const string ErrorFileName = "Error.EchokrauTTS.json";
+    // Written next to the installer when the plugin starts it, deleted once nothing of the install runs: a
+    // leftover marks a wrapper an earlier plugin load could not end, and only then is the root swept.
+    internal const string OwnerMarkerFileName = "wrapper-owner.json";
+    // The stop runs on the framework thread when the plugin unloads, so every step has a small budget.
+    internal static readonly TimeSpan ShutdownBudget = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan PipeConnectBudget = TimeSpan.FromMilliseconds(200);
+    internal static readonly TimeSpan InstallerExitBudget = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan StopSweepBudget = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan PreStartSweepBudget = TimeSpan.FromSeconds(5);
     private const int DefaultPort = 8765;
     private const int HealthProbeAttempts = 3;
     private static readonly TimeSpan HealthProbeInterval = TimeSpan.FromSeconds(1);
@@ -183,6 +192,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     private readonly HttpClient _healthClient;
     private readonly TimeProvider _timeProvider;
     private readonly Func<ProcessStartInfo, IWrapperProcess> _startProcess;
+    private readonly IWrapperProcessSweeper? _sweeper;
+    private readonly IInstallerPipe? _installerPipe;
     private const int ReadyPollMilliseconds = 2000;
 
     private Task? _instanceThread;
@@ -196,9 +207,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
         string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null,
         Func<ProcessStartInfo, IWrapperProcess>? startProcess = null, HttpClient? shutdownClient = null,
-        HttpClient? healthClient = null, TimeProvider? timeProvider = null)
+        HttpClient? healthClient = null, TimeProvider? timeProvider = null,
+        IWrapperProcessSweeper? sweeper = null, IInstallerPipe? installerPipe = null)
     {
         _startProcess = startProcess ?? WrapperProcess.Start;
+        _sweeper = sweeper;
+        _installerPipe = installerPipe;
         _localShutdownClient = shutdownClient ?? _shutdownClient;
         _healthClient = healthClient ?? _localShutdownClient;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -289,7 +303,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = LastRun = Task.Run(() => RunCustomDataInstall(shouldRestart, eventId));
+            // Read here, not inside the task: a stop between Task.Run and the task's first line would go unseen.
+            var stopGeneration = Volatile.Read(ref _stopGeneration);
+            _instanceThread = LastRun = Task.Run(() => RunCustomDataInstall(shouldRestart, stopGeneration, eventId));
         }
         catch (Exception ex)
         {
@@ -492,7 +508,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             if (_instanceProcessIsRunning || _instanceProcess != null || _instanceThread != null)
                 StopInstance(eventId);
-            _instanceThread = LastRun = Task.Run(() => RunInstance(mode, eventId));
+            // Read here, not inside the task: a stop between Task.Run and the task's first line would go unseen.
+            var stopGeneration = Volatile.Read(ref _stopGeneration);
+            _instanceThread = LastRun = Task.Run(() => RunInstance(mode, stopGeneration, eventId));
         }
         catch (Exception ex)
         {
@@ -652,11 +670,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// as one long-running process — mirroring <see cref="RunInstance"/>'s ready-file polling. When
     /// no restart is wanted the installer just applies the data and exits.
     /// </summary>
-    private void RunCustomDataInstall(bool shouldRestart, EKEventId eventId)
+    private void RunCustomDataInstall(bool shouldRestart, int stopGeneration, EKEventId eventId)
     {
-        var stopGeneration = Volatile.Read(ref _stopGeneration);
+        if (Stopped(stopGeneration)) return;
         try
         {
+            SweepIfOwned(PreStartSweepBudget, eventId);
             Installing = true;
             CurrentInstallStatus = Loc.S(InstallingCustomData);
             CurrentInstallProgress = 0.10f;
@@ -671,7 +690,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             if (shouldRestart) InstanceStarting = true;
             ActiveOmniVoiceSteps = null;
             _launchedPort = Port();
-            using var process = StartTracked(BuildCustomDataProcessInfo(shouldRestart, installerExe));
+            using var process = StartTracked(BuildCustomDataProcessInfo(shouldRestart, installerExe), stopGeneration, eventId);
+            if (process == null)
+            {
+                EndStoppedLaunch(nameof(RunCustomDataInstall), eventId);
+                return;
+            }
             using var release = new TrackedProcessRelease(this, process);
 
             if (!shouldRestart)
@@ -680,7 +704,14 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 process.WaitForExit();
                 _instanceProcessIsRunning = false;
                 _instanceThread = null;
+                SweepAfterOwnEnd(stopGeneration, eventId);
                 Installing = false;
+                if (Stopped(stopGeneration))
+                {
+                    CurrentInstallStatus = ExitStatus(WrapperLaunchMode.Install, null, stoppedOnPurpose: true);
+                    _log.Info(nameof(RunCustomDataInstall), "Custom data install stopped before it finished", eventId);
+                    return;
+                }
                 CurrentInstallStatus = InstallStatusText.DoneText;
                 CurrentInstallProgress = 1.0f;
                 _log.Info(nameof(RunCustomDataInstall), "Custom data installed", eventId);
@@ -698,6 +729,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 InstanceRunning = false;
                 ClearActiveStepsUnlessStopped(stopGeneration);
                 _instanceProcessIsRunning = false;
+                SweepAfterOwnEnd(stopGeneration, eventId);
                 return;
             }
 
@@ -712,6 +744,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
             ClearActiveStepsUnlessStopped(stopGeneration);
+            SweepAfterOwnEnd(stopGeneration, eventId);
             _log.Info(nameof(RunCustomDataInstall), "EchokrauTTS instance stopped", eventId);
         }
         catch (Exception ex)
@@ -884,11 +917,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         if (mode == WrapperLaunchMode.TestInstall) UseTestInstallCatalog();
     }
 
-    private void RunInstance(WrapperLaunchMode mode, EKEventId eventId)
+    private void RunInstance(WrapperLaunchMode mode, int stopGeneration, EKEventId eventId)
     {
-        var stopGeneration = Volatile.Read(ref _stopGeneration);
+        if (Stopped(stopGeneration)) return;
         try
         {
+            SweepIfOwned(PreStartSweepBudget, eventId);
             if (IsInstallPhase(mode))
             {
                 Installing = true;
@@ -911,7 +945,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
             ActiveOmniVoiceSteps = null;
             _launchedPort = Port();
-            using var process = StartTracked(BuildProcessInfo(mode, installerExe));
+            using var process = StartTracked(BuildProcessInfo(mode, installerExe), stopGeneration, eventId);
+            if (process == null)
+            {
+                EndStoppedLaunch(nameof(RunInstance), eventId);
+                return;
+            }
             using var release = new TrackedProcessRelease(this, process);
 
             // The bootstrap installs-then-serves in one long-running process: wait for the ready
@@ -926,6 +965,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
                 InstanceRunning = false;
                 ClearActiveStepsUnlessStopped(stopGeneration);
                 _instanceProcessIsRunning = false;
+                SweepAfterOwnEnd(stopGeneration, eventId);
                 return;
             }
 
@@ -940,6 +980,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _instanceProcessIsRunning = false;
             InstanceRunning = false;
             ClearActiveStepsUnlessStopped(stopGeneration);
+            SweepAfterOwnEnd(stopGeneration, eventId);
             _log.Info(nameof(RunInstance), "EchokrauTTS instance stopped", eventId);
         }
         catch (Exception ex)
@@ -1010,12 +1051,81 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     // The launch thread owns the process: it waits on its local reference and disposes it when done.
     // StopInstance only takes it out of the field and kills it, so it can never pull the object out
     // from under a thread that is still waiting on it (NullReferenceException / disposed Process).
-    private IWrapperProcess StartTracked(ProcessStartInfo startInfo)
+    /// <returns>The started installer process, or null when a stop came first (then nothing of it is left running).</returns>
+    private IWrapperProcess? StartTracked(ProcessStartInfo startInfo, int stopGeneration, EKEventId eventId)
     {
+        if (Stopped(stopGeneration)) return null;
         var process = _startProcess(startInfo);
         _instanceProcess = process;
         _instanceProcessIsRunning = true;
-        return process;
+        WriteOwnerMarker(process, eventId);
+        if (!Stopped(stopGeneration)) return process;
+
+        // StopInstance ran while the process was starting and found the field still empty.
+        Interlocked.CompareExchange(ref _instanceProcess, null, process);
+        _instanceProcessIsRunning = false;
+        KillIfRunning(process);
+        SweepIfOwned(StopSweepBudget, eventId);
+        process.Dispose();
+        return null;
+    }
+
+    private bool Stopped(int stopGeneration) => stopGeneration != Volatile.Read(ref _stopGeneration);
+
+    /// <summary>The installer ended by itself (no stop): end whatever it left behind, off the framework thread.</summary>
+    private void SweepAfterOwnEnd(int stopGeneration, EKEventId eventId)
+    {
+        if (!Stopped(stopGeneration)) SweepIfOwned(PreStartSweepBudget, eventId);
+    }
+
+    private void EndStoppedLaunch(string method, EKEventId eventId)
+    {
+        Installing = false;
+        InstanceStarting = false;
+        _log.Info(method, "Launch stopped before the installer ran", eventId);
+    }
+
+    private string? OwnerMarkerPath() => string.IsNullOrWhiteSpace(_config.TtsInstallRoot)
+        ? null
+        : Path.Join(_config.TtsInstallRoot, LocalInstallerProvisioner.InstallerFolderName, OwnerMarkerFileName);
+
+    private void WriteOwnerMarker(IWrapperProcess process, EKEventId eventId)
+    {
+        if (OwnerMarkerPath() is not { } path) return;
+        try
+        {
+            File.WriteAllText(path, $"{{\"installerPid\": {process.Id}}}");
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(WriteOwnerMarker), $"Could not write {OwnerMarkerFileName}: {ex.Message}", eventId);
+        }
+    }
+
+    /// <summary>Ends what is left of an install this plugin started; does nothing without the owner marker.</summary>
+    private void SweepIfOwned(TimeSpan budget, EKEventId eventId)
+    {
+        if (_sweeper == null || OwnerMarkerPath() is not { } marker || !File.Exists(marker)) return;
+        if (!_sweeper.Sweep(_config.TtsInstallRoot, budget, eventId)) return;
+        try { File.Delete(marker); }
+        catch (Exception ex) { _log.Warning(nameof(SweepIfOwned), $"Could not delete {OwnerMarkerFileName}: {ex.Message}", eventId); }
+    }
+
+    /// <summary>Asks our own installer to exit (it ends its wrapper itself), then kills it if it is still there.</summary>
+    private void StopInstaller(IWrapperProcess process)
+    {
+        try
+        {
+            if (_installerPipe != null && !process.HasExited
+                && _installerPipe.TryShutdown(process.Id, PipeConnectBudget))
+                process.WaitForExit((int)InstallerExitBudget.TotalMilliseconds);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+        {
+            // Exited and released by the launch thread meanwhile: nothing to stop.
+            return;
+        }
+        KillIfRunning(process);
     }
 
     private sealed class TrackedProcessRelease(EchokrauTtsInstanceService owner, IWrapperProcess process) : IDisposable
@@ -1037,7 +1147,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         {
             if (!process.HasExited) process.Kill();
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
             // Exited and already released by the launch thread in the meantime.
         }
@@ -1054,7 +1164,11 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     {
         try
         {
-            if (_instanceThread == null && _instanceProcess == null) return;
+            if (_instanceThread == null && _instanceProcess == null)
+            {
+                SweepIfOwned(StopSweepBudget, eventId);
+                return;
+            }
 
             _log.Info(nameof(StopInstance), "Stopping EchokrauTTS instance", eventId);
             Interlocked.Increment(ref _stopGeneration);
@@ -1063,8 +1177,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             // Best-effort graceful shutdown so the Python server tears down cleanly + frees the port.
             try
             {
+                using var budget = new CancellationTokenSource(ShutdownBudget, _timeProvider);
                 _localShutdownClient.PostAsync(LocalShutdownUrl(_launchedPort ?? DefaultPort, _config.EchokrauTts.ShutdownPath),
-                    new StringContent("")).GetAwaiter().GetResult();
+                    new StringContent(""), budget.Token).GetAwaiter().GetResult();
             }
             catch { /* server may already be down — fall through to kill */ }
 
@@ -1079,7 +1194,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             _instanceProcessIsRunning = false;
 
             if (Interlocked.Exchange(ref _instanceProcess, null) is { } process)
-                KillIfRunning(process);
+                StopInstaller(process);
+            SweepIfOwned(StopSweepBudget, eventId);
             _instanceThread = null;
             _launchedPort = null;
             InstanceStopping = false;

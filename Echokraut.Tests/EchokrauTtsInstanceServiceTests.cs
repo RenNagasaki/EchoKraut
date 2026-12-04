@@ -262,6 +262,7 @@ public class EchokrauTtsInstanceServiceTests
     /// <summary>Behaves like a real <see cref="System.Diagnostics.Process"/> after Dispose: every member throws.</summary>
     private sealed class FakeWrapperProcess : IWrapperProcess
     {
+        public int Id { get; init; } = 4242;
         private readonly ManualResetEventSlim _exited = new();
         private volatile bool _disposed;
         public Action? DuringFirstWait;
@@ -362,6 +363,7 @@ public class EchokrauTtsInstanceServiceTests
     /// <summary>A wrapper that is ready at once and runs until killed.</summary>
     private sealed class RunningProcess : IWrapperProcess
     {
+        public int Id { get; init; } = 4242;
         private readonly ManualResetEventSlim _exited = new();
         public bool HasExited => _exited.IsSet;
         public bool WaitForExit(int milliseconds) => _exited.Wait(milliseconds);

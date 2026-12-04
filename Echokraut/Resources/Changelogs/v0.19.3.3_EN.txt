@@ -191,6 +191,18 @@ IMPROVEMENTS
 BUG FIXES
 ==============================================================================
 
+[Plugin] Echokraut keeps loading after many plugin reloads
+  After many reloads in one game session the plugin could fail to load at all.
+  Now it loads and only the affected part stays off (recognising voiced lines
+  or speech bubbles); the self-test check "Game hooks" names it, and a game
+  restart restores it.
+
+[Backend] Stopping EchokrauTTS while it starts leaves nothing running
+  Reloading the plugin or switching the engine while EchokrauTTS was still
+  starting (e.g. downloading a model) could leave it running in the
+  background until the game closed, blocking the next start. It is now ended
+  in every state, also when an earlier session left it behind.
+
 [Dialogue] Lip sync on the visible NPC, timed to the audio
   In many quest scenes the NPC kept its mouth still while speaking: the lip
   movement went to a hidden copy of the same NPC. Hidden copies are now skipped.

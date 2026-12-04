@@ -211,6 +211,18 @@ VERBESSERUNGEN
 FEHLERBEHEBUNGEN
 ==============================================================================
 
+[Plugin] Echokraut laedt auch nach vielen Plugin-Neuladungen
+  Nach vielen Neuladungen in einer Spielsitzung konnte das Plugin gar nicht
+  mehr laden. Jetzt laedt es, und nur der betroffene Teil bleibt aus
+  (vertonte Zeilen oder Sprechblasen erkennen); die Selbsttest-Pruefung
+  "Spiel-Hooks" nennt ihn, ein Neustart des Spiels behebt es.
+
+[Backend] EchokrauTTS waehrend des Starts zu stoppen laesst nichts zurueck
+  Wurde das Plugin neu geladen oder die Engine gewechselt, waehrend EchokrauTTS
+  noch startete (z. B. ein Modell lud), konnte es bis zum Spielende im
+  Hintergrund weiterlaufen und den naechsten Start blockieren. Jetzt wird es
+  in jedem Zustand beendet, auch wenn eine fruehere Sitzung es zurueckliess.
+
 [Dialog] Lippenbewegung am sichtbaren NPC, passend zum Audio
   In vielen Questszenen bewegte der NPC beim Sprechen den Mund nicht: die
   Lippenbewegung ging an eine unsichtbare Kopie desselben NPCs. Unsichtbare

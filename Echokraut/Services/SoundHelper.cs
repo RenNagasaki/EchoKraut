@@ -11,6 +11,7 @@ using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
 using Echokraut.Services;
+using Echokraut.Services.GameHooks;
 using Echotools.Logging.Services;
 using FFXIVClientStructs.FFXIV.Client.System.Resource.Handle;
 
@@ -20,17 +21,20 @@ public class SoundHelper : ISoundHelper
 {
     // Signature strings drawn from Anna Clemens's Sound Filter plugin -
     // https://git.anna.lgbt/ascclemens/SoundFilter/src/commit/3b8512b4cd2f3ea0a0d162db4fa251ccb61f7dc4/SoundFilter/Filter.cs#L12
-    private const string LoadSoundFileSig = "E8 ?? ?? ?? ?? 48 85 C0 75 05 40 B7 F6";
+    internal const string LoadSoundFileSig = "E8 ?? ?? ?? ?? 48 85 C0 75 05 40 B7 F6";
 
-    private const string PlaySpecificSoundSig =
+    internal const string PlaySpecificSoundSig =
         "48 89 5C 24 ?? 48 89 74 24 ?? 57 48 83 EC 20 33 F6 8B DA 48 8B F9 0F BA E2 0F";
 
     private delegate nint LoadSoundFileDelegate(nint resourceHandlePtr, uint arg2);
 
     private delegate nint PlaySpecificSoundDelegate(nint soundPtr, int arg2);
 
-    private readonly Hook<LoadSoundFileDelegate>? loadSoundFileHook;
-    private readonly Hook<PlaySpecificSoundDelegate>? playSpecificSoundHook;
+    internal const string LoadSoundFileHookName = "LoadSoundFile";
+    internal const string PlaySpecificSoundHookName = "PlaySpecificSound";
+
+    private IGameHook<LoadSoundFileDelegate>? loadSoundFileHook;
+    private IGameHook<PlaySpecificSoundDelegate>? playSpecificSoundHook;
     private readonly ILogService _log;
 
     private static readonly int ResourceDataOffset = Marshal.SizeOf<ResourceHandle>();
@@ -52,33 +56,15 @@ public class SoundHelper : ISoundHelper
     /// <summary>Invoked when a BattleTalk or Bubble voice line begins playing.</summary>
     public event Action? BattleBubbleVoiceLine;
 
-    public SoundHelper(ILogService log, ISigScanner sigScanner, IGameInteropProvider gameInteropProvider)
+    public SoundHelper(ILogService log, IGameHookFactory hooks)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
+        ArgumentNullException.ThrowIfNull(hooks);
 
-        if (sigScanner.TryScanText(LoadSoundFileSig, out var loadSoundFilePtr))
-        {
-            loadSoundFileHook =
-                gameInteropProvider.HookFromAddress<LoadSoundFileDelegate>(loadSoundFilePtr, LoadSoundFileDetour);
-            loadSoundFileHook.Enable();
-            _log.Info(nameof(SoundHelper), "Hooked into LoadSoundFile", new EKEventId(0, TextSource.None));
-        }
-        else
-        {
-            _log.Error(nameof(SoundHelper), "Failed to hook into LoadSoundFile", new EKEventId(0, TextSource.None));
-        }
-
-        if (sigScanner.TryScanText(PlaySpecificSoundSig, out var playSpecificSoundPtr))
-        {
-            playSpecificSoundHook =
-                gameInteropProvider.HookFromAddress<PlaySpecificSoundDelegate>(playSpecificSoundPtr, PlaySpecificSoundDetour);
-            playSpecificSoundHook.Enable();
-            _log.Info(nameof(SoundHelper), "Hooked into PlaySpecificSound", new EKEventId(0, TextSource.None));
-        }
-        else
-        {
-            _log.Error(nameof(SoundHelper), "Failed to hook into PlaySpecificSound", new EKEventId(0, TextSource.None));
-        }
+        hooks.TryCreate<LoadSoundFileDelegate>(LoadSoundFileHookName, LoadSoundFileSig, LoadSoundFileDetour,
+            h => loadSoundFileHook = h);
+        hooks.TryCreate<PlaySpecificSoundDelegate>(PlaySpecificSoundHookName, PlaySpecificSoundSig, PlaySpecificSoundDetour,
+            h => playSpecificSoundHook = h);
     }
 
     public void Dispose()

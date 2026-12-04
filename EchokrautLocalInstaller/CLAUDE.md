@@ -118,6 +118,13 @@ Exit-Code) und fragt `WrapperRestartPolicy`:
   steps change has no effect (the plugin only persists it). Release order: wrapper 0.0.3.0 tag -> ELI-1.3.4.0
   -> `RemoteUrls.json` in one push.
 
+## Stop kills the tree (ELI-1.3.5.0, 2026-12-04)
+- `StopInstance` ends `InstanceProcess` through `ChildProcessStop.KillTree`: `CancelOutputRead`/`CancelErrorRead`
+  each in their own try, then `Kill(entireProcessTree: true)`. Before, an exception from the cancel skipped the kill
+  and left the wrapper tree alive. Version 1.3.5.0 because ELI-1.3.4.0 is already tagged; needs its own release.
+- The plugin now stops the installer through the pipe only after checking the pipe server pid
+  (`IInstallerPipe`); an installer still sends `shutdown` to every other installer when it starts (unchanged).
+
 ## Abbruchgrund ans Plugin (2026-11-26)
 - `HandleEchokrauTtsNdjson` schreibt beim Wrapper-Ereignis `error` `Error.EchokrauTTS.json` neben die exe
   (`WrapperErrorFile`, `{"key","message"}`; `message` kommt schon in der Spielsprache, `key` fehlt bei

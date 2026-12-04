@@ -11,6 +11,43 @@
   - `RemoteUrlsReachabilityTests` calls the real API and asserts the parser accepts the live release; 403/429 (rate limit) is tolerated because it says nothing about the URL being correct.  - `Helper/Functional/WrapperUpdatePolicy` is the pure comparison (`IsUpdateAvailable` + label building; ordinal string compare, never version parsing — a rollback published upstream is also "update available"). Empty remote tag ⇒ never offered. An empty *installed* tag on a local install never reaches the policy: `Configuration.MigrateWrapperVersionForExistingInstalls` backfills it once with `WrapperUpdatePolicy.AssumedLegacyVersion` (pre-handshake installs can only run the one published release, so "?" + a pointless re-download would be wrong). Should it reach the policy anyway (Remote/None, or a hand-edited config), it counts as a mismatch.
   - `IEchokrauTtsInstanceService.UpdateWrapper()` reuses `Launch`/`RunInstance`: same download-then-serve shape as `Install()`, but installer mode `updateechokrautts` instead of `echokrautts`, **`DownloadVoicePack` is skipped** (it wipes `samples/` first and would take the user's voices with it) and `MarkUpdated()` records the tag without touching `LocalInstall`/`FirstTime`.
   - **`Launch`/`RunInstance` take a `WrapperLaunchMode`** (`Enums/`), not the former `(bool download, bool update)` pair. The pair could express four combinations of which only three meant anything, and it could not say "install, but without downloading" at all — which is exactly what the test install needs. Three questions are derived from the mode: `NeedsDownload` (is the installer handed a URL), `IsInstallPhase` (progress bar + post-ready bookkeeping) and the installer's argv mode.
+- **Stop in every state (plan 2026-12-04-reload-robustness).** A stop while the wrapper still installs or loads
+  (port not bound, `/shutdown` unanswered) used to leave the wrapper tree alive until the game exited
+  (E2E 20261204-195410: uv -> venv launcher -> bootstrap interpreter -> server, installer gone, `bootstrap.lock` held).
+  Now:
+  - The stop generation is read in `Launch`/`InstallCustomData` before `Task.Run` and checked again right before and
+    after `StartTracked`; a launch that a stop overtook never leaves an installer running.
+  - `StopInstance`: `/shutdown` (500 ms) -> `IInstallerPipe.TryShutdown` (only when `GetNamedPipeServerProcessId`
+    of the global pipe `EchokrautLocalInstaller` is OUR installer; the installer then exits and kills its child
+    tree itself) -> wait 1 s -> `Kill` -> sweep (1 s). Whole stop about 3 s; it runs on the framework thread at
+    unload. Waits use the taken reference and tolerate the launch thread disposing it.
+  - `IWrapperProcessSweeper` (`WrapperProcessSweeper`, Windows only via `WindowsProcessTable`: Toolhelp snapshot,
+    image path, command line through `NtQueryInformationProcess` for uv/python only): selects processes whose image
+    lies under `<root>\echokrautts\` or `<root>\EchokrautLocalInstaller\`, uv/python whose command line names
+    those folders, and all descendants (child start time >= parent); never the game or its ancestors, never
+    `.venv-test`. Wider than the wrapper's own `stale_processes` (image only) on purpose: the interpreters run
+    from uv's python folder outside the root.
+  - The sweep runs only when `EchokrautLocalInstaller\wrapper-owner.json` exists: written when the plugin starts an
+    installer, deleted after a sweep that left nothing. So a wrapper started by hand, Remote and AllTalk users are
+    never swept; a leftover of an earlier plugin load is swept on the next stop or before the next start
+    (`RunInstance`, `RunCustomDataInstall`, test install), and after an installer that ended by itself.
+  - Host check is Dalamud's `GetHostPlatform()`: on Linux/macOS under Wine the table is null and the sweep is off
+    (the wrapper runs natively there, invisible to Toolhelp; the heartbeat ends it). Under Windows a process that
+    cannot be opened or waited for (access denied, gone) counts as not ended and is logged, never thrown.
+  - A stopped custom data run reports the same "install did not complete" status as a stopped install, never Done.
+  - A second game client on the same root: its pre-start sweep ends the first client's wrapper (same port anyway).
+  - Not reproduced on purpose (D2): starting an installer announces itself on the global pipe and stops every
+    other installer, so a repro on the E2E root would have ended the live wrapper.
+  - Installer side (ELI-1.3.5.0): `ChildProcessStop.KillTree` runs the tree kill even when `CancelOutputRead`
+    throws; before, both shared one try.
+  - E2E check: `tools/e2e/orphans.sh [--root ...]` lists what still runs from a root (read-only).
+- **Game hooks (same plan).** `GameHookFactory.TryCreate` (scan via `TryScanText`, `HookFromAddress`, adapter
+  `DalamudGameHook<T>` handed to the caller before `Enable`, disposed when `Enable` throws) records
+  `GameHookState(Name, Active, Reason)` in `GameHookStatus`. Each plugin reload leaves a disabled hook layer;
+  Dalamud's backend then throws `BufferAllocationException` (first after 5 loads in one session, another session
+  had 10 without). The plugin loads with that feature off: no voiced-line detection (TTS may play over the game
+  voice) or no bubble TTS. Dalamud's scoped interop provider tracks and disposes the plugin's hooks, so a failed
+  load leaves none. Test seam: `protected virtual CreateHook` (Dalamud's `Hook<T>` cannot be built in tests).
 - **Test install of an untagged wrapper (developer-only, `WrapperLaunchMode.TestInstall`).**
   `Helper/Functional/TestWrapperInstall` gates a second install button on a **dev load** (`IsDev`) plus
   a locally built zip in the wrapper checkout next to the plugin checkout: `ZipPathFor(dll, isDev)` =

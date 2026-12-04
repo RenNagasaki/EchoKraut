@@ -3,6 +3,7 @@ using Dalamud.Plugin.Services;
 using Dalamud.Plugin;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
+using Echokraut.Services.GameHooks;
 using Echokraut.Services.Queue;
 
 namespace Echokraut.Services;
@@ -191,7 +192,11 @@ public static class ServiceBuilder
             c.GetService<IVoicePackService>(),
             c.GetService<ITtsEngineCatalogService>(),
             Helper.Functional.TestWrapperInstall.ZipPathFor(
-                pluginInterface.AssemblyLocation.FullName, pluginInterface.IsDev)));
+                pluginInterface.AssemblyLocation.FullName, pluginInterface.IsDev),
+            sweeper: new WrapperProcessSweeper(c.GetService<ILogService>(),
+                Dalamud.Utility.Util.GetHostPlatform() == System.Runtime.InteropServices.OSPlatform.Windows ? new WindowsProcessTable() : null,
+                System.Environment.ProcessId),
+            installerPipe: new InstallerPipe()));
 
         container.RegisterFactory<IBackendService>(c => new BackendService(
             c.GetService<IVoiceMessageQueue>(),
@@ -302,8 +307,12 @@ public static class ServiceBuilder
             c.GetService<ILogService>(),
             configuration));
 
+        container.RegisterFactory<IGameHookStatus>(_ => new GameHookStatus());
+        container.RegisterFactory<IGameHookFactory>(c => new GameHookFactory(
+            c.GetService<ILogService>(), sigScanner, gameInteropProvider, c.GetService<IGameHookStatus>()));
+
         container.RegisterFactory<ISoundHelper>(c => new SoundHelper(
-            c.GetService<ILogService>(), sigScanner, gameInteropProvider));
+            c.GetService<ILogService>(), c.GetService<IGameHookFactory>()));
 
         container.RegisterFactory<IEchokrautIpc>(c => new EchokrautIpc(pluginInterface));
 
@@ -366,8 +375,7 @@ public static class ServiceBuilder
             condition,
             clientState,
             objectTable,
-            sigScanner,
-            gameInteropProvider,
+            c.GetService<IGameHookFactory>(),
             c.GetService<ILogService>(),
             configuration,
             c.GetService<ILuminaService>(),

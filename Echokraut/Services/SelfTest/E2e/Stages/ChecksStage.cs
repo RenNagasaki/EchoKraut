@@ -8,10 +8,15 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 
 /// <summary>
 /// Runs every non-interactive self-test check (the same instances as <c>/ektest</c>) and reports each
-/// one as a progress line. Pass when none fails.
+/// one as a progress line. Pass when none fails. A <c>game-hooks</c> Fail caused only by exhausted hook memory is
+/// tolerated: an E2E run reloads the plugin on purpose, and the plugin still loads with the feature off.
 /// </summary>
 public sealed class ChecksStage : E2eStage
 {
+    private static bool Tolerated(SelfTestReportEntry entry) =>
+        entry.Outcome == SelfTestOutcome.Fail && entry.Id == Checks.GameHooksCheck.CheckId
+        && Checks.GameHooksCheck.OnlyExhaustion(entry.Detail);
+
     private readonly IReadOnlyList<SelfTestCheck> _checks;
     private readonly IReadOnlyList<string> _needs;
 
@@ -39,9 +44,11 @@ public sealed class ChecksStage : E2eStage
             ctx.Progress($"{entry.Id} {E2eLogFormat.Kind(entry.Outcome)} ({entry.DurationMs} ms) {entry.Detail}");
         }
 
-        var failed = entries.Where(e => e.Outcome == SelfTestOutcome.Fail).Select(e => e.Id).ToList();
+        var tolerated = entries.Where(Tolerated).Select(e => e.Id).ToList();
+        var failed = entries.Where(e => e.Outcome == SelfTestOutcome.Fail && !Tolerated(e)).Select(e => e.Id).ToList();
         var summary = $"{entries.Count(e => e.Outcome == SelfTestOutcome.Pass)} passed, {failed.Count} failed, " +
                       $"{entries.Count(e => e.Outcome == SelfTestOutcome.Skipped)} skipped";
+        if (tolerated.Count > 0) summary += $", tolerated: {string.Join(", ", tolerated)} (hook memory exhausted by reloads)";
         return failed.Count == 0
             ? SelfTestResult.Pass(summary + ".")
             : SelfTestResult.Fail($"{summary}: {string.Join(", ", failed)}.");

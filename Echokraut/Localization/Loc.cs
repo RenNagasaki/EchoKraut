@@ -1040,6 +1040,7 @@ public static class Loc
         // ── In-game self-test (/ektest, Dalamud self-test window) ──────────
         ["Logged-in character"] = new() { { DE, "Eingeloggter Charakter" }, { FR, "Personnage connecté" }, { JP, "ログイン中のキャラクター" } },
         ["Game data"] = new() { { DE, "Spieldaten" }, { FR, "Données du jeu" }, { JP, "ゲームデータ" } },
+        ["Game hooks"] = new() { { DE, "Spiel-Hooks" }, { FR, "Hooks du jeu" }, { JP, "ゲームフック" } },
         ["Database access"] = new() { { DE, "Datenbankzugriff" }, { FR, "Accès à la base de données" }, { JP, "データベースへのアクセス" } },
         ["Story progress"] = new() { { DE, "Story-Fortschritt" }, { FR, "Progression de l'histoire" }, { JP, "ストーリー進行度" } },
         ["TTS backend reachable"] = new() { { DE, "TTS-Backend erreichbar" }, { FR, "Backend TTS joignable" }, { JP, "TTSバックエンドへの接続" } },

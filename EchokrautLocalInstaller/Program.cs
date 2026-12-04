@@ -1036,11 +1036,7 @@ public class Program
             if (WineRunFolder is { } runFolder)
                 StopWineRun(runFolder);
             if (IsRunning(InstanceProcess))
-            {
-                InstanceProcess.CancelOutputRead();
-                InstanceProcess.CancelErrorRead();
-                InstanceProcess.Kill(true);
-            }
+                ChildProcessStop.KillTree(InstanceProcess, Log);
             InstanceProcess?.Dispose();
             InstanceProcess = null;
             var exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);

@@ -10,6 +10,7 @@ Hook into game addon lifecycle to capture dialog events:
 - `IAddonBubbleHelper` — NPC speech bubbles
 - `IChatTalkHelper` — chat-based dialog
 - `ISoundHelper` — hooks game sound to mute original VO. Fires `TalkVoiceLine`/`BattleBubbleVoiceLine`.
+- Both helpers create their hooks through `IGameHookFactory` (a failed hook only turns its feature off, self-test `game-hooks`); reload exhaustion (D1) and details: `docs/claude/services/echokrautts-install.md` › Game hooks.
 
 ## Player-name placeholders (`-PlayerName-` / `-PlayerFirstName-` / `-PlayerLastName-`)
 The harvest stores lines that address the player with these tokens

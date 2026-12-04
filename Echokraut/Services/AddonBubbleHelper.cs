@@ -18,6 +18,7 @@ using Dalamud.Utility;
 using Echokraut.Enums;
 using Echotools.Logging.Enums;
 using Echokraut.Services;
+using Echokraut.Services.GameHooks;
 using Echotools.Logging.Services;
 
 namespace Echokraut.Services
@@ -29,8 +30,6 @@ namespace Echokraut.Services
         private readonly ICondition _condition;
         private readonly IClientState _clientState;
         private readonly IObjectTable _objectTable;
-        private readonly ISigScanner _sigScanner;
-        private readonly IGameInteropProvider _gameInteropProvider;
         private readonly ILogService _log;
         private readonly Configuration _configuration;
         private readonly ILuminaService _lumina;
@@ -38,7 +37,10 @@ namespace Echokraut.Services
         private readonly ILipSyncHelper _lipSync;
 
         private unsafe delegate nint OpenChatBubbleDelegate(nint self, GameObject* actor, nint textPtr, bool notSure, int attachmentPointID);
-        private readonly Hook<OpenChatBubbleDelegate> mOpenChatBubbleHook = null!;
+        internal const string OpenChatBubbleHookName = "OpenChatBubble";
+        internal const string OpenChatBubbleSig = "E8 ?? ?? ?? ?? F6 86 ?? ?? ?? ?? ?? C7 46 ?? ?? ?? ?? ??";
+
+        private IGameHook<OpenChatBubbleDelegate>? mOpenChatBubbleHook;
         private readonly object mSpeechBubbleInfoLockObj = new();
         private readonly List<SpeechBubbleInfo> mSpeechBubbleInfo = new();
         private readonly VoiceLineSkipGuard _voiceSkip = new();
@@ -50,8 +52,7 @@ namespace Echokraut.Services
             ICondition condition,
             IClientState clientState,
             IObjectTable objectTable,
-            ISigScanner sigScanner,
-            IGameInteropProvider gameInteropProvider,
+            IGameHookFactory hooks,
             ILogService log,
             Configuration configuration,
             ILuminaService lumina,
@@ -62,8 +63,6 @@ namespace Echokraut.Services
             _condition = condition ?? throw new ArgumentNullException(nameof(condition));
             _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
             _objectTable = objectTable ?? throw new ArgumentNullException(nameof(objectTable));
-            _sigScanner = sigScanner ?? throw new ArgumentNullException(nameof(sigScanner));
-            _gameInteropProvider = gameInteropProvider ?? throw new ArgumentNullException(nameof(gameInteropProvider));
             _log = log ?? throw new ArgumentNullException(nameof(log));
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _lumina = lumina ?? throw new ArgumentNullException(nameof(lumina));
@@ -71,20 +70,9 @@ namespace Echokraut.Services
             _lipSync = lipSync ?? throw new ArgumentNullException(nameof(lipSync));
             _soundHelper.BattleBubbleVoiceLine += NotifyNextIsVoice;
 
-            unsafe
-            {
-                var fpOpenChatBubble = _sigScanner.ScanText("E8 ?? ?? ?? ?? F6 86 ?? ?? ?? ?? ?? C7 46 ?? ?? ?? ?? ??");
-                if (fpOpenChatBubble != nint.Zero)
-                {
-                    _log.Info(nameof(AddonBubbleHelper), $"OpenChatBubble function signature found at 0x{fpOpenChatBubble:X}", new EKEventId(0, TextSource.AddonBubble));
-                    mOpenChatBubbleHook = _gameInteropProvider.HookFromAddress<OpenChatBubbleDelegate>(fpOpenChatBubble, OpenChatBubbleDetour);
-                    mOpenChatBubbleHook?.Enable();
-                }
-                else
-                {
-                    _log.Error(nameof(AddonBubbleHelper), $"Unable to find the specified function signature for OpenChatBubble", new EKEventId(0, TextSource.AddonBubble));
-                }
-            }
+            ArgumentNullException.ThrowIfNull(hooks);
+            hooks.TryCreate<OpenChatBubbleDelegate>(OpenChatBubbleHookName, OpenChatBubbleSig, OpenChatBubbleDetour,
+                h => mOpenChatBubbleHook = h);
         }
 
         unsafe private nint OpenChatBubbleDetour(nint pThis, GameObject* pActor, nint pString, bool param3, int attachmentPointID)
@@ -92,13 +80,13 @@ namespace Echokraut.Services
             try
             {
                 if (!_configuration.Enabled || !_configuration.VoiceBubble || _condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene] || _condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent])
-                    return mOpenChatBubbleHook.Original(pThis, pActor, pString, param3, attachmentPointID);
+                    return mOpenChatBubbleHook!.Original(pThis, pActor, pString, param3, attachmentPointID);
 
                 var voiceNext = _voiceSkip.ConsumeIsVoice(1000);
 
                 var territory = _lumina.GetTerritory();
                 if (!_configuration.VoiceBubblesInCity && territory?.Mount != true)
-                    return mOpenChatBubbleHook.Original(pThis, pActor, pString, param3, attachmentPointID);
+                    return mOpenChatBubbleHook!.Original(pThis, pActor, pString, param3, attachmentPointID);
 
                 if (pString != nint.Zero && !_clientState.IsPvPExcludingDen)
                 {
@@ -175,7 +163,7 @@ namespace Echokraut.Services
                 _log.Error(nameof(OpenChatBubbleDetour), $"Error: {ex}", new EKEventId(0, TextSource.AddonBubble));
             }
 
-            return mOpenChatBubbleHook.Original(pThis, pActor, pString, param3, attachmentPointID);
+            return mOpenChatBubbleHook!.Original(pThis, pActor, pString, param3, attachmentPointID);
         }
 
         public void Dispose()

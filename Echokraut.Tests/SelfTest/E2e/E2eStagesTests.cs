@@ -114,6 +114,33 @@ public class E2eStagesTests
         Assert.EndsWith(": backend.", r.Detail);
     }
 
+    [Fact]
+    public async Task Checks_GameHooksFailedOnlyByExhaustedHookMemory_IsTolerated()
+    {
+        var stage = new ChecksStage("checks", [
+            FakeCheck.Returning("game-hooks", SelfTestResult.Fail(
+                "LoadSoundFile: BufferAllocationException: no buffer; OpenChatBubble: BufferAllocationException: no buffer - a game restart restores them.")),
+            FakeCheck.Returning("player", SelfTestResult.Pass("")),
+        ], []);
+
+        var r = await stage.RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Pass("1 passed, 0 failed, 0 skipped, tolerated: game-hooks (hook memory exhausted by reloads)."), r);
+    }
+
+    [Theory]
+    [InlineData("OpenChatBubble: signature not found - a game restart restores them.")]
+    [InlineData("LoadSoundFile: BufferAllocationException: x; OpenChatBubble: InvalidOperationException: y - a game restart restores them.")]
+    [InlineData("No game hook was set up.")]
+    public async Task Checks_GameHooksFailedForAnotherReason_FailsTheStage(string detail)
+    {
+        var stage = new ChecksStage("checks", [FakeCheck.Returning("game-hooks", SelfTestResult.Fail(detail))], []);
+
+        var r = await stage.RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Fail("0 passed, 1 failed, 0 skipped: game-hooks."), r);
+    }
+
     [Theory]
     [InlineData(false, Dalamud.Game.Text.XivChatType.FreeCompany)]
     [InlineData(true, Dalamud.Game.Text.XivChatType.Echo)]

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
 using Echokraut.Localization;
+using Echokraut.Services.GameHooks;
 
 namespace Echokraut.Services.SelfTest.Checks;
 
@@ -114,5 +115,42 @@ public sealed class StoryProgressCheck : SelfTestCheck
             "" => SelfTestResult.Pass("Before the first voiced story patch."),
             var key => SelfTestResult.Pass($"Reached story patch {key}."),
         };
+    }
+}
+
+/// <summary>
+/// Every game hook of this plugin load runs. A failed hook only switches off its feature (voiced-line detection,
+/// speech bubbles), so the plugin still loads; repeated reloads can exhaust the hook memory near the game code.
+/// </summary>
+public sealed class GameHooksCheck : SelfTestCheck
+{
+    internal const string CheckId = "game-hooks";
+    private const string RestoreHint = " - a game restart restores them.";
+    // Thrown by Dalamud's hook backend when no buffer near the game code is left (seen after repeated reloads).
+    private const string ExhaustionException = "BufferAllocationException";
+
+    private readonly IGameHookStatus _status;
+
+    public GameHooksCheck(IGameHookStatus status) => _status = status;
+
+    /// <summary>True when every hook in a Fail detail of this check failed only because the hook memory ran out.</summary>
+    internal static bool OnlyExhaustion(string detail)
+    {
+        if (!detail.EndsWith(RestoreHint, StringComparison.Ordinal)) return false;
+        var failures = detail[..^RestoreHint.Length].Split("; ");
+        return failures.All(f => f.Contains(": " + ExhaustionException + ":", StringComparison.Ordinal));
+    }
+
+    public override string Id => CheckId;
+    public override string Name => Loc.S("Game hooks");
+
+    public override Task<SelfTestResult> RunAsync(CancellationToken ct)
+    {
+        var hooks = _status.Hooks;
+        if (hooks.Count == 0) return Task.FromResult(SelfTestResult.Fail("No game hook was set up."));
+        var failed = hooks.Where(h => !h.Active).ToList();
+        if (failed.Count == 0) return Task.FromResult(SelfTestResult.Pass($"All {hooks.Count} game hooks active."));
+        var list = string.Join("; ", failed.Select(h => $"{h.Name}: {h.Reason}"));
+        return Task.FromResult(SelfTestResult.Fail(list + RestoreHint));
     }
 }

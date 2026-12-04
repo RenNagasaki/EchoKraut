@@ -7,6 +7,8 @@ namespace Echokraut.Services;
 /// can stand in for it.</summary>
 public interface IWrapperProcess : IDisposable
 {
+    int Id { get; }
+
     bool HasExited { get; }
 
     /// <returns>True when the process exited within <paramref name="milliseconds"/>.</returns>
@@ -38,6 +40,8 @@ public sealed class WrapperProcess : IWrapperProcess
             throw;
         }
     }
+
+    public int Id => _process.Id;
 
     public bool HasExited => _process.HasExited;
 
