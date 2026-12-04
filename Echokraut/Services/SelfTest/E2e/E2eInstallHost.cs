@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Echokraut.Helper.Functional;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
@@ -14,9 +15,10 @@ public interface IE2eInstallHost
     /// <summary>
     /// Makes <paramref name="root"/> an empty folder holding only <see cref="E2eRootGuard.MarkerFileName"/>
     /// (D4: every run is a fresh install; marker before the install [M7]). Null on success, else why not.
-    /// An existing folder without the marker is never touched.
+    /// An existing folder without the marker is never touched. <paramref name="keepModels"/> keeps the wrapper's
+    /// <c>echokrautts\models</c> (downloaded models and the Hugging Face cache): the installer unpacks around it.
     /// </summary>
-    string? PrepareRoot(string root);
+    string? PrepareRoot(string root, bool keepModels = false);
 
     /// <summary><c>ShareLinesWithCommunityDb</c> of the backed-up <c>Echokraut.json</c>; null when unreadable.</summary>
     bool? BackedUpShareLines(string backupDir);
@@ -33,7 +35,7 @@ public sealed class E2eInstallHost : IE2eInstallHost
 {
     public const string ConfigFileName = "Echokraut.json";
 
-    public string? PrepareRoot(string root)
+    public string? PrepareRoot(string root, bool keepModels = false)
     {
         try
         {
@@ -41,15 +43,8 @@ public sealed class E2eInstallHost : IE2eInstallHost
             {
                 if (!File.Exists(Path.Combine(root, E2eRootGuard.MarkerFileName)))
                     return $"{root} exists without {E2eRootGuard.MarkerFileName} - not emptied.";
-                foreach (var dir in Directory.EnumerateDirectories(root))
-                {
-                    // A junction inside must not take its target with it: delete the link, not the content.
-                    var info = new DirectoryInfo(dir);
-                    if (info.LinkTarget != null) info.Delete();
-                    else info.Delete(recursive: true);
-                }
-                foreach (var file in Directory.EnumerateFiles(root))
-                    File.Delete(file);
+                var kept = keepModels ? Path.GetFullPath(KeptModels(root)) : null;
+                Empty(root, kept);
             }
             else
             {
@@ -63,6 +58,31 @@ public sealed class E2eInstallHost : IE2eInstallHost
         {
             return $"Could not prepare {root}: {ex.Message}";
         }
+    }
+
+    /// <summary>The wrapper's model folder under the install root.</summary>
+    public static string KeptModels(string root) => Path.Combine(TtsPaths.EchokrauTtsRoot(root), "models");
+
+    /// <summary>Deletes everything under <paramref name="dir"/> except <paramref name="kept"/> and the folders leading to it.</summary>
+    private static void Empty(string dir, string? kept)
+    {
+        foreach (var sub in Directory.EnumerateDirectories(dir))
+        {
+            var full = Path.GetFullPath(sub);
+            var info = new DirectoryInfo(sub);
+            if (kept != null && string.Equals(full, kept, StringComparison.OrdinalIgnoreCase)) continue;
+            if (kept != null && info.LinkTarget == null
+                && kept.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                Empty(sub, kept);
+                continue;
+            }
+            // A junction inside must not take its target with it: delete the link, not the content.
+            if (info.LinkTarget != null) info.Delete();
+            else info.Delete(recursive: true);
+        }
+        foreach (var file in Directory.EnumerateFiles(dir))
+            File.Delete(file);
     }
 
     public bool? BackedUpShareLines(string backupDir)

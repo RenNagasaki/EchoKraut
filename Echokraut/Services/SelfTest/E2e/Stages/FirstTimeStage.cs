@@ -110,7 +110,7 @@ public sealed class FirstTimeStage : E2eStage
         ctx.Progress("step 0: EchokrauTTS, Local");
 
         // 3. Step 1: install root (fresh, marker before the install), save location, community tick.
-        if (_host.PrepareRoot(root) is { } prepareError) return SelfTestResult.Fail(prepareError);
+        if (_host.PrepareRoot(root, ctx.Request.KeepModels) is { } prepareError) return SelfTestResult.Fail(prepareError);
         var saves = Path.Combine(root, "LocalSaves");
         var share = ctx.State.BackupDir is { } backup ? _host.BackedUpShareLines(backup) : null;
         if (share == null) return SelfTestResult.Fail($"Could not read ShareLinesWithCommunityDb from the backed-up {E2eInstallHost.ConfigFileName}.");
@@ -120,7 +120,8 @@ public sealed class FirstTimeStage : E2eStage
             _wizard.SetLocalSaveLocation(saves);
             _wizard.SetShareLines(share.Value);
         }, ct).ConfigureAwait(false);
-        ctx.Progress($"step 1: root {root} (emptied, marker written), saves {saves}, community DB {share.Value}");
+        var emptied = ctx.Request.KeepModels ? "emptied except echokrautts\\models" : "emptied";
+        ctx.Progress($"step 1: root {root} ({emptied}, marker written), saves {saves}, community DB {share.Value}");
 
         // 4. Install (the controller runs stop + install on the thread pool; a console window opens [L5]).
         ctx.Progress(ctx.Request.TestWrapper ? $"install started (test wrapper {_engine.TestWrapperZipPath})" : "install started");

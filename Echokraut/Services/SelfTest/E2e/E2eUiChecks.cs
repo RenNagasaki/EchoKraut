@@ -107,10 +107,27 @@ public static class E2eUiChecks
             var shown = rendered.Select(r => r.Text).ToHashSet(StringComparer.Ordinal);
             var missing = expected.Where(e => !shown.Contains(e)).ToList();
             problems.Add($"{rendered.Count} of {expected.Count} options shown"
-                + (missing.Count > 0 ? $", missing {string.Join(", ", missing.Select(Quote))}" : ""));
+                + (missing.Count > 0 ? $", missing {string.Join(", ", missing.Select(m => Quote(m) + CutNote(m, closed, open)))}" : ""));
         }
         foreach (var hidden in rendered.Where(r => !r.InClip)) problems.Add($"option {Quote(hidden.Text)} outside the visible area");
         return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>
+    /// " (cut to '...')" when the opened list shows <paramref name="label"/> shortened with an ellipsis (a node with
+    /// the ellipsis flag holds the shortened text), empty otherwise.
+    /// </summary>
+    private static string CutNote(string label, IReadOnlyList<OwnedWindowText> closed, IReadOnlyList<OwnedWindowText> open)
+    {
+        var before = closed.Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
+        var cut = open.FirstOrDefault(t => !before.Contains(t.Text) && Stem(t.Text) is { Length: > 0 } stem
+                                           && stem.Length < label.Length && label.StartsWith(stem, StringComparison.Ordinal));
+        return cut == null ? "" : $" (cut to {Quote(cut.Text)})";
+
+        static string? Stem(string text) =>
+            text.EndsWith("...", StringComparison.Ordinal) ? text[..^3]
+            : text.EndsWith('…') ? text[..^1]
+            : null;
     }
 
     /// <summary>

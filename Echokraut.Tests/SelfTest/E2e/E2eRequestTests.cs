@@ -85,6 +85,13 @@ public class E2eRequestTests
     }
 
     [Fact]
+    public void Parse_KeepModels_SetOnlyWhenRequested()
+    {
+        Assert.True(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E", "keepModels": true }""").Request!.KeepModels);
+        Assert.False(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.KeepModels);
+    }
+
+    [Fact]
     public void Parse_WrapperVersion_IsTrimmedAndAbsentByDefault()
     {
         Assert.Null(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.WrapperVersion);

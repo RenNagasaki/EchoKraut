@@ -329,6 +329,20 @@ public class E2eUiChecksTests
         Assert.Equal("2 of 3 options shown, missing '32 - slowest'", E2eUiChecks.FullDropdownProblem(closed, open, Steps, Selected));
     }
 
+    // Measured in game (DE wizard, 2026-12-04): the long first label came back shortened by the ellipsis flag.
+    [Theory]
+    [InlineData("8 - fas...")]
+    [InlineData("8 - fas…")]
+    public void FullDropdownProblem_OptionShortenedWithAnEllipsis_NamesWhatItWasCutTo(string shortened)
+    {
+        IReadOnlyList<OwnedWindowText> closed = [G(Selected, 100)];
+        IReadOnlyList<OwnedWindowText> open = [G(Selected, 100), G(shortened, 124), G(Selected, 148), G("32 - slowest", 172)];
+
+        Assert.Equal($"options '{Selected}' | '32 - slowest' != expected '8 - fastest' | '{Selected}'; "
+                     + $"2 of 3 options shown, missing '8 - fastest' (cut to '{shortened}')",
+            E2eUiChecks.FullDropdownProblem(closed, open, Steps, Selected));
+    }
+
     [Fact]
     public void FullDropdownProblem_OptionBelowThePanel_IsOutsideTheVisibleArea()
     {

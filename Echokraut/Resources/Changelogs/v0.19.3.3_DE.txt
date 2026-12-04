@@ -151,6 +151,11 @@ VERBESSERUNGEN
   Dekodierschritte von Pocket TTS erscheinen jetzt nur, solange ihre Engine
   gewaehlt ist - in den Backend-Einstellungen und in der Ersteinrichtung.
 
+[Backend] Die EchokrauTTS-Version steht in einer eigenen Zeile
+  Installierte und neueste Wrapper-Version stehen jetzt in einer eigenen
+  Zeile unter dem Installieren-Knopf, statt neben den Knoepfen abgeschnitten
+  zu werden, in den Backend-Einstellungen und in der Ersteinrichtung.
+
 [Backend] Die Backend-Einstellungen sagen, warum EchokrauTTS nicht startet
   Beendet sich das lokale EchokrauTTS, bevor es bereit ist, steht der Grund
   jetzt rot unter dem Installationspfad (z. B. "Pocket TTS hat kein Modell fuer

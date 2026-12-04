@@ -542,6 +542,25 @@ public class UiStageTests
         Assert.Equal(Dalamud.Game.ClientLanguage.English, Echokraut.Localization.Loc.Language);
     }
 
+    // Run 20261204-184819: the French round's "Dialogue" (same word as the English key) failed part loc in a German client.
+    [Fact]
+    public async Task OmniVoiceSteps_TextsOfTheFrenchRound_DoNotCountAsEnglishInPartLoc()
+    {
+        OmniVoice();
+        var wizard = _windows[OwnedWindowIds.FirstTime];
+        var rows = wizard.Items!;
+        wizard.Items = () => [.. rows(), new OwnedWindowText(Echokraut.Localization.Loc.S("Dialogue"), 200, 80, false, 600, 900, 20, 20)];
+        _language = ClientLanguage.German;
+        var state = OnlyPart("omnivoice-steps");
+        state.StageResults.RemoveAll(r => r.Id == UiStage.PartId("loc"));
+
+        using (Echokraut.Localization.Loc.Override(ClientLanguage.German))
+            await RunPart("omnivoice-steps", state);
+        var loc = state.ResultOf(UiStage.PartId("loc"))!;
+
+        Assert.Equal(SelfTestOutcome.Pass, loc.Outcome);
+    }
+
     [Fact]
     public async Task OmniVoiceSteps_StatusCutBelowTheScrollArea_FailsInBothWindows()
     {

@@ -31,7 +31,7 @@ public sealed partial class UiStage
         {
             ct.ThrowIfCancellationRequested();
             await CloseAllAsync(ct).ConfigureAwait(false);
-            var round = Loc.Override(lang);
+            var round = ForeignLanguage(lang);
             try
             {
                 var (texts, found) = await LanguageRoundAsync(lang, client, ct).ConfigureAwait(false);

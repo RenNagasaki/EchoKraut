@@ -422,7 +422,31 @@ public sealed partial class UiStage : E2eStage
 
     private void Seen(OwnedWindowState state)
     {
+        // Part loc judges the client language only; a French "Dialogue" read under an override is no fallback.
+        if (_foreignLanguageRounds > 0) return;
         lock (_seenTexts) _seenTexts.AddRange(state.Texts.Select(t => t.Text));
+    }
+
+    private int _foreignLanguageRounds;
+
+    /// <summary><see cref="Loc.Override"/> for a language round; window texts read until it is disposed stay out of part loc.</summary>
+    private IDisposable ForeignLanguage(ClientLanguage lang)
+    {
+        var restore = Loc.Override(lang);
+        Interlocked.Increment(ref _foreignLanguageRounds);
+        return new ForeignRound(this, restore);
+    }
+
+    private sealed class ForeignRound(UiStage stage, IDisposable restore) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            restore.Dispose();
+            Interlocked.Decrement(ref stage._foreignLanguageRounds);
+        }
     }
 
     private async Task CloseAllAsync(CancellationToken ct)

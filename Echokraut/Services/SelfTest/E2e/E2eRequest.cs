@@ -16,6 +16,8 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <see cref="WrapperVersion"/>: <c>first-time</c> installs that published wrapper release (GitHub tag) instead of the one
 /// <c>RemoteUrls.json</c> names — the old half of a mixed state (plan › B8, stage <c>wrapper-mixed</c>).
 /// <see cref="BubbleWaitMinutes"/>: how long the opt-in stage <c>bubble-wait</c> waits for a speech bubble (plan › C4).
+/// <see cref="KeepModels"/>: <c>first-time</c> empties the install root but keeps the wrapper's downloaded models, so a
+/// run does not depend on the download speed of multi-GB models (the default stays a fresh install).
 /// </summary>
 public sealed record E2eRequest(
     string Id,
@@ -25,7 +27,8 @@ public sealed record E2eRequest(
     IReadOnlyList<string>? Stages,
     bool TestWrapper = false,
     string? WrapperVersion = null,
-    int? BubbleWaitMinutes = null)
+    int? BubbleWaitMinutes = null,
+    bool KeepModels = false)
 {
     /// <summary>Longest wait the opt-in stage <c>bubble-wait</c> accepts (plan › C4).</summary>
     public const int MaxBubbleWaitMinutes = 30;
@@ -91,7 +94,7 @@ public sealed record E2eRequest(
 
         var stages = dto.Stages?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
         return (new E2eRequest(dto.Id, dto.InstallRoot.Trim(), engines, remote, stages, dto.TestWrapper, wrapperVersion,
-            dto.BubbleWaitMinutes), null);
+            dto.BubbleWaitMinutes, dto.KeepModels), null);
     }
 
     /// <summary>The request as it may appear in the report: without the remote URL.</summary>
@@ -107,5 +110,6 @@ public sealed record E2eRequest(
         public bool TestWrapper { get; set; }
         public string? WrapperVersion { get; set; }
         public int? BubbleWaitMinutes { get; set; }
+        public bool KeepModels { get; set; }
     }
 }

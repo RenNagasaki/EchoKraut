@@ -82,10 +82,6 @@ public static class NativeEchokrauTtsBuilder
         public TextButtonNode TestInstallButton = null!;
         public TextNode VersionLabel = null!;
         public HorizontalListNode InstallRow = null!;
-        // Width the version label may claim while the test button is hidden, and while it is shown.
-        // Kept so the button costs label space only on the one machine that ever sees it.
-        private float _versionLabelWidthPlain;
-        private float _versionLabelWidthWithTestButton;
         private bool? _prevTestButtonShown;
         // Identity of the engine options currently rendered, so the per-frame check is a string
         // compare instead of a node rebuild.
@@ -99,14 +95,6 @@ public static class NativeEchokrauTtsBuilder
             _engineSignature = TtsEngineAvailability.Signature(options);
         }
 
-        internal void SetVersionLabelWidths(float plain, float withTestButton)
-        {
-            _versionLabelWidthPlain = plain;
-            _versionLabelWidthWithTestButton = withTestButton;
-        }
-
-        internal float VersionLabelWidth(bool testButtonShown)
-            => testButtonShown ? _versionLabelWidthWithTestButton : _versionLabelWidthPlain;
         // The button's visibility follows the local install, and HorizontalListNode only skips hidden
         // nodes when its layout is recalculated — so track the last state and re-flow on flip instead
         // of leaving a gap (or recalculating every frame).
@@ -119,7 +107,7 @@ public static class NativeEchokrauTtsBuilder
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
         // layout slots in the collapsible section.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, StartStopRow];
+            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, VersionLabel, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -139,6 +127,7 @@ public static class NativeEchokrauTtsBuilder
         /// </summary>
         public bool IsShownFor(NodeBase node, Configuration config)
         {
+            if (node == VersionLabel) return VersionRowShown(config);
             var applies = EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
             if (node != OmniVoiceStatusLabel) return applies;
             var statusShown = _omniVoiceStatusShown.BeginFrame();
@@ -150,10 +139,15 @@ public static class NativeEchokrauTtsBuilder
         {
             var engine = config.EchokrauTts.TtsBackendArg;
             return ComposeLayoutKey(engine,
-                _omniVoiceStatusShown.Applied && EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine));
+                _omniVoiceStatusShown.Applied && EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine),
+                VersionRowShown(config));
         }
 
-        internal static string ComposeLayoutKey(string engine, bool statusShown) => $"{engine}|{statusShown}";
+        internal static string ComposeLayoutKey(string engine, bool statusShown, bool versionShown) =>
+            $"{engine}|{statusShown}|{versionShown}";
+
+        /// <summary>Nothing to update without a local install, so the version line and the update button go with it.</summary>
+        internal static bool VersionRowShown(Configuration config) => config.EchokrauTts.LocalInstall;
 
         internal static bool StatusShown(string status) => !string.IsNullOrEmpty(status);
 
@@ -269,9 +263,7 @@ public static class NativeEchokrauTtsBuilder
             // Dim() only lowers the alpha, the click handler enforces the very same rule.
             Dim(UpdateButton, enabled && WrapperUpdatePolicy.IsButtonActionable(state));
 
-            // Nothing to update without a local install — the whole row is meaningless then.
-            var showRow = config.EchokrauTts.LocalInstall;
-            VersionLabel.IsVisible = showRow;
+            var showRow = VersionRowShown(config);
             VersionLabel.String = VersionLabelText(config, instance, state);
 
             if (_prevUpdateButtonShown != showRow)
@@ -294,7 +286,6 @@ public static class NativeEchokrauTtsBuilder
             if (_prevTestButtonShown != show)
             {
                 TestInstallButton.IsVisible = show;
-                VersionLabel.Width = VersionLabelWidth(show);
                 InstallRow.UpdateLayout();
                 _prevTestButtonShown = show;
             }
@@ -636,7 +627,6 @@ public static class NativeEchokrauTtsBuilder
         nodes.InstallRow.AddNode(nodes.InstallButton);
         nodes.InstallRow.AddNode(nodes.TestInstallButton);
         nodes.InstallRow.AddNode(nodes.UpdateButton);
-        nodes.InstallRow.AddNode(nodes.VersionLabel);
 
         // The guard is in the handler, not only in the dimming: a dimmed KamiToolKit node still
         // receives its click (same rule as the update button).
@@ -766,15 +756,9 @@ public static class NativeEchokrauTtsBuilder
         if (updateMaxW > nodes.UpdateButton.Width)
             nodes.UpdateButton.Size = new Vector2(updateMaxW, 24);
 
-        // Whatever the buttons don't claim, down to a floor that keeps the label readable. Two
-        // widths, because the test button is hidden on every machine but the developer's: charging
-        // its width to the label unconditionally would shorten the version text for everyone.
-        nodes.SetVersionLabelWidths(
-            Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width - 12),
-            Math.Max(80f, width - nodes.InstallButton.Width - nodes.UpdateButton.Width
-                          - nodes.TestInstallButton.Width - 16));
-        nodes.VersionLabel = Label(string.Empty, nodes.VersionLabelWidth(false));
-        nodes.VersionLabel.Size = new Vector2(nodes.VersionLabelWidth(false), 24);
+        // Its own full-width line: next to the three install-row buttons it was cut to a few characters.
+        nodes.VersionLabel = Label(string.Empty, width);
+        nodes.VersionLabel.Size = new Vector2(width, 24);
         nodes.VersionLabel.AddTextFlags(TextFlags.Ellipsis);
     }
 

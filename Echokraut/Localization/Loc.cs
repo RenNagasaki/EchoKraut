@@ -282,7 +282,7 @@ public static class Loc
         ["4 - recommended"] = new() { { DE, "4 - empfohlen" }, { FR, "4 - recommandé" }, { JP, "4 - 推奨" } },
         ["8 - slowest"] = new() { { DE, "8 - am langsamsten" }, { FR, "8 - le plus lent" }, { JP, "8 - 最も遅い" } },
         ["OmniVoice: diffusion steps"] = new() { { DE, "OmniVoice: Diffusionsschritte" }, { FR, "OmniVoice : étapes de diffusion" }, { JP, "OmniVoice：拡散ステップ数" } },
-        ["8 - fastest, may drop words on short lines"] = new() { { DE, "8 - am schnellsten, verschluckt bei kurzen Zeilen manchmal Wörter" }, { FR, "8 - le plus rapide, peut omettre des mots sur les répliques courtes" }, { JP, "8 - 最速、短いセリフで単語が抜けることがある" } },
+        ["8 - fastest, may drop words on short lines"] = new() { { DE, "8 - am schnellsten, verschluckt evtl. Wörter" }, { FR, "8 - le plus rapide, peut omettre des mots sur les répliques courtes" }, { JP, "8 - 最速、短いセリフで単語が抜けることがある" } },
         ["16 - recommended"] = new() { { DE, "16 - empfohlen" }, { FR, "16 - recommandé" }, { JP, "16 - 推奨" } },
         ["32 - slowest, marginally better"] = new() { { DE, "32 - am langsamsten, kaum besser" }, { FR, "32 - le plus lent, à peine meilleur" }, { JP, "32 - 最も遅い、わずかに高品質" } },
         ["Running with {0} diffusion steps"] = new() { { DE, "Läuft mit {0} Diffusionsschritten" }, { FR, "Fonctionne avec {0} étapes de diffusion" }, { JP, "{0}拡散ステップで動作中" } },

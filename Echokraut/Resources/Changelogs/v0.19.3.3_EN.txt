@@ -138,6 +138,11 @@ IMPROVEMENTS
   size / decoding steps now only appear while their engine is selected, in
   the Backend settings and in the first-time setup.
 
+[Backend] The EchokrauTTS version has its own line
+  The installed and the latest wrapper version now sit on their own line
+  under the Install button instead of being cut off next to the buttons,
+  in the Backend settings and in the first-time setup.
+
 [Backend] The Backend settings say why EchokrauTTS did not start
   When the local EchokrauTTS ends before it is ready, the reason now appears in
   red below the install path (e.g. "Pocket TTS has no model for language ja"),

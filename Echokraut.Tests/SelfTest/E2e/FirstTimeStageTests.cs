@@ -61,7 +61,7 @@ public class FirstTimeStageTests
         });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns([new EchokrautVoice { IsEnabled = true }]);
-        _host.Setup(h => h.PrepareRoot(Root)).Returns((string?)null);
+        _host.Setup(h => h.PrepareRoot(Root, false)).Returns((string?)null);
         _host.Setup(h => h.BackedUpShareLines(It.IsAny<string>())).Returns(false);
         _host.Setup(h => h.ListenerExecutable(8765)).Returns(@"E:\EkE2E\echokrautts\.venv\Scripts\python.exe");
     }
@@ -82,6 +82,20 @@ public class FirstTimeStageTests
     }
 
     [Fact]
+    public async Task KeepModelsRequested_PreparesTheRootKeepingModels_AndSaysSo()
+    {
+        _host.Setup(h => h.PrepareRoot(Root, true)).Returns((string?)null);
+        var ctx = Ctx();
+        ctx.State.Request = ctx.State.Request with { KeepModels = true };
+
+        var r = await Stage().RunAsync(ctx, CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        _host.Verify(h => h.PrepareRoot(Root, true), Times.Once);
+        Assert.Contains(_progress, p => p.Contains(@"emptied except echokrautts\models", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task HappyPath_WalksTheWizardAndPasses()
     {
         var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
@@ -94,7 +108,7 @@ public class FirstTimeStageTests
         Assert.False(_config.ShareLinesWithCommunityDb); // from the backed-up JSON
         Assert.False(_config.FirstTime);
         Assert.Equal(2, _wizard.Step);
-        _host.Verify(h => h.PrepareRoot(Root), Times.Once);
+        _host.Verify(h => h.PrepareRoot(Root, false), Times.Once);
         _backend.Verify(b => b.RefreshBackend(), Times.AtLeastOnce);
     }
 
@@ -127,7 +141,7 @@ public class FirstTimeStageTests
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("test zip is missing", r.Detail);
-        _host.Verify(h => h.PrepareRoot(It.IsAny<string>()), Times.Never);
+        _host.Verify(h => h.PrepareRoot(It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         _engine.Verify(e => e.Install(), Times.Never);
     }
 
@@ -165,7 +179,7 @@ public class FirstTimeStageTests
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Equal("wrapperVersion 9.9.9.9: release 9.9.9.9: GitHub returned 404.", r.Detail);
-        _host.Verify(h => h.PrepareRoot(It.IsAny<string>()), Times.Never);
+        _host.Verify(h => h.PrepareRoot(It.IsAny<string>(), It.IsAny<bool>()), Times.Never);
         _engine.Verify(e => e.Install(), Times.Never);
     }
 
@@ -186,7 +200,7 @@ public class FirstTimeStageTests
     public async Task RootPreparedBeforeInstall()
     {
         var order = new List<string>();
-        _host.Setup(h => h.PrepareRoot(Root)).Callback(() => order.Add("prepare")).Returns((string?)null);
+        _host.Setup(h => h.PrepareRoot(Root, false)).Callback(() => order.Add("prepare")).Returns((string?)null);
         _engine.Setup(e => e.Install()).Callback(() =>
         {
             order.Add("install");
@@ -226,7 +240,7 @@ public class FirstTimeStageTests
     [Fact]
     public async Task PrepareRootRefuses_FailsWithoutInstall()
     {
-        _host.Setup(h => h.PrepareRoot(Root)).Returns("exists without marker");
+        _host.Setup(h => h.PrepareRoot(Root, false)).Returns("exists without marker");
 
         var r = await Stage().RunAsync(Ctx(), CancellationToken.None);
 
@@ -431,6 +445,27 @@ public class E2eInstallHostTests : IDisposable
 
         Assert.Equal(new[] { Marker }, Directory.GetFileSystemEntries(_dir));
     }
+
+    [Fact]
+    public void PrepareRoot_KeepModels_KeepsOnlyTheModelFolderWithItsContent()
+    {
+        var wrapper = Path.Combine(_dir, "echokrautts");
+        var models = Path.Combine(wrapper, "models");
+        Directory.CreateDirectory(Path.Combine(models, "hub"));
+        File.WriteAllText(Path.Combine(models, "hub", "m.bin"), "x");
+        Directory.CreateDirectory(Path.Combine(wrapper, ".venv"));
+        File.WriteAllText(Path.Combine(wrapper, "config.json"), "{}");
+        Directory.CreateDirectory(Path.Combine(_dir, "LocalSaves"));
+        File.WriteAllText(Path.Combine(_dir, "old.txt"), "x");
+        File.WriteAllText(Marker, "old");
+
+        Assert.Null(_host.PrepareRoot(_dir, keepModels: true));
+
+        Assert.Equal(new[] { wrapper, Marker }, Directory.GetFileSystemEntries(_dir).Order());
+        Assert.Equal(new[] { models }, Directory.GetFileSystemEntries(wrapper));
+        Assert.Equal("x", File.ReadAllText(Path.Combine(models, "hub", "m.bin")));
+    }
+
 
     private string WriteConfig(string json)
     {

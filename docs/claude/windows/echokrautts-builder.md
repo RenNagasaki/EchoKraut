@@ -3,8 +3,10 @@
 Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over the 15k budget). Does not load by itself — read it before working in this area.
 
 ## EchokrauTTS wrapper Update button (`NativeEchokrauTtsBuilder`)
-- `InstallRow` holds three nodes: Install/Reinstall, the **wrapper button**, and a version label.
-  Both are visible whenever a local install exists (nothing to update without one).
+- `InstallRow` holds Install/Reinstall, the dev-only test-install button and the **wrapper button**; the version label
+  is its own full-width line right below (`AllNodes`, shown through `IsShownFor`/`LayoutKey` = `VersionRowShown`).
+  In the row it was cut to "Wrapper: t..." in the wizard (E2E run 20261204-184819). Button and label are visible
+  whenever a local install exists (nothing to update without one).
 - **One button, two jobs**, driven by `IEchokrauTtsInstanceService.UpdateState`: "Check for updates"
   → `CheckForWrapperUpdateAsync()` (a GitHub request, hence user-triggered only), then "Update" —
   clickable on a find, greyed out when already current. Sized at build time to its longest label so

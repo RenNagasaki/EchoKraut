@@ -65,7 +65,7 @@ public sealed partial class UiStage
             ct.ThrowIfCancellationRequested();
             await CloseAllAsync(ct).ConfigureAwait(false);
             var name = lang?.ToString() ?? $"{client} (client)";
-            using (lang is { } l ? Loc.Override(l) : null)
+            using (lang is { } l ? ForeignLanguage(l) : null)
             {
                 await round(name, ct).ConfigureAwait(false);
                 await CloseAllAsync(ct).ConfigureAwait(false);

@@ -1,3 +1,4 @@
+using Echokraut.DataClasses;
 using Echokraut.Windows.Native;
 using Xunit;
 
@@ -32,15 +33,31 @@ public class NativeEchokrauTtsBuilderTests
     [Fact]
     public void LayoutKey_ChangesWhenTheStatusAppearsOrVanishes()
     {
-        Assert.Equal("omnivoice|False", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false));
-        Assert.Equal("omnivoice|True", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true));
+        Assert.Equal("omnivoice|False|True", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true));
+        Assert.Equal("omnivoice|True|True", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true));
+    }
+
+    [Fact]
+    public void LayoutKey_ChangesWhenTheVersionLineAppearsOrVanishes()
+        => Assert.NotEqual(
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, false),
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true));
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void VersionRowShown_FollowsTheLocalInstall(bool localInstall, bool expected)
+    {
+        var config = new Configuration();
+        config.EchokrauTts.LocalInstall = localInstall;
+        Assert.Equal(expected, NativeEchokrauTtsBuilder.LocalInstanceNodes.VersionRowShown(config));
     }
 
     [Fact]
     public void LayoutKey_ChangesWithTheEngine()
         => Assert.NotEqual(
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false),
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false));
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true),
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true));
 
     // Frame order in both windows: IsShownFor (BeginFrame) -> Update (Stage) -> LayoutKey (Applied).
     [Fact]
@@ -50,16 +67,16 @@ public class NativeEchokrauTtsBuilderTests
 
         var visibleN = latch.BeginFrame();
         latch.Stage(true);
-        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied);
+        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
 
         var visibleN1 = latch.BeginFrame();
         latch.Stage(true);
-        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied);
+        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
 
         Assert.False(visibleN);
-        Assert.Equal("omnivoice|False", keyN);
+        Assert.Equal("omnivoice|False|True", keyN);
         Assert.True(visibleN1);
-        Assert.Equal("omnivoice|True", keyN1);
+        Assert.Equal("omnivoice|True|True", keyN1);
     }
 
     [Fact]
@@ -71,14 +88,14 @@ public class NativeEchokrauTtsBuilderTests
 
         var visibleN = latch.BeginFrame();
         latch.Stage(false);
-        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied);
+        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
 
         var visibleN1 = latch.BeginFrame();
-        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied);
+        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
 
         Assert.True(visibleN);
-        Assert.Equal("omnivoice|True", keyN);
+        Assert.Equal("omnivoice|True|True", keyN);
         Assert.False(visibleN1);
-        Assert.Equal("omnivoice|False", keyN1);
+        Assert.Equal("omnivoice|False|True", keyN1);
     }
 }

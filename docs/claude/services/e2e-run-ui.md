@@ -33,6 +33,9 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   (`E2eUiChecks.Untranslated`) or a text still in the client language (`StaleLanguage`); window titles are excluded
   (`OwnedWindowState.Title`: set once when the window object is built at plugin load). Engine availability by game language
   still follows the real client.
+- Language rounds (`ui:lang`, both OmniVoice parts) switch through `UiStage.ForeignLanguage`, never `Loc.Override` directly: texts read
+  during such a round stay out of part `loc`, which judges the client language only (run 20261204-184819: the French
+  "Dialogue", identical to the English key, failed `loc` in a German client).
 - `ui:search` (C4): Voices tab search (name or note, `E2eUiChecks.VoiceMatches`), no-match → "No voices configured.",
   cleared → all; VCM search `Echokraut Selftest 01` → exactly 10. The Voices tab today lists only voices (the NPC lists in it
   are hidden); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
