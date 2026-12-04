@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.Linq;
+using System;
 using System.Numerics;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -102,10 +103,10 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     // Outer list reference + last-applied visibility signature. ScrollingListNode
     // doesn't auto-shrink hidden children — without an explicit RecalculateLayout()
     // every time we toggle a node's IsVisible, hidden Step-0 nodes keep their slots
-    // and Step-1 content appears pushed way down. Track the (step, instanceType)
-    // tuple as the visibility signature and recompute layout only on transitions.
+    // and Step-1 content appears pushed way down. Re-flow only when the children's
+    // visibility or heights changed (ListLayoutSignature).
     private ScrollingListNode? _list;
-    private (int step, AlltalkInstanceType type, bool isEk, string? ekEngine)? _lastVisibilitySignature;
+    private int? _lastVisibilitySignature;
 
     // Install progress bar pinned at the very top of the window. Driven by
     // IAlltalkInstanceService.CurrentInstallStatus / CurrentInstallProgress. Visible only
@@ -458,9 +459,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // Re-flow the ScrollingListNode whenever the visible block changes. Hidden nodes
         // otherwise hold their slots (game-side layout cache), so e.g. clicking "Local"
         // on Step 0 → Step 1 leaves the Local install controls floating below the now-
-        // invisible Step-0 buttons. Signature on (step, instanceType, engine) is enough, plus the
-        // EchokrauTTS engine, whose options only show while it is selected.
-        var sig = (step, instanceType, isEk, isEk ? _ekLocalNodes?.LayoutKey(_config) : null);
+        // invisible Step-0 buttons. A hand-made key of step/mode/engine missed a change once
+        // (E2E 20261204-222358: steps dropdown over the version line), so the children decide.
+        var sig = _list == null ? (int?)null : ListLayoutSignature.Of(_list.Nodes.Select(n => (n.IsVisible, n.Height)));
         if (_lastVisibilitySignature != sig)
         {
             _lastVisibilitySignature = sig;
