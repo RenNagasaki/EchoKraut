@@ -123,6 +123,12 @@ echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd
 - `origin` → the private GitLab project `echotools/echokraut` (primary)
 - `github` → `https://github.com/RenNagasaki/Echokraut.git` (mirror, auto-pushed via GitLab CI on master)
 
+## Website content (`site/`)
+`site/` (meta.json, de.md, en.md, images/icon.png = copy of `Echokraut.png`) feeds the project page on the
+website; rules in the global `rules/site-folder.md`. `.gitlab-ci.yml` includes `tools/ci/site-check.gitlab-ci.yml`
+(jobs in `.post`, no own site-check/update-website jobs). Run `node "$CLAUDE_CONFIG_DIR/tools/site-check.js"`
+before committing a `site/` change; keep the texts in sync with README features, never add payment links.
+
 ## Hard constraint: game audio only in memory, only opt-in, only local
 
 Echokraut never writes, converts to a file, or redistributes audio from the user's FFXIV
