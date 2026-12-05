@@ -46,6 +46,10 @@ opens the full text** (developer decision 2026-12-05). `ListNode` only supports 
   each frame from `UIInputData.CursorInputs` and the game's `CheckCollision` (HUD scale included):
   `VoiceListRowNode.UpdateHover`, called from `UpdateVoiceRowHover`. Never call `ListNode.Update()` for this, it
   repopulates every row each frame.
+- **Hidden list must drop its collision**: `ListNode`'s root sets `NodeFlags.HasCollision` (mouse wheel) and keeps it
+  while hidden; in the addon's collision list it then swallowed every click of the tabs below it (all Backend-tab
+  `[+]` toggles dead, found 2026-12-05). Hide = `IsVisible = false` + remove `HasCollision`, show = both back, then
+  `addon->UpdateCollisionNodeList(false)` once in the window's `OnUpdate` (`SetVoiceListVisible`, `_collisionListStale`).
 - **Static header** (column titles) sits above the list, outside it, and follows the list's visibility everywhere
   (add, hide, show, panels that cover it such as the expanded game-voice section).
 - **E2E**: the window implements `IListScrollView` in a small adapter that reads the list at call time (never caches a

@@ -574,6 +574,12 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     {
         ScreenClampHelper.ClampToScreen(addon, Size);
 
+        if (_collisionListStale)
+        {
+            _collisionListStale = false;
+            addon->UpdateCollisionNodeList(false);
+        }
+
         // Reset delete confirmations after 5 seconds
         if (_wipeCompleted)
         {

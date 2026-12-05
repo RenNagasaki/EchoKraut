@@ -26,6 +26,7 @@ public sealed unsafe partial class NativeConfigWindow
 
     private bool _vsVoicesNeedRebuild;
     private bool _vsVoicesBuilt;
+    private bool _collisionListStale;
 
     // Scroll panels reserve 16 px for the scrollbar.
     private const float ScrollbarWidth = 16f;
@@ -111,7 +112,15 @@ public sealed unsafe partial class NativeConfigWindow
     {
         SetVisible(_vsVoiceHeader, visible);
         SetVisible(_vsVoiceHeaderSep, visible);
-        SetVisible(_vsVoiceList, visible);
+        if (_vsVoiceList is { } list && list.IsVisible != visible)
+        {
+            // ListNode's root keeps HasCollision (mouse wheel) while hidden and then swallows the
+            // clicks of every tab below it, so the flag follows the visibility.
+            list.IsVisible = visible;
+            if (visible) list.AddNodeFlags(FFXIVClientStructs.FFXIV.Component.GUI.NodeFlags.HasCollision);
+            else list.RemoveNodeFlags(FFXIVClientStructs.FFXIV.Component.GUI.NodeFlags.HasCollision);
+            _collisionListStale = true;
+        }
 
         // Only build on first view — subsequent switches reuse existing nodes
         if (visible && !_vsVoicesBuilt)
