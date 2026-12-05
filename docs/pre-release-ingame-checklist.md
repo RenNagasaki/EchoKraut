@@ -252,6 +252,12 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
   ("from 0.0.3.0"), update offered 'Wrapper: 0.0.2.0 (neueste: 0.0.3.0)', in-game update 0.0.2.0 -> 0.0.3.0 ready with 260 voices,
   omnivoice unlocked and started, engine loop omnivoice + xtts pass, no leftover process. `RemoteUrls.json` push `98debd0`:
   pipeline 2478 green incl. mirror-to-github; raw GitHub `main` names ELI-1.3.5.0 + 0.0.3.0, checked 2026-12-05)
+- [ ] Wrapper 0.0.3.1 (patch: OmniVoice voice prompt encoding under no_grad, process VRAM 6.8 -> ~3.1-3.6 GB; wrapper Whisper
+  released after 60 s idle, 4.3 -> 2.5 GB; no CLI option, `/health` field or dependency changed), then `RemoteUrls.json` push
+  (`echokrauTtsVersion`/`echokrauTtsUrl` 0.0.3.1, installer unchanged ELI-1.3.5.0) -> raw GitHub `main` names 0.0.3.1
+  (2026-12-05 ✅ tag on echokrautts `b3a0ed2`, full GitHub release, `EchokrauTTS.zip` sha256 `20c850f8…58519` re-downloaded and matched;
+  Docker images 0.0.3.1 + latest/latest-cpu/latest-rocm; windows-test on the PC (RTX 5090) green for omnivoice and xtts;
+  `engines.json` at tag 0.0.3.1 identical to 0.0.3.0. Open: the push and the raw `main` check; in-game update 0.0.3.0 -> 0.0.3.1 not run)
 
 ---
 
