@@ -429,7 +429,7 @@ public sealed partial class UiStage : E2eStage
     {
         // Part loc judges the client language only; a French "Dialogue" read under an override is no fallback.
         if (_foreignLanguageRounds > 0) return;
-        lock (_seenTexts) _seenTexts.AddRange(state.Texts.Select(t => t.Text));
+        lock (_seenTexts) _seenTexts.AddRange(state.Texts.Where(t => !t.Verbatim).Select(t => t.Text));
     }
 
     private int _foreignLanguageRounds;

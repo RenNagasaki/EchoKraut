@@ -24,13 +24,15 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## ⚡ Quick-Smoke (immer, ~5 min)
 - [ ] Plugin lädt ohne Crash / ohne „Not on main thread" (eingeloggt **und** über Login-Screen)
-- [ ] `/ek` öffnet das Config-Fenster; `/ekfirst` öffnet den First-Time-Wizard
+- [x] `/ekconfig` öffnet das Config-Fenster (`/ek` die Sprachclip-Verwaltung, so registriert); `/ekfirst` öffnet den First-Time-Wizard
+  - E2E `20261205-143341` (`ui:commands`): alle vier Fensterbefehle öffnen + schließen ihr Fenster
   - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
 - [ ] Einen NPC ansprechen → Dialog wird vertont
 - [ ] Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
 - [ ] Config → Backend: Fenster schließen + wieder öffnen → **Backend-Sektion noch da** (beide Engines)
   - E2E `20261125-180742` (`ui:backend-reopen`): EchokrauTTS Local, Abschnitt aufgeklappt: 25 Labels nach Schließen + Öffnen identisch, aufgeklappt geblieben, nur die xtts-Optionen. Offen: AllTalk (Engine-Wechsel hat Seiteneffekte, B7)
-- [ ] Plugin entladen → `echokraut.db` (+ `-wal`/`-shm`) **löschbar** ohne Spiel-Neustart
+- [x] Plugin entladen → `echokraut.db` (+ `-wal`/`-shm`) **löschbar** ohne Spiel-Neustart
+  - E2E `20261205-035749` + `20261205-130537` (`reset`): `E2eStartupReset` löscht DB + `-wal`/`-shm` direkt nach dem `Dispose` des alten Plugins, ohne Spiel-Neustart → „DB has 0 characters / 0 voice clips“
 
 ---
 
@@ -82,10 +84,14 @@ Sprachclip-Verwaltung (`EchokrauTtsBackendTests`).
 Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Konsole braucht.
 
 ### R0. Vorab (Mac, vor dem ersten Spieltest)
-- [ ] **M** `node .claude/verify.js` im Wrapper → grün (die 5 vorbestehend roten Tests in `test_bootstrap_rocm_windows.py` lässt es auf macOS aus) · Plugin: `dotnet build -p:Platform=x64` + `dotnet test` → 0 Fehler (Installer-Tests inklusive)
-- [ ] **M** ⚠ GitHub-Spiegel des Plugins aktuell? (2026-11-14: GitHub `main` stand auf dem Snapshot vom 08.11., `RemoteUrls.json` dort noch ELI-1.3.0.0/0.0.1.8, obwohl GitLab 1.3.1.0/0.0.1.9 hat → Live-Nutzer bekommen die alten Versionen.) `curl -s https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/RemoteUrls.json` muss den GitLab-Stand zeigen
-- [ ] **M** `engines.json` (Wrapper-Root) == `Echokraut/Resources/Engines.json`, `minVersion` von qwen-0.6b/qwen-1.7b/pocket = **`0.0.2.0`**, Reihenfolge Qwen 1.7B → Qwen 0.6B → XTTS → F5 → Pocket → MOSS (am 2026-11-13 geprüft: stimmt)
-- [ ] **M** `python build-release-zip.py --list` → enthält `src/i18n.py`, `src/response_cache.py`, `src/engines.py`, `src/qwen_backend.py`, `src/pocket_backend.py`, **kein** `CLAUDE.md`
+- [x] **M** `node .claude/verify.js` im Wrapper → grün (die 5 vorbestehend roten Tests in `test_bootstrap_rocm_windows.py` lässt es auf macOS aus) · Plugin: `dotnet build -p:Platform=x64` + `dotnet test` → 0 Fehler (Installer-Tests inklusive)
+  - Preflight 2026-12-05 (nach `20261205-143341`): `verify.js` in echokraut und echokrautts grün (voll)
+- [x] **M** ⚠ GitHub-Spiegel des Plugins aktuell? (2026-11-14: GitHub `main` stand auf dem Snapshot vom 08.11., `RemoteUrls.json` dort noch ELI-1.3.0.0/0.0.1.8, obwohl GitLab 1.3.1.0/0.0.1.9 hat → Live-Nutzer bekommen die alten Versionen.) `curl -s https://raw.githubusercontent.com/RenNagasaki/Echokraut/main/Echokraut/Resources/RemoteUrls.json` muss den GitLab-Stand zeigen
+  - Preflight 2026-12-05 (nach `20261205-143341`): GitHub `main` == GitLab `main`, `RemoteUrls.json` live = ELI-1.3.5.0 + 0.0.3.0
+- [x] **M** `engines.json` (Wrapper-Root) == `Echokraut/Resources/Engines.json`, `minVersion` von qwen-0.6b/qwen-1.7b/pocket = **`0.0.2.0`**, Reihenfolge Qwen 1.7B → Qwen 0.6B → XTTS → F5 → Pocket → MOSS (am 2026-11-13 geprüft: stimmt)
+  - Preflight 2026-12-05 (nach `20261205-143341`): Wrapper-`engines.json` == eingebettete (nur `languages` ist plugin-eigen), == Datei am Tag 0.0.3.0; Reihenfolge heute OmniVoice → Qwen 1.7B → Qwen 0.6B → XTTS → F5 → Pocket → MOSS
+- [x] **M** `python build-release-zip.py --list` → enthält `src/i18n.py`, `src/response_cache.py`, `src/engines.py`, `src/qwen_backend.py`, `src/pocket_backend.py`, **kein** `CLAUDE.md`
+  - Preflight 2026-12-05 (nach `20261205-143341`): Wrapper-Zip listet alle 79 getrackten `wrapper/src/*.py`, kein `CLAUDE.md`/`.claude`/Testausgabe
 - [ ] **D** Nach dem Push `docker-build.yml` von Hand starten (GPU- **und** CPU-Variante): Das Dockerfile nennt `f5-tts` jetzt ausdrücklich, weil es aus `pyproject.toml` geflogen ist. Erwartet: beide Images bauen, `F5W_TTS_BACKEND=xtts` → `ready` + `/tts` liefert Ton. Qwen/Pocket sind im Image bewusst nicht drin (Plan „Nicht-Ziele“): `F5W_TTS_BACKEND=pocket` einmal setzen und notieren, welche Meldung kommt (sie sollte klar sein und kein Stacktrace-Gewirr)
 
 ### R1. Wrapper 0.0.2.0 allein (W, `tools/windows-test.sh`, ohne Spiel)
@@ -131,7 +137,9 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
   - Spiel 2026-11-26: Fehlstart per belegtem Port 8765 (Halteprozess bindet zwischen Entladen und Auto-Start, Wrapper meldet `server.port_in_use` fatal vor dem Modell-Laden; kein Sprachwechsel, kein PC ohne NVIDIA nötig). Rot unter dem Installationspfad „EchokrauTTS wurde beendet: Port 127.0.0.1:8765 ist schon belegt — läuft noch eine andere Wrapper-Instanz?“, Layout vom Tester bestätigt; `Error.EchokrauTTS.json` = UTF-8 ohne BOM, `key` `server.port_in_use` + deutsche `message`. Port frei → Start → Zeile weg, ready, Datei weg. Stop während „Starting...“ → keine rote Zeile. ⚠ Dabei im `dalamud.log` ein `[ERR] RunInstance: NullReferenceException` (Zeile 848: `StopInstance` setzt `_instanceProcess = null`, während die Warteschleife es liest; alt seit 2026-07-05, unsichtbar im Tab, WORKLOG)
 - [ ] **W** Sprachclip-Verwaltung: eine Zeile zweimal hintereinander **„Neu erzeugen“** → beide Male eine frische Aufnahme (Wrapper-Log: zwei `tts request start`, `X-Cache: bypass`). Gegenprobe: dieselbe Zeile im Dialog zweimal innerhalb von 5 min anfragen (lokales Speichern **aus**) → beim zweiten Mal kommt der Ton ohne Wartezeit (Cache-Treffer)
   - E2E `20261125-171901` (Stage `wrapper-http`, xtts cuda): `IVoiceClipManagerService.GenerateForVoiceClip` (Aufruf des Buttons) zweimal auf einem Wegwerf-Clip → zwei `tts request start`, bypassed +2, kein Treffer. Gegenprobe über den Erzeugungspfad der Dialogzeilen (`IBackendService.GenerateVoice` ohne `NoCache`) zweimal: eine Generierung, Treffer, erste Bytes 359 ms → 0 ms. Offen: dieselbe Zeile wirklich im Talk-Dialog (braucht den NPC)
-- [ ] **W** Schnell durch einen Dialog klicken (Cancel-on-Advance): keine hängende GPU-Last, nächste Zeile kommt normal (Refcount-Abbruch über das Plugin)
+  - E2E `20261205-143341` (`wrapper-http:vcm-regenerate`, `:repeat-hit`): erneut grün (zwei Starts, 2× bypass; Wiederholung 375 ms → 0 ms). Talk-Dialog weiter offen (d)
+- [x] **W** Schnell durch einen Dialog klicken (Cancel-on-Advance): keine hängende GPU-Last, nächste Zeile kommt normal (Refcount-Abbruch über das Plugin)
+  - E2E `20261205-143341` (`wrapper-http:cancel`, `scenarios:epoch-cancel`): eine von zwei Anfragen abgebrochen → die andere läuft zu Ende; beide abgebrochen → Generierung abgebrochen, GPU 55 % → 18 %, danach normaler `miss`; Abbruch über die Epoche während `PendingGeneration` → still, Zeile `Cancelled`. Der echte Mausklick im Talk-Fenster nicht (Abbruchweg dahinter derselbe)
 - [ ] **W** **Spielstimmen Phase 6 (Index für alle):** Wrapper mit **XTTS** (für die Erkennung) bzw. Qwen. Stimmen → „[+] Spielstimme als Referenz“ aufklappen → „Index für alle vertonten NPCs aufbauen“ (Button direkt nach dem Plugin-Neuladen aktiv, ohne erst eine Zeile zu sprechen), einmal **mit** Whisper, einmal **ohne** (frischer Lauf nach `game_voice_index` leeren): Laufzeit + Anzahl Tokens notieren (Schätzung 1–2 h / 15–30 min), Restzeit plausibel, Spiel bleibt flüssig. Abbrechen → erneut starten setzt fort („… aktuell“ steigt). Danach zeigt der Hinweis „Alle vertonten NPCs haben einen aktuellen Spielstimmen-Index“
   - E2E `20261125-203323` (`game-voice-index`, XTTS, DE): Abbrechen nach 5 Paaren → Neustart setzt fort (aktuell 3 → 8, andere Paare gerankt); schneller Lauf ohne Whisper 673 Tokens / 664 Paare in 655 s inkl. Sprecherwechsel-Erkennung, Spiel flüssig (max. Frame 70 ms bei ~17 fps im Hintergrund); mit Whisper nur 3 Paare angestoßen (Kennzeichen geprüft, nicht der volle Lauf). Offen: voller Whisper-Lauf, Button direkt nach Neuladen, Hinweistext — nach dem schnellen Lauf zählt der Hinweis weiter 667 Tokens als veraltet (Whisper verfügbar), Absicht klären
   - E2E `20261126-162231` (`game-voice:after-reload`, XTTS, DE): nach dem Plugin-Neuladen, ohne gesprochene Zeile, „Index aufbauen“ sofort nutzbar, Hinweis „670 vertonte Sprecher ohne aktuellen Index …“ = Zählung des Dienstes (dass schnell indexierte NPCs bei verfügbarem Whisper als veraltet zählen, ist Absicht, User 2026-11-26). Offen: voller Whisper-Lauf, Hinweis nach vollständigem Lauf
@@ -142,7 +150,7 @@ Von Hand bleibt nur, was echte Hardware, echte Downloads, das Spiel oder die Kon
   - E2E `20261125-203323` (`game-voice-index:splits`): Datei enthält Y'shtola `06100` und Hydaelyn `06000`, keine Alphinaud-/Thancred-Grenze; neu vorgeschlagen Hythlodaeus `06004`, „Krieger der Dunkelheit“ `05000` (Name kommt mit `[p]`-Platzhalter an, WORKLOG). Offen: dass der Index die Vorschläge nicht nutzt, wurde nicht geprüft
 - [x] **W** (2026-11-26 ✅ E2E `20261126-162231` `game-voice:assign-window`: Ein-Token-Bericht geladen, Wuk Lamat im Fenster zugeordnet → nächster Satz mit Spielstimme, kein Neu-Ranking; Export im Format der Ressource) Game Data Tools → „Spielstimmen zuordnen“: Bericht laden, einen Token zuordnen → der NPC spricht beim nächsten Satz mit der Spielstimme (kein Neu-Ranking im Log); „Für das Repo exportieren“ schreibt `harvest/game_voice_aliases_for_repo.json` im Format der Ressource
   - E2E `20261125-194150` + `20261125-203323` (`game-voice:alias`, Dienst-Aufrufe statt Fenster): Token gesperrt → Paketstimme, dem eigenen NPC zugeordnet → nächster Satz mit Spielstimme ohne Neu-Ranking; Export im Ressourcenformat (sortiert, ein Eintrag je Token, alle Ressourcen-Tokens drin). Offen: der Weg über das Fenster (Bericht laden, Knöpfe)
-- [ ] **W** „Charakter bearbeiten“ → Feld Spielstimme `-` → NPC spricht mit Paketstimme; leeren → wieder Spielstimme
+- [x] **W** (2026-12-05 ✅ E2E `20261204-004108` `game-voice:npc-edit`: Eingabe im Fenster selbst — Alisaie, Feld `-` → Paketstimme, Feld leer → Spielstimme, Abbrechen ändert nichts, gespeicherte Stimme nach Reopen sichtbar) „Charakter bearbeiten“ → Feld Spielstimme `-` → NPC spricht mit Paketstimme; leeren → wieder Spielstimme
   - E2E `20261125-194150` + `20261125-203323` (`game-voice:character-field`, gleiche Feldlogik `GameVoiceNpcOverride` wie das Fenster): `-` → Paketstimme, eigenes Token → Spielstimme, leer → Spielstimme. Offen: Eingabe im Fenster selbst
 - [x] **W** Changelog-Popup 0.19.3.3 erscheint einmal; Version im Fenstertitel
   - E2E `20261125-180742` (`ui:changelog`): `LastSeenChangelogVersion` = 0.19.3.2 → Reload → Popup öffnet sich von selbst, Titel „Neuerungen“ + „Echokraut v0.19.3.3“, nur v0.19.3.3 ungelesen, kein Wizard daneben; „Gelesen“ → Reload → weder Popup noch Wizard
@@ -218,10 +226,12 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
   - E2E `20261125-194150` + `20261125-203323` (`game-voice:first-line`): Alisaie + Wuk Lamat ohne Index direkt nacheinander, beide erste Zeilen mit Spielstimme; quick stage 846–1225 ms, total 6,2–8,3 s (Whisper), erstes Audio 964–1406 ms
 - [ ] **W** Erzählerstimme wählen, Neustart, abwählen, gewählte Stimme deaktivieren (`narrator-*`)
   - E2E `20261125-223048` (`scenarios:narrator`): wählen → Zeile ohne Sprecher nutzt sie, Plugin-Neustart (Selbst-Reload) → Wahl erhalten. Abwählen/Deaktivieren **nicht prüfbar**: das Stimmenpaket (260 WAVs) hat keine `Narrator.wav`, es gibt keinen Standard-Erzähler zum Zurückfallen (Befund, WORKLOG)
+  - E2E `20261205-143341` (`scenarios:narrator`): unverändert — wählen + Reload ok, Stimmenpaket weiter ohne markierte `Narrator.wav`, Abwählen/Deaktivieren fällt auf nichts zurück
 - [ ] **W** Klick in ein Echokraut-Fenster während eines Dialogs schaltet nicht weiter, bei HUD-Größe 100 % **und** 150 % (`ui-click-no-advance`)
 - [ ] **W** Stimmen-Dropdown im Dialog nach Hinzufügen/Entfernen einer Stimme und nach Änderung in der Sprachclip-Verwaltung (`play-dialog-voice-dropdown-*`)
 - [ ] **W** Engine-Wechsel AllTalk ↔ EchokrauTTS beendet die alte (Task-Manager: kein zweiter Python-Prozess, VRAM frei) (`be-switch-stops-old`)
   - E2E `20261125-223048` (`scenarios:alltalk-off`): EchokrauTTS → AllTalk stoppt EchokrauTTS (Prozess weg, Port zu, VRAM 9430 → 5705 MiB). Richtung AllTalk → EchokrauTTS mit laufendem AllTalk offen (AllTalk nicht im E2E-Lauf)
+  - E2E `20261205-143341` (`scenarios:alltalk-off`): erneut grün (VRAM 12687 → 10441 MiB, zurück auf EchokrauTTS + ready); Gegenrichtung weiter offen (d)
 - [ ] **W** Langsame Quelle: Qwen/XTTS künstlich ausbremsen (zweites Spiel/Benchmark auf der GPU) → Zeile spielt am Stück statt zu stottern (`play-slow-gpu-no-glitch`)
 
 ### R6. Nach dem Taggen (je Schritt der Release-Reihenfolge)
@@ -248,12 +258,15 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Frischer Config (Config-JSON gelöscht) + eingeloggt → **FTU öffnet** (HandleStartup)
   - E2E `20261125-180742` (`first-time:auto-open`): nach dem Reset-Reload öffnete sich der Wizard von selbst
 - [ ] Frischer Config + Spielstart am Login-Screen → **FTU öffnet nach dem Einloggen** (OnLogin)
-- [ ] Plugin-Reload im eingeloggten Zustand → kein Crash
+- [x] Plugin-Reload im eingeloggten Zustand → kein Crash
+  - E2E `20261205-035749` + `20261205-130537`: je Lauf mehrere Reloads im eingeloggten Zustand (`backup`, `reset`, `restore`), alle Stufen grün, Spiel lief seit 02:42 durch
 - [x] Nach Versions-Bump (bestehender Config, FirstTime bereits durch) → **Changelog-Popup** erscheint einmal
   - E2E `20261125-180742` (`ui:changelog`), wie R2
-- [ ] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
+- [x] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
+  - E2E `20261205-143341` (`ui:commands`, `ui:alias`): vier Fensterbefehle öffnen + schließen, sieben Schalter kippen und zurück, `/echokraut` registriert
   - E2E `20261125-180742`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` öffnen + schließen ihr Fenster, die sieben `/ekt*`-Schalter kippen und zurück (`ui:commands`). **Fehler (`ui:alias`): `/echokraut` ist nicht registriert**, obwohl die Tester-Checkliste (`inst-cmd`) es verlangt
-- [ ] Plugin-Unload → DB-Datei freigegeben/löschbar
+- [x] Plugin-Unload → DB-Datei freigegeben/löschbar
+  - wie ⚡ (`reset` in `20261205-035749` + `20261205-130537`)
 
 ## 2. First-Time-Wizard (`/ekfirst`)
 - [ ] Engine-Selektor vorhanden, **EchokrauTTS default-hervorgehoben**; AllTalk↔EchokrauTTS wechselt Highlight
@@ -327,12 +340,14 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] Hell- **und** Dunkel-Theme: Labels/Farben lesbar
 - [x] Fenster clampen am Bildschirmrand (≥50% sichtbar), wenn rausgezogen
   - E2E `20261125-180742` (`ui:clamp`): Config, VCM, Game Data Tools, Wizard je 80 % über rechts-unten und links-oben hinaus geschoben → jeweils ≥ 50 % je Achse sichtbar
-- [ ] **Kein Freeze bei irgendeinem Button**
+- [x] **Kein Freeze bei irgendeinem Button**
   - E2E `20261125-180742` (`ui:sweep`): Frame-Watchdog über den ganzen Sweep, max 116 ms (Grenze 1000 ms); nur seiteneffektfreie Knöpfe
+  - E2E `20261205-143341`: `ui:sweep` (61 Schritte) max 96 ms, `ui:controls` (21 Auswahlen, 17 Slider) max 117 ms, `ui:lists` max 122 ms, 0 Hänger; Knöpfe mit Seiteneffekt (Install/Start/Stop/Engine-Wechsel) im Frame-Watchdog von `engine` (`20261125-133923`: max 98 ms)
 
 ## 10. Lokalisierung
-- [ ] DE rendert sauber; keine fehlenden Keys (englischer Fallback) in sichtbarer UI (ggf. FR/JP stichprobenartig)
+- [x] DE rendert sauber; keine fehlenden Keys (englischer Fallback) in sichtbarer UI (ggf. FR/JP stichprobenartig)
   - E2E `20261125-180742` (`ui:loc`, DE-Client): **4 englische Texte** – Log-Tabs „General“, „Dialogue“, „Bubbles“ (Labels ohne `Loc.S`) und „Done“ im Install-Balken des Wizards (Statustexte roh). Nur die Texte, die die übrigen Teile sahen
+  - E2E `20261205-143341` (`ui:loc`, `ui:lang`): 250 Texte im DE-Client, kein englischer Rückfall (Log-Zeilen sind Daten und zählen nicht, Fix 2026-12-05); EN/FR/JA je 64 Texte in ihrer Sprache
 
 ---
 

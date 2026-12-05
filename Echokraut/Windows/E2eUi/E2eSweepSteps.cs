@@ -19,6 +19,15 @@ internal interface IE2eSweepable
     E2eSweepSteps SweepSteps();
 }
 
+/// <summary>
+/// A window that shows data as it is (log rows in English by rule): the texts below these nodes are no labels of its
+/// own, so the E2E check for missing translations skips them. Framework thread only, like the snapshot.
+/// </summary>
+internal interface IE2eVerbatimTexts
+{
+    IReadOnlySet<nint> VerbatimRoots();
+}
+
 /// <summary>Ordered name → action list with helpers for the node kinds the sweep presses.</summary>
 internal sealed class E2eSweepSteps
 {

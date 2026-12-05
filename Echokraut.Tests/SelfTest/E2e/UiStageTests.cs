@@ -387,6 +387,27 @@ public class UiStageTests
         Assert.Contains("'General' (translation 'Allgemein' not used)", loc.Detail);
     }
 
+    // Run 20261205: the Logs tab showed EchokrauTtsBackend's log message "Done", the English key of "Fertig".
+    [Fact]
+    public async Task Sweep_LogRowEqualToAnEnglishKey_IsNoFallbackForPartLoc()
+    {
+        var config = _windows[OwnedWindowIds.Config];
+        config.Items = () =>
+        [
+            new OwnedWindowText("Allgemein", 300, 50, false, 0, 0),
+            new OwnedWindowText("Done", 300, 50, false, 0, 24, Verbatim: true),
+        ];
+        config.Steps["tab:logs"] = () => { };
+        _language = ClientLanguage.German;
+        var state = OnlyPart("sweep");
+        state.StageResults.RemoveAll(r => r.Id == UiStage.PartId("loc"));
+
+        await RunPart("sweep", state);
+        var loc = state.ResultOf(UiStage.PartId("loc"))!;
+
+        Assert.Equal(SelfTestOutcome.Pass, loc.Outcome);
+    }
+
     [Fact]
     public async Task Loc_EnglishClient_Skips()
     {

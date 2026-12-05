@@ -16,7 +16,7 @@ using KamiToolKit.UI.Nodes.Layout;
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
-public sealed unsafe partial class NativeConfigWindow
+public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
 {
     // ── Logs fields ──────────────────────────────────────────────────────────
 
@@ -47,6 +47,10 @@ public sealed unsafe partial class NativeConfigWindow
     private bool? _logsTabsLiveGenSnapshot;
     private readonly ScrollingListNode?[] _logsPanels = new ScrollingListNode?[LogTabs.Length];
     private readonly bool[] _logsDirty = new bool[LogTabs.Length];
+    private readonly List<NodeBase>[] _logRows = Enumerable.Range(0, LogTabs.Length).Select(_ => new List<NodeBase>()).ToArray();
+
+    IReadOnlySet<nint> E2eUi.IE2eVerbatimTexts.VerbatimRoots() =>
+        _logRows.SelectMany(rows => rows).Select(row => (nint)(AtkResNode*)row).ToHashSet();
 
     private int _activeLogTab;
 
@@ -87,6 +91,7 @@ public sealed unsafe partial class NativeConfigWindow
         {
             var panelH = _innerContentSize.Y - paginationH - 4;
             _logsPanels[i] = Panel(_innerContentPos, new Vector2(_innerContentSize.X, panelH));
+            _logRows[i].Clear();
             _logsDirty[i] = true;
 
             var tabIdx = i;
@@ -226,6 +231,7 @@ public sealed unsafe partial class NativeConfigWindow
         var source = LogTabs[index].Source;
 
         panel.Clear();
+        _logRows[index].Clear();
 
         // ── Filter options (collapsible) ─────────────────────────────────
         var logCfg = _config.GetLogSource(source);
@@ -413,6 +419,7 @@ public sealed unsafe partial class NativeConfigWindow
             row.AddNode(idLabel);
 
             panel.AddNode(row);
+            _logRows[index].Add(row);
         }
 
         _logsProgressiveIndex = end;

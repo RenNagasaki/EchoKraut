@@ -104,8 +104,16 @@ check_urls "$TMP/github.json" "live" fail
 same_json "$TMP/local.json" "$TMP/github.json" || check_urls "$TMP/local.json" "local" warn
 
 echo "== engines.json"
-if same_json "$WRAPPER/engines.json" "$REPO/Echokraut/Resources/Engines.json"; then pass "wrapper engines.json == embedded Engines.json"
-else fail "wrapper engines.json differs from Echokraut/Resources/Engines.json"; fi
+# "languages" may live only in the embedded catalog: the plugin takes it from there when the wrapper entry has none (59cd8e2).
+jq --slurpfile w "$WRAPPER/engines.json" '
+  ([$w[0].engines[] | select(has("languages") | not) | .id]) as $bare
+  | .engines |= map(if (.id as $id | $bare | index($id)) then del(.languages) else . end)' \
+  "$REPO/Echokraut/Resources/Engines.json" > "$TMP/embedded-engines.json"
+if same_json "$WRAPPER/engines.json" "$TMP/embedded-engines.json"; then pass "wrapper engines.json == embedded Engines.json (plugin-only languages ignored)"
+else
+  fail "wrapper engines.json differs from Echokraut/Resources/Engines.json:"
+  diff <(jq -S . "$WRAPPER/engines.json") <(jq -S . "$TMP/embedded-engines.json") | grep '^[<>]' | sed 's/^/        /'
+fi
 info "order: $(jq -r '[.engines[] | "\(.id)(\(.minVersion // "-"))"] | join(" → ")' "$WRAPPER/engines.json")"
 while read -r id min; do
   [ "$min" = null ] && continue

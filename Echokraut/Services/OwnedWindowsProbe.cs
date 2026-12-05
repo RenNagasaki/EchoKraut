@@ -82,10 +82,11 @@ public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind
 /// One visible text node of a window: its text, the size the node has, the size the text needs and where it
 /// sits on the screen (to read lists top to bottom). Sizes are in screen pixels like the position (scaled by the
 /// window's scale). <see cref="InClip"/> is false when the text reaches out of the area a clipping ancestor (a scroll
-/// panel) shows, so part of it is not drawn.
+/// panel) shows, so part of it is not drawn. <see cref="Verbatim"/> marks data the window shows as it is (a log row),
+/// not a label of its own: such a text is never a missing translation.
 /// </summary>
 public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWidth, bool Wraps, float ScreenX = 0, float ScreenY = 0,
-    float NodeHeight = 0, float DrawHeight = 0, bool InClip = true)
+    float NodeHeight = 0, float DrawHeight = 0, bool InClip = true, bool Verbatim = false)
 {
     /// <summary>A single-line text that needs more room than its node gives it (1 px slack for rounding).</summary>
     public bool Overflows => !Wraps && NodeWidth > 0 && DrawWidth > NodeWidth + ProbeGeometry.Slack;
