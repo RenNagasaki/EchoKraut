@@ -81,6 +81,11 @@ internal sealed class VoiceListRowNode : ListItemNode<EchokrautVoice>, IListItem
         volumeSlider.SetValueSilent(VoiceListView.ToSlider(itemData.Volume));
     }
 
+    // DisableInteractions removed the row's own MouseOver handling (it would steal clicks from the
+    // children), so the window sets the hover background from the cursor position each frame.
+    internal void UpdateHover(Vector2 cursor)
+        => IsHovered = IsVisible && ItemData != null && CheckCollision(cursor);
+
     protected override void OnSizeChanged()
     {
         base.OnSizeChanged();

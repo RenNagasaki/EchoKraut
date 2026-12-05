@@ -41,6 +41,11 @@ opens the full text** (developer decision 2026-12-05). `ListNode` only supports 
   `ScrollBarNode.OnScrollChanged(read-back value)`): that is the list's own handler, which repopulates and refreshes the
   addon's collision list. The `Options` setter does not refresh collision, and `NodeBase.ParentAddon` is internal to
   KamiToolKit, so the window cannot call `UpdateCollisionNodeList` itself. Do not use `ResetScroll()` for this.
+- **Hover highlight**: `DisableInteractions()` removes the row's MouseOver/MouseOut, and turning them back on gives the
+  row a collision box under its controls (flicker, stolen clicks). Instead the window sets `SelectableNode.IsHovered`
+  each frame from `UIInputData.CursorInputs` and the game's `CheckCollision` (HUD scale included):
+  `VoiceListRowNode.UpdateHover`, called from `UpdateVoiceRowHover`. Never call `ListNode.Update()` for this, it
+  repopulates every row each frame.
 - **Static header** (column titles) sits above the list, outside it, and follows the list's visibility everywhere
   (add, hide, show, panels that cover it such as the expanded game-voice section).
 - **E2E**: the window implements `IListScrollView` in a small adapter that reads the list at call time (never caches a

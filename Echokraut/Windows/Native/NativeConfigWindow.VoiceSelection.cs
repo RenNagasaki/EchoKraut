@@ -124,6 +124,18 @@ public sealed unsafe partial class NativeConfigWindow
 
         if (_vsVoicesNeedRebuild)
         { _vsVoicesNeedRebuild = false; _vsVoicesBuilt = true; StartVoicesBuild(); }
+
+        UpdateVoiceRowHover();
+    }
+
+    private void UpdateVoiceRowHover()
+    {
+        if (_vsVoiceList is not { IsVisible: true } list) return;
+        var input = FFXIVClientStructs.FFXIV.Client.UI.UIInputData.Instance();
+        if (input == null) return;
+        var cursor = new Vector2(input->CursorInputs.PositionX, input->CursorInputs.PositionY);
+        foreach (var row in list.OptionNodes)
+            row.UpdateHover(cursor);
     }
 
     // ── Voices tab ───────────────────────────────────────────────────────────

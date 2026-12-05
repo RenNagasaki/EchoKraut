@@ -214,7 +214,8 @@ VERBESSERUNGEN
   Mausrad oder der Scrollleiste scrollst - keine Seiten mehr. Sie oeffnet
   schneller und bleibt auch bei vielen Stimmen fluessig, weil die Zeilen
   wiederverwendet statt neu gebaut werden. Der Lautstaerke-Regler zeigt den
-  gespeicherten Wert jetzt genau (0.29 ist 29, nicht mehr 28).
+  gespeicherten Wert jetzt genau (0.29 ist 29, nicht mehr 28). Die Zeile unter
+  der Maus ist hervorgehoben, so siehst du immer, welche Stimme du bearbeitest.
 
 ==============================================================================
 FEHLERBEHEBUNGEN
