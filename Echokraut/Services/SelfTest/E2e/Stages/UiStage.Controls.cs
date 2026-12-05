@@ -176,12 +176,8 @@ public sealed partial class UiStage
     /// <summary>End steps a walk over a list that grows while it is walked may take (new lines move its end).</summary>
     internal const int LiveEndAttempts = 3;
 
-    /// <summary>
-    /// Text of the seeded clip <paramref name="clip"/> (1-based) of <c>Echokraut Selftest 001</c>, as
-    /// <see cref="E2eListSeed.Seed"/> writes it.
-    /// </summary>
-    internal static string SeededClipText(int clip) =>
-        $"{E2eListSeed.CharacterName(1)} line {clip.ToString("000", CultureInfo.InvariantCulture)}.";
+    /// <summary>Text of the seeded clip <paramref name="clip"/> (1-based) of <c>Echokraut Selftest 001</c>.</summary>
+    internal static string SeededClipText(int clip) => E2eListSeed.ClipText(E2eListSeed.CharacterName(1), clip);
 
     /// <summary>
     /// First and last row of the seeded NPC's clips in the detail window: it sorts by text source, timestamp, text; the

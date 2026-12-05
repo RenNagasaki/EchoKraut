@@ -32,6 +32,8 @@ public sealed class E2eListSeed(IDatabaseService db, INpcDataService npcData, IB
 
     public static string CharacterName(int index) => $"{PipelineCheck.SpeakerName} {index:000}";
     public static string PhoneticOriginal(int index) => $"{PhoneticPrefix}{index:000}";
+    public static string ClipText(string characterName, int clip) =>
+        $"{characterName} line {clip.ToString("000", System.Globalization.CultureInfo.InvariantCulture)}.";
 
     /// <summary>How many seeded characters carry <paramref name="type"/> (one clip each, the first one all detail clips too).</summary>
     public static int CharactersOfType(QuestType type) =>
@@ -65,7 +67,7 @@ public sealed class E2eListSeed(IDatabaseService db, INpcDataService npcData, IB
             var clips = i == 1 ? DetailClips : 1;
             for (var c = 1; c <= clips; c++)
             {
-                var text = $"{name} line {c:000}.";
+                var text = ClipText(name, c);
                 db.LogOrUpdateVoiceClip(new VoiceClipEntity
                 {
                     CharacterId = character.Id,
