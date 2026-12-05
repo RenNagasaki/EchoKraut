@@ -36,7 +36,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.19.3.3 · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
+## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
 > **Extended 2026-12-03 (user decision: OmniVoice ships with plugin 0.19.3.3):** wrapper 0.0.3.0 (engine
 > `omnivoice`, echokrautts `258592e`) and installer ELI-1.3.4.0 (`--omnivoice-steps`) join this release. R1-R3

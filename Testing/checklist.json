@@ -1,6 +1,6 @@
 {
   "plugin": "Echokraut",
-  "version": "0.19.3.3",
+  "version": "0.20.0.0",
   "intro": "Items marked NEW were added or changed in this version — please test those first. CRITICAL means: if it fails, the version must not ship.",
   "components": [
     {
