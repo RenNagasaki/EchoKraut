@@ -84,41 +84,27 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
             return;
         }
 
-        // Top-of-window banner: pulled out of the per-entry rendering so a multi-version
-        // sequence reads as a single document, not a stack of separate posts.
-        list.AddNode(BuildHeader(
-            Loc.S("Echokraut Update — What's New"), w, fontSize: 16));
-        list.AddNode(new HorizontalLineNode { Size = new Vector2(w, 4) });
-
-        foreach (var entry in entries)
+        // One small TextNode per section: ATK does not render a MultiLine TextNode taller
+        // than a few hundred pixels.
+        foreach (var (text, isHeader) in Layout(entries))
         {
-            // Per-version section header (e.g. "v0.19.0.0").
-            list.AddNode(BuildHeader(entry.Version, w, fontSize: 14));
-
-            // The body is split into multiple smaller MultiLine TextNodes — one per
-            // section in the source file. Empirically, KamiToolKit/ATK does NOT render
-            // a single MultiLine TextNode whose Size.Y exceeds a few hundred pixels;
-            // existing pattern (NativeFirstTimeWindow._finishDetails) caps at 140px ≈ 7
-            // lines. Splitting on the source's "===…===" divider rule keeps each chunk
-            // small. A thin <see cref="HorizontalLineNode"/> goes between each chunk
-            // for visual structure — combined with the tightened EstimateSectionHeight
-            // (+4px gutter) and ItemSpacing (2), the gap reads as one visual line, not
-            // the 4-5 blank lines an earlier oversized-padding version produced.
-            foreach (var section in SplitIntoSections(entry.Content))
+            if (isHeader)
             {
-                if (string.IsNullOrWhiteSpace(section)) continue;
-                var sectionNode = new TextNode
-                {
-                    Size = new Vector2(w, EstimateSectionHeight(section)),
-                    String = section,
-                    FontType = FontType.Axis,
-                    FontSize = 12,
-                    TextColor = LabelColor,
-                };
-                sectionNode.AddTextFlags(TextFlags.WordWrap, TextFlags.MultiLine);
-                list.AddNode(sectionNode);
-                list.AddNode(new HorizontalLineNode { Size = new Vector2(w, 4) });
+                list.AddNode(BuildHeader(text, w, fontSize: 14));
+                continue;
             }
+
+            var sectionNode = new TextNode
+            {
+                Size = new Vector2(w, EstimateSectionHeight(text)),
+                String = text,
+                FontType = FontType.Axis,
+                FontSize = 12,
+                TextColor = LabelColor,
+            };
+            sectionNode.AddTextFlags(TextFlags.WordWrap, TextFlags.MultiLine);
+            list.AddNode(sectionNode);
+            list.AddNode(new HorizontalLineNode { Size = new Vector2(w, 4) });
         }
 
         // Without this, the scrollbar isn't aware of cumulative child height and the
@@ -126,6 +112,21 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
         // unreachable. Mirrors the pattern in NativeConfigWindow.Logs / VoiceSelection
         // / Phonetics where every list build ends with the same call.
         list.RecalculateLayout();
+    }
+
+    /// <summary>
+    /// The window body in order: a version header per entry (only when more than one version
+    /// is shown) followed by the entry's non-empty sections.
+    /// </summary>
+    internal static IEnumerable<(string Text, bool IsHeader)> Layout(IReadOnlyList<ChangelogEntry> entries)
+    {
+        var showVersions = entries.Count > 1;
+        foreach (var entry in entries)
+        {
+            if (showVersions) yield return (entry.Version, true);
+            foreach (var section in SplitIntoSections(entry.Content))
+                if (!string.IsNullOrWhiteSpace(section)) yield return (section, false);
+        }
     }
 
     private static TextNode BuildHeader(string text, float width, int fontSize = 12) => new()
@@ -152,6 +153,16 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
     /// the caller skips via <see cref="string.IsNullOrWhiteSpace(string)"/>.
     /// </summary>
     internal static IEnumerable<string> SplitIntoSections(string content)
+        => SplitAtBoundaries(content).Where(section => !IsFileBanner(section));
+
+    // Every file opens with "ECHOKRAUT CHANGELOG" + version between dividers; the window
+    // title already says both.
+    private static bool IsFileBanner(string section)
+        => section.StartsWith(FileBannerTitle, StringComparison.OrdinalIgnoreCase);
+
+    private const string FileBannerTitle = "ECHOKRAUT CHANGELOG";
+
+    private static IEnumerable<string> SplitAtBoundaries(string content)
     {
         if (string.IsNullOrEmpty(content)) yield break;
         var sb = new StringBuilder();

@@ -736,7 +736,6 @@ public static class Loc
 
         // ── Changelog window ──────────────────────────────────────────────
         ["What's New"] = new() { { DE, "Neuerungen" }, { FR, "Nouveautés" }, { JP, "新機能" } },
-        ["Echokraut Update — What's New"] = new() { { DE, "Echokraut-Update — Neuerungen" }, { FR, "Mise à jour Echokraut — Nouveautés" }, { JP, "Echokrautアップデート — 新機能" } },
         ["I've read it"] = new() { { DE, "Gelesen" }, { FR, "J'ai lu" }, { JP, "了解" } },
         ["No changelog available."] = new() { { DE, "Kein Changelog verfügbar." }, { FR, "Aucun changelog disponible." }, { JP, "変更履歴はありません。" } },
 

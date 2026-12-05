@@ -33,6 +33,8 @@
 - **Brand-new install handling**: the FirstTime wizard's "I Understand" callback (wired in `NativeWindowManager`) calls `IChangelogService.MarkAllSeen()` before opening the config window — without this, the changelog popup would immediately follow the wizard with notes about features the user already starts with.
 - **Show gate** lives in `Plugin.HandleStartup` and `Plugin.OnLogin`. Order: `FirstTime` first → `Changelog` second. The changelog only opens when `!FirstTime && IsLoggedIn && !IsChangelogOpen && HasUnseenChangelogs()`.
 - Defensive: if `LastSeenChangelogVersion` is corrupt/unparseable, the service returns an empty list (don't show the entire history) and warns. Same for unparseable plugin version.
+- Window body (`NativeChangelogWindow.Layout`): no banner (the title names the version), the file banner ("ECHOKRAUT CHANGELOG" + version) is dropped by `SplitIntoSections`, a per-version header only when more than one version is unseen.
+- Content rule (user 2026-12-05): only what a user needs - no wrapper/installer version numbers (users always get the latest), no internal causes, no notes that are outdated at release time.
 - Source of truth: the embedded `Resources/Changelogs/v{TO}_{LANG}.txt` files. For external use (GitHub releases, Discord, etc.) reformat from the same content — there's no separate public-facing copy in the repo to keep in sync.
 
 ## Echolines community line database (client, phases 3 / 3b / 7)

@@ -303,6 +303,54 @@ public class ChangelogServiceTests
         Assert.All(sections, s => Assert.DoesNotContain("=====", s));
     }
 
+    private const string FileBanner =
+        "================================================================================\n" +
+        "ECHOKRAUT CHANGELOG\n" +
+        "v0.20.0.0\n" +
+        "================================================================================\n" +
+        "\n\n" +
+        "==============================================================================\n" +
+        "MAJOR NEW FEATURES\n" +
+        "==============================================================================\n" +
+        "\n";
+
+    [Fact]
+    public void SplitIntoSections_DropsTheFileBanner()
+    {
+        var sections = Echokraut.Windows.Native.NativeChangelogWindow
+            .SplitIntoSections(FileBanner + "[Voices] Feature\n  Text")
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .ToList();
+
+        Assert.Equal(["MAJOR NEW FEATURES", "[Voices] Feature\n  Text"], sections);
+    }
+
+    [Fact]
+    public void Layout_SingleVersion_HasNoVersionHeader()
+    {
+        var blocks = Echokraut.Windows.Native.NativeChangelogWindow
+            .Layout([new ChangelogEntry("v0.20.0.0", FileBanner + "[Voices] Feature")])
+            .ToList();
+
+        Assert.Equal([("MAJOR NEW FEATURES", false), ("[Voices] Feature", false)], blocks);
+    }
+
+    [Fact]
+    public void Layout_SeveralVersions_HeaderBeforeEachVersion()
+    {
+        var blocks = Echokraut.Windows.Native.NativeChangelogWindow
+            .Layout([
+                new ChangelogEntry("v0.19.3.2", "[UI] Old"),
+                new ChangelogEntry("v0.20.0.0", FileBanner + "[Voices] New"),
+            ])
+            .ToList();
+
+        Assert.Equal(
+            [("v0.19.3.2", true), ("[UI] Old", false),
+             ("v0.20.0.0", true), ("MAJOR NEW FEATURES", false), ("[Voices] New", false)],
+            blocks);
+    }
+
     [Fact]
     public void SplitIntoSections_HandlesEmptyAndNullSafely()
     {
