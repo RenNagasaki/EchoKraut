@@ -95,11 +95,11 @@ public sealed partial class UiStage
         if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
         try
         {
-            var all = E2eUiChecks.PageTotal((await PagesAsync(window, "npcs").ConfigureAwait(false))?.Selected);
-            var found = await TypeAndCountAsync(window, "search", "npcs", VcmTerm, 10, ct).ConfigureAwait(false);
+            var all = (await ListAsync(window, NpcsList).ConfigureAwait(false))?.Max;
+            var found = await TypeAndCountAsync(window, SearchInput, NpcsList, VcmTerm, 10, ct).ConfigureAwait(false);
             if (found.Error != null) problems.Add(found.Error);
             else if (found.Total != 10) problems.Add($"VCM search '{VcmTerm}' counts {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} NPCs instead of the 10 seeded 010-019");
-            var cleared = await TypeAndCountAsync(window, "search", "npcs", "", all, ct).ConfigureAwait(false);
+            var cleared = await TypeAndCountAsync(window, SearchInput, NpcsList, "", all, ct).ConfigureAwait(false);
             if (cleared.Total != all) problems.Add($"VCM search cleared counts {cleared.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} instead of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
             return $"VCM '{VcmTerm}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
         }
@@ -110,21 +110,16 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Types <paramref name="text"/> and reads the total of the control <paramref name="bar"/> once the rebuilt list
-    /// settles on <paramref name="expected"/>: a list's row count, or a page bar's label total (the VCM writes its bar
-    /// only after a progressive build). The last count after <see cref="ListWait"/> otherwise, so a wrong or stale list
+    /// Types <paramref name="text"/> and reads the row count of the list <paramref name="list"/> once the rebuilt list
+    /// settles on <paramref name="expected"/> (the VCM search is debounced and builds off the frame thread, so the first
+    /// reads still show the old total). The last count after <see cref="ListWait"/> otherwise, so a wrong or stale list
     /// still fails with what it shows.
     /// </summary>
-    internal async Task<(int? Total, string? Error)> TypeAndCountAsync(string window, string input, string bar, string text,
+    internal async Task<(int? Total, string? Error)> TypeAndCountAsync(string window, string input, string list, string text,
         int? expected, CancellationToken ct)
     {
         if (await _ui.StepAsync(window, E2eSweepSteps.TypeStep(input, text), ct).ConfigureAwait(false) is { } error)
             return (null, $"{window} type '{text}': {error}");
-        var isList = (await _ui.ControlsAsync(window).ConfigureAwait(false))
-            .Any(c => c.Kind == OwnedWindowControlKind.List && c.Name == bar);
-        if (isList)
-            return ((await ListAsync(window, bar, c => expected == null || c.Max == expected).ConfigureAwait(false))?.Max, null);
-        var pages = await PagesAsync(window, bar, c => expected == null || E2eUiChecks.PageTotal(c.Selected) == expected).ConfigureAwait(false);
-        return (E2eUiChecks.PageTotal(pages?.Selected), null);
+        return ((await ListAsync(window, list, c => expected == null || c.Max == expected).ConfigureAwait(false))?.Max, null);
     }
 }

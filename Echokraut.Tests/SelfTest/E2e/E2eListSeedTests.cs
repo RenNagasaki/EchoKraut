@@ -65,6 +65,22 @@ public sealed class E2eListSeedTests : IDisposable
         Assert.Contains(CleanupStage.PhoneticPrefix + E2eListSeed.PhoneticOriginal(110), _state.CreatedIds);
     }
 
+    // UiStage expects these two at the ends of the detail window's clip list. The window sorts by text source,
+    // timestamp, text (NativeVoiceClipDetailWindow.ShowVoiceClips); the seed writes one source in clip order.
+    [Fact]
+    public void Seed_FirstNpcClipsInTheDetailWindowOrder_StartAndEndWhereUiStageExpects()
+    {
+        _seed.Seed(_ctx, ClientLanguage.German, "voice-a");
+        var first = Seeded().Single(c => c.Name == E2eListSeed.CharacterName(1));
+
+        var texts = _db.GetVoiceClipsForCharacter(first.Id, 100000)
+            .OrderBy(vc => vc.TextSource).ThenBy(vc => vc.Timestamp).ThenBy(vc => vc.OriginalText)
+            .Select(vc => vc.OriginalText).ToList();
+
+        Assert.Equal(("Echokraut Selftest 001 line 001.", "Echokraut Selftest 001 line 110."), UiStage.SeededClipRange);
+        Assert.Equal(UiStage.SeededClipRange, (texts[0], texts[^1]));
+    }
+
     [Fact]
     public void Seed_SplitsQuestTypes_AsCharactersOfTypeSays()
     {

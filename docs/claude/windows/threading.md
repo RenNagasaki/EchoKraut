@@ -20,3 +20,11 @@ handlers that *does* touch nodes must go through `IFramework.RunOnFrameworkThrea
 ## Async callbacks touching ATK nodes
 - Any `Task.ContinueWith` / `await` continuation that mutates KamiToolKit nodes (string properties, visibility, position, …) must be bounced back to the framework thread via `IFramework.RunOnFrameworkThread(...)` before touching the node. ATK is not thread-safe; mutating from a thread-pool thread can corrupt state or crash later.
 - Pattern: `task.ContinueWith(t => _framework.RunOnFrameworkThread(() => { /* ATK mutations */ }))`. See `NativeFirstTimeWindow.TestConnection()` for the canonical example.
+
+## Building list data off the frame thread (VCM, 2026-12-05)
+The VCM tree without pages loads every NPC's clips, too much for the frame thread. Pattern (`NativeVoiceClipManagerWindow.StartBuild`):
+snapshot the inputs on the frame thread (filtered list, filters, tab, every `Loc.S` label: `Loc.Override` can change
+between frames), a build number and a `CancellationTokenSource` (a new build cancels the old one); `Task.Run` does the DB
+work (methods that take `_writeLock`; cached lists copied) and stores the result under a lock; `OnUpdate` applies only the
+newest result with one `Options` assignment. No node is touched off the frame thread. The detail window's per-clip cache
+is a `ConcurrentDictionary` for the same reason (filled by a pool-thread task, read by `SetNodeData`).

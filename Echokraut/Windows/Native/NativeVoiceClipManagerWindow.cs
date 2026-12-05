@@ -80,36 +80,29 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     // per-item dispose/rebuild cycle (this replaced the old ScrollingTreeNode/TreeListCategoryNode
     // build-and-destroy model that fed the ATK draw-node-list crash class).
     private TreeListNode<VcRow, VoiceClipRowNode>?[] _treePanels = new TreeListNode<VcRow, VoiceClipRowNode>?[2];
-    private bool[] _panelDirty = { true, true };
-    private bool[] _panelBuilt = { false, false };
-
-    // Pagination
-    private const int PageSize = 100;
-    private PaginationBar?[] _paginationBars = new PaginationBar?[2];
+    private readonly TreeScrollView[] _scrollViews;
     private Vector2 _treePos;
     private Vector2 _treeSize;
+    // TreeListNode.OnScrollUpdate returns before its own collision refresh and the tree root has no
+    // HasCollision, so the window refreshes the addon's collision list after every Options/scroll/tab change.
+    private bool _collisionListStale;
 
-    // Data
-    private List<NpcMapData> _npcList = new();
-    private List<NpcMapData> _playerList = new();
+    // Build: inputs are snapshotted on the framework thread, the DB work runs in Task.Run, and only the
+    // newest result is applied in OnUpdate with one Options assignment.
+    private readonly TimeProvider _time;
+    private readonly object _resultLock = new();
+    private BuildResult? _pendingResult;
+    private CancellationTokenSource? _buildCts;
+    private int _buildNumber;
+    private bool _inFlightToTop;
+    private bool _buildToTopRequested;
+    private DateTimeOffset? _searchPendingSince;
+    private DateTimeOffset? _refreshPendingSince;
+    // Set from event/continuation threads, turned into _refreshPendingSince on the framework thread.
+    private volatile bool _refreshRequested;
     private int _lastNpcCount;
     private int _lastPlayerCount;
-    private bool _needsRebuild = true;
-
-    // Progressive load+build — each frame loads a batch from DB and accumulates VcRow entries into
-    // the tree's Options dictionary (headers=NPCs). Re-assigning Options per batch is cheap: the
-    // virtualized tree only re-pools/re-populates visible rows and preserves collapse + scroll state.
-    private const int BatchSize = 5;
-    private int _progressiveIndex = -1; // -1 = idle
-    private int _progressiveTab = -1;
-    private List<NpcMapData> _progressiveDataList = new();
-    private int _progressivePageStart;
-    private int _progressivePageEnd;
-    private Dictionary<ReadOnlySeString, List<VcRow>> _progressiveOptions = new();
     private bool _firstFrame = true; // skip first OnUpdate to let OnSetup settle
-
-    // Caches
-    private readonly Dictionary<string, int> _charIdCache = new();
 
     // Detail window reference
     private NativeVoiceClipDetailWindow? _detailWindow;
@@ -123,8 +116,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     /// It is created on demand, so the manager cannot hold a reference of its own.
     /// </summary>
     internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? NpcEditWindow => _npcEditWindow;
-
-    private bool _countsNeedRefresh;
 
     private readonly Configuration _config;
 
@@ -143,7 +134,8 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         IBackendService backend,
         Configuration config,
         Action toggleConfig,
-        Action toggleGameDataTools)
+        Action toggleGameDataTools,
+        TimeProvider? timeProvider = null)
     {
         _db = db;
         _voiceClipManager = voiceClipManager;
@@ -156,9 +148,13 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _config = config;
         _toggleConfig = toggleConfig;
         _toggleGameDataTools = toggleGameDataTools;
+        _time = timeProvider ?? TimeProvider.System;
+        _scrollViews = new[] { new TreeScrollView(this, 0), new TreeScrollView(this, 1) };
 
-        _onVoiceClipUpdated = () => _countsNeedRefresh = true;
-        _onVoiceClipLogged = () => _needsRebuild = true;
+        // Subscribed for the window's lifetime: OnFinalize runs on every close, an unsubscribe there
+        // dropped every refresh after the first close.
+        _onVoiceClipUpdated = () => _refreshRequested = true;
+        _onVoiceClipLogged = () => _refreshRequested = true;
         _voiceClipManager.VoiceClipUpdated += _onVoiceClipUpdated;
         _db.VoiceClipLogged += _onVoiceClipLogged;
     }
@@ -168,8 +164,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     protected override void OnFinalize(AtkUnitBase* addon)
     {
-        try { _voiceClipManager.VoiceClipUpdated -= _onVoiceClipUpdated; } catch { }
-        try { _db.VoiceClipLogged -= _onVoiceClipLogged; } catch { }
+        CancelBuild();
     }
 
     public void SetDetailWindow(NativeVoiceClipDetailWindow detailWindow)
@@ -179,10 +174,11 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
-        // The window object outlives a close, its tree and pages do not: build them again.
-        _needsRebuild = true;
+        // The window object outlives a close, its trees do not: build them again.
+        CancelBuild();
+        _searchPendingSince = null;
+        _refreshPendingSince = null;
         _firstFrame = true;
-        _progressiveIndex = -1;
         var pos = ContentStartPosition;
         var size = ContentSize;
         _contentWidth = size.X;
@@ -270,7 +266,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
                 _genAllDone = 0;
                 _genAllTotal = 0;
                 if (_genAllToggleButton != null) _genAllToggleButton.String = Loc.S("Generate All Unsaved");
-                _countsNeedRefresh = true;
+                _refreshRequested = true;
             });
         };
         AddNode(_genAllToggleButton);
@@ -296,18 +292,17 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _filterInput.OnInputReceived = s =>
         {
             _filterText = s.ToString();
-            _needsRebuild = true;
+            _searchPendingSince = _time.GetUtcNow();
         };
         AddNode(_filterInput);
 
-        const float paginationH = 28f;
+        const float bottomRowH = 28f;
         const float settingsBtnSize = 28f;
         const float settingsBtnGap = 4f;
-        const float backendStatusW = 180f;
         var treeTop = filterY + filterH + 2;
         _treePos = new Vector2(pos.X, treeTop);
-        _treeSize = new Vector2(size.X, pos.Y + size.Y - treeTop - paginationH - 4);
-        var pagY = pos.Y + size.Y - paginationH;
+        _treeSize = new Vector2(size.X, pos.Y + size.Y - treeTop - bottomRowH - 4);
+        var pagY = pos.Y + size.Y - bottomRowH;
 
         // Settings (gear) button — same DynamicIconButtonNode pattern as DialogTalkController.
         // Sits at the very bottom-left, opens the config window on click.
@@ -349,12 +344,12 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             _gameDataToolsButton.ShowTooltip, _gameDataToolsButton.HideTooltip);
         AddNode(_gameDataToolsButton);
 
-        // Backend reachability indicator — to the right of both icon buttons, on the pagination row.
-        // Narrow (180px) so it doesn't fight the pagination buttons which sit further right.
+        // Backend reachability indicator — to the right of both icon buttons, on the bottom row.
+        var backendStatusX = 2 * (settingsBtnSize + settingsBtnGap);
         _backendStatusLabel = new TextNode
         {
-            Position = new Vector2(pos.X + 2 * (settingsBtnSize + settingsBtnGap), pagY + 5),
-            Size = new Vector2(backendStatusW, paginationH - 10),
+            Position = new Vector2(pos.X + backendStatusX, pagY + 5),
+            Size = new Vector2(size.X - backendStatusX, bottomRowH - 10),
             String = "",
             FontType = FontType.Axis,
             FontSize = 12,
@@ -369,7 +364,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             {
                 Position = _treePos,
                 Size = _treeSize,
-                ItemSpacing = 2f,
+                ItemSpacing = VcmTreeView.ItemSpacing,
                 NoResultsString = Loc.S("No voice clips found."),
             };
             // Clicking a quest-type row opens the detail window with that group's clips. Per-NPC
@@ -384,13 +379,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             };
             _treePanels[i] = tree;
             AddNode(tree);
-
-            var tabIdx = i;
-            _paginationBars[i] = new PaginationBar(
-                new Vector2(pos.X, pagY), size.X,
-                page => _panelDirty[tabIdx] = true);
-            foreach (var node in _paginationBars[i]!.Nodes)
-                AddNode(node);
         }
 
         ShowPanel(0);
@@ -399,6 +387,12 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         ScreenClampHelper.ClampToScreen(addon, Size);
+
+        if (_collisionListStale)
+        {
+            _collisionListStale = false;
+            addon->UpdateCollisionNodeList(false);
+        }
 
         // Skip first frame so OnSetup node creation doesn't compound with data loading
         if (_firstFrame) { _firstFrame = false; return; }
@@ -428,7 +422,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         {
             _selectedQuestType = QuestTypeValues[_pendingQuestTypeSelection];
             _pendingQuestTypeSelection = -1;
-            _needsRebuild = true;
+            _buildToTopRequested = true;
             // Force the status bar to recompute against the new filter on the next frame
             _statusForceRecompute = true;
         }
@@ -436,46 +430,46 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         // Update status bar
         UpdateStatusBar();
 
+        ScheduleBuilds(_time.GetUtcNow());
+        ApplyBuildResult();
+    }
+
+    /// <summary>
+    /// Filter, search, quest type and tab change build at once (search after its trailing-edge debounce) and go to
+    /// the top; clip events and mapped-count changes are coalesced and keep the first visible NPC.
+    /// </summary>
+    private void ScheduleBuilds(DateTimeOffset now)
+    {
         if (_npcData.MappedNpcs.Count != _lastNpcCount || _npcData.MappedPlayers.Count != _lastPlayerCount)
-            _needsRebuild = true;
-
-        // Start or restart progressive load+build
-        if (_needsRebuild)
+            _refreshPendingSince ??= now;
+        if (_refreshRequested)
         {
-            StartProgressive();
-            return;
+            _refreshRequested = false;
+            _refreshPendingSince ??= now;
         }
 
-        // Continue progressive load+build (batch per frame)
-        if (_progressiveIndex >= 0)
+        if (VcmTreeView.IsDue(_searchPendingSince, now, VcmTreeView.SearchDelay))
         {
-            ContinueProgressive();
-            return;
+            _searchPendingSince = null;
+            _buildToTopRequested = true;
         }
 
-        _paginationBars[_activeTab]?.Update();
-
-        // Refresh generated counts after a single clip was (re)generated. Re-run the current
-        // page build: it re-queries the counts and re-assigns the tree's Options, which the
-        // virtualized tree applies while preserving collapse + scroll state.
-        if (_countsNeedRefresh)
+        if (_buildToTopRequested)
         {
-            _countsNeedRefresh = false;
-            _panelDirty[_activeTab] = true;
+            _buildToTopRequested = false;
+            _refreshPendingSince = null;
+            StartBuild(keepPosition: false);
         }
-
-        // Panel dirty without full rebuild (e.g. page change)
-        if (_panelDirty[_activeTab])
+        else if (VcmTreeView.IsDue(_refreshPendingSince, now, VcmTreeView.RefreshDelay))
         {
-            _panelDirty[_activeTab] = false;
-            StartProgressivePage(_activeTab);
-            return;
+            _refreshPendingSince = null;
+            StartBuild(keepPosition: true);
         }
     }
 
     /// <summary>
     /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): both tabs, the quest-type dropdown opened and
-    /// closed (the pick is a control for the controls part: a view filter), pages, and the first row of the NPC tree clicked (opens the detail view, changes nothing).
+    /// closed (the pick is a control for the controls part: a view filter), both trees as List controls, and the first row of the NPC tree clicked (opens the detail view, changes nothing).
     /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
     {
@@ -489,7 +483,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
                 if (_npcData.MappedNpcs.FirstOrDefault(n => n.Name == name && n.Language == _clientState.ClientLanguage) is { } npc)
                     OpenNpcEdit(npc);
             })
-            .Pages("npcs", _paginationBars[0]);
+            .List("npcs", _scrollViews[0]);
         var firstRow = _treePanels[0]?.Options.Values.SelectMany(rows => rows).FirstOrDefault();
         if (firstRow != null)
             steps.Add("tree:open-first-row", () =>
@@ -499,7 +493,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             });
         return steps
             .Add("tab:players", () => SelectTab(1, Loc.S("Players")))
-            .Pages("players", _paginationBars[1])
+            .List("players", _scrollViews[1])
             .Add("tab:npcs:again", () => SelectTab(0, Loc.S("NPCs")));
     }
 
@@ -513,137 +507,97 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     {
         _activeTab = index;
         for (var i = 0; i < 2; i++)
-        {
             SetVisible(_treePanels[i], i == index);
-            if (_paginationBars[i] != null)
-                foreach (var node in _paginationBars[i]!.Nodes)
-                    SetVisible(node, i == index);
-        }
-        // Cancel any in-progress progressive build for the previous tab
-        _progressiveIndex = -1;
-        _progressiveTab = -1;
-        _panelDirty[index] = true;
+        _collisionListStale = true;
+        _buildToTopRequested = true;
     }
 
-    /// <summary>
-    /// Full rebuild: filter + sort data, prepare fresh tree, start progressive load+build.
-    /// </summary>
-    private void StartProgressive()
+    private sealed record BuildLabels(IReadOnlyDictionary<int, string> QuestTypes, string Chat, string VoiceClips, string Generated);
+
+    private sealed record BuildInput(
+        int Number, int Tab, bool KeepPosition, List<NpcMapData> Characters, int QuestType, BuildLabels Labels);
+
+    private sealed record BuildResult(int Number, int Tab, bool KeepPosition, Dictionary<ReadOnlySeString, List<VcRow>> Options);
+
+    // Loc.S reads the language override the E2E `lang` part switches, so labels are read here, never in the build.
+    private static BuildLabels CaptureLabels() => new(
+        Enum.GetValues<QuestType>().ToDictionary(qt => (int)qt, qt => GetQuestTypeLabel((int)qt)),
+        Loc.S("Chat"), Loc.S("Voice Clips"), Loc.S("Generated"));
+
+    private void StartBuild(bool keepPosition)
     {
-        _needsRebuild = false;
-        _progressiveIndex = -1; // cancel any in-progress work
+        _buildCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _buildCts = cts;
+        var number = ++_buildNumber;
 
-        var filter = _filterText.Trim();
-        var hasFilter = !string.IsNullOrEmpty(filter);
+        // A superseded build that went to the top hands that on, else a refresh would keep a stale position.
+        keepPosition = keepPosition && !_inFlightToTop;
+        _inFlightToTop = !keepPosition;
 
-        _npcList = _npcData.MappedNpcs
-            .Where(n => n.Language == _clientState.ClientLanguage
-                && (!hasFilter || n.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        _playerList = _npcData.MappedPlayers
-            .Where(n => n.Language == _clientState.ClientLanguage
-                && (!hasFilter || n.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
         _lastNpcCount = _npcData.MappedNpcs.Count;
         _lastPlayerCount = _npcData.MappedPlayers.Count;
+        var tab = _activeTab;
+        var source = tab == 0 ? _npcData.MappedNpcs : _npcData.MappedPlayers;
+        var input = new BuildInput(number, tab, keepPosition,
+            VcmTreeView.Filter(source, _clientState.ClientLanguage, _filterText),
+            _selectedQuestType, CaptureLabels());
 
-        _charIdCache.Clear();
+        System.Threading.Tasks.Task.Run(() => RunBuild(input, cts.Token));
+    }
 
-        // Pre-filter NPC lists by quest type if a filter is active
-        if (_selectedQuestType >= 0)
-        {
-            var charIds = _db.GetCharacterIdsWithQuestType(_selectedQuestType);
-            // Build a fast lookup: character key → ID from cached NPC/player data
-            var npcCharIds = new HashSet<string>();
-            foreach (var npc in _db.GetNpcs())
-                if (charIds.Contains(npc.Id))
-                    npcCharIds.Add($"{npc.Name}|{npc.Gender}|{npc.Race}|{npc.Language}");
-            foreach (var player in _db.GetPlayers())
-                if (charIds.Contains(player.Id))
-                    npcCharIds.Add($"{player.Name}|{player.Gender}|{player.Race}|{player.Language}");
-
-            _npcList = _npcList.FindAll(n => npcCharIds.Contains($"{n.Name}|{(int)n.Gender}|{(int)n.Race}|{(int)n.Language}"));
-            _playerList = _playerList.FindAll(n => npcCharIds.Contains($"{n.Name}|{(int)n.Gender}|{(int)n.Race}|{(int)n.Language}"));
-        }
-
-        _paginationBars[0]?.SetTotalItems(_npcList.Count, PageSize);
-        _paginationBars[1]?.SetTotalItems(_playerList.Count, PageSize);
-
-        // Prepare a fresh tree for the active tab
-        PrepareTreeForBuild(_activeTab);
-
-        var dataList = _activeTab == 0 ? _npcList : _playerList;
-        var currentPage = _paginationBars[_activeTab]?.CurrentPage ?? 0;
-        _progressiveTab = _activeTab;
-        _progressiveDataList = dataList;
-        _progressivePageStart = currentPage * PageSize;
-        _progressivePageEnd = Math.Min(_progressivePageStart + PageSize, dataList.Count);
-        _progressiveIndex = _progressivePageStart;
+    private void CancelBuild()
+    {
+        _buildCts?.Cancel();
+        _buildCts = null;
+        _buildNumber++;
+        _inFlightToTop = false;
+        lock (_resultLock) _pendingResult = null;
     }
 
     /// <summary>
-    /// Page-only rebuild: data is already loaded, just rebuild the tree for the current page.
+    /// Worker thread: touches only the build input, the services and <see cref="_pendingResult"/>.
+    /// Every mapped NPC shows as a header, also without clips (unspoken-to NPCs and migrated configs).
     /// </summary>
-    private void StartProgressivePage(int tabIndex)
+    private void RunBuild(BuildInput input, CancellationToken token)
     {
-        PrepareTreeForBuild(tabIndex);
-
-        var dataList = tabIndex == 0 ? _npcList : _playerList;
-        var currentPage = _paginationBars[tabIndex]?.CurrentPage ?? 0;
-        _progressiveTab = tabIndex;
-        _progressiveDataList = dataList;
-        _progressivePageStart = currentPage * PageSize;
-        _progressivePageEnd = Math.Min(_progressivePageStart + PageSize, dataList.Count);
-        _progressiveIndex = _progressivePageStart;
-    }
-
-    /// <summary>
-    /// Each frame: load DB data for a batch of NPCs and immediately create their tree nodes.
-    /// </summary>
-    private void ContinueProgressive()
-    {
-        var tree = _treePanels[_progressiveTab];
-        if (tree == null) { _progressiveIndex = -1; return; }
-
-        var isPlayer = _progressiveTab == 1;
-        var batchEnd = Math.Min(_progressiveIndex + BatchSize, _progressivePageEnd);
-
-        for (var idx = _progressiveIndex; idx < batchEnd; idx++)
+        try
         {
-            var mapData = _progressiveDataList[idx];
-            var npcKey = mapData.ToString();
+            var characters = input.Characters;
+            if (input.QuestType >= 0)
+                characters = FilterByQuestType(characters, input.QuestType);
 
-            // Resolve + cache the character id once per NPC.
-            if (!_charIdCache.ContainsKey(npcKey))
+            var options = new Dictionary<ReadOnlySeString, List<VcRow>>();
+            foreach (var mapData in characters)
             {
-                var character = _db.FindCharacter(mapData.Name, mapData.Gender, mapData.Race, (int)mapData.Language);
-                if (character != null)
-                    _charIdCache[npcKey] = character.Id;
+                if (token.IsCancellationRequested) return;
+                ReadOnlySeString header = $"{mapData.Name}  |  {mapData.Gender}  |  {mapData.Race}";
+                options[header] = BuildRowsForNpc(mapData, input);
             }
 
-            // Show every mapped NPC as a header regardless of clip count — migrated configs and
-            // unspoken-to NPCs still need to surface (an empty row list under the header).
-            ReadOnlySeString header = $"{mapData.Name}  |  {mapData.Gender}  |  {mapData.Race}";
-            _progressiveOptions[header] = BuildRowsForNpc(npcKey, mapData, isPlayer);
+            if (token.IsCancellationRequested) return;
+            var result = new BuildResult(input.Number, input.Tab, input.KeepPosition, options);
+            lock (_resultLock)
+            {
+                if (_pendingResult == null || _pendingResult.Number < result.Number)
+                    _pendingResult = result;
+            }
         }
-
-        _progressiveIndex = batchEnd;
-        // Re-assign so the virtualized tree picks up the newly added headers/rows. The setter
-        // rebuilds only the pooled visible nodes and does NOT touch CollapsedEntries/scrollPosition,
-        // so collapse + scroll state are preserved across incremental batches and count refreshes.
-        tree.Options = _progressiveOptions;
-        // The setter may have rebuilt the header node pool — recolor the category labels to match
-        // the plugin's normal labels (they default to the native journal-header brown).
-        RecolorTreeHeaders(tree);
-
-        // Done
-        if (_progressiveIndex >= _progressivePageEnd)
+        catch (Exception ex)
         {
-            _progressiveIndex = -1;
-            _progressiveTab = -1;
+            _log.Error(nameof(RunBuild), $"Voice clip tree build failed: {ex}", new EKEventId(0, TextSource.None));
         }
+    }
+
+    private List<NpcMapData> FilterByQuestType(List<NpcMapData> characters, int questType)
+    {
+        var charIds = _db.GetCharacterIdsWithQuestType(questType);
+        var keys = new HashSet<string>();
+        // GetNpcs/GetPlayers hand out the service's cached lists: copy before enumerating off the frame thread.
+        foreach (var c in _db.GetNpcs().ToList().Concat(_db.GetPlayers().ToList()))
+            if (charIds.Contains(c.Id))
+                keys.Add($"{c.Name}|{c.Gender}|{c.Race}|{c.Language}");
+        return characters.FindAll(n => keys.Contains($"{n.Name}|{(int)n.Gender}|{(int)n.Race}|{(int)n.Language}"));
     }
 
     /// <summary>
@@ -651,15 +605,16 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     /// group's clips so the detail window can open without re-querying. Returns an empty list for
     /// NPCs with no resolved character or no clips (the header still shows).
     /// </summary>
-    private List<VcRow> BuildRowsForNpc(string npcKey, NpcMapData mapData, bool isPlayer)
+    private List<VcRow> BuildRowsForNpc(NpcMapData mapData, BuildInput input)
     {
         var rows = new List<VcRow>();
-        if (!_charIdCache.TryGetValue(npcKey, out var charId))
+        var character = _db.FindCharacter(mapData.Name, mapData.Gender, mapData.Race, (int)mapData.Language);
+        if (character == null)
             return rows;
 
-        var allVoiceClips = _db.GetVoiceClipsForCharacter(charId, 100000);
-        if (_selectedQuestType >= 0)
-            allVoiceClips = allVoiceClips.FindAll(vc => vc.QuestType == _selectedQuestType);
+        var allVoiceClips = _db.GetVoiceClipsForCharacter(character.Id, 100000);
+        if (input.QuestType >= 0)
+            allVoiceClips = allVoiceClips.FindAll(vc => vc.QuestType == input.QuestType);
 
         var byType = new Dictionary<int, List<VoiceClipEntity>>();
         foreach (var vc in allVoiceClips)
@@ -672,9 +627,13 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             list.Add(vc);
         }
 
+        var npcKey = mapData.ToString();
+        var labels = input.Labels;
         foreach (var (qt, vcs) in byType.OrderBy(kvp => kvp.Key == (int)QuestType.MSQ ? 0 : kvp.Key))
         {
-            var label = isPlayer ? Loc.S("Chat") : GetQuestTypeLabel(qt);
+            var label = input.Tab == 1
+                ? labels.Chat
+                : labels.QuestTypes.TryGetValue(qt, out var typeLabel) ? typeLabel : labels.QuestTypes[(int)QuestType.None];
             var ordered = vcs.OrderByDescending(vc => vc.Timestamp).ToList();
             var savedCount = ordered.Count(vc => _voiceClipManager.HasLocalAudio(vc));
             QuestTypeIcons.TryGetValue(qt, out var iconId);
@@ -683,13 +642,94 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
                 NpcKey = npcKey,
                 DetailTitle = $"{mapData.Name} — {label}",
                 Label = label,
-                Subtitle = $"{ordered.Count} {Loc.S("Voice Clips")} | {savedCount} {Loc.S("Generated")}",
+                Subtitle = $"{ordered.Count} {labels.VoiceClips} | {savedCount} {labels.Generated}",
                 IconId = iconId,
                 VoiceClips = ordered,
             });
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// Applies the newest finished build with one <c>Options</c> assignment, then scrolls once: to the top, or for a
+    /// refresh to the previously first visible NPC (by header text, clamped when it is gone).
+    /// </summary>
+    private void ApplyBuildResult()
+    {
+        BuildResult? result;
+        lock (_resultLock)
+        {
+            result = _pendingResult;
+            _pendingResult = null;
+        }
+        if (result == null || result.Number != _buildNumber) return;
+        _inFlightToTop = false;
+
+        var tree = _treePanels[result.Tab];
+        if (tree == null) return;
+
+        var target = 0;
+        if (result.KeepPosition)
+        {
+            var oldFirst = _scrollViews[result.Tab].FirstVisible;
+            var oldKey = FirstVisibleHeaderText(tree);
+            var newIndex = oldKey == null ? -1 : IndexOfHeader(result.Options.Keys, oldKey);
+            target = newIndex >= 0 ? newIndex : VcmTreeView.ClampFirstHeader(oldFirst, result.Options.Count);
+        }
+
+        tree.Options = result.Options;
+        // The setter may have rebuilt the header node pool — recolor the category labels to match
+        // the plugin's normal labels (they default to the native journal-header brown).
+        RecolorTreeHeaders(tree);
+        _scrollViews[result.Tab].ScrollTo(target);
+    }
+
+    private static int IndexOfHeader(IEnumerable<ReadOnlySeString> keys, string text)
+    {
+        var i = 0;
+        foreach (var key in keys)
+        {
+            if (key.ExtractText() == text) return i;
+            i++;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// One VCM tree as the E2E stage reads and scrolls it: rows = NPC headers. Reads the tree at call time
+    /// (<c>OnSetup</c> replaces it on every open). <see cref="ScrollTo"/> is exact only while no header above
+    /// the target is collapsed (see <see cref="VcmTreeView.ScrollOffset"/>); the E2E walk runs on a fresh window.
+    /// </summary>
+    private sealed class TreeScrollView(NativeVoiceClipManagerWindow window, int tab) : E2eUi.IListScrollView
+    {
+        private TreeListNode<VcRow, VoiceClipRowNode>? Tree => window._treePanels[tab];
+
+        public int Total => Tree?.Options.Count ?? 0;
+
+        public int FirstVisible
+        {
+            get
+            {
+                if (Tree is not { } tree) return -1;
+                var text = FirstVisibleHeaderText(tree);
+                return text == null ? -1 : IndexOfHeader(tree.Options.Keys, text);
+            }
+        }
+
+        public int VisibleRows => Tree is { } tree ? HeaderNodes(tree).Count(h => h.Node.IsVisible) : 0;
+
+        public void ScrollTo(int firstRow)
+        {
+            if (Tree is not { } tree) return;
+            var counts = tree.Options.Values.Select(rows => rows.Count).ToList();
+            var bar = tree.ScrollBarNode;
+            bar.ScrollPosition = VcmTreeView.ScrollOffset(counts, firstRow,
+                VcmTreeView.HeaderHeight, VoiceClipRowNode.ItemHeight, tree.ItemSpacing);
+            // The setter clamps to the bar's maximum: the read-back value decides what the tree shows.
+            bar.OnScrollChanged?.Invoke((int)bar.ScrollPosition);
+            window._collisionListStale = true;
+        }
     }
 
     // Bulk "Generate All Unsaved" — fully disabled in None mode (no backend to call), so the click
@@ -775,22 +815,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _statusBar.SetProgress(fraction, $"{ts}/{tc}");
     }
 
-    private void PrepareTreeForBuild(int tabIndex)
-    {
-        var tree = _treePanels[tabIndex];
-        if (tree == null) return;
-
-        // The virtualized tree is reusable — start a fresh Options dictionary instead of
-        // disposing/recreating the node (which was the old ScrollingTreeNode crash source).
-        _progressiveOptions = new Dictionary<ReadOnlySeString, List<VcRow>>();
-        tree.Options = _progressiveOptions;
-
-        _panelBuilt[tabIndex] = true;
-
-        for (var i = 0; i < 2; i++)
-            SetVisible(_treePanels[i], i == tabIndex);
-    }
-
     // Quest type icon IDs (FFXIV quest marker icons)
     private static readonly Dictionary<int, uint> QuestTypeIcons = new()
     {
@@ -829,16 +853,33 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
     private static System.Reflection.PropertyInfo? _headerLabelProp;
 
-    private static void RecolorTreeHeaders(TreeListNode<VcRow, VoiceClipRowNode> tree)
+    /// <summary>The tree's pooled header nodes with their label, in pool order (= top to bottom when shown).</summary>
+    private static List<(NodeBase Node, TextNode Label)> HeaderNodes(TreeListNode<VcRow, VoiceClipRowNode> tree)
     {
-        if (HeaderNodesProp?.GetValue(tree) is not System.Collections.IEnumerable headers) return;
+        var result = new List<(NodeBase, TextNode)>();
+        if (HeaderNodesProp?.GetValue(tree) is not System.Collections.IEnumerable headers) return result;
         foreach (var header in headers)
         {
-            if (header == null) continue;
+            if (header is not NodeBase node) continue;
             _headerLabelProp ??= header.GetType().GetProperty("LabelTextNode");
             if (_headerLabelProp?.GetValue(header) is TextNode label)
-                label.TextColor = LabelColor;
+                result.Add((node, label));
         }
+        return result;
+    }
+
+    private static void RecolorTreeHeaders(TreeListNode<VcRow, VoiceClipRowNode> tree)
+    {
+        foreach (var (_, label) in HeaderNodes(tree))
+            label.TextColor = LabelColor;
+    }
+
+    private static string? FirstVisibleHeaderText(TreeListNode<VcRow, VoiceClipRowNode> tree)
+    {
+        foreach (var (node, label) in HeaderNodes(tree))
+            if (node.IsVisible)
+                return label.String.ExtractText();
+        return null;
     }
 
     private void OpenNpcEdit(NpcMapData mapData)
@@ -856,17 +897,15 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     private void OnNpcEdited()
     {
-        // The edited character's identity (Name+Gender+Race composite) may have changed,
-        // so all caches keyed by that composite need to drop. Easiest: invalidate the active panel.
-        _charIdCache.Clear();
-        for (var i = 0; i < _panelDirty.Length; i++) _panelDirty[i] = true;
+        _refreshRequested = true;
         _statusForceRecompute = true;
     }
 
-
-
     public override void Dispose()
     {
+        try { _voiceClipManager.VoiceClipUpdated -= _onVoiceClipUpdated; } catch { }
+        try { _db.VoiceClipLogged -= _onVoiceClipLogged; } catch { }
+        CancelBuild();
         // Close before dispose: NativeAddon.Close() is async (framework-thread queued),
         // so calling Close()→Dispose() explicitly gives the ATK detach a chance to start
         // before managed cleanup runs. Reduces dangling-pointer crashes on plugin unload.

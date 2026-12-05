@@ -284,39 +284,6 @@ public static class E2eUiChecks
         return problems.Count == 0 ? null : string.Join(", ", problems);
     }
 
-    /// <summary>The total of a page label <c>"101-120/120"</c>; null when the label has none.</summary>
-    public static int? PageTotal(string? label)
-    {
-        var slash = label?.LastIndexOf('/') ?? -1;
-        return slash >= 0 && int.TryParse(label![(slash + 1)..], System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out var total) ? total : null;
-    }
-
-    /// <summary>
-    /// A walk over a page bar: forward to the last page (every label new, the last one ending at the total), the list
-    /// counting at least <paramref name="atLeast"/> rows over more than one page, and back to page one.
-    /// </summary>
-    public static string? PageWalkProblem(IReadOnlyList<string?> labels, int lastPage, int maxPage, int backPage, int atLeast)
-    {
-        var problems = new List<string>();
-        var total = PageTotal(labels.LastOrDefault());
-        if (total == null)
-            problems.Add(string.IsNullOrEmpty(labels.LastOrDefault())
-                ? $"the list shows no rows (empty page label), it has at least {atLeast}"
-                : $"no total in the label {Quote(labels.LastOrDefault()!)}");
-        else if (total < atLeast) problems.Add($"counts {total} rows, expected at least {atLeast}");
-        if (maxPage < 1) problems.Add("only one page");
-        if (lastPage != maxPage) problems.Add($"stopped on page {lastPage + 1} of {maxPage + 1}");
-        if (labels.Distinct(StringComparer.Ordinal).Count() != labels.Count) problems.Add($"a page did not move ({string.Join(" | ", labels)})");
-        var last = labels.LastOrDefault();
-        var dash = last?.IndexOf('-') ?? -1;
-        var slash = last?.LastIndexOf('/') ?? -1;
-        if (total != null && dash > 0 && slash > dash && last![(dash + 1)..slash] != total.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))
-            problems.Add($"last page {Quote(last)} does not end at the total");
-        if (backPage != 0) problems.Add($"previous stopped on page {backPage + 1}");
-        return problems.Count == 0 ? null : string.Join("; ", problems);
-    }
-
     /// <summary>
     /// A recycled list walked to its end and back: at least <paramref name="atLeast"/> rows, the end shows the last
     /// <paramref name="visible"/> rows (the last name, not the first one unless everything fits), the start row 0 again.
@@ -331,6 +298,44 @@ public static class E2eUiChecks
         if (firstAfterBack != 0) problems.Add($"back at the start the first visible row is {firstAfterBack}");
         if (!lastNameShown) problems.Add("the last row's name is not shown at the end");
         if (firstNameShownAtEnd && total > visible) problems.Add("the first row's name is still shown at the end");
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>A walk judged on the row mechanics only (no expected names: a list whose content keeps changing).</summary>
+    public static string? ListScrollProblem(int total, int atLeast, int firstAtEnd, int visible, int firstAfterBack) =>
+        ListScrollProblem(total, atLeast, firstAtEnd, visible, firstAfterBack, lastNameShown: true, firstNameShownAtEnd: false);
+
+    /// <summary>
+    /// The lines of the text-view popup's body, top to bottom: its verbatim texts without the first one (the title line).
+    /// One body node per line of the text (<c>TextViewChunks</c>); a line longer than a chunk spans several nodes.
+    /// </summary>
+    public static IReadOnlyList<string> FullTextLines(OwnedWindowState popup) =>
+        popup.Texts.Where(t => t.Verbatim).OrderBy(t => t.ScreenY).ThenBy(t => t.ScreenX).Skip(1).Select(t => t.Text).ToList();
+
+    /// <summary>The popup must be open and its body show exactly <paramref name="expected"/> (a clip's stored text).</summary>
+    public static string? FullTextProblem(OwnedWindowState? popup, string expected)
+    {
+        if (popup is not { IsOpen: true }) return "the full-text window did not open";
+        var shown = string.Join("\n", FullTextLines(popup));
+        var want = expected.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        return string.Equals(shown, want, StringComparison.Ordinal) ? null : $"the full-text window shows {Quote(shown)} instead of {Quote(want)}";
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LogHeadLine =
+        new(@"^\d{2}:\d{2}:\d{2}  \S.*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The popup must be open on a log entry: first body line <c>HH:mm:ss  Title</c> (optionally <c>  [id]</c>; an empty
+    /// method shows as <c>-</c>), second line the message, not empty.
+    /// </summary>
+    public static string? LogEntryTextProblem(OwnedWindowState? popup)
+    {
+        if (popup is not { IsOpen: true }) return "the full-text window did not open";
+        var lines = FullTextLines(popup);
+        if (lines.Count == 0) return "the full-text window shows no text";
+        var problems = new List<string>();
+        if (!LogHeadLine.IsMatch(lines[0])) problems.Add($"first line {Quote(lines[0])} is not 'HH:mm:ss  Title'");
+        if (lines.Count < 2 || lines[1].Trim().Length == 0) problems.Add("no message line below the first one");
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
 

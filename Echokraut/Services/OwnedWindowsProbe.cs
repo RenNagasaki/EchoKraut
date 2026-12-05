@@ -16,6 +16,8 @@ public static class OwnedWindowIds
     public const string Changelog = "EchokrautChangelog";
     /// <summary>"Edit Character" popup, opened from the VCM (<see cref="OwnedWindowActions.EditCharacter"/>).</summary>
     public const string NpcEdit = "EKNpcEdit";
+    /// <summary>Read-only full-text popup, opened from a row of a recycled list (log entry, clip text).</summary>
+    public const string TextView = "EKTextView";
 }
 
 /// <summary>
@@ -53,12 +55,12 @@ public enum OwnedWindowProbeKind
     Close,
     /// <summary>Moves the window's top-left corner to <see cref="OwnedWindowsProbe.Position"/> (screen pixels).</summary>
     Move,
-    /// <summary>The side-effect-free steps the window offers (tabs, dropdown open/close, pages, safe buttons).</summary>
+    /// <summary>The side-effect-free steps the window offers (tabs, dropdown open/close, list end/start, safe buttons).</summary>
     SweepSteps,
     /// <summary>Runs <see cref="OwnedWindowsProbe.Step"/> once, like a click on that node.</summary>
     RunStep,
     /// <summary>
-    /// The window's dropdowns that may be picked, its sliders, page bars and lists with their current values (plan › C1).
+    /// The window's dropdowns that may be picked, its sliders, inputs, buttons and lists with their current values (plan › C1).
     /// A pick runs as step <c>pick:&lt;name&gt;:&lt;index&gt;</c>, a slide as <c>slide:&lt;name&gt;=&lt;value&gt;</c>, typing into a
     /// search field as <c>type:&lt;name&gt;=&lt;text&gt;</c>.
     /// </summary>
@@ -66,13 +68,12 @@ public enum OwnedWindowProbeKind
 }
 
 /// <summary>Kind of an <see cref="OwnedWindowControl"/>.</summary>
-public enum OwnedWindowControlKind { Pick, Slider, Pages, Input, Button, List }
+public enum OwnedWindowControlKind { Pick, Slider, Input, Button, List }
 
 /// <summary>
 /// One control of a window as the E2E stage <c>ui</c> may drive it (plan › C1): a dropdown (options + selected), a
-/// slider (range + value read from the game's component), a page bar or a recycled list.
-/// <see cref="OwnedWindowControlKind.Pages"/>: <c>Min</c> = 0, <c>Max</c> = last page index, <c>Value</c> = current page,
-/// <c>Selected</c> = the bar's label. <see cref="OwnedWindowControlKind.List"/>: <c>Min</c> = first visible row index,
+/// slider (range + value read from the game's component), a search field, a button state or a recycled list.
+/// <see cref="OwnedWindowControlKind.List"/>: <c>Min</c> = first visible row index,
 /// <c>Max</c> = total rows, <c>Value</c> = visible row count, <c>Selected</c> = null, no options.
 /// </summary>
 public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind, IReadOnlyList<string> Options, string? Selected,

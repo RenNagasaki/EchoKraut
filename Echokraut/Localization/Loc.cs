@@ -722,6 +722,11 @@ public static class Loc
         ["Show ID 0 entries"] = new() { { DE, "ID-0-Einträge anzeigen" }, { FR, "Afficher les entrées ID 0" }, { JP, "ID 0のエントリを表示" } },
         ["No log entries."] = new() { { DE, "Keine Protokolleinträge." }, { FR, "Aucune entrée de journal." }, { JP, "ログエントリがありません。" } },
 
+        // ── Full-text popup (NativeTextViewWindow) ─────────────────────────
+        ["Full text"] = new() { { DE, "Volltext" }, { FR, "Texte complet" }, { JP, "全文" } },
+        ["Close"] = new() { { DE, "Schließen" }, { FR, "Fermer" }, { JP, "閉じる" } },
+        ["Click for the full text"] = new() { { DE, "Klicken für den vollständigen Text" }, { FR, "Cliquez pour voir le texte complet" }, { JP, "クリックで全文を表示" } },
+
         // ── Log tab names ─────────────────────────────────────────────────
         ["Player choice in cutscenes"] = new() { { DE, "Spielerauswahl in Zwischensequenzen" }, { FR, "Choix du joueur en cinématique" }, { JP, "カットシーンでの選択肢" } },
         ["Player choice"] = new() { { DE, "Spielerauswahl" }, { FR, "Choix du joueur" }, { JP, "選択肢" } },

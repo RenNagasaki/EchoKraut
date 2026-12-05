@@ -101,7 +101,12 @@ public class UiStageTests
         remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
         backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
         noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5),
-        voices: () => _voiceList, time: _time);
+        voices: () => _voiceList, time: _time,
+        seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
+        voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcHeaders: () => _headers);
+
+    private IReadOnlyList<string> _phonetics = [];
+    private IReadOnlyList<string> _headers = [];
 
     private readonly Mock<IRemoteUrlService> _remoteUrls = new();
     private readonly FakeWrapperLog _wrapperLog = new();
@@ -894,5 +899,361 @@ public class UiStageTests
 
         Assert.Null(error);
         Assert.Equal(150, total);
+    }
+
+    // -- generalized list walks, clips, logs, full text --
+
+    private static E2eContext Ctx(E2eState? state = null) => new(state ?? E2eStateStoreTests.State(), () => { }, _ => { });
+
+    private static List<string> Names(string prefix, int count) =>
+        Enumerable.Range(0, count).Select(i => $"{prefix}{i:000}").ToList();
+
+    /// <summary>The config window on the Phonetics tab with a recycled list drawing <paramref name="rows"/> (its order).</summary>
+    private FakeWindows.FakeList PhoneticsWindow(IReadOnlyList<string> rows, int visible, Func<IReadOnlyList<string>, IReadOnlyList<string>>? draw = null)
+    {
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["tab:phonetics"] = () => { };
+        var list = window.List("phonetics", rows.Count, visible);
+        window.Items = () => list.Rows(draw?.Invoke(rows) ?? rows);
+        return list;
+    }
+
+    private async Task<(string? Summary, List<string> Problems)> Walk(string window, string? tab, string list, int atLeast,
+        (string, string)? expected, int endAttempts = 1)
+    {
+        var problems = new List<string>();
+        var summary = await Stage("x.dll").ListWalkAsync(window, tab, list, atLeast, expected, problems, CancellationToken.None, endAttempts);
+        return (summary, problems);
+    }
+
+    [Fact]
+    public async Task ListWalk_130RowsWith12Visible_WalkedToTheEndAndBackWithNames_NoProblem()
+    {
+        var names = Names("EkE2Elist", 130);
+        var list = PhoneticsWindow(names, 12);
+
+        var (summary, problems) = await Walk(OwnedWindowIds.Config, "tab:phonetics", "phonetics", 110, UiStage.Ends(names));
+
+        Assert.Empty(problems);
+        Assert.Equal("phonetics 130 rows, end at row 118 (12 visible)", summary);
+        Assert.Equal(0, list.First);
+        Assert.False(_windows[OwnedWindowIds.Config].Open);
+    }
+
+    [Fact]
+    public async Task ListWalk_LastNameNotDrawnAtTheEnd_IsAProblem()
+    {
+        var names = Names("EkE2Elist", 130);
+        PhoneticsWindow(names, 12, draw: rows => [.. rows.Take(rows.Count - 1), "something else"]);
+
+        var (_, problems) = await Walk(OwnedWindowIds.Config, "tab:phonetics", "phonetics", 110, UiStage.Ends(names));
+
+        var problem = Assert.Single(problems);
+        Assert.Equal("phonetics (first 'EkE2Elist000', last 'EkE2Elist129'): the last row's name is not shown at the end", problem);
+    }
+
+    [Fact]
+    public async Task ListWalk_WithoutNames_JudgesOnlyTheRows()
+    {
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["tab:logs/None"] = () => { };
+        window.List("logs/None", 40, 18);
+
+        var (summary, problems) = await Walk(OwnedWindowIds.Config, "tab:logs/None", "logs/None", 1, null);
+
+        Assert.Empty(problems);
+        Assert.Equal("logs/None 40 rows, end at row 22 (18 visible)", summary);
+
+        window.Steps["list:logs/None:end"] = () => { };
+        (_, problems) = await Walk(OwnedWindowIds.Config, "tab:logs/None", "logs/None", 1, null);
+        Assert.Equal(["logs/None: at the end the first visible row is 0, expected 22 (40 rows, 18 visible)"], problems);
+    }
+
+    [Fact]
+    public void Ends_SortsOrdinalIgnoringCase_IndependentOfTheWindow()
+    {
+        Assert.Equal(("A", "b"), UiStage.Ends(["b", "a2", "A"]));
+        Assert.Null(UiStage.Ends([]));
+    }
+
+    /// <summary>
+    /// The General log tab: a list of <paramref name="total"/> entries, its first visible entry's full text in the popup,
+    /// and the "always jump to bottom" value each end step saw.
+    /// </summary>
+    private (FakeWindows.FakeList List, List<bool> JumpSeen) LogsWindow(int total, int visible, string fullText = "10:15:02  OnUpdate  [3]\nVoice ready.")
+    {
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["tab:logs/None"] = () => { };
+        var list = window.List("logs/None", total, visible);
+        var jumpSeen = new List<bool>();
+        window.Steps["list:logs/None:end"] = () =>
+        {
+            jumpSeen.Add(_config.GetLogSource(Echotools.Logging.Enums.TextSource.None).JumpToBottom);
+            list.ScrollTo(int.MaxValue);
+        };
+        _windows.TextOpenFirst(OwnedWindowIds.Config, "logs", () => ("OnUpdate", fullText));
+        return (list, jumpSeen);
+    }
+
+    private async Task<(string? Summary, List<string> Problems)> WalkLogs(E2eState state)
+    {
+        var problems = new List<string>();
+        var summary = await Stage("x.dll").LogsWalkAsync(Ctx(state), problems, CancellationToken.None);
+        return (summary, problems);
+    }
+
+    [Fact]
+    public async Task LogsWalk_JumpToBottomOffForTheWalk_FullEntryShown_EverythingPutBack()
+    {
+        _config.GetLogSource(Echotools.Logging.Enums.TextSource.None).JumpToBottom = true;
+        var (_, jumpSeen) = LogsWindow(40, 18);
+        var state = E2eStateStoreTests.State();
+
+        var (summary, problems) = await WalkLogs(state);
+
+        Assert.Empty(problems);
+        Assert.Equal("logs/None 40 rows, end at row 22 (18 visible)", summary);
+        Assert.Equal([false], jumpSeen);
+        Assert.True(_config.GetLogSource(Echotools.Logging.Enums.TextSource.None).JumpToBottom);
+        Assert.Empty(state.TouchedOptions);
+        Assert.False(_windows[OwnedWindowIds.TextView].Open);
+    }
+
+    [Fact]
+    public async Task LogsWalk_NewLinesMoveTheEndAfterTheFirstEndStep_TheEndStepIsRetried()
+    {
+        var (list, jumpSeen) = LogsWindow(40, 18);
+        var grows = 1;
+        _windows[OwnedWindowIds.Config].Steps["list:logs/None:end"] = () =>
+        {
+            jumpSeen.Add(false);
+            list.ScrollTo(int.MaxValue);
+            // A new line arrives right after the step: the list's end moved before the stage reads it.
+            if (grows-- > 0) list.Total += 5;
+        };
+
+        var (summary, problems) = await WalkLogs(E2eStateStoreTests.State());
+
+        Assert.Empty(problems);
+        Assert.Equal(2, jumpSeen.Count);
+        Assert.Equal("logs/None 45 rows, end at row 27 (18 visible)", summary);
+    }
+
+    [Fact]
+    public async Task LogsWalk_FullTextWithoutTheTimeLine_IsAProblem()
+    {
+        LogsWindow(40, 18, fullText: "OnUpdate\nVoice ready.");
+
+        var (_, problems) = await WalkLogs(E2eStateStoreTests.State());
+
+        Assert.Equal(["logs/None full text: first line 'OnUpdate' is not 'HH:mm:ss  Title'"], problems);
+        Assert.False(_windows[OwnedWindowIds.TextView].Open);
+    }
+
+    private const string SeededNpc = "Echokraut Selftest 001";
+
+    /// <summary>
+    /// VCM with <paramref name="headers"/> NPCs; typing the seeded NPC's exact name leaves one header, whose first row
+    /// opens the detail window: the seed's clips in its order, the first visible one's text in the popup.
+    /// </summary>
+    private (FakeWindows.FakeList Npcs, FakeWindows.FakeList Clips) VcmWindows(IReadOnlyList<string> headers,
+        Func<int, string>? popupText = null, int searchResult = 1)
+    {
+        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
+        var npcs = vcm.List("npcs", headers.Count, 12);
+        vcm.Steps["tab:npcs"] = () => { };
+        vcm.Items = () => npcs.Rows(headers);
+        vcm.OnOpen = () => npcs.Total = headers.Count;
+        vcm.Steps[$"type:search={SeededNpc}"] = () => { npcs.Total = searchResult; npcs.ScrollTo(0); };
+        var detail = _windows[OwnedWindowIds.VoiceClipDetail];
+        vcm.Steps["tree:open-first-row"] = () => detail.Open = true;
+        var texts = Enumerable.Range(1, E2eListSeed.DetailClips).Select(UiStage.SeededClipText).ToList();
+        var clips = detail.List("clips", texts.Count, 14);
+        detail.Items = () => clips.Rows(texts);
+        _windows.TextOpenFirst(OwnedWindowIds.VoiceClipDetail, "clips",
+            () => ($"{SeededNpc} - Main Scenario", popupText?.Invoke(clips.First) ?? texts[clips.First]));
+        return (npcs, clips);
+    }
+
+    private async Task<(string? Summary, List<string> Problems)> WalkClips()
+    {
+        var problems = new List<string>();
+        var summary = await Stage("x.dll").ClipsWalkAsync(problems, CancellationToken.None);
+        return (summary, problems);
+    }
+
+    [Fact]
+    public async Task ClipsWalk_SearchOpenWalkAndFullText_NoProblem_AllClosedAgain()
+    {
+        var (_, clips) = VcmWindows(Names("Npc", 121));
+
+        var (summary, problems) = await WalkClips();
+
+        Assert.Empty(problems);
+        Assert.Equal("clips 110 rows, end at row 96 (14 visible)", summary);
+        Assert.Equal(0, clips.First);
+        Assert.All(new[] { OwnedWindowIds.VoiceClipManager, OwnedWindowIds.VoiceClipDetail, OwnedWindowIds.TextView },
+            id => Assert.False(_windows[id].Open));
+    }
+
+    [Fact]
+    public async Task ClipsWalk_PopupShowsAnotherText_IsAProblem()
+    {
+        VcmWindows(Names("Npc", 121), popupText: first => "[Game voice] " + UiStage.SeededClipText(first + 1));
+
+        var (_, problems) = await WalkClips();
+
+        Assert.Equal(["clips full text: the full-text window shows '[Game voice] Echokraut Selftest 001 line 001.' " +
+                      "instead of 'Echokraut Selftest 001 line 001.'"], problems);
+    }
+
+    [Fact]
+    public async Task ClipsWalk_PopupNeverOpens_IsAProblem()
+    {
+        VcmWindows(Names("Npc", 121));
+        _windows[OwnedWindowIds.VoiceClipDetail].Steps["text:clips:open-first"] = () => { };
+
+        var (_, problems) = await WalkClips();
+
+        Assert.Equal(["clips full text: the full-text window did not open"], problems);
+    }
+
+    [Fact]
+    public async Task ClipsWalk_SearchKeepsOtherNpcs_StopsBeforeOpeningARow()
+    {
+        VcmWindows(Names("Npc", 121), searchResult: 3);
+
+        var (summary, problems) = await WalkClips();
+
+        Assert.Null(summary);
+        Assert.Equal([$"VCM search '{SeededNpc}' counts 3 NPCs instead of 1"], problems);
+        Assert.False(_windows[OwnedWindowIds.VoiceClipDetail].Open);
+    }
+
+    // -- parts lists, reopen-lists and the quest filter on the List controls --
+
+    private static string Header(string name) => $"{name}  |  Male  |  Hyur";
+
+    /// <summary>Every seeded list as the windows draw it, with the oracles the stage reads; the seed already written.</summary>
+    private void SeededWindows(Action<FakeWindows.FakeList>? questFilter = null)
+    {
+        _voiceList = Voices(150);
+        _phonetics = [.. Enumerable.Range(1, E2eListSeed.Phonetics).Select(E2eListSeed.PhoneticOriginal), "abc"];
+        _headers = [.. Enumerable.Range(1, E2eListSeed.Characters).Select(i => Header(E2eListSeed.CharacterName(i))), Header("Alphinaud")];
+        var phonRows = _phonetics.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
+        var headerRows = _headers.OrderBy(h => h, StringComparer.OrdinalIgnoreCase).ToList();
+        var voiceRows = _voiceList.Select(v => v.VoiceName).ToList();
+
+        var config = _windows[OwnedWindowIds.Config];
+        var tab = "";
+        var voices = config.List("voices", voiceRows.Count, 10);
+        var phonetics = config.List("phonetics", phonRows.Count, 12);
+        var (logs, _) = LogsWindow(40, 18);
+        config.Steps["tab:voices"] = () => tab = "voices";
+        config.Steps["tab:phonetics"] = () => tab = "phonetics";
+        config.Steps["tab:logs/None"] = () => tab = "logs";
+        config.Items = () => tab switch
+        {
+            "voices" => voices.Rows(voiceRows),
+            "phonetics" => phonetics.Rows(phonRows),
+            _ => logs.Rows(Enumerable.Range(0, logs.Total).Select(i => $"10:15:{i % 60:00}").ToList()),
+        };
+
+        var (npcs, _) = VcmWindows(headerRows);
+        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
+        string[] questTypes = ["All", "Main Scenario", "Side Quest", "Event"];
+        var selected = 0;
+        vcm.Extra.Add(() => new OwnedWindowControl("quest-type", OwnedWindowControlKind.Pick, questTypes, questTypes[selected], 0, 3, -1));
+        for (var i = 0; i < questTypes.Length; i++)
+        {
+            var index = i;
+            vcm.Steps[$"pick:quest-type:{i}"] = () =>
+            {
+                selected = index;
+                npcs.Total = index switch { 0 => headerRows.Count, 3 => 0, _ => E2eListSeed.CharactersOfType(index == 1 ? QuestType.MSQ : QuestType.SideQuest) };
+                questFilter?.Invoke(npcs);
+            };
+        }
+    }
+
+    private static E2eState Seeded(string part)
+    {
+        var state = OnlyPart(part);
+        state.Marks[UiStage.SeedMark] = "seeded";
+        return state;
+    }
+
+    [Fact]
+    public async Task Lists_EveryListWalkedFullTextsShownQuestFilterSplits_Pass()
+    {
+        SeededWindows();
+
+        var r = await RunPart("lists", Seeded("lists"));
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("voices 150 rows, end at row 140 (10 visible)", r.Detail);
+        Assert.Contains("phonetics 111 rows, end at row 99 (12 visible)", r.Detail);
+        Assert.Contains("npcs 121 rows, end at row 109 (12 visible)", r.Detail);
+        Assert.Contains("clips 110 rows, end at row 96 (14 visible)", r.Detail);
+        Assert.Contains("logs/None 40 rows, end at row 22 (18 visible)", r.Detail);
+        Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
+        Assert.True(_config.GetLogSource(Echotools.Logging.Enums.TextSource.None).JumpToBottom);
+    }
+
+    [Fact]
+    public async Task Lists_QuestFilterThatKeepsEveryNpc_Fails()
+    {
+        SeededWindows(questFilter: npcs => npcs.Total = 121);
+
+        var r = await RunPart("lists", Seeded("lists"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("filter 'Main Scenario': not filtered (121 of 121)", r.Detail);
+        Assert.Contains("filter 'Side Quest': not filtered (121 of 121)", r.Detail);
+    }
+
+    [Fact]
+    public async Task ReopenLists_EveryListCountsItsRows_Pass()
+    {
+        SeededWindows();
+
+        var r = await RunPart("reopen-lists", Seeded("reopen-lists"));
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("Reopened, every list shows its rows: voices 150 rows, phonetics 111 rows, npcs 121 rows.", r.Detail);
+    }
+
+    [Fact]
+    public async Task ReopenLists_PhoneticsEmptyAfterReopen_FailsWithIt()
+    {
+        SeededWindows();
+        _windows[OwnedWindowIds.Config].Lists["phonetics"].Total = 0;
+
+        var r = await RunPart("reopen-lists", Seeded("reopen-lists"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("phonetics after reopening the window shows no rows, it has at least 110.", r.Detail);
+    }
+
+    [Fact]
+    public async Task Sweep_TextStep_PopupTextsSeen_PopupClosedAgain()
+    {
+        var config = _windows[OwnedWindowIds.Config];
+        config.Steps["tab:logs"] = () => { };
+        _windows.TextOpenFirst(OwnedWindowIds.Config, "logs", () => ("OnUpdate", "10:15:02  OnUpdate\nDone"));
+        _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
+        _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
+        _language = ClientLanguage.German;
+        var state = OnlyPart("sweep");
+        state.StageResults.RemoveAll(r => r.Id == UiStage.PartId("loc"));
+
+        var sweep = await RunPart("sweep", state);
+        var loc = state.ResultOf(UiStage.PartId("loc"))!;
+
+        Assert.Equal(SelfTestOutcome.Pass, sweep.Outcome);
+        Assert.False(_windows[OwnedWindowIds.TextView].Open);
+        // The popup's own label was read (English key in a German client); its body is data and never counts.
+        Assert.Contains("'Full text' (translation", loc.Detail);
+        Assert.DoesNotContain("'Done'", loc.Detail);
     }
 }

@@ -22,8 +22,9 @@ public sealed partial class UiStage
     // ── sweep ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Every side-effect-free step of every window (tabs, dropdown open/close, pages, the first VCM row → detail
-    /// window and its pages) under the frame watchdog: no step may fail, close its window or freeze the game.
+    /// Every side-effect-free step of every window (tabs, dropdown open/close, list end/start, full-text popups, the
+    /// first VCM row → detail window and its steps) under the frame watchdog: no step may fail, close its window or
+    /// freeze the game.
     /// </summary>
     private async Task<SelfTestResult> SweepAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -73,8 +74,22 @@ public sealed partial class UiStage
                 break;
             }
             Seen(state);
+            if (step.StartsWith(Windows.E2eUi.E2eSweepSteps.TextStepPrefix, StringComparison.Ordinal))
+                await SeenTextViewAsync(problems, ct).ConfigureAwait(false);
         }
         return done;
+    }
+
+    /// <summary>
+    /// After a <c>text:*</c> step: the popup's texts count as seen, then it is closed so the next steps act on their own
+    /// window. A list without rows opens nothing; part <c>lists</c> judges the shown text.
+    /// </summary>
+    private async Task SeenTextViewAsync(List<string> problems, CancellationToken ct)
+    {
+        var popup = await SettledStateAsync(OwnedWindowIds.TextView, s => s.IsOpen).ConfigureAwait(false);
+        if (popup is not { IsOpen: true }) return;
+        Seen(popup);
+        if (await _ui.CloseAsync(OwnedWindowIds.TextView, ct).ConfigureAwait(false) is { } error) problems.Add(error);
     }
 
     // ── clamp ──────────────────────────────────────────────────────────────

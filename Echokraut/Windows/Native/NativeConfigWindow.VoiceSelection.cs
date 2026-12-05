@@ -22,11 +22,10 @@ public sealed unsafe partial class NativeConfigWindow
     private HorizontalListNode? _vsVoiceHeader;
     private HorizontalLineNode? _vsVoiceHeaderSep;
     private ListNode<EchokrautVoice, VoiceListRowNode>? _vsVoiceList;
-    private VoiceListScrollView? _vsVoiceListView;
+    private RecycledListScrollView<EchokrautVoice, VoiceListRowNode>? _vsVoiceListView;
 
     private bool _vsVoicesNeedRebuild;
     private bool _vsVoicesBuilt;
-    private bool _collisionListStale;
 
     // Scroll panels reserve 16 px for the scrollbar.
     private const float ScrollbarWidth = 16f;
@@ -76,7 +75,7 @@ public sealed unsafe partial class NativeConfigWindow
             Size = new Vector2(w, listH),
             Position = new Vector2(_topContentPos.X, listY),
         };
-        _vsVoiceListView ??= new VoiceListScrollView(this);
+        _vsVoiceListView ??= new RecycledListScrollView<EchokrautVoice, VoiceListRowNode>(() => _vsVoiceList);
     }
 
     private VoiceListRowContext VoiceRowContext() => new(
@@ -112,15 +111,7 @@ public sealed unsafe partial class NativeConfigWindow
     {
         SetVisible(_vsVoiceHeader, visible);
         SetVisible(_vsVoiceHeaderSep, visible);
-        if (_vsVoiceList is { } list && list.IsVisible != visible)
-        {
-            // ListNode's root keeps HasCollision (mouse wheel) while hidden and then swallows the
-            // clicks of every tab below it, so the flag follows the visibility.
-            list.IsVisible = visible;
-            if (visible) list.AddNodeFlags(FFXIVClientStructs.FFXIV.Component.GUI.NodeFlags.HasCollision);
-            else list.RemoveNodeFlags(FFXIVClientStructs.FFXIV.Component.GUI.NodeFlags.HasCollision);
-            _collisionListStale = true;
-        }
+        SetRecycledListVisible(_vsVoiceList, visible);
 
         // Only build on first view — subsequent switches reuse existing nodes
         if (visible && !_vsVoicesBuilt)
@@ -134,17 +125,7 @@ public sealed unsafe partial class NativeConfigWindow
         if (_vsVoicesNeedRebuild)
         { _vsVoicesNeedRebuild = false; _vsVoicesBuilt = true; StartVoicesBuild(); }
 
-        UpdateVoiceRowHover();
-    }
-
-    private void UpdateVoiceRowHover()
-    {
-        if (_vsVoiceList is not { IsVisible: true } list) return;
-        var input = FFXIVClientStructs.FFXIV.Client.UI.UIInputData.Instance();
-        if (input == null) return;
-        var cursor = new Vector2(input->CursorInputs.PositionX, input->CursorInputs.PositionY);
-        foreach (var row in list.OptionNodes)
-            row.UpdateHover(cursor);
+        RecycledListHover.Update(_vsVoiceList);
     }
 
     // ── Voices tab ───────────────────────────────────────────────────────────
@@ -190,55 +171,5 @@ public sealed unsafe partial class NativeConfigWindow
             Size = new System.Numerics.Vector2(500, 700),
         };
         _voiceConfigWindow.Open();
-    }
-
-    /// <summary>
-    /// The Voices list as the E2E stage <c>ui</c> reads and scrolls it. Reads the window's current list on every
-    /// call, because <c>OnSetup</c> replaces it on each open.
-    /// </summary>
-    private sealed class VoiceListScrollView(NativeConfigWindow window) : IListScrollView
-    {
-        public int Total => window._vsVoiceList?.Options.Count ?? 0;
-
-        public int FirstVisible
-        {
-            get
-            {
-                if (window._vsVoiceList is not { } list) return -1;
-                var node = list.OptionNodes.FirstOrDefault(n => n.IsVisible && n.ItemData != null);
-                if (node == null) return -1;
-                var options = list.Options;
-                for (var i = 0; i < options.Count; i++)
-                    if (ReferenceEquals(options[i], node.ItemData)) return i;
-                return -1;
-            }
-        }
-
-        public int VisibleRows => window._vsVoiceList?.OptionNodes.Count(n => n.IsVisible && n.ItemData != null) ?? 0;
-
-        public void ScrollTo(int firstRow)
-        {
-            if (window._vsVoiceList is not { } list) return;
-            var step = VoiceListRowNode.ItemHeight + list.ItemSpacing;
-            var capacity = (int)(list.Height / step);
-            var clamped = VoiceListView.ClampFirstRow(firstRow, list.Options.Count, capacity);
-            var bar = list.ScrollBarNode;
-            bar.ScrollPosition = clamped * step;
-            bar.OnScrollChanged?.Invoke((int)bar.ScrollPosition);
-        }
-    }
-
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Forgets which lists were built: <c>OnSetup</c> creates them anew on every open, while the "build only on first
-    /// view" flags live on the window object and would otherwise leave the reopened lists empty.
-    /// </summary>
-    private void ResetListBuildState()
-    {
-        _vsVoicesBuilt = false;
-        _vsUnifiedFilter = "";
-        _vsBuiltFilter = "";
-        _phonBuilt = false;
     }
 }

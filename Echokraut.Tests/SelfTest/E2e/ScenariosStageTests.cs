@@ -8,6 +8,8 @@ using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echotools.Logging.DataClasses;
+using Echotools.Logging.Enums;
 using Xunit;
 
 namespace Echokraut.Tests.SelfTest.E2e;
@@ -151,5 +153,58 @@ public class E2eOptionsTests
     {
         Assert.Throws<ArgumentException>(() =>
             E2eOptions.Set(E2eStateStoreTests.State(), new Configuration(), "NoSuchOption", true));
+    }
+
+    [Fact]
+    public void LogSourceOption_NamesSourceAndProperty()
+    {
+        Assert.Equal("LogSource:None:JumpToBottom", E2eOptions.LogSourceOption(TextSource.None, nameof(LogSourceConfig.JumpToBottom)));
+    }
+
+    [Fact]
+    public void LogSourceOption_SetRecordsOnlyThatSource_RestorePutsItBack()
+    {
+        var state = E2eStateStoreTests.State();
+        var config = new Configuration();
+        config.GetLogSource(TextSource.None).JumpToBottom = true;
+        config.GetLogSource(TextSource.Chat).JumpToBottom = true;
+        var name = E2eOptions.LogSourceOption(TextSource.None, nameof(LogSourceConfig.JumpToBottom));
+
+        E2eOptions.Set(state, config, name, false);
+
+        Assert.False(config.GetLogSource(TextSource.None).JumpToBottom);
+        Assert.True(config.GetLogSource(TextSource.Chat).JumpToBottom);
+        Assert.Equal("true", state.TouchedOptions[name]);
+
+        // Cleanup after a crash restores every touched option, this one included.
+        Assert.Equal(new[] { name }, E2eOptions.Restore(state, config));
+        Assert.True(config.GetLogSource(TextSource.None).JumpToBottom);
+        Assert.Empty(state.TouchedOptions);
+    }
+
+    [Fact]
+    public void LogSourceOption_SourceWithoutConfigYet_IsCreatedWithItsDefault()
+    {
+        var state = E2eStateStoreTests.State();
+        var config = new Configuration();
+        config.LogSources.Clear();
+        var name = E2eOptions.LogSourceOption(TextSource.Chat, nameof(LogSourceConfig.ShowDebugLog));
+
+        E2eOptions.Set(state, config, name, false);
+
+        Assert.Equal("true", state.TouchedOptions[name]);
+        Assert.False(config.LogSources[TextSource.Chat].ShowDebugLog);
+    }
+
+    [Theory]
+    [InlineData("LogSource:NoSuchSource:JumpToBottom")]
+    [InlineData("LogSource:none:JumpToBottom")]
+    [InlineData("LogSource:999:JumpToBottom")]
+    [InlineData("LogSource:None:NoSuchProperty")]
+    [InlineData("LogSource:None")]
+    [InlineData("LogSource:None:JumpToBottom:x")]
+    public void LogSourceOption_UnknownSourceOrProperty_Throws(string name)
+    {
+        Assert.Throws<ArgumentException>(() => E2eOptions.Set(E2eStateStoreTests.State(), new Configuration(), name, false));
     }
 }

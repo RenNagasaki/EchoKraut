@@ -22,6 +22,7 @@ public class NativeWindowManager : IWindowManager
     private readonly NativeVoiceClipDetailWindow _voiceClipDetailWindow;
     private readonly NativeGameDataToolsWindow _gameDataToolsWindow;
     private readonly NativeChangelogWindow _changelogWindow;
+    private readonly NativeTextViewWindow _textViewWindow;
     private readonly IFramework _framework;
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
@@ -58,6 +59,15 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IEchokrautIpc>(),
             services.GetService<IDialogStateService>());
 
+        _textViewWindow = new NativeTextViewWindow
+        {
+            InternalName = OwnedWindowIds.TextView,
+            Title = Loc.S("Full text"),
+            Size = new Vector2(600, 500),
+            RespectCloseAll = false,
+        };
+        System.Action<string, string> showFullText = (title, text) => _textViewWindow.Show(title, text);
+
         _configWindow = new NativeConfigWindow(
             config,
             services.GetService<IAudioPlaybackService>(),
@@ -79,7 +89,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IDatabaseService>(),
             services.GetService<IBatchModeService>(),
             services.GetService<IGameVoiceReferenceService>(),
-            services.GetService<IVoiceClipManagerService>())
+            services.GetService<IVoiceClipManagerService>(),
+            showFullText)
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Configuration"),
@@ -91,7 +102,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IDatabaseService>(),
             services.GetService<IVoiceClipManagerService>(),
             services.GetService<IAudioPlaybackService>(),
-            config)
+            config,
+            showFullText)
         {
             InternalName = OwnedWindowIds.VoiceClipDetail,
             Title = Loc.S("Voice Clip Detail"),
@@ -287,6 +299,7 @@ public class NativeWindowManager : IWindowManager
         yield return _voiceClipDetailWindow;
         yield return _gameDataToolsWindow;
         yield return _changelogWindow;
+        yield return _textViewWindow;
         yield return _configWindow.VoiceConfigWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
         yield return _voiceClipManagerWindow.NpcEditWindow;
@@ -376,6 +389,7 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_voiceClipDetailWindow);
         SafeDispose(_gameDataToolsWindow);
         SafeDispose(_changelogWindow);
+        SafeDispose(_textViewWindow);
     }
 
     private static void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)

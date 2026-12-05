@@ -100,44 +100,6 @@ public class E2eUiChecksTests
     }
 
     [Theory]
-    [InlineData("101-120/120", 120)]
-    [InlineData("1-100/260", 260)]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    [InlineData("1-5/x", null)]
-    public void PageTotal_ReadsTheNumberAfterTheSlash(string? label, int? total) =>
-        Assert.Equal(total, E2eUiChecks.PageTotal(label));
-
-    [Fact]
-    public void PageWalkProblem_FullWalk_IsNull()
-    {
-        Assert.Null(E2eUiChecks.PageWalkProblem(["1-100/260", "101-200/260", "201-260/260"], 2, 2, 0, 101));
-    }
-
-    [Fact]
-    public void PageWalkProblem_StuckPageAndShortList_AreNamed()
-    {
-        var problem = E2eUiChecks.PageWalkProblem(["1-100/120", "1-100/120"], 0, 1, 0, 150);
-
-        Assert.Equal("counts 120 rows, expected at least 150; stopped on page 1 of 2; a page did not move (1-100/120 | 1-100/120); " +
-                     "last page '1-100/120' does not end at the total", problem);
-    }
-
-    [Fact]
-    public void PageWalkProblem_EmptyLabel_SaysTheListIsEmpty()
-    {
-        Assert.Equal("the list shows no rows (empty page label), it has at least 110; only one page",
-            E2eUiChecks.PageWalkProblem([""], 0, 0, 0, 110));
-    }
-
-    [Fact]
-    public void PageWalkProblem_OnePageOnly_AndNoWayBack()
-    {
-        Assert.Equal("only one page", E2eUiChecks.PageWalkProblem(["1-40/40"], 0, 0, 0, 1));
-        Assert.Equal("previous stopped on page 2", E2eUiChecks.PageWalkProblem(["1-100/120", "101-120/120"], 1, 1, 1, 101));
-    }
-
-    [Theory]
     [InlineData(45, 40, 130, null)]
     [InlineData(40, 40, 130, null)]
     [InlineData(39, 40, 130, "shows 39 NPCs, the seed alone has 40 of that type")]
@@ -453,5 +415,86 @@ public class E2eUiChecksTests
     public void ShowsName_LongerNameWithTheSamePrefix_DoesNotCount()
     {
         Assert.False(E2eUiChecks.ShowsName([T("Abcd"), T("Abcd (Narrator)")], "Abc"));
+    }
+
+    [Fact]
+    public void ListScrollProblem_WithoutNames_JudgesOnlyTheRows()
+    {
+        Assert.Null(E2eUiChecks.ListScrollProblem(40, 1, 22, 18, 0));
+        Assert.Equal("at the end the first visible row is 10, expected 22 (40 rows, 18 visible); back at the start the first visible row is 4",
+            E2eUiChecks.ListScrollProblem(40, 1, 10, 18, 4));
+        Assert.Equal("counts 0 rows, expected at least 1", E2eUiChecks.ListScrollProblem(0, 1, 0, 0, 0));
+    }
+
+    /// <summary>The text-view popup: window label, title line and body lines (verbatim) at <paramref name="y"/> 40, 60, ...</summary>
+    private static OwnedWindowState Popup(string title, params string[] body)
+    {
+        var texts = new List<OwnedWindowText> { new("Full text", 200, 50, false, 0, 0), new("Close", 80, 30, false, 0, 500) };
+        texts.Add(new OwnedWindowText(title, 500, 100, false, 10, 20, Verbatim: true));
+        // Listed bottom-up: the lines are read by their place on the screen.
+        for (var i = body.Length - 1; i >= 0; i--)
+            texts.Add(new OwnedWindowText(body[i], 500, 100, true, 10, 40 + i * 20, Verbatim: true));
+        return new OwnedWindowState("EKTextView", true, true, Vector2.Zero, new Vector2(600, 500), new Vector2(1920, 1080), texts);
+    }
+
+    [Fact]
+    public void FullTextLines_BodyTopToBottom_WithoutTitleAndLabels()
+    {
+        Assert.Equal(["first", "second"], E2eUiChecks.FullTextLines(Popup("Title", "first", "second")));
+    }
+
+    [Fact]
+    public void FullTextProblem_StoredTextShown_IsNull()
+    {
+        Assert.Null(E2eUiChecks.FullTextProblem(Popup("Npc", "Echokraut Selftest 001 line 001."), "Echokraut Selftest 001 line 001."));
+        Assert.Null(E2eUiChecks.FullTextProblem(Popup("Npc", "a", "b"), "a\r\nb"));
+    }
+
+    [Fact]
+    public void FullTextProblem_OtherText_NamesBoth()
+    {
+        Assert.Equal("the full-text window shows '[Game voice] a' instead of 'a'",
+            E2eUiChecks.FullTextProblem(Popup("Npc", "[Game voice] a"), "a"));
+    }
+
+    [Fact]
+    public void FullTextProblem_PopupClosedOrMissing_IsNamed()
+    {
+        var closed = Popup("Npc", "a") with { IsOpen = false };
+
+        Assert.Equal("the full-text window did not open", E2eUiChecks.FullTextProblem(closed, "a"));
+        Assert.Equal("the full-text window did not open", E2eUiChecks.FullTextProblem(null, "a"));
+    }
+
+    [Theory]
+    [InlineData("10:15:02  OnUpdate")]
+    [InlineData("10:15:02  OnUpdate  [42]")]
+    [InlineData("23:59:59  -")]
+    public void LogEntryTextProblem_TimeTitleAndMessage_IsNull(string head)
+    {
+        Assert.Null(E2eUiChecks.LogEntryTextProblem(Popup("OnUpdate", head, "Voice ready.")));
+    }
+
+    [Theory]
+    [InlineData("OnUpdate", "first line 'OnUpdate' is not 'HH:mm:ss  Title'")]
+    [InlineData("10:15:02  ", "first line '10:15:02  ' is not 'HH:mm:ss  Title'")]
+    [InlineData("1:15:02  OnUpdate", "first line '1:15:02  OnUpdate' is not 'HH:mm:ss  Title'")]
+    public void LogEntryTextProblem_FirstLineWithoutTimeOrTitle_IsNamed(string head, string expected)
+    {
+        Assert.Equal(expected, E2eUiChecks.LogEntryTextProblem(Popup("OnUpdate", head, "Voice ready.")));
+    }
+
+    [Fact]
+    public void LogEntryTextProblem_NoMessageLine_IsNamed()
+    {
+        Assert.Equal("no message line below the first one", E2eUiChecks.LogEntryTextProblem(Popup("m", "10:15:02  m")));
+        Assert.Equal("no message line below the first one", E2eUiChecks.LogEntryTextProblem(Popup("m", "10:15:02  m", "  ")));
+    }
+
+    [Fact]
+    public void LogEntryTextProblem_NotOpenOrEmpty_IsNamed()
+    {
+        Assert.Equal("the full-text window did not open", E2eUiChecks.LogEntryTextProblem(null));
+        Assert.Equal("the full-text window shows no text", E2eUiChecks.LogEntryTextProblem(Popup("m")));
     }
 }

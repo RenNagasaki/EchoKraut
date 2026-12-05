@@ -252,6 +252,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private readonly IGameVoiceReferenceService _gameVoice;
     private readonly IVoiceClipManagerService _voiceClipManager;
 
+    // Opens the shared full-text popup (NativeTextViewWindow); framework thread only.
+    private readonly Action<string, string> _showFullText;
+
+    private bool _collisionListStale;
+
     public NativeConfigWindow(
         EKConfig config,
         IAudioPlaybackService audioPlayback,
@@ -273,7 +278,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IDatabaseService db,
         IBatchModeService batchMode,
         IGameVoiceReferenceService gameVoice,
-        IVoiceClipManagerService voiceClipManager)
+        IVoiceClipManagerService voiceClipManager,
+        Action<string, string> showFullText)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -296,13 +302,16 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _batchMode = batchMode;
         _gameVoice = gameVoice;
         _voiceClipManager = voiceClipManager;
+        _showFullText = showFullText;
 
         _backend.VoicesMapped += OnVoicesMapped;
+        _log.LogUpdated += OnLogUpdated;
     }
 
     public override void Dispose()
     {
         _backend.VoicesMapped -= OnVoicesMapped;
+        _log.LogUpdated -= OnLogUpdated;
         DisposeGameVoice();
         base.Dispose();
     }
@@ -310,6 +319,41 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private void OnVoicesMapped()
     {
         _vsVoicesNeedRebuild = true;
+    }
+
+    // ── Recycled lists (shared by the Voices, Phonetics and Logs tabs) ────────
+
+    /// <summary>
+    /// Forgets which lists were built: <c>OnSetup</c> creates them anew on every open, while the "build only on first
+    /// view" flags live on the window object and would otherwise leave the reopened lists empty.
+    /// </summary>
+    private void ResetListBuildState()
+    {
+        _vsVoicesBuilt = false;
+        _vsUnifiedFilter = "";
+        _vsBuiltFilter = "";
+        ResetPhoneticsListState();
+        ResetLogsListState();
+    }
+
+    partial void ResetPhoneticsListState();
+    partial void ResetLogsListState();
+
+    partial void AddPhoneticsSweep(E2eUi.E2eSweepSteps steps);
+    partial void AddLogsSweep(E2eUi.E2eSweepSteps steps, int index);
+
+    /// <summary>
+    /// Shows or hides a recycled list. <c>ListNode</c>'s root keeps <c>HasCollision</c> (mouse wheel) while hidden and
+    /// then swallows the clicks of every tab below it, so the flag follows the visibility; <c>OnUpdate</c> refreshes
+    /// the addon's collision list once afterwards.
+    /// </summary>
+    private void SetRecycledListVisible(NodeBase? list, bool visible)
+    {
+        if (list == null || list.IsVisible == visible) return;
+        list.IsVisible = visible;
+        if (visible) list.AddNodeFlags(NodeFlags.HasCollision);
+        else list.RemoveNodeFlags(NodeFlags.HasCollision);
+        _collisionListStale = true;
     }
 
     // ─────────────────────────────────────────────────────────────────────────

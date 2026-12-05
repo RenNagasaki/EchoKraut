@@ -182,6 +182,21 @@ IMPROVEMENTS
   voice you are editing. The volume slider now shows the saved value exactly
   (0.29 is 29, no longer 28).
 
+[UI] Every long list scrolls in one piece, a click shows the full text
+  Phonetics, Logs, the Voice Clip Manager and its clip window now work like the
+  voice list: one list you scroll with the mouse wheel or the scrollbar, no
+  more pages, and they stay smooth with thousands of entries.
+
+  - Logs and clip texts take one line each; click a log entry or a clip text to
+    read the whole line in its own small window.
+  - Logs: the filter checkboxes are always visible above the list, and "Always
+    jump to bottom" keeps the newest entry in view.
+  - Voice Clip Manager: all characters in one list; it loads in the background,
+    so the game no longer stutters while it fills, and it keeps updating after
+    you close and reopen it.
+  - Clip window: play and generate buttons are greyed out and do nothing while
+    they are not available (before, they only looked dimmed).
+
 ==============================================================================
 BUG FIXES
 ==============================================================================

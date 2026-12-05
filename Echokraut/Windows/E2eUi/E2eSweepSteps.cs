@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using Echokraut.Services;
-using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
 
 namespace Echokraut.Windows.E2eUi;
@@ -11,7 +10,7 @@ namespace Echokraut.Windows.E2eUi;
 /// <summary>
 /// A window that offers the E2E stage <c>ui</c> a set of named steps it may run like clicks (plan
 /// <c>docs/plans/ingame-e2e.md</c> › B5). Only steps WITHOUT a side effect belong here (user decision
-/// 2026-11-25): tabs, dropdown open/close (never a pick), pages, buttons that only show or test something.
+/// 2026-11-25): tabs, dropdown open/close (never a pick), list end/start, a full-text popup, buttons that only show or test something.
 /// Built on request, so the nodes the steps reach exist (after <c>OnSetup</c>).
 /// </summary>
 internal interface IE2eSweepable
@@ -40,7 +39,7 @@ internal sealed class E2eSweepSteps
     public const string SlidePrefix = "slide:";
     public const string TypePrefix = "type:";
 
-    /// <summary>The dropdowns that may be picked, the sliders, page bars and lists (probe <c>Controls</c>, plan › C1).</summary>
+    /// <summary>The dropdowns that may be picked, the sliders, inputs, buttons and lists (probe <c>Controls</c>, plan › C1).</summary>
     public IReadOnlyList<OwnedWindowControl> Controls => _controls.ConvertAll(c => c.Control());
 
     public static string PickStep(string name, int index) => $"{PickPrefix}{name}:{index.ToString(CultureInfo.InvariantCulture)}";
@@ -158,19 +157,13 @@ internal sealed class E2eSweepSteps
         return this;
     }
 
-    /// <summary>Next and previous page, through the bar's own buttons (deferred to its next <c>Update</c>).</summary>
-    public E2eSweepSteps Pages(string name, PaginationBar? bar)
-    {
-        if (bar == null) return this;
-        var control = new OwnedWindowControl(name, OwnedWindowControlKind.Pages, [], bar.Label.String.ExtractText(), 0, bar.TotalPages - 1, bar.CurrentPage);
-        _controls.Add((() => control, _ => false));
-        Add($"page:{name}:next", () => bar.NextButton.OnClick?.Invoke());
-        Add($"page:{name}:prev", () => bar.PrevButton.OnClick?.Invoke());
-        return this;
-    }
-
     public static string ListEndStep(string name) => $"list:{name}:end";
     public static string ListStartStep(string name) => $"list:{name}:start";
+
+    public const string TextStepPrefix = "text:";
+
+    /// <summary>Opens the full text of the list's first visible row in the text-view popup (a view, no side effect).</summary>
+    public static string TextOpenFirstStep(string list) => $"{TextStepPrefix}{list}:open-first";
 
     /// <summary>
     /// A recycled list: the control reads first visible row, total and visible rows from the view when the probe asks;
@@ -211,7 +204,7 @@ internal sealed class E2eSweepSteps
         foreach (var (read, run) in _controls)
         {
             var c = read();
-            if (c.Kind is not (OwnedWindowControlKind.Pages or OwnedWindowControlKind.Button or OwnedWindowControlKind.List)
+            if (c.Kind is not (OwnedWindowControlKind.Button or OwnedWindowControlKind.List)
                 && string.Equals(c.Name, control, StringComparison.Ordinal))
                 return run(arg!);
         }

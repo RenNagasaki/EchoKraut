@@ -11,16 +11,17 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 | `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
 | First-Time Setup wizard, config window tabs, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
 | Voice Clip Manager (virtualized tree, detail window, header color) | `docs/claude/windows/voice-clip-manager.md` |
-| Recycled lists (`ListNode<T,TU>`): row view, context, scroll adapter for E2E, pitfalls; the next lists to migrate | `docs/claude/windows/recycled-lists.md` |
+| Recycled lists (`ListNode<T,TU>`, VCM tree): shared pieces, row view, context, scroll view for E2E, full-text popup, pitfalls | `docs/claude/windows/recycled-lists.md` |
 | Threading in the UI layer: backend calls off the frame thread (`Task.Run`), async continuations that touch ATK nodes go back through `RunOnFrameworkThread` | `docs/claude/windows/threading.md` |
 | `DialogTalkController`: in-dialog voice dropdown, clicks in own windows must not advance the dialogue (`OwnedWindows()`, scaled hit-test) | `docs/claude/windows/dialog-talk-controller.md` |
 
 Short rules from the moved files that apply everywhere in this layer:
 - Any construction-time KTK op (Enable/Open/node mutation) must run on the framework thread (`kamitoolkit.md`).
+- Variable-height lists: one truncated line per row, the full text through `NativeTextViewWindow` (`recycled-lists.md`). Echokraut uses no `PaginationBar`.
 - Every new `NativeAddon` must be yielded by `NativeWindowManager.OwnedWindows()`, popups included, or clicks in it skip dialogue (`dialog-talk-controller.md`).
 - **E2E stage `ui` (B5)**: a window with tabs, dropdowns, pages or harmless buttons implements `E2eUi.IE2eSweepable`
   (`Windows/E2eUi/E2eSweepSteps.cs`) and lists them as named steps — **only steps without a side effect** (tab, dropdown
-  open/close but never a pick, next/prev page, a button that only shows or tests). A tab step does what the click does:
+  open/close but never a pick, `list:<name>:end|start`, a `text:<list>:open-first` full-text popup, a button that only shows or tests). A tab step does what the click does:
   `TabBarNode.SelectTab(label)` (radio visual only) + the tab's own `Show*Panel`. New tabs/dropdowns/lists belong there too.
   `NativeWindowManager.OnProbe` answers `IOwnedWindowsService.Probe` (snapshot with `AtkTextCollector`'s visible texts,
   open/close/move, steps); window ids are `OwnedWindowIds` (= `InternalName`). ⚠ KamiToolKit links a component's children
@@ -42,11 +43,12 @@ Short rules from the moved files that apply everywhere in this layer:
 |--------|------|---------|
 | `NativeConfigWindow` | `NativeConfigWindow.cs` | Main settings (partial class, split by tab). |
 | — Voices tab | `NativeConfigWindow.VoiceSelection.cs` | All voices in one recycled `ListNode<EchokrautVoice, VoiceListRowNode>` (no PaginationBar), static header above it, search by name/note. Pattern: `docs/claude/windows/recycled-lists.md`. |
-| — Phonetics tab | `NativeConfigWindow.Phonetics.cs` | Phonetic corrections with PaginationBar. |
-| — Logs tab | `NativeConfigWindow.Logs.cs` | Log viewer with per-source tabs + PaginationBar. |
-| `NativeVoiceClipManagerWindow` | `NativeVoiceClipManagerWindow.cs` | Virtualized `TreeListNode<VcRow,VoiceClipRowNode>`: headers = NPCs, rows = quest-type groups. Row click → detail window. |
+| — Phonetics tab | `NativeConfigWindow.Phonetics.cs` | Phonetic corrections in a recycled `ListNode<PhoneticCorrection, PhoneticsRowNode>`; filter + add rows above it. |
+| — Logs tab | `NativeConfigWindow.Logs.cs` | Log viewer: the per-source sub-tabs share ONE recycled `ListNode<LogMessage, LogRowNode>`; options, header and filter rows above it are built once; one line per entry, a click opens the full entry. |
+| `NativeVoiceClipManagerWindow` | `NativeVoiceClipManagerWindow.cs` | Virtualized `TreeListNode<VcRow,VoiceClipRowNode>`: headers = NPCs, rows = quest-type groups. Row click → detail window. No pages: rows built off the frame thread (`voice-clip-manager.md`). |
 | `VoiceClipRowNode` | `VoiceClipRowNode.cs` | `TreeListItemNode<VcRow>` item view (icon+title+subtitle) + the `VcRow` model for the VCM tree. |
-| `NativeVoiceClipDetailWindow` | `NativeVoiceClipDetailWindow.cs` | Detail view for a quest-type group's clips. Hosts the per-NPC actions (Generate All / Delete All / Edit Character via `ShowVoiceClips`'s `onEditCharacter` callback). PaginationBar, word-wrapped text, play/stop buttons. |
+| `NativeVoiceClipDetailWindow` | `NativeVoiceClipDetailWindow.cs` | Detail view for a quest-type group's clips. Hosts the per-NPC actions (Generate All / Delete All / Edit Character via `ShowVoiceClips`'s `onEditCharacter` callback). Recycled `ListNode<VoiceClipEntity, VoiceClipDetailRowNode>`: play/generate buttons, one line of text, a click on the text opens the stored full text. |
+| `NativeTextViewWindow` | `NativeTextViewWindow.cs` | Shared read-only full-text popup (log entries, clip texts), owned by `NativeWindowManager`, id `OwnedWindowIds.TextView` (`recycled-lists.md`). |
 | `NativeFirstTimeWindow` | `NativeFirstTimeWindow.cs` | 3-step first-time setup wizard (engine-aware — AllTalk/EchokrauTTS). **Flow lives in `IFirstTimeWizardController`** (Services/): buttons call its actions, `OnUpdate` reads `Step`/`CanAdvance`; the install-path input and Install button come from the builders with the controller's `setInstallRoot`/`startInstall` (Backend tab passes none and keeps its direct calls). No logic in lambdas here — the E2E run drives the same controller. |
 | `NativeEchokrauTtsBuilder` | `NativeEchokrauTtsBuilder.cs` | EchokrauTTS settings section builder (Local + Remote), mirrors `NativeAlltalkBuilder`. Used by Backend tab + First-Time wizard. The install row also carries the **wrapper Update button + version label** (see below). |
 | `NativeChangelogWindow` | `NativeChangelogWindow.cs` | One-shot popup after plugin update — concatenates every unseen changelog entry into a `ScrollingListNode` with a bottom "I've read it" button that calls `IChangelogService.MarkAllSeen()`. Driven by `Plugin.HandleStartup`/`OnLogin`. **Body must be split** at `===…===` divider lines AND single blank lines (see `SplitIntoSections`); a single giant MultiLine `TextNode` with `Size.Y > ~500px` does not render in ATK. **Always call `list.RecalculateLayout()` after AddNode** — without it the scrollbar doesn't know the cumulative content height and scrolling silently does nothing. |
@@ -111,9 +113,3 @@ Consequences to keep in mind:
   from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
 
-## Pagination
-- The Voices tab is a recycled list, not paginated (`docs/claude/windows/recycled-lists.md`); Phonetics, Logs and the
-  VC detail window move there next. Until then they page:
-- All paginated lists use `PaginationBar` from `Echotools.UI.Nodes`.
-- `PaginationBar.SetTotalItems()` only resets page when total changes.
-- Deferred page changes: button clicks set a flag, processed in next `OnUpdate`.

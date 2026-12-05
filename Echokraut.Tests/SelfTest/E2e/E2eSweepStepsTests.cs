@@ -37,6 +37,16 @@ public class E2eSweepStepsTests
         Assert.Equal(("search", "Echokraut Selftest 01"), E2eSweepSteps.ParseControlStep(E2eSweepSteps.TypeStep("search", "Echokraut Selftest 01")));
     }
 
+    // The windows register these names as literals (config Logs tab, VC detail window).
+    [Theory]
+    [InlineData("logs", "text:logs:open-first")]
+    [InlineData("clips", "text:clips:open-first")]
+    public void TextOpenFirstStep_IsTheNameTheWindowsRegister(string list, string step)
+    {
+        Assert.Equal(step, E2eSweepSteps.TextOpenFirstStep(list));
+        Assert.StartsWith(E2eSweepSteps.TextStepPrefix, step);
+    }
+
     [Fact]
     public void Run_UnknownControl_ReturnsFalse()
     {

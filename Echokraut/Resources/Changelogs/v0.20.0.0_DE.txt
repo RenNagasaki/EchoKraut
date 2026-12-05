@@ -199,6 +199,23 @@ VERBESSERUNGEN
   Lautstaerke-Regler zeigt den gespeicherten Wert jetzt genau (0.29 ist 29,
   nicht mehr 28).
 
+[Oberflaeche] Alle langen Listen scrollen am Stueck, ein Klick zeigt den ganzen Text
+  Phonetik, Logs, der Voice Clip Manager und sein Clip-Fenster funktionieren
+  jetzt wie die Stimmenliste: eine Liste, durch die du mit dem Mausrad oder der
+  Scrollleiste scrollst, keine Seiten mehr, und sie bleiben auch bei tausenden
+  Eintraegen fluessig.
+
+  - Logs und Clip-Texte brauchen je eine Zeile; ein Klick auf einen
+    Log-Eintrag oder einen Clip-Text zeigt die ganze Zeile in einem eigenen
+    kleinen Fenster.
+  - Logs: die Filter-Haekchen stehen immer sichtbar ueber der Liste, und
+    "Immer nach unten springen" haelt den neuesten Eintrag im Blick.
+  - Voice Clip Manager: alle Charaktere in einer Liste; sie laedt im
+    Hintergrund, das Spiel ruckelt beim Fuellen nicht mehr, und sie
+    aktualisiert sich auch nach Schliessen und erneutem Oeffnen weiter.
+  - Clip-Fenster: Abspielen und Generieren sind ausgegraut und tun nichts,
+    solange sie nicht verfuegbar sind (vorher sahen sie nur gedimmt aus).
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================

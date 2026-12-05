@@ -29,7 +29,4 @@ internal static class VoiceListView
         => Math.Clamp((int)MathF.Round(volume * 100), 0, SliderMax);
 
     public static float FromSlider(int value) => value / 100.0f;
-
-    public static int ClampFirstRow(int first, int total, int capacity)
-        => Math.Clamp(first, 0, Math.Max(0, total - capacity));
 }

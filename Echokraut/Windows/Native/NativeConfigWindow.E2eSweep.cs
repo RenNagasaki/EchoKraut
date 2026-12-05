@@ -7,8 +7,8 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// The config window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
 /// every tab (what a tab click does: radio visual + the tab's own callback), the dropdowns opened and closed
-/// without a pick, next/previous page of the paginated lists, end/start of the recycled Voices list. No step changes a setting; the sliders are controls (plan › C1),
-/// which only the stage's controls part moves.
+/// without a pick, end/start of the recycled lists (Voices, Phonetics, one per log source) and the first log entry's
+/// full text. No step changes a setting; the sliders are controls (plan › C1), which only the stage's controls part moves.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 {
@@ -64,7 +64,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             steps.Action(GameVoiceToggleStep, ToggleGameVoicePanel);
             steps.Button("gv-build", _gvBuildButton);
             steps.Add("tab:phonetics", () => SelectTop(2, Loc.S("Phonetics")));
-            steps.Pages("phonetics", _phonPaginationBar);
+            AddPhoneticsSweep(steps);
         }
         steps.Add("tab:logs", () => SelectTop(3, Loc.S("Logs")));
         for (var i = 0; i < LogTabs.Length; i++)
@@ -77,7 +77,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
                 _logsTabBar?.SelectTab(LogTabLabel(index));
                 ShowLogPanel(index);
             });
-            steps.Pages($"logs/{LogTabs[i].Source}", _logsPaginationBars[i]);
+            AddLogsSweep(steps, i);
         }
         return steps;
     }

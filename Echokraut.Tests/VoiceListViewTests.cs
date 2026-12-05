@@ -90,13 +90,4 @@ public class VoiceListViewTests
     [Fact]
     public void FromSlider_DividesByHundred()
         => Assert.Equal(1.5f, VoiceListView.FromSlider(150));
-
-    [Theory]
-    [InlineData(0, 100, 10, 0)]
-    [InlineData(90, 100, 10, 90)]
-    [InlineData(95, 100, 10, 90)]
-    [InlineData(5, 3, 10, 0)]
-    [InlineData(-1, 100, 10, 0)]
-    public void ClampFirstRow_KeepsTheLastPageFull(int first, int total, int capacity, int expected)
-        => Assert.Equal(expected, VoiceListView.ClampFirstRow(first, total, capacity));
 }

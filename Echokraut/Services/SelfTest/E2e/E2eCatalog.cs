@@ -183,7 +183,10 @@ public static class E2eCatalog
             voices: () => npcData.GetEchokrautVoices(),
             remoteUrls: c.GetService<IRemoteUrlService>(),
             wrapperLog: root => new E2eInstallerWrapperLog(root),
-            backendLog: () => BackendLogAsync(c.GetService<ILogService>(), framework));
+            backendLog: () => BackendLogAsync(c.GetService<ILogService>(), framework),
+            phoneticOriginals: () => npcData.GetPhoneticCorrections().Select(p => p.OriginalText).ToList(),
+            npcHeaders: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage)
+                .Select(n => $"{n.Name}  |  {n.Gender}  |  {n.Race}").ToList());
     }
 
     /// <summary>

@@ -1,9 +1,8 @@
 using System;
-using System.Linq;
 using System.Numerics;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echokraut.Localization;
-using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.Layout;
 
@@ -20,13 +19,13 @@ public sealed unsafe partial class NativeConfigWindow
     private HorizontalLineNode? _phonHeaderSep1;  // Separator
     private HorizontalListNode? _phonHeaderSep2;  // Add new row
 
-    // Data list — cleared and rebuilt on filter/data change
-    private ScrollingListNode? _phonDataList;
-    private PaginationBar? _phonPaginationBar;
-    private const int PhonPageSize = 100;
+    private ListNode<PhoneticCorrection, PhoneticsRowNode>? _phonList;
+    private RecycledListScrollView<PhoneticCorrection, PhoneticsRowNode>? _phonListView;
 
     private string _phonFilterOrigText = "";
     private string _phonFilterCorrText = "";
+    private string _phonBuiltFilterOrig = "";
+    private string _phonBuiltFilterCorr = "";
     private string _phonNewOrigText = "";
     private string _phonNewCorrText = "";
 
@@ -100,17 +99,31 @@ public sealed unsafe partial class NativeConfigWindow
         _phonHeaderSep2.AddNode(Spacer(_phonColBtnPadL, 28));
         _phonHeaderSep2.AddNode(addBtn);
 
-        // Pagination bar
-        const float paginationH = 28f;
-        var pagY = _topContentPos.Y + _topContentSize.Y - paginationH;
-        _phonPaginationBar = new PaginationBar(
-            new Vector2(x, pagY), w,
-            page => _phonNeedRebuild = true);
+        PhoneticsRowNode.FieldWidth = _phonColField;
+        PhoneticsRowNode.ButtonPadLeft = _phonColBtnPadL;
 
-        // Data list below (above pagination)
         var dataY = y + 88;
-        var dataH = pagY - dataY - 4;
-        _phonDataList = Panel(new Vector2(x, dataY), new Vector2(w, dataH));
+        var dataH = _topContentPos.Y + _topContentSize.Y - dataY;
+        // Everything before Size: setting Size creates the rows, which take EnableSelection and
+        // NodeReferenceData at creation.
+        _phonList = new ListNode<PhoneticCorrection, PhoneticsRowNode>
+        {
+            EnableSelection = false,
+            AutoResetScroll = false,
+            ItemSpacing = 0,
+            NodeReferenceData = new PhoneticsRowContext(DeletePhoneticCorrection),
+            PlaceholderStringTextId = 0,
+            PlaceholderString = Loc.S("No phonetic corrections found."),
+            Size = new Vector2(w, dataH),
+            Position = new Vector2(x, dataY),
+        };
+        _phonListView ??= new RecycledListScrollView<PhoneticCorrection, PhoneticsRowNode>(() => _phonList);
+    }
+
+    private void DeletePhoneticCorrection(PhoneticCorrection correction)
+    {
+        _npcData.DeletePhoneticCorrection(correction.OriginalText);
+        _phonNeedRebuild = true;
     }
 
     private void AddPhoneticsNodes()
@@ -119,11 +132,22 @@ public sealed unsafe partial class NativeConfigWindow
         AddNode(_phonHeaderSep1!);
         AddNode(_phonAddRow!);
         AddNode(_phonHeaderSep2!);
-        AddNode(_phonDataList!);
-        if (_phonPaginationBar != null)
-            foreach (var node in _phonPaginationBar.Nodes)
-                AddNode(node);
+        AddNode(_phonList!);
     }
+
+    // OnSetup recreates the filter and add inputs empty.
+    partial void ResetPhoneticsListState()
+    {
+        _phonBuilt = false;
+        _phonFilterOrigText = "";
+        _phonFilterCorrText = "";
+        _phonBuiltFilterOrig = "";
+        _phonBuiltFilterCorr = "";
+        _phonNewOrigText = "";
+        _phonNewCorrText = "";
+    }
+
+    partial void AddPhoneticsSweep(E2eUi.E2eSweepSteps steps) => steps.List("phonetics", _phonListView);
 
     private void ShowPhoneticsSection(bool visible)
     {
@@ -131,10 +155,7 @@ public sealed unsafe partial class NativeConfigWindow
         SetVisible(_phonHeaderSep1, visible);
         SetVisible(_phonAddRow, visible);
         SetVisible(_phonHeaderSep2, visible);
-        SetVisible(_phonDataList, visible);
-        if (_phonPaginationBar != null)
-            foreach (var node in _phonPaginationBar.Nodes)
-                SetVisible(node, visible);
+        SetRecycledListVisible(_phonList, visible);
 
         if (visible && !_phonBuilt)
             _phonNeedRebuild = true;
@@ -144,59 +165,33 @@ public sealed unsafe partial class NativeConfigWindow
     {
         if (_activeTopTab != 2) return;
 
-        _phonPaginationBar?.Update();
-
         if (_phonNeedRebuild)
         {
             _phonNeedRebuild = false;
             _phonBuilt = true;
             RebuildPhoneticsList();
         }
+
+        RecycledListHover.Update(_phonList);
     }
 
     private void RebuildPhoneticsList()
     {
-        var panel = _phonDataList;
-        if (panel == null) return;
+        var list = _phonList;
+        var view = _phonListView;
+        if (list == null || view == null) return;
 
-        var w = _contentWidth;
-        panel.Clear();
+        var filterChanged =
+            !string.Equals(_phonFilterOrigText, _phonBuiltFilterOrig, StringComparison.Ordinal) ||
+            !string.Equals(_phonFilterCorrText, _phonBuiltFilterCorr, StringComparison.Ordinal);
+        _phonBuiltFilterOrig = _phonFilterOrigText;
+        _phonBuiltFilterCorr = _phonFilterCorrText;
 
-        // Filter
-        var filterOrig = _phonFilterOrigText.Trim();
-        var filterCorr = _phonFilterCorrText.Trim();
-
-        var corrections = _npcData.GetPhoneticCorrections()
-            .Where(c => string.IsNullOrEmpty(filterOrig) ||
-                        c.OriginalText.Contains(filterOrig, StringComparison.OrdinalIgnoreCase))
-            .Where(c => string.IsNullOrEmpty(filterCorr) ||
-                        c.CorrectedText.Contains(filterCorr, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(c => c.OriginalText)
-            .ToList();
-
-        _phonPaginationBar?.SetTotalItems(corrections.Count, PhonPageSize);
-        var page = _phonPaginationBar?.CurrentPage ?? 0;
-        var pageStart = page * PhonPageSize;
-        var pageEnd = Math.Min(pageStart + PhonPageSize, corrections.Count);
-
-        for (var idx = pageStart; idx < pageEnd; idx++)
-        {
-            var corr = corrections[idx];
-            var row = new HorizontalListNode { Size = new Vector2(w, 24), ItemSpacing = 4 };
-            row.AddNode(Label(corr.OriginalText, _phonColField));
-            row.AddNode(Label(corr.CorrectedText, _phonColField));
-            row.AddNode(Spacer(_phonColBtnPadL, 24));
-            row.AddNode(Button(Loc.S("Delete"), 60, () =>
-            {
-                _npcData.DeletePhoneticCorrection(corr.OriginalText);
-                _phonNeedRebuild = true;
-            }));
-            panel.AddNode(row);
-        }
-
-        if (corrections.Count == 0)
-            panel.AddNode(Label(Loc.S("No phonetic corrections found."), w));
-
-        panel.RecalculateLayout();
+        list.PlaceholderString = Loc.S("No phonetic corrections found.");
+        // Read before Options: after a shrink no row is visible any more and this would be -1.
+        var first = view.FirstVisible;
+        list.Options = PhoneticsListView.Filter(_npcData.GetPhoneticCorrections(), _phonFilterOrigText, _phonFilterCorrText);
+        // The Options setter does not refresh collision; ScrollTo runs the list's own scroll handler, which does.
+        view.ScrollTo(filterChanged || first < 0 ? 0 : first);
     }
 }

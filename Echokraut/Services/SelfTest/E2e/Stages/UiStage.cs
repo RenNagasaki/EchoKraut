@@ -54,6 +54,8 @@ public sealed partial class UiStage : E2eStage
     private readonly TimeSpan _noRestartWindow;
     private readonly TimeSpan _statusWait;
     private readonly TimeProvider _time;
+    private readonly Func<IReadOnlyList<string>> _phoneticOriginals;
+    private readonly Func<IReadOnlyList<string>> _npcHeaders;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -65,9 +67,12 @@ public sealed partial class UiStage : E2eStage
         E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null,
         IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
+        Func<IReadOnlyList<string>>? npcHeaders = null)
     {
         _time = time ?? TimeProvider.System;
+        _phoneticOriginals = phoneticOriginals ?? (() => []);
+        _npcHeaders = npcHeaders ?? (() => []);
         _remoteUrls = remoteUrls;
         _wrapperLog = wrapperLog ?? (root => new E2eInstallerWrapperLog(root));
         _backendLog = backendLog ?? (() => Task.FromResult<IReadOnlyList<LogMessage>>([]));

@@ -85,7 +85,10 @@ Echokraut/
     VoiceClipGenerationText — VCM generation summary / per-clip reason texts (localized)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
-    VoiceListView        — Voices tab list logic: filter/sort, narrator label, slider mapping, scroll clamp
+    VoiceListView        — Voices tab list logic: filter/sort, narrator label, slider mapping
+    PhoneticsListView / LogListView / ClipRowView / VcmTreeView — logic of the other recycled lists
+    RecycledListMath / OneLineText / TextViewChunks — scroll clamp, one-line row text, full-text popup chunks
+                           (all lists: docs/claude/windows/recycled-lists.md)
   Localization/          — Loc.cs with DE/FR/JP translations
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients
@@ -97,7 +100,7 @@ EchokrautLocalInstaller.Tests/ — xUnit tests for the installer
 KamiToolKit/             — Git submodule (DO NOT EDIT)
 Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI components
   Logging/               — ILogService, EchoEventId, TextSource
-  UI/                    — Reusable native UI nodes (PaginationBar, etc.)
+  UI/                    — Reusable native UI nodes (PaginationBar is unused by Echokraut: recycled lists instead)
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
                            standalone UI builds against echotools' own KamiToolKit submodule
 OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)

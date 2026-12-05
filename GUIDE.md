@@ -279,7 +279,9 @@ GENDER_RACES_NAME.wav
 ### Voice Clip Manager
 
 Open the Voice Clip Manager with `/ek` to browse, play, (re)generate, and delete saved
-audio clips per NPC.
+audio clips per NPC. All NPCs (or players) of the current search and quest-type filter are
+in one scrollable list; a click on a quest-type row opens its clips. In the clip window each
+row shows one line of the text; click the text to read the full line.
 
 ---
 
@@ -357,14 +359,16 @@ live in the Voice Clip Manager under **Edit Character**.
 
 Manage **phonetic corrections** — pronunciation fixes for names and terms the engine gets
 wrong. Each rule maps an **Original** text to a **Corrected** text: add one with the *New
-original* / *New corrected* fields and **Add**, filter the existing list, and **Delete**
-any row. Corrections are applied to the text before it's handed to the TTS engine.
+original* / *New corrected* fields and **Add**, filter the existing list (one scrollable
+list, no pages), and **Delete** any row. Corrections are applied to the text before it's handed to the TTS engine.
 
 ### Logs tab
 
 A per-source log viewer (Talk, Battle Talk, Bubbles, Chat, Cutscene, Choice, Backend) for
 seeing exactly what Echokraut did with a given line — useful when reporting an issue. The
-live-generation-only sources are hidden in Audio Files Only mode.
+live-generation-only sources are hidden in Audio Files Only mode. Each entry takes one line;
+click it to read the full entry. The checkboxes above the list show or hide debug, error and
+ID 0 entries and keep the list at its newest entry ("Always jump to bottom").
 
 ---
 
