@@ -347,11 +347,11 @@ Five sub-tabs:
 
 ### Voices tab
 
-Search and reassign NPC voices. A unified **Search** box matches gender, race, name, and
-voice, and an **Advanced Filters** toggle adds per-column filters. Each row lets you
-**Play** (test the voice), change the assigned **Voice**, set a per-NPC **Volume**,
-**Delete audio**, **Delete mapping**, or **Configure** (allowed races/genders). Long lists
-are paginated.
+All voices in one list that you scroll through with the mouse wheel or the scrollbar. The
+**Search** box matches the voice name and its note. Each row lets you switch the voice on or
+off, set its **Volume**, or **Configure** it (allowed races/genders, note, "Use as narrator
+voice"); the narrator voice is marked "(Narrator)". Per-NPC settings (voice, volume, mute)
+live in the Voice Clip Manager under **Edit Character**.
 
 ### Phonetics tab
 

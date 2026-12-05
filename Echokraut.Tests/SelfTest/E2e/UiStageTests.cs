@@ -17,6 +17,7 @@ using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Stages;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Services;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -84,6 +85,9 @@ public class UiStageTests
         return Task.FromResult(true);
     }
 
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
+    private IReadOnlyList<EchokrautVoice> _voiceList = [];
+
     private UiStage Stage(string dll, Func<string, Task<bool>>? process = null) => new(
         new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(200)),
@@ -96,7 +100,8 @@ public class UiStageTests
         poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30),
         remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
         backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
-        noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5));
+        noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5),
+        voices: () => _voiceList, time: _time);
 
     private readonly Mock<IRemoteUrlService> _remoteUrls = new();
     private readonly FakeWrapperLog _wrapperLog = new();
@@ -754,5 +759,119 @@ public class UiStageTests
         Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
         Assert.Contains("backend is not EchokrauTTS", r.Detail);
         _ek.Verify(e => e.SetOmniVoiceSteps(It.IsAny<int>()), Times.Never);
+    }
+
+    // -- recycled Voices list --
+
+    private static List<EchokrautVoice> Voices(int count) =>
+        Enumerable.Range(0, count).Select(i => new EchokrautVoice { voiceName = $"Voice{i:000}" }).ToList();
+
+    /// <summary>The config window on the Voices tab with a fake recycled list showing the names of its visible rows.</summary>
+    private FakeWindows.FakeList VoicesWindow(int total, int visible, string? narrator = null)
+    {
+        _voiceList = Voices(total);
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["tab:voices"] = () => { };
+        var list = window.List("voices", total, visible);
+        window.Items = () => _voiceList.Skip(list.First).Take(list.Visible)
+            .Select((v, i) => new OwnedWindowText(v.VoiceName == narrator ? $"{v.VoiceName} (Narrator)" : v.VoiceName, 200, 60, false, 0, i * 28))
+            .ToList();
+        return list;
+    }
+
+    private async Task<(string? Summary, List<string> Problems)> WalkVoices(int atLeast)
+    {
+        var problems = new List<string>();
+        var summary = await Stage("x.dll").VoiceListWalkAsync(OwnedWindowIds.Config, "tab:voices", atLeast, problems, CancellationToken.None);
+        return (summary, problems);
+    }
+
+    [Fact]
+    public async Task VoiceListWalk_150RowsWalkedToTheEndAndBack_NoProblem()
+    {
+        var list = VoicesWindow(150, 10, narrator: "Voice149");
+
+        var (summary, problems) = await WalkVoices(101);
+
+        Assert.Empty(problems);
+        Assert.Equal("voices 150 rows, end at row 140 (10 visible)", summary);
+        Assert.Equal(0, list.First);
+        Assert.False(_windows[OwnedWindowIds.Config].Open);
+    }
+
+    [Fact]
+    public async Task VoiceListWalk_FewerRowsThanRequired_IsAProblem()
+    {
+        VoicesWindow(50, 10);
+
+        var (_, problems) = await WalkVoices(101);
+
+        var problem = Assert.Single(problems);
+        Assert.Contains("counts 50 rows, expected at least 101", problem);
+    }
+
+    [Fact]
+    public async Task VoiceListWalk_EndStepThatDoesNotScroll_IsAProblem()
+    {
+        VoicesWindow(150, 10);
+        _windows[OwnedWindowIds.Config].Steps["list:voices:end"] = () => { };
+
+        var (_, problems) = await WalkVoices(101);
+
+        var problem = Assert.Single(problems);
+        Assert.Contains("at the end the first visible row is 0, expected 140", problem);
+        Assert.Contains("the last row's name is not shown at the end", problem);
+    }
+
+    [Fact]
+    public async Task VoiceListWalk_GameVoiceSectionExpanded_FoldedForTheWalkAndExpandedAgain()
+    {
+        var list = VoicesWindow(150, 10);
+        var window = _windows[OwnedWindowIds.Config];
+        var expanded = true;
+        var rows = window.Items!;
+        var toggles = 0;
+        window.Steps[NativeConfigWindow.GameVoiceToggleStep] = () => { expanded = !expanded; toggles++; };
+        // Expanded, the section hides the voice list: only its header is shown.
+        window.Items = () => expanded ? [new OwnedWindowText("[-] Game voice reference", 200, 60, false)] : rows();
+        window.Controls = () => expanded ? [] : [list.Control("voices")];
+
+        var (_, problems) = await WalkVoices(101);
+
+        Assert.Empty(problems);
+        Assert.True(expanded);
+        Assert.Equal(2, toggles);
+    }
+
+    [Fact]
+    public async Task TypeAndCount_ListReportsTheOldTotalFirst_ReturnsTheNewTotal()
+    {
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["type:voice-search=Voice01"] = () => { };
+        var probes = 0;
+        window.Controls = () =>
+        {
+            probes++;
+            var total = probes <= 3 ? 150 : 10;
+            return [new OwnedWindowControl("voices", OwnedWindowControlKind.List, [], null, 0, total, 10)];
+        };
+
+        var (total, error) = await Stage("x.dll").TypeAndCountAsync(OwnedWindowIds.Config, "voice-search", "voices", "Voice01", 10, CancellationToken.None);
+
+        Assert.Null(error);
+        Assert.Equal(10, total);
+    }
+
+    [Fact]
+    public async Task TypeAndCount_ListNeverReachesTheExpectedTotal_ReturnsWhatItShows()
+    {
+        var window = _windows[OwnedWindowIds.Config];
+        window.Steps["type:voice-search=zz"] = () => { };
+        window.Controls = () => [new OwnedWindowControl("voices", OwnedWindowControlKind.List, [], null, 0, 150, 10)];
+
+        var (total, error) = await Stage("x.dll").TypeAndCountAsync(OwnedWindowIds.Config, "voice-search", "voices", "zz", 0, CancellationToken.None);
+
+        Assert.Null(error);
+        Assert.Equal(150, total);
     }
 }

@@ -24,15 +24,15 @@ internal sealed class E2eSweepSteps
 {
     private readonly List<(string Name, Action Run)> _steps = [];
     private readonly List<(string Name, Action Run)> _actions = [];
-    private readonly List<(OwnedWindowControl Control, Func<string, bool> Run)> _controls = [];
+    private readonly List<(Func<OwnedWindowControl> Control, Func<string, bool> Run)> _controls = [];
     private readonly List<(string Prefix, Action<string> Run)> _commands = [];
 
     public const string PickPrefix = "pick:";
     public const string SlidePrefix = "slide:";
     public const string TypePrefix = "type:";
 
-    /// <summary>The dropdowns that may be picked, the sliders and the page bars (probe <c>Controls</c>, plan › C1).</summary>
-    public IReadOnlyList<OwnedWindowControl> Controls => _controls.ConvertAll(c => c.Control);
+    /// <summary>The dropdowns that may be picked, the sliders, page bars and lists (probe <c>Controls</c>, plan › C1).</summary>
+    public IReadOnlyList<OwnedWindowControl> Controls => _controls.ConvertAll(c => c.Control());
 
     public static string PickStep(string name, int index) => $"{PickPrefix}{name}:{index.ToString(CultureInfo.InvariantCulture)}";
     public static string TypeStep(string name, string text) => $"{TypePrefix}{name}={text}";
@@ -77,7 +77,7 @@ internal sealed class E2eSweepSteps
         var options = node.Options.ToList();
         var labels = options.ConvertAll(o => o?.ToString() ?? "");
         var control = new OwnedWindowControl(name, OwnedWindowControlKind.Pick, labels, node.SelectedOption?.ToString(), 0, labels.Count - 1, -1);
-        _controls.Add((control, arg =>
+        _controls.Add((() => control, arg =>
         {
             if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0 || index >= options.Count) return false;
             var option = options[index];
@@ -99,7 +99,7 @@ internal sealed class E2eSweepSteps
     {
         if (node == null) return this;
         var control = new OwnedWindowControl(name, OwnedWindowControlKind.Slider, [], null, node.Min, node.Max, node.Value);
-        _controls.Add((control, arg =>
+        _controls.Add((() => control, arg =>
         {
             if (!int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)) return false;
             node.Value = value;
@@ -117,7 +117,7 @@ internal sealed class E2eSweepSteps
     {
         if (node == null) return this;
         var control = new OwnedWindowControl(name, OwnedWindowControlKind.Input, [], node.String.ExtractText(), 0, 0, 0);
-        _controls.Add((control, text =>
+        _controls.Add((() => control, text =>
         {
             node.String = text;
             node.OnInputReceived?.Invoke(node.String);
@@ -134,7 +134,8 @@ internal sealed class E2eSweepSteps
     {
         if (node == null) return this;
         var enabled = Echotools.UI.NodeState.IsEnabled(node) ? 1 : 0;
-        _controls.Add((new OwnedWindowControl(name, OwnedWindowControlKind.Button, [], node.String.ExtractText(), 0, 1, enabled), _ => false));
+        var control = new OwnedWindowControl(name, OwnedWindowControlKind.Button, [], node.String.ExtractText(), 0, 1, enabled);
+        _controls.Add((() => control, _ => false));
         return this;
     }
 
@@ -152,10 +153,27 @@ internal sealed class E2eSweepSteps
     public E2eSweepSteps Pages(string name, PaginationBar? bar)
     {
         if (bar == null) return this;
-        _controls.Add((new OwnedWindowControl(name, OwnedWindowControlKind.Pages, [], bar.Label.String.ExtractText(), 0, bar.TotalPages - 1, bar.CurrentPage),
-            _ => false));
+        var control = new OwnedWindowControl(name, OwnedWindowControlKind.Pages, [], bar.Label.String.ExtractText(), 0, bar.TotalPages - 1, bar.CurrentPage);
+        _controls.Add((() => control, _ => false));
         Add($"page:{name}:next", () => bar.NextButton.OnClick?.Invoke());
         Add($"page:{name}:prev", () => bar.PrevButton.OnClick?.Invoke());
+        return this;
+    }
+
+    public static string ListEndStep(string name) => $"list:{name}:end";
+    public static string ListStartStep(string name) => $"list:{name}:start";
+
+    /// <summary>
+    /// A recycled list: the control reads first visible row, total and visible rows from the view when the probe asks;
+    /// the steps scroll it to the end and back to the start.
+    /// </summary>
+    public E2eSweepSteps List(string name, IListScrollView? list)
+    {
+        if (list == null) return this;
+        _controls.Add((() => new OwnedWindowControl(name, OwnedWindowControlKind.List, [], null, list.FirstVisible, list.Total, list.VisibleRows),
+            _ => false));
+        Add(ListEndStep(name), () => list.ScrollTo(int.MaxValue));
+        Add(ListStartStep(name), () => list.ScrollTo(0));
         return this;
     }
 
@@ -181,9 +199,13 @@ internal sealed class E2eSweepSteps
     {
         var (control, arg) = ParseControlStep(step);
         if (control == null) return false;
-        foreach (var (c, run) in _controls)
-            if (c.Kind is not (OwnedWindowControlKind.Pages or OwnedWindowControlKind.Button) && string.Equals(c.Name, control, StringComparison.Ordinal))
+        foreach (var (read, run) in _controls)
+        {
+            var c = read();
+            if (c.Kind is not (OwnedWindowControlKind.Pages or OwnedWindowControlKind.Button or OwnedWindowControlKind.List)
+                && string.Equals(c.Name, control, StringComparison.Ordinal))
                 return run(arg!);
+        }
         return false;
     }
 

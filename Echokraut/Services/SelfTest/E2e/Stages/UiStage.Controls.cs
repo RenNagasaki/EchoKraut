@@ -15,8 +15,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// pick has no lasting effect picked entry by entry and put back, every config slider moved to min, max and the
 /// middle and put back (user decision 2026-11-26: sliders may change the E2E config if the original comes back; the
 /// original is in <c>touchedOptions</c> first, so <c>cleanup</c> restores it after a crash). <c>lists</c>: 100+ rows
-/// seeded (<see cref="E2eListSeed"/>), every page bar walked to its last page and back, the VCM quest-type filter
-/// judged on the seeded split, the seed removed again.
+/// seeded (<see cref="E2eListSeed"/>), the Voices list scrolled to its end and back, every page bar walked to its last
+/// page and back, the VCM quest-type filter judged on the seeded split, the seed removed again.
 /// </summary>
 public sealed partial class UiStage
 {
@@ -150,10 +150,15 @@ public sealed partial class UiStage
 
     // ── lists with 100+ rows ───────────────────────────────────────────────
 
+    /// <summary>The Voices tab: its tab step, its list control and the least rows it must count.</summary>
+    internal const string VoicesTab = "tab:voices";
+    internal const string VoicesList = "voices";
+    internal const int VoicesAtLeast = 101;
+    private const string GameVoiceTitle = "Game voice reference";
+
     /// <summary>Where each page bar lives: window, the step that shows its list, and the least rows it must count.</summary>
     private (string Window, string? Tab, string Bar, int AtLeast)[] PagedLists =>
     [
-        (OwnedWindowIds.Config, "tab:voices", "voices", 101),
         (OwnedWindowIds.Config, "tab:phonetics", "phonetics", E2eListSeed.Phonetics),
         (OwnedWindowIds.VoiceClipManager, "tab:npcs", "npcs", E2eListSeed.Characters),
     ];
@@ -168,6 +173,11 @@ public sealed partial class UiStage
         {
             await EnsureSeededAsync(ctx, voice).ConfigureAwait(false);
             // One frame window per list, so a freeze names the list that caused it.
+            string? voices = null;
+            var voiceFrames = await MeasuredAsync(ctx, $"ui-lists:{VoicesList}",
+                async () => voices = await VoiceListWalkAsync(OwnedWindowIds.Config, VoicesTab, VoicesAtLeast, problems, ct).ConfigureAwait(false),
+                problems, VoicesList).ConfigureAwait(false);
+            if (voices != null) walked.Add($"{voices}, frames {voiceFrames}");
             foreach (var (window, tab, bar, atLeast) in PagedLists)
             {
                 string? summary = null;
@@ -198,25 +208,35 @@ public sealed partial class UiStage
         if (_seed == null) return SelfTestResult.Skip("No list seed wired.");
         if (_voiceKey() is not { Length: > 0 } voice) return SelfTestResult.Fail("no enabled voice for the seeded characters.");
         await EnsureSeededAsync(ctx, voice).ConfigureAwait(false);
-        (string Window, string? Tab, string Bar, int AtLeast)[] lists =
+        (string Window, string? Tab, string Bar, int AtLeast, bool IsList)[] lists =
         [
-            (OwnedWindowIds.Config, "tab:voices", "voices", 101),
-            (OwnedWindowIds.Config, "tab:phonetics", "phonetics", E2eListSeed.Phonetics),
-            (OwnedWindowIds.VoiceClipManager, null, "npcs", E2eListSeed.Characters),
+            (OwnedWindowIds.Config, VoicesTab, VoicesList, VoicesAtLeast, true),
+            (OwnedWindowIds.Config, "tab:phonetics", "phonetics", E2eListSeed.Phonetics, false),
+            (OwnedWindowIds.VoiceClipManager, null, "npcs", E2eListSeed.Characters, false),
         ];
         var problems = new List<string>();
         var seen = new List<string>();
-        foreach (var (window, tab, bar, atLeast) in lists)
+        foreach (var (window, tab, bar, atLeast, isList) in lists)
         {
             await CloseAllAsync(ct).ConfigureAwait(false);
             // Opened and closed once before, so this open is a reopen of the same window object.
             if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); continue; }
             if (tab != null && await _ui.StepAsync(window, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{tab}: {tabError}"); continue; }
-            var label = (await PagesAsync(window, bar).ConfigureAwait(false))?.Selected;
-            var total = E2eUiChecks.PageTotal(label);
-            if (total == null || total < atLeast)
-                problems.Add($"{bar} after reopening the window shows {(string.IsNullOrEmpty(label) ? "no rows" : $"'{label}'")}, it has at least {atLeast}");
-            seen.Add($"{bar} '{label}'");
+            if (isList)
+            {
+                var rows = await WithGameVoiceCollapsedAsync(window, async () => (await ListAsync(window, bar).ConfigureAwait(false))?.Max, ct).ConfigureAwait(false);
+                if (rows == null || rows < atLeast)
+                    problems.Add($"{bar} after reopening the window shows {(rows is > 0 ? $"{rows} rows" : "no rows")}, it has at least {atLeast}");
+                seen.Add($"{bar} {rows?.ToString(CultureInfo.InvariantCulture) ?? "?"} rows");
+            }
+            else
+            {
+                var label = (await PagesAsync(window, bar).ConfigureAwait(false))?.Selected;
+                var total = E2eUiChecks.PageTotal(label);
+                if (total == null || total < atLeast)
+                    problems.Add($"{bar} after reopening the window shows {(string.IsNullOrEmpty(label) ? "no rows" : $"'{label}'")}, it has at least {atLeast}");
+                seen.Add($"{bar} '{label}'");
+            }
             await _ui.CloseAsync(window, ct).ConfigureAwait(false);
         }
         return problems.Count == 0
@@ -283,22 +303,99 @@ public sealed partial class UiStage
         }
     }
 
-    private static readonly TimeSpan ListWait = TimeSpan.FromSeconds(8);
+    /// <summary>
+    /// Recycled list scrolled to its end (the last name shown, the first one gone) and back to row 0, with the
+    /// game-voice section folded so the list is visible. Expected names: <c>_voices()</c> in the list's order.
+    /// </summary>
+    internal async Task<string?> VoiceListWalkAsync(string window, string? tab, int atLeast, List<string> problems, CancellationToken ct)
+    {
+        if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
+        try
+        {
+            if (tab != null && await _ui.StepAsync(window, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{window} {tab}: {tabError}"); return null; }
+            return await WithGameVoiceCollapsedAsync(window, () => WalkVoiceListAsync(window, atLeast, problems, ct), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _ui.CloseAsync(window, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string?> WalkVoiceListAsync(string window, int atLeast, List<string> problems, CancellationToken ct)
+    {
+        const string list = VoicesList;
+        if (await ListAsync(window, list).ConfigureAwait(false) == null) { problems.Add($"{window} has no list {list}"); return null; }
+        var names = _voices().Select(v => v.VoiceName).OrderBy(n => n).ToList();
+        if (names.Count == 0) { problems.Add("no voice to expect in the list"); return null; }
+
+        if (await _ui.StepAsync(window, E2eSweepSteps.ListEndStep(list), ct).ConfigureAwait(false) is { } endError) { problems.Add($"{list} end: {endError}"); return null; }
+        var end = await ListAsync(window, list, c => c.Max > 0 && c.Min == Math.Max(0, c.Max - c.Value)).ConfigureAwait(false);
+        var atEnd = await _ui.StateAsync(window).ConfigureAwait(false);
+        if (end == null || atEnd == null) { problems.Add($"{list} lost after scrolling to the end"); return null; }
+        Seen(atEnd);
+
+        if (await _ui.StepAsync(window, E2eSweepSteps.ListStartStep(list), ct).ConfigureAwait(false) is { } startError) { problems.Add($"{list} start: {startError}"); return null; }
+        var back = await ListAsync(window, list, c => c.Min == 0).ConfigureAwait(false);
+        if (back == null) { problems.Add($"{list} lost after scrolling back"); return null; }
+
+        var (first, last) = (names[0], names[^1]);
+        if (E2eUiChecks.ListScrollProblem(end.Max, atLeast, end.Min, end.Value, back.Min,
+                E2eUiChecks.ShowsName(atEnd.Texts, last), E2eUiChecks.ShowsName(atEnd.Texts, first)) is { } problem)
+            problems.Add($"{list} (first '{first}', last '{last}'): {problem}");
+        return $"{list} {end.Max.ToString(CultureInfo.InvariantCulture)} rows, end at row {end.Min.ToString(CultureInfo.InvariantCulture)} ({end.Value.ToString(CultureInfo.InvariantCulture)} visible)";
+    }
 
     /// <summary>
-    /// The page bar once its label shows a count: a list builds in the window's next updates (the Voices list on its
-    /// first view), and the bar writes its label only in its own <c>Update</c>. Null when the bar does not exist.
+    /// Runs <paramref name="body"/> with the Voices tab's game-voice section folded (expanded, it hides the voice list)
+    /// and expands it again afterwards when it was expanded. The window must be open on the Voices tab.
     /// </summary>
-    private async Task<OwnedWindowControl?> PagesAsync(string window, string bar, Func<OwnedWindowControl, bool>? until = null)
+    private async Task<T> WithGameVoiceCollapsedAsync<T>(string window, Func<Task<T>> body, CancellationToken ct)
+    {
+        var state = await _ui.StateAsync(window).ConfigureAwait(false);
+        var folded = state != null && Header(state, ExpandedMark, GameVoiceTitle) != null
+            && await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false) == null;
+        try
+        {
+            return await body().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (folded) await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static readonly TimeSpan ListWait = TimeSpan.FromSeconds(8);
+
+    /// <summary>Upper bound on settle rounds per wait, so a condition that never holds ends on a clock that does not move.</summary>
+    internal const int MaxSettleAttempts = 600;
+
+    /// <summary>
+    /// The page bar once its label shows a count: a list builds in the window's next updates, and the bar writes its
+    /// label only in its own <c>Update</c>. Null when the bar does not exist.
+    /// </summary>
+    private Task<OwnedWindowControl?> PagesAsync(string window, string bar, Func<OwnedWindowControl, bool>? until = null) =>
+        SettledControlAsync(window, bar, OwnedWindowControlKind.Pages,
+            c => E2eUiChecks.PageTotal(c.Selected) != null && (until == null || until(c)));
+
+    /// <summary>
+    /// The list control once <paramref name="until"/> holds (default: it has rows; the Voices list builds on its first
+    /// view). The last read after <see cref="ListWait"/> otherwise; null when the list does not exist.
+    /// </summary>
+    private Task<OwnedWindowControl?> ListAsync(string window, string list, Func<OwnedWindowControl, bool>? until = null) =>
+        SettledControlAsync(window, list, OwnedWindowControlKind.List, until ?? (c => c.Max > 0));
+
+    private async Task<OwnedWindowControl?> SettledControlAsync(string window, string name, OwnedWindowControlKind kind,
+        Func<OwnedWindowControl, bool> done)
     {
         OwnedWindowControl? last = null;
-        var deadline = DateTime.UtcNow + ListWait;
+        var deadline = _time.GetUtcNow() + ListWait;
+        var attempts = 0;
         do
         {
             await _ui.SettleAsync(CancellationToken.None).ConfigureAwait(false);
-            last = (await _ui.ControlsAsync(window).ConfigureAwait(false)).FirstOrDefault(c => c.Kind == OwnedWindowControlKind.Pages && c.Name == bar);
-            if (last != null && E2eUiChecks.PageTotal(last.Selected) != null && (until == null || until(last))) return last;
-        } while (DateTime.UtcNow < deadline);
+            last = (await _ui.ControlsAsync(window).ConfigureAwait(false)).FirstOrDefault(c => c.Kind == kind && c.Name == name);
+            if (last != null && done(last)) return last;
+        } while (++attempts < MaxSettleAttempts && _time.GetUtcNow() < deadline);
         return last;
     }
 

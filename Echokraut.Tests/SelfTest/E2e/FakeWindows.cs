@@ -19,6 +19,33 @@ internal sealed class FakeWindows
         /// <summary>Texts with geometry (height, clip); used instead of <see cref="Texts"/> when set.</summary>
         public Func<List<OwnedWindowText>>? Items;
         public Dictionary<string, Action> Steps = new();
+        /// <summary>What the <c>Controls</c> probe answers; none when unset.</summary>
+        public Func<IReadOnlyList<OwnedWindowControl>>? Controls;
+
+        /// <summary>
+        /// A recycled list: offered as a <see cref="OwnedWindowControlKind.List"/> control, with the steps
+        /// <c>list:&lt;name&gt;:end|start</c> moving its first row like the real list (clamped).
+        /// </summary>
+        public FakeList List(string name, int total, int visible)
+        {
+            var list = new FakeList { Total = total, Visible = visible };
+            Controls = () => [list.Control(name)];
+            Steps[$"list:{name}:end"] = () => list.ScrollTo(int.MaxValue);
+            Steps[$"list:{name}:start"] = () => list.ScrollTo(0);
+            return list;
+        }
+    }
+
+    public sealed class FakeList
+    {
+        public int Total;
+        public int Visible;
+        public int First;
+
+        public void ScrollTo(int row) => First = Math.Clamp(row, 0, Math.Max(0, Total - Visible));
+
+        public OwnedWindowControl Control(string name) =>
+            new(name, OwnedWindowControlKind.List, [], null, First, Total, Math.Min(Visible, Total));
     }
 
     public readonly Dictionary<string, Window> Windows = new();
@@ -55,6 +82,7 @@ internal sealed class FakeWindows
                     : p.Position;
                 break;
             case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Steps.Keys.ToList(); break;
+            case OwnedWindowProbeKind.Controls: p.Controls = w.Controls?.Invoke() ?? []; break;
             case OwnedWindowProbeKind.RunStep:
                 if (w.Steps.TryGetValue(p.Step!, out var run)) run();
                 else p.Error = $"no step {p.Step}";

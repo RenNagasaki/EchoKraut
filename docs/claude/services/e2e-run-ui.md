@@ -7,7 +7,9 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
 ## Controls (C1-C4, 2026-11-26)
 - Probe kind `Controls` (`IOwnedWindowsService.Probe` → `E2eSweepSteps.Controls`): `OwnedWindowControl(Name, Kind, Options,
   Selected, Min, Max, Value)` for `Pick` (dropdown), `Slider` (value read from the game's component), `Pages` (page index,
-  last page, label `"101-120/120"`), `Input` (search field text), `Button` (`Value` 1/0 = `NodeState.IsEnabled`, what the
+  last page, label `"101-120/120"`), `List` (a recycled `ListNode` through `IListScrollView`: `Min` = first visible row,
+  `Max` = total rows, `Value` = visible rows; steps `list:<name>:end|start`, prefix `list:` because it targets a list control,
+  `scroll:<panel>:end` stays for scroll panels), `Input` (search field text), `Button` (`Value` 1/0 = `NodeState.IsEnabled`, what the
   window's `Dim` last applied). Never listed in `Names`, so the side-effect-free sweep never runs them. Steps:
   `pick:<name>:<index>` (Uncollapse → `SelectedOption` → the window's `OnOptionSelected` → `RefreshLabel` → Collapse, the
   path of a click), `slide:<name>=<value>` (`Value` setter + `OnValueUpdate`, like a drag), `type:<name>=<text>` (component
@@ -23,8 +25,11 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   option); the three 3D sliders share `Voice3DAudibleRange`: moved in one, the others show it after a reopen.
 - `ui:lists`: `E2eListSeed` (120 `Echokraut Selftest NNN` NPCs, one clip each with quest types MSQ/Side/None in turn, 110
   clips on 001, 110 phonetics `EkE2ElistNNN`; every id in `CreatedIds` before the write, written **off** the framework
-  thread — on it the 450 writes froze a frame for 2 s; mark `ui-seed`), then each page bar walked to its last page and back
-  (`PagesAsync` polls until the label shows a count / the page moved), frame window per list (`ui-lists:<bar>`), VCM
+  thread — on it the 450 writes froze a frame for 2 s; mark `ui-seed`), then Phonetics and VCM page bars walked to their last
+  page and back (`PagesAsync` polls until the label shows a count / the page moved) and the Voices list scrolled to its end
+  and back (`VoiceListWalkAsync`, judged by `ListScrollProblem`: first row at `total - visible`, last voice shown, first not,
+  back at 0), frame window per list (`ui-lists:<name>`). The Voices parts fold the game-voice section for the walk and
+  unfold it again (`WithGameVoiceCollapsedAsync`). Both waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. VCM
   quest-type filter between seeded count and "All". The seed stays for `ui:search`, which removes it. Cleanup knows
   `phonetic:<original>`; character removal shared in `SelfTestTraces.RemoveCharactersNamed`.
 - `ui:lang` (C2): `Loc.Override(lang)` (internal, restores on dispose; a reload resets it via `Loc.Init`) for every other
@@ -37,8 +42,12 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   during such a round stay out of part `loc`, which judges the client language only (run 20261204-184819: the French
   "Dialogue", identical to the English key, failed `loc` in a German client).
 - `ui:search` (C4): Voices tab search (name or note, `E2eUiChecks.VoiceMatches`), no-match → "No voices configured.",
-  cleared → all; VCM search `Echokraut Selftest 01` → exactly 10. The Voices tab today lists only voices (the NPC lists in it
-  are hidden); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
+  cleared → all; on the List control `TypeAndCountAsync` waits until the total equals the expected count (no-match = 0), so a
+  stale total right after typing is never accepted; VCM search `Echokraut Selftest 01` → exactly 10. The Voices tab lists only voices (the old NPC lists in it
+  were removed 2026-12-05); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
+- `ui:reopen-lists`: every seeded list closed and reopened, then only its tab: Phonetics and VCM read their page bar total,
+  the Voices list its List control total (`ListAsync`, game-voice section folded for the read); each must show at least its
+  seeded rows without a search or page change.
 - Opt-in stage `bubble-wait` (`start.sh --bubble-wait MIN`, request `bubbleWaitMinutes` 1-30): the user places the
   character first; the stage only waits (`BubbleScenario.WaitAsync`, shared with `scenarios:bubble`); no bubble = fail,
   the line must name its speaker.

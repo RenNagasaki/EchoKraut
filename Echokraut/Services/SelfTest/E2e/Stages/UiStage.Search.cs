@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Echokraut.DataClasses;
 using Echokraut.Localization;
 using Echokraut.Windows.E2eUi;
 
@@ -52,34 +53,40 @@ public sealed partial class UiStage
         if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
         try
         {
-            if (await _ui.StepAsync(window, "tab:voices", ct).ConfigureAwait(false) is { } tabError) { problems.Add("tab:voices: " + tabError); return null; }
-            var all = E2eUiChecks.PageTotal((await PagesAsync(window, "voices").ConfigureAwait(false))?.Selected);
-
-            var expected = E2eUiChecks.VoiceMatches(voices.Select(v => (v.VoiceName, v.Note)), term);
-            var found = await TypeAndCountAsync(window, "voice-search", "voices", term, expected.Count, ct).ConfigureAwait(false);
-            var shown = await _ui.StateAsync(window).ConfigureAwait(false);
-            if (found.Error != null) problems.Add(found.Error);
-            else if (found.Total != expected.Count) problems.Add($"voice search '{term}' counts {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"}, {expected.Count} voices match");
-            if (shown != null)
-            {
-                Seen(shown);
-                var names = voices.Select(v => v.VoiceName).ToHashSet(StringComparer.Ordinal);
-                var stray = shown.Texts.Select(t => t.Text).Where(names.Contains).Where(n => !expected.Contains(n)).Distinct().ToList();
-                if (stray.Count > 0) problems.Add($"voice search '{term}' still shows {string.Join(", ", stray.Take(5))}");
-            }
-
-            var none = await TypeAndCountAsync(window, "voice-search", "voices", NoMatch, null, ct).ConfigureAwait(false);
-            var empty = await _ui.StateAsync(window).ConfigureAwait(false);
-            if (empty == null || !empty.Shows(Loc.S("No voices configured."))) problems.Add($"voice search '{NoMatch}' does not show the empty-list line");
-
-            var cleared = await TypeAndCountAsync(window, "voice-search", "voices", "", all, ct).ConfigureAwait(false);
-            if (cleared.Total != all) problems.Add($"voice search cleared counts {cleared.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} instead of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
-            return $"voices '{term}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
+            if (await _ui.StepAsync(window, VoicesTab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{VoicesTab}: {tabError}"); return null; }
+            return await WithGameVoiceCollapsedAsync(window, () => VoiceSearchTermsAsync(window, voices, term, problems, ct), ct).ConfigureAwait(false);
         }
         finally
         {
             await _ui.CloseAsync(window, ct).ConfigureAwait(false);
         }
+    }
+
+    private async Task<string?> VoiceSearchTermsAsync(string window, IReadOnlyList<EchokrautVoice> voices, string term,
+        List<string> problems, CancellationToken ct)
+    {
+        var all = (await ListAsync(window, VoicesList).ConfigureAwait(false))?.Max;
+
+        var expected = E2eUiChecks.VoiceMatches(voices.Select(v => (v.VoiceName, v.Note)), term);
+        var found = await TypeAndCountAsync(window, "voice-search", VoicesList, term, expected.Count, ct).ConfigureAwait(false);
+        var shown = await _ui.StateAsync(window).ConfigureAwait(false);
+        if (found.Error != null) problems.Add(found.Error);
+        else if (found.Total != expected.Count) problems.Add($"voice search '{term}' counts {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"}, {expected.Count} voices match");
+        if (shown != null)
+        {
+            Seen(shown);
+            var names = voices.Select(v => v.VoiceName).ToHashSet(StringComparer.Ordinal);
+            var stray = shown.Texts.Select(t => t.Text).Where(names.Contains).Where(n => !expected.Contains(n)).Distinct().ToList();
+            if (stray.Count > 0) problems.Add($"voice search '{term}' still shows {string.Join(", ", stray.Take(5))}");
+        }
+
+        await TypeAndCountAsync(window, "voice-search", VoicesList, NoMatch, 0, ct).ConfigureAwait(false);
+        var empty = await _ui.StateAsync(window).ConfigureAwait(false);
+        if (empty == null || !empty.Shows(Loc.S("No voices configured."))) problems.Add($"voice search '{NoMatch}' does not show the empty-list line");
+
+        var cleared = await TypeAndCountAsync(window, "voice-search", VoicesList, "", all, ct).ConfigureAwait(false);
+        if (cleared.Total != all) problems.Add($"voice search cleared counts {cleared.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} instead of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
+        return $"voices '{term}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
     }
 
     private async Task<string?> VcmSearchAsync(List<string> problems, CancellationToken ct)
@@ -103,15 +110,20 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Types <paramref name="text"/> and reads the page bar's total once the rebuilt list settles on
-    /// <paramref name="expected"/> (the VCM writes its bar only after a progressive build); the last count after
-    /// <see cref="ListWait"/> otherwise, so a wrong list still fails with what it shows.
+    /// Types <paramref name="text"/> and reads the total of the control <paramref name="bar"/> once the rebuilt list
+    /// settles on <paramref name="expected"/>: a list's row count, or a page bar's label total (the VCM writes its bar
+    /// only after a progressive build). The last count after <see cref="ListWait"/> otherwise, so a wrong or stale list
+    /// still fails with what it shows.
     /// </summary>
-    private async Task<(int? Total, string? Error)> TypeAndCountAsync(string window, string input, string bar, string text,
+    internal async Task<(int? Total, string? Error)> TypeAndCountAsync(string window, string input, string bar, string text,
         int? expected, CancellationToken ct)
     {
         if (await _ui.StepAsync(window, E2eSweepSteps.TypeStep(input, text), ct).ConfigureAwait(false) is { } error)
             return (null, $"{window} type '{text}': {error}");
+        var isList = (await _ui.ControlsAsync(window).ConfigureAwait(false))
+            .Any(c => c.Kind == OwnedWindowControlKind.List && c.Name == bar);
+        if (isList)
+            return ((await ListAsync(window, bar, c => expected == null || c.Max == expected).ConfigureAwait(false))?.Max, null);
         var pages = await PagesAsync(window, bar, c => expected == null || E2eUiChecks.PageTotal(c.Selected) == expected).ConfigureAwait(false);
         return (E2eUiChecks.PageTotal(pages?.Selected), null);
     }

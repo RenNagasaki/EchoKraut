@@ -207,6 +207,13 @@ VERBESSERUNGEN
   danach neu erzeugt und nie abgeschnitten gespeichert. Die Statusleiste zeigt
   solange "pausiert fuer Live-Dialog".
 
+[Voices] Die Stimmenliste scrollt am Stueck
+  Der Stimmen-Tab zeigt alle Stimmen in einer Liste, durch die du mit dem
+  Mausrad oder der Scrollleiste scrollst - keine Seiten mehr. Sie oeffnet
+  schneller und bleibt auch bei vielen Stimmen fluessig, weil die Zeilen
+  wiederverwendet statt neu gebaut werden. Der Lautstaerke-Regler zeigt den
+  gespeicherten Wert jetzt genau (0.29 ist 29, nicht mehr 28).
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================

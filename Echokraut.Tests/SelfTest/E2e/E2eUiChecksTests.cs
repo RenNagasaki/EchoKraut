@@ -384,4 +384,74 @@ public class E2eUiChecksTests
         Assert.Equal(["no log entry 'OmniVoice steps set to 8; not restarting'"],
             E2eUiChecks.NoRestartProblems(added, 8, false, false, 0));
     }
+
+    // -- recycled list walk --
+
+    [Fact]
+    public void ListScrollProblem_CorrectWalk_IsNull()
+    {
+        Assert.Null(E2eUiChecks.ListScrollProblem(150, 101, 140, 10, 0, lastNameShown: true, firstNameShownAtEnd: false));
+    }
+
+    [Fact]
+    public void ListScrollProblem_ListShorterThanTheView_IsNull()
+    {
+        Assert.Null(E2eUiChecks.ListScrollProblem(5, 5, 0, 5, 0, lastNameShown: true, firstNameShownAtEnd: true));
+    }
+
+    [Fact]
+    public void ListScrollProblem_TooFewRows_IsNamed()
+    {
+        Assert.Equal("counts 50 rows, expected at least 101",
+            E2eUiChecks.ListScrollProblem(50, 101, 40, 10, 0, lastNameShown: true, firstNameShownAtEnd: false));
+    }
+
+    [Theory]
+    [InlineData(139)]
+    [InlineData(141)]
+    [InlineData(0)]
+    public void ListScrollProblem_EndNotOnTheLastRows_IsNamed(int firstAtEnd)
+    {
+        Assert.Equal($"at the end the first visible row is {firstAtEnd}, expected 140 (150 rows, 10 visible)",
+            E2eUiChecks.ListScrollProblem(150, 101, firstAtEnd, 10, 0, lastNameShown: true, firstNameShownAtEnd: false));
+    }
+
+    [Fact]
+    public void ListScrollProblem_NotBackAtTheStart_IsNamed()
+    {
+        Assert.Equal("back at the start the first visible row is 3",
+            E2eUiChecks.ListScrollProblem(150, 101, 140, 10, 3, lastNameShown: true, firstNameShownAtEnd: false));
+    }
+
+    [Fact]
+    public void ListScrollProblem_LastNameMissingAtTheEnd_IsNamed()
+    {
+        Assert.Equal("the last row's name is not shown at the end",
+            E2eUiChecks.ListScrollProblem(150, 101, 140, 10, 0, lastNameShown: false, firstNameShownAtEnd: false));
+    }
+
+    [Fact]
+    public void ListScrollProblem_FirstNameStillShownAtTheEnd_IsNamed()
+    {
+        Assert.Equal("the first row's name is still shown at the end",
+            E2eUiChecks.ListScrollProblem(150, 101, 140, 10, 0, lastNameShown: true, firstNameShownAtEnd: true));
+    }
+
+    [Fact]
+    public void ShowsName_NarratorLabel_CountsAsTheName()
+    {
+        Assert.True(E2eUiChecks.ShowsName([T("Other"), T("Abc (Narrator)")], "Abc"));
+    }
+
+    [Fact]
+    public void ShowsName_ExactName_Counts()
+    {
+        Assert.True(E2eUiChecks.ShowsName([T("Abc")], "Abc"));
+    }
+
+    [Fact]
+    public void ShowsName_LongerNameWithTheSamePrefix_DoesNotCount()
+    {
+        Assert.False(E2eUiChecks.ShowsName([T("Abcd"), T("Abcd (Narrator)")], "Abc"));
+    }
 }

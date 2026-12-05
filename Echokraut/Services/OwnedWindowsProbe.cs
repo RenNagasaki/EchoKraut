@@ -58,7 +58,7 @@ public enum OwnedWindowProbeKind
     /// <summary>Runs <see cref="OwnedWindowsProbe.Step"/> once, like a click on that node.</summary>
     RunStep,
     /// <summary>
-    /// The window's dropdowns that may be picked, its sliders and page bars with their current values (plan › C1).
+    /// The window's dropdowns that may be picked, its sliders, page bars and lists with their current values (plan › C1).
     /// A pick runs as step <c>pick:&lt;name&gt;:&lt;index&gt;</c>, a slide as <c>slide:&lt;name&gt;=&lt;value&gt;</c>, typing into a
     /// search field as <c>type:&lt;name&gt;=&lt;text&gt;</c>.
     /// </summary>
@@ -66,11 +66,14 @@ public enum OwnedWindowProbeKind
 }
 
 /// <summary>Kind of an <see cref="OwnedWindowControl"/>.</summary>
-public enum OwnedWindowControlKind { Pick, Slider, Pages, Input, Button }
+public enum OwnedWindowControlKind { Pick, Slider, Pages, Input, Button, List }
 
 /// <summary>
 /// One control of a window as the E2E stage <c>ui</c> may drive it (plan › C1): a dropdown (options + selected), a
-/// slider (range + value read from the game's component) or a page bar (page index, last page, its label).
+/// slider (range + value read from the game's component), a page bar or a recycled list.
+/// <see cref="OwnedWindowControlKind.Pages"/>: <c>Min</c> = 0, <c>Max</c> = last page index, <c>Value</c> = current page,
+/// <c>Selected</c> = the bar's label. <see cref="OwnedWindowControlKind.List"/>: <c>Min</c> = first visible row index,
+/// <c>Max</c> = total rows, <c>Value</c> = visible row count, <c>Selected</c> = null, no options.
 /// </summary>
 public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind, IReadOnlyList<string> Options, string? Selected,
     int Min, int Max, int Value);

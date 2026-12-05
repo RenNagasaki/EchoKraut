@@ -7,7 +7,7 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// The config window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
 /// every tab (what a tab click does: radio visual + the tab's own callback), the dropdowns opened and closed
-/// without a pick, next/previous page of the paginated lists. No step changes a setting; the sliders are controls (plan › C1),
+/// without a pick, next/previous page of the paginated lists, end/start of the recycled Voices list. No step changes a setting; the sliders are controls (plan › C1),
 /// which only the stage's controls part moves.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
@@ -58,7 +58,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         if (liveGen)
         {
             steps.Add("tab:voices", () => SelectTop(1, Loc.S("Voices")));
-            steps.Pages("voices", _vsPaginationBar);
+            steps.List("voices", _vsVoiceListView);
             steps.Type("voice-search", _vsUnifiedSearch);
             // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
             steps.Action(GameVoiceToggleStep, ToggleGameVoicePanel);

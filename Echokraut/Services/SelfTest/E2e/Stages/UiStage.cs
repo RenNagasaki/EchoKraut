@@ -53,6 +53,7 @@ public sealed partial class UiStage : E2eStage
     private readonly Func<Task<IReadOnlyList<LogMessage>>> _backendLog;
     private readonly TimeSpan _noRestartWindow;
     private readonly TimeSpan _statusWait;
+    private readonly TimeProvider _time;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -63,8 +64,10 @@ public sealed partial class UiStage : E2eStage
         string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null,
         E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null,
         IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
-        Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null)
+        Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
+        TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _remoteUrls = remoteUrls;
         _wrapperLog = wrapperLog ?? (root => new E2eInstallerWrapperLog(root));
         _backendLog = backendLog ?? (() => Task.FromResult<IReadOnlyList<LogMessage>>([]));
@@ -261,6 +264,8 @@ public sealed partial class UiStage : E2eStage
     private Task FoldBackAsync(bool expandedByStage, CancellationToken ct) => _backendTab.FoldBackAsync(expandedByStage, ct);
 
     private static OwnedWindowText? Header(OwnedWindowState state, string mark) => E2eBackendTab.Header(state, mark);
+
+    private static OwnedWindowText? Header(OwnedWindowState state, string mark, string title) => E2eBackendTab.Header(state, mark, title);
 
     private const string CollapsedMark = E2eBackendTab.CollapsedMark;
     private const string ExpandedMark = E2eBackendTab.ExpandedMark;

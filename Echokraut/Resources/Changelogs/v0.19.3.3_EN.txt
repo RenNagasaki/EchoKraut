@@ -187,6 +187,12 @@ IMPROVEMENTS
   away; the interrupted clip is generated again afterwards, never saved cut
   short. The status bar shows "paused for live dialogue" meanwhile.
 
+[Voices] The voice list scrolls in one piece
+  The Voices tab shows all voices in one list you scroll through with the mouse
+  wheel or the scrollbar - no more pages. It opens faster and stays smooth with
+  many voices, because the rows are reused instead of rebuilt. The volume slider
+  now shows the saved value exactly (0.29 is 29, no longer 28).
+
 ==============================================================================
 BUG FIXES
 ==============================================================================

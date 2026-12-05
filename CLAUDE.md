@@ -85,6 +85,7 @@ Echokraut/
     VoiceClipGenerationText — VCM generation summary / per-clip reason texts (localized)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
+    VoiceListView        — Voices tab list logic: filter/sort, narrator label, slider mapping, scroll clamp
   Localization/          — Loc.cs with DE/FR/JP translations
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients

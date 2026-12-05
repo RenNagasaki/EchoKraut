@@ -297,23 +297,14 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _gameVoice = gameVoice;
         _voiceClipManager = voiceClipManager;
 
-        _backend.CharacterMapped += OnCharacterMapped;
         _backend.VoicesMapped += OnVoicesMapped;
     }
 
     public override void Dispose()
     {
-        _backend.CharacterMapped -= OnCharacterMapped;
         _backend.VoicesMapped -= OnVoicesMapped;
         DisposeGameVoice();
         base.Dispose();
-    }
-
-    private void OnCharacterMapped()
-    {
-        _vsNpcNeedRebuild = true;
-        _vsPlayerNeedRebuild = true;
-        _vsBubbleNeedRebuild = true;
     }
 
     private void OnVoicesMapped()
@@ -634,8 +625,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Deferred voice remap after a successful connection test (see TestConnection). Off the
         // frame thread: RefreshBackend → MapVoices → GetAvailableVoices is a *blocking* HTTP call
         // (5s timeout), which froze the game for that long whenever the backend went away between
-        // the test and this remap. Safe to run in the background — the VoicesMapped/CharacterMapped
-        // handlers only set rebuild flags, and the actual node work happens in this OnUpdate.
+        // the test and this remap. Safe to run in the background — the VoicesMapped
+        // handler only sets a rebuild flag, and the actual node work happens in this OnUpdate.
         if (_pendingRemapAfterConnect)
         {
             _pendingRemapAfterConnect = false;

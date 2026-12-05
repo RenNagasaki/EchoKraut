@@ -317,6 +317,30 @@ public static class E2eUiChecks
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
 
+    /// <summary>
+    /// A recycled list walked to its end and back: at least <paramref name="atLeast"/> rows, the end shows the last
+    /// <paramref name="visible"/> rows (the last name, not the first one unless everything fits), the start row 0 again.
+    /// </summary>
+    public static string? ListScrollProblem(int total, int atLeast, int firstAtEnd, int visible, int firstAfterBack,
+        bool lastNameShown, bool firstNameShownAtEnd)
+    {
+        var problems = new List<string>();
+        if (total < atLeast) problems.Add($"counts {total} rows, expected at least {atLeast}");
+        var end = Math.Max(0, total - visible);
+        if (firstAtEnd != end) problems.Add($"at the end the first visible row is {firstAtEnd}, expected {end} ({total} rows, {visible} visible)");
+        if (firstAfterBack != 0) problems.Add($"back at the start the first visible row is {firstAfterBack}");
+        if (!lastNameShown) problems.Add("the last row's name is not shown at the end");
+        if (firstNameShownAtEnd && total > visible) problems.Add("the first row's name is still shown at the end");
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>
+    /// True when a text shows <paramref name="name"/> as a list row label: the name itself or the name with a
+    /// parenthesized suffix (the narrator row reads <c>Name (Narrator)</c>).
+    /// </summary>
+    public static bool ShowsName(IEnumerable<OwnedWindowText> texts, string name) =>
+        texts.Any(t => string.Equals(t.Text, name, StringComparison.Ordinal) || t.Text.StartsWith(name + " (", StringComparison.Ordinal));
+
     /// <summary>A quest-type filter over seeded rows: at least the seeded rows of that type, fewer than without the filter.</summary>
     public static string? FilterProblem(int? filtered, int seededOfType, int? all)
     {

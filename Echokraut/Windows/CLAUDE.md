@@ -11,6 +11,7 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 | `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
 | First-Time Setup wizard, config window tabs, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
 | Voice Clip Manager (virtualized tree, detail window, header color) | `docs/claude/windows/voice-clip-manager.md` |
+| Recycled lists (`ListNode<T,TU>`): row view, context, scroll adapter for E2E, pitfalls; the next lists to migrate | `docs/claude/windows/recycled-lists.md` |
 | Threading in the UI layer: backend calls off the frame thread (`Task.Run`), async continuations that touch ATK nodes go back through `RunOnFrameworkThread` | `docs/claude/windows/threading.md` |
 | `DialogTalkController`: in-dialog voice dropdown, clicks in own windows must not advance the dialogue (`OwnedWindows()`, scaled hit-test) | `docs/claude/windows/dialog-talk-controller.md` |
 
@@ -26,7 +27,7 @@ Short rules from the moved files that apply everywhere in this layer:
   as **siblings of the component's root node**, not below it — an ATK walk must follow that sibling chain (it missed every
   `ScrollingListNode` item before). Texts only count when visible: Backend-tab sections are collapsible (EK local closed by default).
 - **E2E controls (C1-C4)**: picks, sliders, search fields, button states and clicks with an argument are registered as
-  *controls* (`Pick`/`Slide`/`Type`/`Button`/`Command` in `E2eSweepSteps`), never as sweep steps; only stages run them
+  *controls* (`Pick`/`Slide`/`Type`/`Button`/`Command`/`List` in `E2eSweepSteps`), never as sweep steps; only stages run them
   (`docs/claude/services/e2e-run-ui.md`). A pick belongs there only when it has no lasting effect (view filter, a field
   that waits for Save). A single-instance window whose `OnSetup` rebuilds nodes must also reset its "already built"
   flags there (the reopened lists stayed empty until 2026-11-26; `ui:reopen-lists` guards it).
@@ -40,7 +41,7 @@ Short rules from the moved files that apply everywhere in this layer:
 | Window | File | Purpose |
 |--------|------|---------|
 | `NativeConfigWindow` | `NativeConfigWindow.cs` | Main settings (partial class, split by tab). |
-| — Voices tab | `NativeConfigWindow.VoiceSelection.cs` | Voice assignment with PaginationBar. No sub-tabs. |
+| — Voices tab | `NativeConfigWindow.VoiceSelection.cs` | All voices in one recycled `ListNode<EchokrautVoice, VoiceListRowNode>` (no PaginationBar), static header above it, search by name/note. Pattern: `docs/claude/windows/recycled-lists.md`. |
 | — Phonetics tab | `NativeConfigWindow.Phonetics.cs` | Phonetic corrections with PaginationBar. |
 | — Logs tab | `NativeConfigWindow.Logs.cs` | Log viewer with per-source tabs + PaginationBar. |
 | `NativeVoiceClipManagerWindow` | `NativeVoiceClipManagerWindow.cs` | Virtualized `TreeListNode<VcRow,VoiceClipRowNode>`: headers = NPCs, rows = quest-type groups. Row click → detail window. |
@@ -111,6 +112,8 @@ Consequences to keep in mind:
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
 
 ## Pagination
+- The Voices tab is a recycled list, not paginated (`docs/claude/windows/recycled-lists.md`); Phonetics, Logs and the
+  VC detail window move there next. Until then they page:
 - All paginated lists use `PaginationBar` from `Echotools.UI.Nodes`.
 - `PaginationBar.SetTotalItems()` only resets page when total changes.
 - Deferred page changes: button clicks set a flag, processed in next `OnUpdate`.
