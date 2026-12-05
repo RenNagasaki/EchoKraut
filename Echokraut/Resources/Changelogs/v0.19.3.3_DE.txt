@@ -121,9 +121,11 @@ GROSSE NEUERUNGEN
   - Reiter "Stimmen" -> "Konfigurieren" bei einer Stimme -> "Als Erzaehlerstimme
     verwenden".
   - Die aktuelle Erzaehlerstimme ist in der Liste mit "(Erzaehler)" markiert.
-  - Haken weg = zurueck zur mitgelieferten Narrator.wav. Das passiert auch von
-    allein, wenn die gewaehlte Stimme abgeschaltet wird oder mit einem neuen
-    Stimmpaket verschwindet - der Erzaehler verstummt nie.
+  - Haken weg = zurueck zur Narrator.wav des Stimmpakets, falls es eine hat.
+    Das passiert auch von allein, wenn die gewaehlte Stimme abgeschaltet wird.
+    Das aktuelle Stimmpaket hat keine Narrator.wav: Dort behaelt der Erzaehler
+    die zuletzt benutzte Stimme - waehle eine andere Erzaehlerstimme, um sie zu
+    wechseln.
   - Die Wahl greift bei der naechsten erzaehlten Zeile; bereits erzeugte Audios
     bleiben, bis sie geloescht oder neu erzeugt werden.
 

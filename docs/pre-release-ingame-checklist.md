@@ -227,6 +227,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] **W** Erzählerstimme wählen, Neustart, abwählen, gewählte Stimme deaktivieren (`narrator-*`)
   - E2E `20261125-223048` (`scenarios:narrator`): wählen → Zeile ohne Sprecher nutzt sie, Plugin-Neustart (Selbst-Reload) → Wahl erhalten. Abwählen/Deaktivieren **nicht prüfbar**: das Stimmenpaket (260 WAVs) hat keine `Narrator.wav`, es gibt keinen Standard-Erzähler zum Zurückfallen (Befund, WORKLOG)
   - E2E `20261205-143341` (`scenarios:narrator`): unverändert — wählen + Reload ok, Stimmenpaket weiter ohne markierte `Narrator.wav`, Abwählen/Deaktivieren fällt auf nichts zurück
+  - Entscheidung 2026-12-05: kein neues Pack für 0.19.3.3; Changelog + `Testing/checklist.json` (`narrator-default`/`-pick-clear`/`-pick-disabled`) beschreiben das Verhalten ohne `Narrator.wav` (Zeile behält die letzte Stimme, Unit-Tests `EnsureFittingVoice_NoShippedNarrator_*`)
 - [ ] **W** Klick in ein Echokraut-Fenster während eines Dialogs schaltet nicht weiter, bei HUD-Größe 100 % **und** 150 % (`ui-click-no-advance`)
 - [ ] **W** Stimmen-Dropdown im Dialog nach Hinzufügen/Entfernen einer Stimme und nach Änderung in der Sprachclip-Verwaltung (`play-dialog-voice-dropdown-*`)
 - [ ] **W** Engine-Wechsel AllTalk ↔ EchokrauTTS beendet die alte (Task-Manager: kein zweiter Python-Prozess, VRAM frei) (`be-switch-stops-old`)

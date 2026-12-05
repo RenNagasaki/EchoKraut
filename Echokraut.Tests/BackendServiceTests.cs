@@ -309,6 +309,42 @@ public class BackendServiceTests
         Assert.Equal("Narrator.wav", narratorRow.voice);
     }
 
+    // Voice pack 1.1.0 ships no Narrator.wav: with no flagged default, Resolve() is null once the
+    // pick is cleared or switched off, and the nameless row keeps the voice it last had.
+    [Fact]
+    public void EnsureFittingVoice_NoShippedNarrator_ClearedPick_RowKeepsFormerPick()
+    {
+        var formerPick = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        var voices = new List<EchokrautVoice> { formerPick };
+
+        using var svc = Build(out _, out var npcData, voices);
+
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "MyNarrator.wav";
+
+        Assert.False(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("MyNarrator.wav", narratorRow.voice);
+        npcData.Verify(n => n.SaveCharacter(It.IsAny<NpcMapData>()), Times.Never);
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_NoShippedNarrator_DisabledPick_RowKeepsTheDisabledVoice()
+    {
+        var formerPick = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        formerPick.IsEnabled = false;
+        var voices = new List<EchokrautVoice> { formerPick };
+
+        using var svc = Build(out _, out _, voices, narratorVoice: "MyNarrator.wav");
+
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "MyNarrator.wav";
+
+        Assert.False(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("MyNarrator.wav", narratorRow.voice);
+    }
+
     // ── IsVoiceFittingForNpc ──────────────────────────────────────────────────
 
     [Fact]

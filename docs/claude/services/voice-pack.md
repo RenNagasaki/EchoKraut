@@ -62,6 +62,9 @@ answers "may the race/gender filter reject it" and is what `IsVoiceFittingForNpc
 Three decisions worth knowing before touching this:
 - **A pick that names a missing or disabled voice falls back to the flagged default.** A stale key
   (voice pack replaced, voice switched off) must not leave narration mute.
+  Without a flagged default (pack 1.1.0 ships no `Narrator.wav`) `Resolve` is null and the nameless
+  row keeps its last voice, even a disabled one (pinned by `BackendServiceTests.EnsureFittingVoice_NoShippedNarrator_*`).
+  Decided 2026-12-05 for 0.19.3.3: changelog and checklist describe this; Narrator.wav in a pack is open.
 - **`IsFilterExempt` exempts BOTH the pick and the flagged `Narrator.wav`,** even while overridden:
   the flagged one is still the fallback if the pick goes away, and revoking its pass would re-roll
   every NPC already sitting on it. Overriding changes what `Resolve` hands out, not who is exempt.

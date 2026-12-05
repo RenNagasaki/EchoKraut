@@ -139,11 +139,11 @@
             { "id": "voice-pack-license", "text": "LICENSE.txt and ATTRIBUTION.csv end up in the voice folder", "hint": "Both ship inside the pack and must be present after the download - they carry the CC BY 4.0 attribution for every voice." },
             { "id": "voice-phonetic", "text": "Phonetic corrections are applied to pronunciation" },
             { "id": "voice-mute", "text": "A muted dialogue stays silent" },
-            { "id": "narrator-default", "text": "Narration and system text are spoken by Narrator.wav out of the box", "hint": "With nothing picked as narrator, a line without a speaker (quest system text, a POP message) must use the shipped Narrator.wav.", "new": true },
+            { "id": "narrator-default", "text": "Narration and system text are spoken out of the box", "hint": "With nothing picked as narrator, a line without a speaker (quest system text, a POP message) must be spoken. The current voice pack has no Narrator.wav, so it may be any voice; with a pack that has one it must be Narrator.wav.", "new": true },
             { "id": "narrator-pick", "text": "A voice picked as narrator is used for narration instead of Narrator.wav", "hint": "Voices tab -> Configure on any voice -> tick 'Use as narrator voice'. The next narrated line must use that voice; the list marks it '(Narrator)'.", "new": true, "critical": true },
             { "id": "narrator-pick-survives", "text": "The narrator pick survives a restart", "hint": "Pick a narrator, restart the game, let a narrated line play and check the '(Narrator)' marker is still on the same voice.", "new": true },
-            { "id": "narrator-pick-clear", "text": "Unticking it returns narration to Narrator.wav", "hint": "Untick 'Use as narrator voice' and let a narrated line play again - it must fall back to the shipped Narrator.wav, not stay on the old pick.", "new": true },
-            { "id": "narrator-pick-disabled", "text": "Disabling the picked narrator voice falls back to Narrator.wav instead of going silent", "hint": "Pick a narrator, then untick 'Enabled' on that same voice. Narration must keep working with the shipped Narrator.wav.", "new": true }
+            { "id": "narrator-pick-clear", "text": "Unticking it never leaves narration silent", "hint": "Untick 'Use as narrator voice' and let a narrated line play again. With a voice pack that has a Narrator.wav it must use Narrator.wav; with the current pack (no Narrator.wav) it keeps the old pick.", "new": true },
+            { "id": "narrator-pick-disabled", "text": "Disabling the picked narrator voice never leaves narration silent", "hint": "Pick a narrator, then untick 'Enabled' on that same voice. Narration must keep working: with Narrator.wav in the voice pack it uses that, with the current pack (no Narrator.wav) it keeps the old voice.", "new": true }
           ]
         },
         {

@@ -110,9 +110,10 @@ MAJOR NEW FEATURES
 
   - Voices tab -> Configure on a voice -> "Use as narrator voice".
   - The voice acting as narrator is marked with "(Narrator)" in the voice list.
-  - Untick it to go back to the shipped Narrator.wav. The same happens by itself
-    if your chosen voice is switched off or disappears with a new voice pack -
-    the narrator never falls silent.
+  - Untick it to go back to the voice pack's Narrator.wav, if your voice pack
+    has one. The same happens by itself if your chosen voice is switched off.
+    The current voice pack has no Narrator.wav: there the narrator keeps the
+    voice it used last - pick another narrator voice to change it.
   - Your pick takes effect on the next narrated line; already narrated lines keep
     their saved audio until it is deleted or regenerated.
 
