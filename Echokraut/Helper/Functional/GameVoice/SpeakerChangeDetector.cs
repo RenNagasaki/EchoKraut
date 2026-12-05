@@ -21,7 +21,7 @@ public sealed record SpeakerChangeSuggestion(string BoundaryToken, double Gap, i
 /// <para>Results (XTTS encoder): Y'shtola 6.1 gap 0.65, Hydaelyn 6.0 0.36, the worst false
 /// candidate 0.28 (Alphinaud, last patch only). Qwen's x-vector did NOT separate (Y'shtola 0.41 vs
 /// false 0.39) — hence a threshold per encoder and only suggestions, never applied automatically:
-/// the hand-checked <c>GameVoiceActorSplits.json</c> is what the live path uses.</para>
+/// the hand-checked splits of the game-voice characters (<c>GameVoiceCharacters.json</c>) are what the live path uses.</para>
 /// </summary>
 public static class SpeakerChangeDetector
 {

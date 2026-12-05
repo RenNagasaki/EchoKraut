@@ -40,7 +40,6 @@ public sealed class E2eGameVoiceGeneration
         nameof(Configuration.GameVoiceConsentVersion),
         nameof(Configuration.GameVoiceConsentUtc),
         nameof(Configuration.GameVoiceRankOnConversationStart),
-        nameof(Configuration.GameVoiceNpcOverrides),
     ];
 
     private readonly IGameVoiceReferenceService _gameVoice;

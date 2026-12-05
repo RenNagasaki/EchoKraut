@@ -71,10 +71,8 @@
     <EmbeddedResource Include="Resources\Engines.json" />
     <EmbeddedResource Include="Resources\NpcRaces.json" />
     <EmbeddedResource Include="Resources\QuestNpcAliases.json" />
-    <!-- Game-voice reference (plan docs/plans/game-voice-reference.md): text-only alias list
-         (F2) and voice-actor splits (§2.5); both have a local override in the config dir. -->
-    <EmbeddedResource Include="Resources\GameVoiceAliases.json" />
-    <EmbeddedResource Include="Resources\GameVoiceActorSplits.json" />
+    <!-- Game-voice characters (plan game-voice-characters): the base the local edits apply on. -->
+    <EmbeddedResource Include="Resources\GameVoiceCharacters.json" />
     <!--
       Offline fallbacks for the JSON data JsonDataService normally fetches from the
       master branch on GitHub. Embedding them keeps startup resilient when GitHub

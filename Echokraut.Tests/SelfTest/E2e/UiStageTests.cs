@@ -392,6 +392,30 @@ public class UiStageTests
         Assert.Contains("'General' (translation 'Allgemein' not used)", loc.Detail);
     }
 
+    [Fact]
+    public async Task Sweep_GameVoiceCharacters_ItsFirstRowOpensTheDetail_WhichIsSweptAndClosed()
+    {
+        _windows[OwnedWindowIds.Config].Steps["tab:logs"] = () => { };
+        _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
+        _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
+        var list = _windows[OwnedWindowIds.GameVoiceCharacters];
+        var detail = _windows[OwnedWindowIds.GameVoiceCharacterDetail];
+        var characters = list.List("characters", 30, 12);
+        list.Steps["detail:characters:open-first"] = () => detail.Open = true;
+        var tokens = detail.List("tokens", 40, 10);
+        detail.Steps["tab:tokens"] = () => { };
+        var state = OnlyPart("sweep");
+
+        var sweep = await RunPart("sweep", state);
+
+        Assert.Equal(SelfTestOutcome.Pass, sweep.Outcome);
+        // 3 windows with one step each, list end/start + open-first, detail end/start + tab; then both closed.
+        Assert.StartsWith("9 steps over 4 windows + details", sweep.Detail);
+        Assert.Equal((0, 0), (characters.First, tokens.First));
+        Assert.False(list.Open);
+        Assert.False(detail.Open);
+    }
+
     // Run 20261205: the Logs tab showed EchokrauTtsBackend's log message "Done", the English key of "Fertig".
     [Fact]
     public async Task Sweep_LogRowEqualToAnEnglishKey_IsNoFallbackForPartLoc()
@@ -1243,6 +1267,7 @@ public class UiStageTests
         _windows.TextOpenFirst(OwnedWindowIds.Config, "logs", () => ("OnUpdate", "10:15:02  OnUpdate\nDone"));
         _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
         _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
+        _windows[OwnedWindowIds.GameVoiceCharacters].Steps["list:characters:end"] = () => { };
         _language = ClientLanguage.German;
         var state = OnlyPart("sweep");
         state.StageResults.RemoveAll(r => r.Id == UiStage.PartId("loc"));

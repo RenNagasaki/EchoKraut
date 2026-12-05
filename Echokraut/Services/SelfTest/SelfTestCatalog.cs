@@ -34,6 +34,7 @@ public static class SelfTestCatalog
                 c.GetService<IAudioPlaybackService>(), c.GetService<IDatabaseService>(), npcData, clientState, framework, log),
             new ContinuationCheck(config, c.GetService<IDialogContinuationService>(), clientState),
             new GameVoiceCheck(config, c.GetService<IGameVoiceReferenceService>(), clientState),
+            new GameVoiceCharactersCheck(c.GetService<IGameVoiceCharacterService>()),
 
             new InteractivePlaybackCheck(queue, "talk", TextSource.AddonTalk,
                 "Dialogue (interactive)", "Talk to any NPC and let one line play.",

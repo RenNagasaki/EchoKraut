@@ -135,6 +135,10 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         Configuration config,
         Action toggleConfig,
         Action toggleGameDataTools,
+        IGameVoiceCharacterService gameVoiceCharacters,
+        IGameVoiceCharacterLookup gameVoiceLookup,
+        Action<string> openGameVoiceCharacter,
+        Action<string> showGameVoiceCharacters,
         TimeProvider? timeProvider = null)
     {
         _db = db;
@@ -148,6 +152,10 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _config = config;
         _toggleConfig = toggleConfig;
         _toggleGameDataTools = toggleGameDataTools;
+        _gameVoiceCharacters = gameVoiceCharacters;
+        _gameVoiceLookup = gameVoiceLookup;
+        _openGameVoiceCharacter = openGameVoiceCharacter;
+        _showGameVoiceCharacters = showGameVoiceCharacters;
         _time = timeProvider ?? TimeProvider.System;
         _scrollViews = new[] { new TreeScrollView(this, 0), new TreeScrollView(this, 1) };
 
@@ -161,6 +169,11 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     private readonly Action _onVoiceClipUpdated;
     private readonly Action _onVoiceClipLogged;
+    // Handed to "Edit Character" for its game-voice line and button.
+    private readonly IGameVoiceCharacterService _gameVoiceCharacters;
+    private readonly IGameVoiceCharacterLookup _gameVoiceLookup;
+    private readonly Action<string> _openGameVoiceCharacter;
+    private readonly Action<string> _showGameVoiceCharacters;
 
     protected override void OnFinalize(AtkUnitBase* addon)
     {
@@ -886,11 +899,12 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     {
         // Close any existing edit popup before opening a new one.
         _npcEditWindow?.Dispose();
-        _npcEditWindow = new NativeNpcEditWindow(mapData, _npcData, _log, _config, OnNpcEdited)
+        _npcEditWindow = new NativeNpcEditWindow(mapData, _npcData, _log, _config, OnNpcEdited, _db,
+            _gameVoiceCharacters, _gameVoiceLookup, _openGameVoiceCharacter, _showGameVoiceCharacters)
         {
-            InternalName = "EKNpcEdit",
+            InternalName = OwnedWindowIds.NpcEdit,
             Title = $"{Loc.S("Edit Character")}: {mapData.Name}",
-            Size = new Vector2(420, 440),
+            Size = new Vector2(420, 460),
         };
         _npcEditWindow.Open();
     }

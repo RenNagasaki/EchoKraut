@@ -18,6 +18,10 @@ public static class OwnedWindowIds
     public const string NpcEdit = "EKNpcEdit";
     /// <summary>Read-only full-text popup, opened from a row of a recycled list (log entry, clip text).</summary>
     public const string TextView = "EKTextView";
+    /// <summary>Game-voice characters list (top level: Voices tab, NPC edit, Game Data Tools).</summary>
+    public const string GameVoiceCharacters = "EKGameVoiceCharacters";
+    /// <summary>One game-voice character, opened only from the list window or the NPC edit window.</summary>
+    public const string GameVoiceCharacterDetail = "EKGameVoiceCharacterDetail";
 }
 
 /// <summary>
@@ -44,6 +48,16 @@ public static class OwnedWindowActions
     public const string AssignLoad = "action:gva-load";
     public const string AssignAssign = "action:gva-assign";
     public const string AssignExport = "action:gva-export";
+
+    /// <summary>Game-voice characters window: "Export for the repo" (writes the harvest file, may ask to drop own copies).</summary>
+    public const string GameVoiceCharactersExport = "action:gvc-export";
+
+    /// <summary>Game-voice characters window: opens the detail of the character with that id, as its row does.</summary>
+    public const string GameVoiceCharacterOpenPrefix = "action:gvc-open";
+    public static string GameVoiceCharacterOpen(string characterId) => $"{GameVoiceCharacterOpenPrefix}:{characterId}";
+
+    /// <summary>"Edit Character": the game-voice button (opens, creates or shows the conflicting game-voice character).</summary>
+    public const string NpcEditGameVoice = "action:npc-edit-game-voice";
 }
 
 /// <summary>What a probe asks the window manager to do (plan <c>docs/plans/ingame-e2e.md</c> › B5).</summary>

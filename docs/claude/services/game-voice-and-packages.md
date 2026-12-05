@@ -45,8 +45,10 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `echoscd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
   `Helper/Functional/GameVoice/` (`GameVoiceTextIndex`, `GameVoiceSpeakerMap`, `GameVoiceRanking`,
   `WordErrorRate`, `InlineReferenceAssembler`, phase 6: `StoryProgressTable`, `GameVoiceEpochs`,
-  `SpeakerChangeDetector`, `GameVoiceMatchSuggester`, `GameVoiceAliasMerge`, `GameVoiceNpcOverride`) ·
-  `GameVoiceReferenceService` (orchestration) · `GameVoiceMappingService` (alias + split files) ·
+  `SpeakerChangeDetector`, `GameVoiceMatchSuggester`; game-voice characters: `GameVoiceCharacterId`,
+  `GameVoiceCharacterEdits`, `GameVoiceCharacterMerge`, `GameVoiceCharacterValidator`,
+  `GameVoiceCharacterResolver`, `GameVoiceCharacterListView`) ·
+  `GameVoiceReferenceService` (orchestration) · `GameVoiceCharacterService` (base + local edits) ·
   `StoryProgressService` (MSQ progress) · `GameVoiceAssignmentSession` (maintenance walk) ·
   `EchokrauTtsBackend` as `IEchokrauTtsReferenceClient` (`/health`, `/asr-check`, `/speaker-embedding`).
 - **Index per speaker TOKEN + epoch (phase 6, §11.1, schema v8 `game_voice_index`):** language,
@@ -57,17 +59,29 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   it. `lines_hash` = sha256 over (audio base, text) of the epoch's lines → a game patch that adds,
   removes or rewords a line re-ranks only that token. Suffix `:noasr` = ranked without Whisper
   (counts as current live, as outdated for a Whisper batch). Ids only, never audio or vectors.
-- **Same NPC only:** speaker → ENpcResident ids (live `VoiceMessage.NpcBaseId`, the character's
-  `character_instances`, exact client-language name) → English names → tokens they own. A token is
-  owned via the alias file (`"Disabled": true` = owned by nobody on purpose) or an exact name match; a
+- **Same NPC = one game-voice character (plan `2026-12-05-game-voice-characters`, user call
+  2026-12-05):** a character (`Resources/GameVoiceCharacters.json` + local edits) bundles npc ids,
+  names, explicit tokens, context names (disguises, bound to quest ids and/or a patch range) and
+  splits. Resolution (`OwnedTokens`): (1) ids = live `NpcBaseId` always; DB instance ids and exact
+  client-name rows only when they carry exactly ONE English name; generic names (`genericNames`,
+  `???`) never expand. (2) character by npc id, (3) by name (speaker name or English names of the
+  ids), (4) by context name (`questIds` only for `LineQuest`/`LineQuestNotAccepted`, patch bounds via
+  `IsReached`; no story context = no match), all in `GameVoiceCharacterResolver`; (5) automatic as
+  below. A conflict at any step or a multi-hit ends resolution with no game voice (never a foreign
+  voice). A character's tokens = explicit + derived (tokens auto-owned by the English names of its ids
+  and of the ids its names resolve to, a name only when its ids carry one English name) - ignored -
+  conflicting; explicit beats derived (that is what makes "move" work), derived into two characters =
+  `TokenInTwo`. `GameVoiceSpeakerMap` keeps both views: English owner -> tokens (derivation, step 5)
+  and token -> effective owner `character:<id>` for `OwnerOf` (report, sampling, suggested splits
+  treat explicit/derived/ignored tokens as covered). One `Lazy<StoryContext?>` per line is shared by
+  resolver and epoch choice; `LastLineContext(lang)` exposes it for the UI.
+- **Automatic (step 5):** English names → tokens they own by exact name match; a
   token whose resolved ids carry **different full names** (shared first name) is owned by nobody
   (`AmbiguousTokens`) — never "similar" voices — **unless the token IS one of those full names**
   (2026-11-15, live: `ESTINIEN` hit "Estinien" ×229 and "Estinien Wyrmblood" ×2 → no game voice):
   then that name owns it and the longer names (same first name + surname) are the same NPC written
   out in full and speak with it too (`GameVoiceSpeakerMap._sameNpcNames`; user call). Real data
-  with this shape: Estinien, Nero / Nero tol Scaeva, Sphene / "Sphene actress". **User override first:**
-  `Configuration.GameVoiceNpcOverrides["DE|y'shtola"]` (NPC edit window field: empty = automatic,
-  `-` = none, else a token).
+  with this shape: Estinien, Nero / Nero tol Scaeva, Sphene / "Sphene actress".
 - **Sperrlogik (§5.3):** `Availability` = `Disabled` (switch off) / `WrongBackend` (AllTalk) /
   `Unknown` / `ServerUnsupported` (`/health` without `inline_reference: true`) / `Available`. Only an
   explicit `true` counts. **Unreachable `/health` = `Unknown`, not Unsupported** (a restarting wrapper
@@ -75,16 +89,31 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `ReportReferenceRejected` (a `/tts` with reference failed) resets it. **`IEchokrauTtsInstanceService.OnInstanceReady`
   (every local (re)start, e.g. engine switch) drops probe + LRU and probes at once** — otherwise the first
   line sends the old engine's reference length (Qwen 20 s → Pocket 400). Logged once per change.
-- **Mapping files (§11.5, `GameVoiceMappingService`):** `GameVoiceAliases.json` and
-  `GameVoiceActorSplits.json`, each embedded < remote (`RemoteUrls.gameVoiceAliasesUrl` /
-  `gameVoiceActorSplitsUrl`, fetched in the background, failure = embedded) < local file in the plugin
-  config dir. `Changed` → the service rebuilds its token maps and clears the LRU — **no re-ranking**
-  (index is per token). The two RemoteUrls fields go into `RemoteUrls.json` only AFTER the plugin
-  release (it is read live from `main`). Splits are deduplicated per name+language before
-  `VoiceActorSplits.Build` (which warns on every duplicate).
-- **Epoch by the story patch OF THE LINE (§11.4, changed 2026-11-15 after the live test):** a split
-  entry is found under the token itself or a client/English name of the token's owner
-  (`LanguageIndex.NamesByOwner`). The epoch follows the content being played, not the player's
+- **Character files (`IGameVoiceCharacterService` / `GameVoiceCharacterService`):** base =
+  remote (`RemoteUrls.gameVoiceCharactersUrl`, fetched in the background) if it parses and has
+  `version` <= 1, else the embedded `GameVoiceCharacters.json` (whole-file replace); on top the local
+  edits `<pluginConfigDir>/game_voice_character_edits.json` = per-character deltas (add/remove lists,
+  scalar overrides, splits per language, `created`/`deleted`). **The delta file is the future
+  Echolines payload.** It is changed only by `Apply(GameVoiceCharacterOp)` → pure
+  `GameVoiceCharacterEdits.Fold` (idempotent, `updatedUtc` only on change, AddToken moves) under one
+  lock, saved atomically; an unreadable or newer-version file is renamed `.broken-<utc>` and the
+  service starts empty. `GameVoiceCharacterMerge.Build` gives origins (`Base`/`Own`/`BaseRemoved`/
+  `SupersededByBase`) and runs `GameVoiceCharacterValidator` (`TokenInTwo`, `NpcIdInTwo`, `NameInTwo`,
+  `GenericName`, `ContextNameWithoutCondition`, `ContextNameOverlap`, warning `EmptyCharacter`;
+  conflicting items are unusable). `Changed` → `OnMappingChanged` in `Task.Run` (seam
+  `MappingRebuild`) rebuilds speaker maps, clears epochs + LRU — **no re-ranking**, `game_voice_index`
+  rows untouched (a changed split gives new epoch keys, ranked on demand). Splits go into
+  `VoiceActorSplits` as `character:<id>`. `gameVoiceCharactersUrl` goes into `RemoteUrls.json` only
+  AFTER the plugin release (read live from `main`). The feature was never released, so old local
+  `game_voice_aliases.json` / `game_voice_actor_splits.json` are only logged and ignored.
+- **Lookup for the UI (`IGameVoiceCharacterLookup`, implemented by `GameVoiceReferenceService`):**
+  `GetTokensAsync` (clip count, 3 sample TEXTS, owners, conflict), `TokensOfCharacterAsync`,
+  `ResolveAsync`, `SearchNpcs`, `NpcIdsForName`, `LastLineContext`. Never decodes audio. With the
+  opt-in off the token/resolve calls return empty / `Unavailable` without building the index;
+  `SearchNpcs`/`NpcIdsForName` (name tables only) keep working.
+- **Epoch by the story patch OF THE LINE (§11.4, changed 2026-11-15 after the live test):** a token's
+  split is the one of the game-voice character owning it (explicit or derived); tokens without a
+  character have none. The epoch follows the content being played, not the player's
   furthest progress — a replayed 6.0 chapter (New Game+) or a late 5.x side quest must match the
   voice of its own voiced cutscenes. `IStoryProgressService.ContextFor(lineText, lang)` →
   `StoryContextResolver` (pure), comparing word TRIPLES (shingles; JA = character triples; ≥ 2 per
@@ -137,18 +166,22 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
 - **Voice-change detection (§11.3, suggestions only):** with `/health speaker_embedding`, up to 3 clips
   per patch of every token with ≥ 4 patches → `/speaker-embedding` → `SpeakerChangeDetector`
   (centre on the run mean, patch centroids, own patch left out, ≥ 2 patches per side, recursion depth
-  2) → `harvest/game_voice_actor_splits_suggested_<lang>.json` in the split format. **Never applied
+  2) → `harvest/game_voice_character_splits_suggested_<lang>.json` (characters format). **Never applied
   automatically.** Measured 2026-11-15 (978 German clips): XTTS encoder Y'shtola 6.1 gap 0.65,
   Hydaelyn 6.0 0.36, worst false 0.28 → threshold 0.32; **Qwen x-vector does not separate** (0.41 vs
   0.39) → uncalibrated threshold 0.6. Details: `docs/research/game-voice-actor-splits-de.md`.
-- **Maintenance (§11.5):** Game Data Tools › "Assign game voices": load the report, per token assign an
-  English NPC name / "no game voice" / skip (→ local alias file, effective at once), "Export for the
-  repo" → `harvest/game_voice_aliases_for_repo.json` (merged, sorted, resource format) to copy over
-  `Resources/GameVoiceAliases.json`.
+- **Maintenance:** window "Game voice characters" (`docs/claude/windows/game-voice-characters.md`) and
+  Game Data Tools › "Assign game voices" (load the report; per token `Assign(name)` = add it to the
+  character with that unique name / display name, else create an own one; "no game voice" =
+  `IgnoreToken`; generic names refused). "Export for the repo" → `harvest/game_voice_characters_for_repo.json`
+  (`CharacterRepoExportFile`, merged set in base format, `u-` stripped unless the id exists) to copy
+  over `Resources/GameVoiceCharacters.json`; afterwards the list window offers to drop own characters
+  the export now contains (`OwnCharactersCoveredBy`). Suggested splits go to
+  `harvest/game_voice_character_splits_suggested_<lang>.json` (characters-format fragment).
 - **E2E hooks (B6):** `SampleVoicedNpcsAsync(lang, count, unindexedOnly)` (text index + index states only, no audio;
-  `GameVoiceSampleNpc.EnglishName` is the normalized owner, the form an alias `NpcName` matches) and the event `PairRanked`
+  `GameVoiceSampleNpc.EnglishName` is the English owner, else the character's normalized name) and the event `PairRanked`
   (`GameVoiceRankTiming`: token, epoch, quick/total ms, stored, Whisper; raised after the DB write, live and batch, a throwing
-  handler is logged). `HarvestDirectoryOf(config)` + `AliasRepoExportFile` are shared with the Game Data Tools window.
+  handler is logged). `HarvestDirectoryOf(config)` + `CharacterRepoExportFile` are shared with the Game Data Tools window.
 - **Wire format:** `/tts` gets `ref_audio` (base64 s16 **LE** PCM), `ref_text` (game text, joined),
   `ref_ids` (audio bases) and **no `sample`** (wrapper: exactly one of both). Clips are joined with
   300 ms pauses up to 15 s (`inline_ref_max_seconds`). Tests: `GameVoice*Tests` (incl.

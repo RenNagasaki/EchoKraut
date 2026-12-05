@@ -22,13 +22,15 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// buttons (<see cref="E2eUiDriver"/>, never game UI). Same hard constraint as the rest of the stage: only through
 /// <see cref="IGameVoiceReferenceService"/>, in memory, every part inside the audio-file watch.
 /// <list type="bullet">
-/// <item><c>game-voice:assign-window</c> — Game Data Tools › "Assign game voices": a one-token report (its token without any
-/// alias, else skipped: the walk only lists uncovered tokens), "Load report",
-/// the English name typed in, "Assign" → local alias, the next line speaks with the game voice without ranking again;
-/// "Export for the repo" in the resource format.</item>
+/// <item><c>game-voice:assign-window</c> — Game Data Tools › "Assign game voices": a one-token report (its token neither
+/// listed by a game-voice character nor ignored, else skipped: the walk only lists open tokens), "Load report", the
+/// English name typed in, "Assign" → the token is listed by the character with that name (an own one when none has
+/// it), the next line speaks with the game voice without ranking again; "Export for the repo" in the resource format.</item>
 /// <item><c>game-voice:npc-edit</c> — "Edit Character" opened from the VCM for a throwaway mapped NPC of the same name:
-/// race picked + Cancel changes nothing; game-voice field <c>-</c> + Save → voice pack, shown again after a reopen,
-/// cleared + Save → game voice; another voice picked + Save → stored and shown after a reopen, then put back.</item>
+/// race picked + Cancel changes nothing; the game-voice line shows the resolution, its button opens the NPC's
+/// game-voice character (creates an own one with its name when none resolves), afterwards the line names that
+/// character and the NPC speaks with the game voice; another voice picked + Save → stored and shown after a reopen,
+/// then put back.</item>
 /// <item><c>game-voice:after-reload</c> — the plugin reloads itself; without any spoken line the Voices tab's
 /// "Build index" button becomes usable on its own (the window asks <c>/health</c>) and the hint line reads
 /// <see cref="GameVoiceIndexHint.Text"/> of the service's count.</item>
@@ -57,23 +59,15 @@ public sealed partial class GameVoiceStage
     private async Task<SelfTestResult> AssignWindowAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
     {
         var ui = _ui!;
-        PutBackAlias(ctx);
         var token = VoiceExtractKey.Normalize(npc.Token);
-        var before = _mapping.LocalAliases.FirstOrDefault(a => VoiceExtractKey.Normalize(a.ShortName) == token);
-        ctx.State.Marks[AliasOriginalMark] = JsonSerializer.Serialize(new AliasOriginal(token, before));
-        ctx.Save();
-
-        // The walk lists only tokens no alias covers (a disabled one counts as decided): no local entry for the token.
-        _mapping.RemoveLocalAlias(token);
-        if (_mapping.Aliases.Any(a => VoiceExtractKey.Normalize(a.ShortName) == token))
-        {
-            PutBackAlias(ctx);
-            return SelfTestResult.Skip($"{token} is covered by the central alias file - the walk would not list it.");
-        }
+        // The walk lists only tokens no character lists and nobody ignored (both count as decided).
+        var set = _characters.Current;
+        if (set.IsIgnoredToken(token) || set.ByToken(token).Count > 0)
+            return SelfTestResult.Skip($"{token} is listed by a game-voice character or ignored - the walk would not list it.");
         var harvest = GameVoiceReferenceService.HarvestDirectoryOf(_config);
         Directory.CreateDirectory(harvest);
         var report = Path.Combine(harvest, GameVoiceReferenceService.UnmatchedReportFile(_lines.Language));
-        var export = Path.Combine(harvest, GameVoiceReferenceService.AliasRepoExportFile);
+        var export = Path.Combine(harvest, GameVoiceReferenceService.CharacterRepoExportFile);
         var reportBackup = report + ".e2e-backup";
         var exportExisted = File.Exists(export);
         if (File.Exists(report)) File.Move(report, reportBackup, overwrite: true);
@@ -102,23 +96,25 @@ public sealed partial class GameVoiceStage
             var status = string.Format(Loc.S("Assigned {0}, no game voice {1} (saved locally, effective now)."), 1, 0);
             var shown = await ui.WaitForAsync(window, w => w.Shows(status), ui.Wait, ct).ConfigureAwait(false);
             if (shown == null) problems.Add($"status line '{status}' not shown after Assign");
-            var alias = _mapping.LocalAliases.FirstOrDefault(a => VoiceExtractKey.Normalize(a.ShortName) == token);
-            if (alias is not { Disabled: false } || alias.NpcName != npc.EnglishName)
-                problems.Add($"local alias after Assign: {(alias == null ? "none" : $"'{alias.NpcName}' disabled={alias.Disabled}")}, expected '{npc.EnglishName}'");
+            var owners = _characters.Current.ByToken(token);
+            var owner = owners.Count == 1 ? owners[0].Character : null;
+            if (owner == null || !Carries(owner, npc.EnglishName))
+                problems.Add($"after Assign {token} is listed by {(owners.Count == 0 ? "no character" : string.Join(", ", owners.Select(o => o.Character.Id)))}, " +
+                             $"expected one with the name '{npc.EnglishName}'");
 
             var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
             if (E2eGameVoiceGeneration.Mismatch(line, ReferenceSource.GameVoice, $"after Assign {token} -> {npc.EnglishName}") is { } wrong) problems.Add(wrong);
-            details.Add($"assigned in the window -> {E2eGameVoiceGeneration.Describe(line)}");
+            details.Add($"assigned in the window to {owner?.Id ?? "-"} -> {E2eGameVoiceGeneration.Describe(line)}");
             if (ranks.Timings.Count > 0) problems.Add($"assigning ranked again: {string.Join(", ", ranks.Timings.Select(t => t.Token))}");
 
             if (await ui.StepAsync(window, OwnedWindowActions.AssignExport, ct).ConfigureAwait(false) is { } exportError)
                 problems.Add("Export for the repo: " + exportError);
             else if (!await WaitUntilAsync(() => File.Exists(export), ui.Wait, _poll, ct).ConfigureAwait(false))
-                problems.Add($"Export for the repo wrote no {GameVoiceReferenceService.AliasRepoExportFile}");
-            else if (_embeddedAliases() is not { } embedded) problems.Add("embedded GameVoiceAliases.json unreadable");
+                problems.Add($"Export for the repo wrote no {GameVoiceReferenceService.CharacterRepoExportFile}");
+            else if (_embeddedCharacters() is not { } embedded) problems.Add("embedded GameVoiceCharacters.json unreadable");
             else
             {
-                var (exportProblems, exportDetail) = E2eGameVoiceChecks.JudgeAliasExport(File.ReadAllText(export), embedded, token, npc.EnglishName);
+                var (exportProblems, exportDetail) = E2eGameVoiceChecks.JudgeCharacterExport(File.ReadAllText(export), embedded, token, owner?.Id ?? "");
                 problems.AddRange(exportProblems);
                 details.Add(exportDetail);
             }
@@ -129,9 +125,16 @@ public sealed partial class GameVoiceStage
             if (File.Exists(report)) File.Delete(report);
             if (File.Exists(reportBackup)) File.Move(reportBackup, report);
             if (!exportExisted && File.Exists(export)) File.Delete(export);
-            PutBackAlias(ctx);
         }
         return FromProblems(problems, $"{npc.Name} ({token}): {string.Join(", ", details)}");
+    }
+
+    /// <summary>Whether <paramref name="character"/> has <paramref name="name"/> as a name or as its display name.</summary>
+    private static bool Carries(GameVoiceCharacter character, string name)
+    {
+        var normalized = VoiceExtractKey.Normalize(name);
+        return VoiceExtractKey.Normalize(character.DisplayName) == normalized
+               || character.Names.Any(n => VoiceExtractKey.Normalize(n.Value) == normalized);
     }
 
     // ── "Edit Character" ───────────────────────────────────────────────────
@@ -140,9 +143,6 @@ public sealed partial class GameVoiceStage
     {
         var ui = _ui!;
         if (_npcData == null || _backend == null) return SelfTestResult.Skip("No NPC data service wired.");
-        var key = GameVoiceReferenceService.OverrideKey(_lines.Language, npc.Name);
-        E2eOptions.Set(ctx.State, _config, nameof(Configuration.GameVoiceNpcOverrides),
-            new Dictionary<string, string>(_config.GameVoiceNpcOverrides));
         var created = !_npcData.MappedNpcs.Any(n => n.Name == npc.Name && n.Language == _lines.Language);
         if (created)
         {
@@ -174,24 +174,7 @@ public sealed partial class GameVoiceStage
                 problems.Add($"Cancel after picking race '{race.Options[otherRace]}' still changed it ({mapped.Race}, override {mapped.RaceOverride})");
             details.Add($"race '{race.Options[otherRace]}' + Cancel -> unchanged");
 
-            // Game-voice field "-" → voice pack; shown again; cleared → game voice.
-            foreach (var (input, want) in new[] { (GameVoiceNpcOverride.NoneMarker, ReferenceSource.VoicePack), ("", ReferenceSource.GameVoice) })
-            {
-                edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-                if (edit.Error != null) { problems.Add(edit.Error); break; }
-                await ui.StepAsync(OwnedWindowIds.NpcEdit, E2eSweepSteps.TypeStep("game-voice", input), ct).ConfigureAwait(false);
-                await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditSave, ct).ConfigureAwait(false);
-                var stored = GameVoiceNpcOverride.Display(_config.GameVoiceNpcOverrides, key);
-                var label = input.Length == 0 ? "empty" : $"'{input}'";
-                if (stored != input) problems.Add($"field {label} + Save stored '{stored}'");
-                var reopened = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-                var held = reopened.Controls.FirstOrDefault(c => c.Name == "game-voice")?.Selected;
-                if (held != input) problems.Add($"field {label} shows '{held}' after a reopen");
-                await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
-                var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
-                if (E2eGameVoiceGeneration.Mismatch(line, want, $"field {label}") is { } wrong) problems.Add(wrong);
-                details.Add($"field {label} -> {E2eGameVoiceGeneration.Describe(line)}");
-            }
+            await NpcEditGameVoiceAsync(ctx, npc, problems, details, ct).ConfigureAwait(false);
 
             // Another voice + Save: stored and shown after a reopen; then the original back the same way.
             edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
@@ -219,13 +202,67 @@ public sealed partial class GameVoiceStage
         }
         finally
         {
+            await ui.CloseAsync(OwnedWindowIds.GameVoiceCharacterDetail, ct).ConfigureAwait(false);
             await ui.CloseAsync(OwnedWindowIds.NpcEdit, ct).ConfigureAwait(false);
             await ui.CloseAsync(OwnedWindowIds.VoiceClipManager, ct).ConfigureAwait(false);
-            E2eOptions.Restore(ctx.State, _config, [nameof(Configuration.GameVoiceNpcOverrides)]);
-            _config.Save();
             RemoveNpcEditCharacter(ctx);
         }
         return FromProblems(problems, $"{npc.Name}: {string.Join(", ", details)}");
+    }
+
+    /// <summary>
+    /// The edit window's game-voice line and button: the line shows the resolution, the button opens the resolved
+    /// character (or creates an own one with the NPC's name) in the detail window; after a reopen the line names that
+    /// character and a line of the NPC speaks with the game voice.
+    /// </summary>
+    private async Task NpcEditGameVoiceAsync(E2eContext ctx, GameVoiceSampleNpc npc, List<string> problems, List<string> details,
+        CancellationToken ct)
+    {
+        var ui = _ui!;
+        var token = VoiceExtractKey.Normalize(npc.Token);
+        var edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
+        if (edit.Error != null) { problems.Add(edit.Error); return; }
+        var before = await _lookup.ResolveAsync(Speaker(npc.Name), ct).ConfigureAwait(false);
+        var beforeText = GameVoiceCharacterListView.ResolutionText(before, _characters.Current);
+        if (await ui.WaitForAsync(OwnedWindowIds.NpcEdit, w => w.Shows(beforeText), ui.Wait, ct).ConfigureAwait(false) == null)
+            problems.Add($"game-voice line '{beforeText}' not shown");
+
+        var ownBefore = _characters.Current.Characters.Count(c => c.Origin == GameVoiceCharacterOrigin.Own);
+        if (await ui.StepAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditGameVoice, ct).ConfigureAwait(false) is { } pressError)
+        {
+            problems.Add("game-voice button: " + pressError);
+            return;
+        }
+        if (await ui.WaitForAsync(OwnedWindowIds.GameVoiceCharacterDetail, w => w.IsOpen, ui.Wait, ct).ConfigureAwait(false) == null)
+            problems.Add("the game-voice button opened no game-voice character");
+        await ui.CloseAsync(OwnedWindowIds.GameVoiceCharacterDetail, ct).ConfigureAwait(false);
+
+        var target = before.CharacterId;
+        if (target == null)
+        {
+            var own = _characters.Current.Characters
+                .Where(c => c.Origin == GameVoiceCharacterOrigin.Own && c.IsActive && Carries(c, npc.Name)).ToList();
+            if (own.Count != 1) problems.Add($"the button created {own.Count} own character(s) named '{npc.Name}', expected 1");
+            target = own.FirstOrDefault()?.Id;
+        }
+        else if (_characters.Current.Characters.Count(c => c.Origin == GameVoiceCharacterOrigin.Own) != ownBefore)
+            problems.Add($"the button for the resolved {target} created a character");
+        await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
+        if (target == null) return;
+
+        var after = await WaitForResolutionAsync(Speaker(npc.Name), r => r.CharacterId == target && r.Tokens.Contains(token), ct).ConfigureAwait(false);
+        if (after.CharacterId != target || !after.Tokens.Contains(token))
+            problems.Add($"after the button {npc.Name} resolved {Describe(after)}, expected {target} with {token}");
+        var afterText = GameVoiceCharacterListView.ResolutionText(after, _characters.Current);
+        var reopened = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
+        if (reopened.Error != null) problems.Add(reopened.Error);
+        else if (await ui.WaitForAsync(OwnedWindowIds.NpcEdit, w => w.Shows(afterText), ui.Wait, ct).ConfigureAwait(false) == null)
+            problems.Add($"after a reopen the game-voice line does not show '{afterText}'");
+        await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
+
+        var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
+        if (E2eGameVoiceGeneration.Mismatch(line, ReferenceSource.GameVoice, $"after the button ({target})") is { } wrong) problems.Add(wrong);
+        details.Add($"game-voice line '{beforeText}', button -> {target}, '{afterText}', {E2eGameVoiceGeneration.Describe(line)}");
     }
 
     private void RemoveNpcEditCharacter(E2eContext ctx)

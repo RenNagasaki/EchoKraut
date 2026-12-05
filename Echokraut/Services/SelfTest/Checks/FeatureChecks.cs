@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -79,5 +80,36 @@ public sealed class GameVoiceCheck : SelfTestCheck
         if (check.DecodedClip == null)
             return SelfTestResult.Fail($"{check.Lines} voiced lines indexed, but none of the newest {Services.GameVoiceReferenceService.SelfCheckDecodeAttempts} clips decodes.");
         return SelfTestResult.Pass($"{check.Tokens} speaker tokens, {check.Lines} voiced lines, clip {check.DecodedClip} decodes ({check.DecodedSeconds:0.0} s).");
+    }
+}
+
+/// <summary>
+/// Game-voice characters: the merged set (base + local edits) has no error-level conflict. Conflicting items give no
+/// game voice, so each is listed by kind. Data only: works with the opt-in off, never touches game audio.
+/// </summary>
+public sealed class GameVoiceCharactersCheck : SelfTestCheck
+{
+    private readonly IGameVoiceCharacterService _characters;
+
+    public GameVoiceCharactersCheck(IGameVoiceCharacterService characters) => _characters = characters;
+
+    public override string Id => "game-voice-characters";
+    public override string Name => Loc.S("Game voice characters");
+
+    public override Task<SelfTestResult> RunAsync(CancellationToken ct) => Task.FromResult(Judge(_characters.Current));
+
+    /// <summary>Pass with the counts; fail with every error-level conflict grouped by kind (<c>TokenInTwo 1: x (a, b)</c>).</summary>
+    internal static SelfTestResult Judge(GameVoiceCharacterSet set)
+    {
+        var active = set.Characters.Count(c => c.IsActive);
+        var warnings = set.Conflicts.Count(c => c.IsWarning);
+        var errors = set.Conflicts.Where(c => !c.IsWarning).ToList();
+        var counts = $"{active} game-voice character(s), {set.IgnoredTokens.Count} ignored token(s), {warnings} warning(s)";
+        if (errors.Count == 0) return SelfTestResult.Pass($"{counts}, no conflict.");
+        var byKind = errors
+            .GroupBy(c => c.Kind)
+            .OrderBy(g => g.Key)
+            .Select(g => $"{g.Key} {g.Count()}: " + string.Join("; ", g.Select(c => $"{c.Value} ({string.Join(", ", c.CharacterIds)})")));
+        return SelfTestResult.Fail($"{errors.Count} conflict(s), those items give no game voice - {string.Join(" | ", byKind)}. {counts}.");
     }
 }

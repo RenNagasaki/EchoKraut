@@ -87,6 +87,8 @@ Echokraut/
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
     VoiceListView        — Voices tab list logic: filter/sort, narrator label, slider mapping
     PhoneticsListView / LogListView / ClipRowView / VcmTreeView — logic of the other recycled lists
+    GameVoice/GameVoiceCharacter* — game-voice characters: id slug, edits fold, merge, validator,
+                           resolver, list view (docs/claude/services/game-voice-and-packages.md)
     RecycledListMath / OneLineText / TextViewChunks — scroll clamp, one-line row text, full-text popup chunks
                            (all lists: docs/claude/windows/recycled-lists.md)
   Localization/          — Loc.cs with DE/FR/JP translations
@@ -139,12 +141,19 @@ Echokraut never writes, converts to a file, or redistributes audio from the user
 installation. The only permitted use is `IGameVoiceReferenceService` (plan:
 `docs/plans/game-voice-reference.md`): with the user's explicit opt-in and the user's own
 EchokrauTTS instance (local or remote; the UI states it must be their own private one), voiced
-MS-ADPCM clips of **the same NPC** (exact name or alias list) are decoded in memory and passed
+MS-ADPCM clips of **the same NPC** are decoded in memory and passed
 as a zero-shot reference. OGG entries are skipped without reading their payload — no decryption code
 (XOR or otherwise) may exist in this repo. Only clip ids are persisted. Clips generated from a
 game reference are excluded from `.ekpack` export and Drive sync. The voice pack stays the
 default and the fallback. Anything beyond this (files on disk, other NPCs, AllTalk,
 training in the plugin) is still forbidden.
+
+"The same NPC" = one **game-voice character** (approved 2026-12-05, plan
+`2026-12-05-game-voice-characters`): an entry of `Resources/GameVoiceCharacters.json` or of the
+user's local edits bundles npc ids, names, tokens and context names (disguises, bound to a quest or
+patch range); without one, the exact-name match applies. Safety nets that must stay: generic names
+(`???`) only as context names, ids expanded from a name only when they carry one English name, and
+any conflict or multi-hit means no game voice, never a foreign one.
 
 The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echoscd`
 (`../echoscd`, netstandard2.0, AGPL-3.0), included as the submodule `echoscd/` (URL

@@ -2,42 +2,67 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
+using Echokraut.Helper.Functional.GameVoice;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Stages;
 using Echotools.Logging.DataClasses;
+using Echotools.Logging.Services;
 using Moq;
 using Xunit;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
+/// <summary>
+/// <see cref="GameVoiceStage"/> against a real <see cref="GameVoiceCharacterService"/> (embedded base, edits file in a
+/// temp config dir) and a lookup that resolves like the plugin: the pure <see cref="GameVoiceCharacterResolver"/> over
+/// the current set, tokens of a small NPC world. A line speaks with the game voice exactly when the resolution has tokens.
+/// </summary>
 public sealed class GameVoiceStageTests : IDisposable
 {
+    private sealed record WorldNpc(string Name, string Token, uint Id, string Text);
+
+    // Thancred and Urianger are in no base character; Y'shtola is the base character "yshtola" (name only).
+    private static readonly WorldNpc[] World =
+    [
+        new("Thancred", "thancred", 1001, "A line Thancred speaks."),
+        new("Urianger", "urianger", 1002, "A line Urianger speaks."),
+        new("Y'shtola", "yshtola", 1003, "A line Y'shtola speaks."),
+    ];
+
     private static readonly GameVoiceSampleNpc Yshtola = new("Y'shtola", "yshtola", "Y'shtola", 300);
-    private static readonly GameVoiceSampleNpc Thancred = new("Thancred", "thancred", "Thancred Waters", 200);
-    private static readonly GameVoiceSampleNpc Urianger = new("Urianger", "urianger", "Urianger Augurelt", 150);
+    private static readonly GameVoiceSampleNpc Thancred = new("Thancred", "thancred", "Thancred", 200);
+    private static readonly GameVoiceSampleNpc Urianger = new("Urianger", "urianger", "Urianger", 150);
 
     private readonly GameVoiceLineRig _rig = new();
-    private readonly Mock<IGameVoiceMappingService> _mapping = new();
-    private readonly List<GameVoiceAliasEntry> _localAliases = new();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ek-gv-stage-" + Guid.NewGuid().ToString("N"));
+    private readonly string _configDir;
+    private readonly GameVoiceCharacterService _characters;
+    private readonly Mock<IGameVoiceCharacterLookup> _lookup = new();
+    private readonly Mock<IStoryProgressService> _story = new();
     private readonly Configuration _config = new() { BackendSelection = TTSBackends.EchokrauTTS, SaveToLocal = true };
     private EchokrauTtsHealthResponse? _health = new() { inline_reference = true };
     private GameVoiceAvailability _availability = GameVoiceAvailability.Available;
+    private StoryContext? _lineContext = new("T_VER610", StoryContextSource.LineQuest, 70001);
+    private Func<GameVoiceCharacterSet, Exception?> _resolveFault = _ => null;
     private int _ranks;
 
     public GameVoiceStageTests()
     {
         Directory.CreateDirectory(_root);
+        _configDir = Path.Combine(_root, "config");
+        Directory.CreateDirectory(_configDir);
+        Directory.CreateDirectory(Path.Combine(_root, "install"));
         _config.LocalSaveLocation = Path.Combine(_root, "saves");
+        _characters = new GameVoiceCharacterService(new Mock<ILogService>().Object, _configDir, null, null);
+
         _rig.GameVoice.Setup(g => g.RefreshAvailabilityAsync(It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _availability);
         _rig.GameVoice.Setup(g => g.SampleVoicedNpcsAsync(ClientLanguage.English, 1, false, It.IsAny<CancellationToken>()))
@@ -46,43 +71,83 @@ public sealed class GameVoiceStageTests : IDisposable
             .ReturnsAsync(new[] { Thancred, Urianger });
         _rig.GameVoice.Setup(g => g.RankAsync(It.IsAny<GameVoiceSpeaker>(), It.IsAny<EKEventId>(), It.IsAny<CancellationToken>()))
             .Callback(() => _ranks++).ReturnsAsync(3);
-        _mapping.SetupGet(m => m.LocalAliases).Returns(() => _localAliases.ToList());
-        _mapping.Setup(m => m.SetLocalAlias(It.IsAny<GameVoiceAliasEntry>())).Callback((GameVoiceAliasEntry e) =>
-        {
-            _localAliases.RemoveAll(a => a.ShortName == e.ShortName);
-            _localAliases.Add(e);
-        });
-        _mapping.Setup(m => m.RemoveLocalAlias(It.IsAny<string>())).Callback((string t) => _localAliases.RemoveAll(a => a.ShortName == t));
-        _mapping.Setup(m => m.ExportAliasesForRepo(It.IsAny<string>())).Returns((string path) =>
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var file = new GameVoiceAliasFile { Version = 1, Aliases = _localAliases.OrderBy(a => a.ShortName).ToList() };
-            File.WriteAllText(path, JsonSerializer.Serialize(file));
-            return file.Aliases.Count;
-        });
-        // A plugin that does it right: override "-" / disabled alias → voice pack, otherwise game voice.
-        _rig.GeneratedWith = name =>
-        {
-            var key = GameVoiceReferenceService.OverrideKey(ClientLanguage.English, name);
-            if (_config.GameVoiceNpcOverrides.TryGetValue(key, out var v) && v.Length == 0) return ReferenceSource.VoicePack;
-            if (_localAliases.Any(a => a.Disabled && VoiceExtractKey.Normalize(name).StartsWith(a.ShortName, StringComparison.Ordinal)))
-                return ReferenceSource.VoicePack;
-            return _availability == GameVoiceAvailability.Available ? ReferenceSource.GameVoice : ReferenceSource.VoicePack;
-        };
+
+        _lookup.Setup(l => l.ResolveAsync(It.IsAny<GameVoiceSpeaker>(), It.IsAny<CancellationToken>()))
+            .Returns((GameVoiceSpeaker s, CancellationToken _) => _resolveFault(_characters.Current) is { } fault
+                ? Task.FromException<GameVoiceSpeakerResolution>(fault)
+                : Task.FromResult(Resolve(s)));
+        _lookup.Setup(l => l.TokensOfCharacterAsync(It.IsAny<string>(), ClientLanguage.English, It.IsAny<CancellationToken>()))
+            .Returns((string id, ClientLanguage _, CancellationToken _) => Task.FromResult(TokensOf(_characters.Current, id)));
+        _lookup.Setup(l => l.GetTokensAsync(ClientLanguage.English, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(World.Select(n => new GameVoiceTokenInfo(n.Token, 3, [n.Text], null, null, n.Name, false, null)).ToList());
+        _lookup.Setup(l => l.SearchNpcs(It.IsAny<string>(), ClientLanguage.English, It.IsAny<int>()))
+            .Returns((string q, ClientLanguage _, int _) =>
+                World.Where(n => n.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(n => new GameVoiceNpcInfo(n.Id, n.Name, n.Name)).ToList());
+        _story.Setup(s => s.ContextFor(It.IsAny<string?>(), ClientLanguage.English)).Returns(() => _lineContext);
+
+        _rig.GeneratedWith = name => _availability == GameVoiceAvailability.Available
+                                     && Resolve(new GameVoiceSpeaker(0, name, 0, ClientLanguage.English)).Tokens.Count > 0
+            ? ReferenceSource.GameVoice
+            : ReferenceSource.VoicePack;
     }
 
     public void Dispose()
     {
         _rig.Dispose();
+        _characters.Dispose();
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 
-    private GameVoiceStage Stage(string? embedded = """{ "version": 1, "aliases": [] }""") => new(_config, _rig.GameVoice.Object, _mapping.Object,
-        _rig.Generation(), _ => Task.FromResult(_health), () => embedded, pluginConfigDir: null,
+    private string EditsPath => Path.Combine(_configDir, GameVoiceCharacterService.EditsFile);
+
+    private static string EmbeddedJson()
+    {
+        using var stream = typeof(GameVoiceCharacterService).Assembly.GetManifestResourceStream(GameVoiceCharacterService.EmbeddedResource)!;
+        return new StreamReader(stream).ReadToEnd();
+    }
+
+    private GameVoiceStage Stage(string? embedded = null, string? configDir = "") => new(_config, _rig.GameVoice.Object, _characters,
+        _lookup.Object, _story.Object, _rig.Generation(), _ => Task.FromResult(_health), () => embedded ?? EmbeddedJson(),
+        pluginConfigDir: configDir == "" ? _configDir : configDir,
         rankWait: TimeSpan.FromMilliseconds(200), poll: TimeSpan.FromMilliseconds(5),
-        watchRoots: _ => [("<install>", _root)]);
+        watchRoots: _ => [("<install>", Path.Combine(_root, "install"))], resolveWait: TimeSpan.FromMilliseconds(200));
 
     private SelfTestOutcome? Part(string id) => _rig.State.ResultOf(id)?.Outcome;
+    private string Detail(string id) => _rig.State.ResultOf(id)!.Detail;
+
+    // ── the plugin's resolution, small ─────────────────────────────────────
+
+    private GameVoiceSpeakerResolution Resolve(GameVoiceSpeaker s)
+    {
+        var set = _characters.Current;
+        var npc = World.FirstOrDefault(n => n.Name == s.Name);
+        uint[] ids = npc == null ? [] : [npc.Id];
+        var context = new Lazy<StoryContext?>(() => s.LineText == null ? null : _lineContext);
+        var match = GameVoiceCharacterResolver.Resolve(set, s.Name, s.Language, ids, [s.Name], context, (_, _) => true);
+        return match.Source switch
+        {
+            GameVoiceResolutionSource.NpcId or GameVoiceResolutionSource.Name or GameVoiceResolutionSource.ContextName =>
+                new(match.CharacterId, match.Source, TokensOf(set, match.CharacterId!)),
+            GameVoiceResolutionSource.None when npc != null && IsFree(set, npc) =>
+                new(null, GameVoiceResolutionSource.Automatic, [npc.Token]),
+            _ => new(match.CharacterId, match.Source, []),
+        };
+    }
+
+    /// <summary>Explicit tokens plus the tokens of the world NPCs its names or ids carry; none explicit elsewhere or ignored.</summary>
+    private static IReadOnlyList<string> TokensOf(GameVoiceCharacterSet set, string id)
+    {
+        var names = set.UsableNamesOf(id).Select(VoiceExtractKey.Normalize).ToHashSet();
+        var ids = set.UsableNpcIdsOf(id).ToHashSet();
+        var derived = World.Where(n => names.Contains(VoiceExtractKey.Normalize(n.Name)) || ids.Contains(n.Id))
+            .Select(n => n.Token)
+            .Where(t => set.ByToken(t).All(h => h.Character.Id == id));
+        return set.UsableTokensOf(id).Concat(derived).Distinct().Where(t => !set.IsIgnoredToken(t)).ToList();
+    }
+
+    private static bool IsFree(GameVoiceCharacterSet set, WorldNpc npc) =>
+        !set.IsIgnoredToken(npc.Token) && set.ByToken(npc.Token).Count == 0
+        && !set.Characters.Any(c => c.IsActive && TokensOf(set, c.Id).Contains(npc.Token));
 
     private void RaiseRankingWhenSpoken(params string[] tokens)
     {
@@ -97,6 +162,22 @@ public sealed class GameVoiceStageTests : IDisposable
                     new GameVoiceRankTiming(ClientLanguage.English, token, "", 120, 2400, 3, true));
             return inner(name);
         };
+    }
+
+    /// <summary>A user edit from before the run; returns the file's bytes.</summary>
+    private byte[] UserEdit()
+    {
+        _characters.Apply(GameVoiceCharacterOp.SetDisplayName("lyse", "Lyse (mine)"));
+        return File.ReadAllBytes(EditsPath);
+    }
+
+    private void AssertEditsAre(byte[] original)
+    {
+        Assert.Equal(original, File.ReadAllBytes(EditsPath));
+        Assert.Equal("Lyse (mine)", _characters.Current.Find("lyse")!.DisplayName);
+        Assert.Empty(_characters.Current.Characters.Where(c => c.Origin == GameVoiceCharacterOrigin.Own));
+        Assert.Empty(_characters.Current.IgnoredTokens);
+        Assert.False(_rig.State.Marks.ContainsKey(E2eGameVoiceEdits.BackupMark));
     }
 
     // ── per engine ──
@@ -157,10 +238,12 @@ public sealed class GameVoiceStageTests : IDisposable
     [Fact]
     public async Task Engine_AudioFileWrittenDuringThePart_Fails_WithTheLabelledPath()
     {
+        var install = Path.Combine(_root, "install");
+        Directory.CreateDirectory(install);
         var inner = _rig.GeneratedWith;
         _rig.GeneratedWith = name =>
         {
-            File.WriteAllBytes(Path.Combine(_root, "ref.wav"), [1, 2, 3]);
+            File.WriteAllBytes(Path.Combine(install, "ref.wav"), [1, 2, 3]);
             return inner(name);
         };
 
@@ -173,16 +256,18 @@ public sealed class GameVoiceStageTests : IDisposable
     // ── stage ──
 
     [Fact]
-    public async Task Stage_OnAnEngineWithoutGameVoice_SkipsEveryPart()
+    public async Task Stage_OnAnEngineWithoutGameVoice_SkipsEveryPart_AndLeavesNoSnapshot()
     {
         _availability = GameVoiceAvailability.ServerUnsupported;
 
         var r = await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
         Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
-        Assert.Equal(SelfTestOutcome.Skipped, Part(GameVoiceStage.FirstLinePart));
-        Assert.Equal(SelfTestOutcome.Skipped, Part(GameVoiceStage.AliasPart));
+        Assert.All(new[] { GameVoiceStage.FirstLinePart, GameVoiceStage.CharacterPart, GameVoiceStage.TokenPart, GameVoiceStage.DisguisePart },
+            id => Assert.Equal(SelfTestOutcome.Skipped, Part(id)));
         Assert.Empty(_rig.Sent);
+        Assert.False(File.Exists(EditsPath));
+        Assert.False(_rig.State.Marks.ContainsKey(E2eGameVoiceEdits.BackupMark));
     }
 
     [Fact]
@@ -195,53 +280,116 @@ public sealed class GameVoiceStageTests : IDisposable
     }
 
     [Fact]
-    public async Task Stage_AllParts_Pass_AndPutEverythingBack()
+    public async Task Stage_AllParts_Pass_AndPutTheEditsFileBackByteForByte()
     {
         RaiseRankingWhenSpoken("thancred", "urianger");
-        _config.GameVoiceNpcOverrides["EN|someone"] = "x";
+        var original = UserEdit();
 
         var r = await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Contains("ranking quick 120 ms, total 2400 ms (Whisper)", _rig.State.ResultOf(GameVoiceStage.FirstLinePart)!.Detail);
-        // first-line 2, character field 3 (Thancred), alias 2 (Urianger)
-        Assert.Equal(new[] { "Thancred", "Urianger", "Thancred", "Thancred", "Thancred", "Urianger", "Urianger" }, _rig.Sent);
-        Assert.Equal(new Dictionary<string, string> { ["EN|someone"] = "x" }, _config.GameVoiceNpcOverrides);
-        Assert.Empty(_localAliases);
-        Assert.False(File.Exists(Path.Combine(_config.LocalSaveLocation, "harvest", GameVoiceReferenceService.AliasRepoExportFile)));
+        Assert.Contains("ranking quick 120 ms, total 2400 ms (Whisper)", Detail(GameVoiceStage.FirstLinePart));
+        // first-line 2, character 2 (Thancred disabled/enabled), token 2 (Urianger ignored/added)
+        Assert.Equal(new[] { "Thancred", "Urianger", "Thancred", "Thancred", "Urianger", "Urianger" }, _rig.Sent);
+        Assert.Contains("disabled -> Disabled u-thancred [], VoicePack", Detail(GameVoiceStage.CharacterPart));
+        Assert.Contains("enabled -> Name u-thancred [thancred], GameVoice", Detail(GameVoiceStage.CharacterPart));
+        Assert.Contains("urianger -> urianger", Detail(GameVoiceStage.TokenPart));
+        Assert.Contains("'E2E Disguise r1' quest 70001 added to yshtola: ContextName yshtola [yshtola]; without a line None []",
+            Detail(GameVoiceStage.DisguisePart));
+        AssertEditsAre(original);
+        Assert.False(File.Exists(Path.Combine(_config.LocalSaveLocation, "harvest", GameVoiceReferenceService.CharacterRepoExportFile)));
         Assert.False(_config.GameVoiceReferenceEnabled);
         Assert.Empty(_rig.State.TouchedOptions);
     }
 
     [Fact]
-    public async Task FirstLine_WithoutARankingTiming_Fails()
+    public async Task Stage_WithoutAnEditsFileBefore_LeavesNone()
     {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+
         var r = await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
-        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.FirstLinePart));
-        Assert.Contains("no ranking of thancred finished", _rig.State.ResultOf(GameVoiceStage.FirstLinePart)!.Detail);
-        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.False(File.Exists(EditsPath));
+        Assert.Null(_characters.Current.Find("u-thancred"));
+        Assert.Null(_characters.Current.Find("yshtola")!.ContextNames.FirstOrDefault());
     }
 
     [Fact]
-    public async Task CharacterField_IgnoredByThePlugin_Fails()
+    public async Task Stage_WithoutAConfigDir_SkipsTheEditingParts()
     {
         RaiseRankingWhenSpoken("thancred", "urianger");
-        var correct = _rig.GeneratedWith;
-        _rig.GeneratedWith = name =>
-        {
-            var source = correct(name); // keeps the first line's ranking
-            return name == "Thancred" ? ReferenceSource.GameVoice : source;
-        };
+
+        await Stage(configDir: null).RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.FirstLinePart));
+        Assert.All(new[] { GameVoiceStage.CharacterPart, GameVoiceStage.TokenPart, GameVoiceStage.DisguisePart },
+            id => Assert.Contains("could not be put back", Detail(id)));
+        Assert.False(File.Exists(EditsPath));
+    }
+
+    [Fact]
+    public async Task Part_ThatThrowsAfterAnEdit_Fails_AndTheEditsFileIsPutBack()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        var original = UserEdit();
+        _resolveFault = set => set.Characters.Any(c => c.Disabled) ? new InvalidOperationException("resolver broke") : null;
 
         await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
-        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.CharacterFieldPart));
-        Assert.Contains("field '-': spoken with GameVoice, expected VoicePack", _rig.State.ResultOf(GameVoiceStage.CharacterFieldPart)!.Detail);
-        Assert.Empty(_config.GameVoiceNpcOverrides);
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.CharacterPart));
+        Assert.Contains("resolver broke", Detail(GameVoiceStage.CharacterPart));
+        AssertEditsAre(original);
     }
 
     [Fact]
-    public async Task Alias_ThatRanksAgain_Fails()
+    public async Task RunCancelledAfterAnEdit_StillPutsTheEditsFileBack()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        var original = UserEdit();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _resolveFault = set =>
+        {
+            if (!set.Characters.Any(c => c.Disabled)) return null;
+            cts.Cancel();
+            return new OperationCanceledException(cts.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Stage().RunAsync(_rig.Ctx(), cts.Token));
+
+        AssertEditsAre(original);
+    }
+
+    [Fact]
+    public async Task SnapshotLeftByAnUnloadedRun_IsTheOneWrittenBack()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        var original = UserEdit();
+        // The earlier run snapshotted, edited and unloaded before it could put the file back.
+        E2eGameVoiceEdits.Snapshot(_rig.Ctx(), EditsPath);
+        _characters.Apply(GameVoiceCharacterOp.IgnoreToken("leftover"));
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        AssertEditsAre(original);
+    }
+
+    [Fact]
+    public async Task Character_DisabledIgnoredByThePlugin_Fails()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        var correct = _rig.GeneratedWith;
+        var thancred = 0;
+        _rig.GeneratedWith = name => name == "Thancred" && ++thancred > 1 ? ReferenceSource.GameVoice : correct(name);
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.CharacterPart));
+        Assert.Contains("disabled: spoken with GameVoice, expected VoicePack", Detail(GameVoiceStage.CharacterPart));
+    }
+
+    [Fact]
+    public async Task Token_ThatRanksAgain_Fails()
     {
         RaiseRankingWhenSpoken("thancred", "urianger");
         var inner = _rig.GeneratedWith;
@@ -256,27 +404,123 @@ public sealed class GameVoiceStageTests : IDisposable
 
         await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
-        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.AliasPart));
-        Assert.Contains("alias change ranked again: urianger", _rig.State.ResultOf(GameVoiceStage.AliasPart)!.Detail);
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.TokenPart));
+        Assert.Contains("character change ranked again: urianger", Detail(GameVoiceStage.TokenPart));
     }
 
     [Fact]
-    public async Task Alias_ExportMissingAResourceToken_Fails_AndAnEarlierLocalEntryComesBack()
+    public async Task Token_ExportMissingAResourceCharacter_Fails()
     {
         RaiseRankingWhenSpoken("thancred", "urianger");
-        var earlier = new GameVoiceAliasEntry { ShortName = "urianger", NpcName = "Urianger Augurelt", Comment = "mine" };
-        _localAliases.Add(earlier);
 
-        await Stage("""{ "version": 1, "aliases": [ { "ShortName": "vritra", "NpcName": "Vrtra" } ] }""")
-            .RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+        await Stage("""{ "version": 1, "characters": [ { "id": "not-in-the-build" } ] }""").RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
-        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.AliasPart));
-        Assert.Contains("resource token(s) missing from the export: vritra", _rig.State.ResultOf(GameVoiceStage.AliasPart)!.Detail);
-        var back = Assert.Single(_localAliases);
-        Assert.Equal((earlier.ShortName, earlier.NpcName, earlier.Comment, earlier.Disabled), (back.ShortName, back.NpcName, back.Comment, back.Disabled));
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.TokenPart));
+        Assert.Contains("resource character(s) missing from the export: not-in-the-build", Detail(GameVoiceStage.TokenPart));
+    }
+
+    [Fact]
+    public async Task Disguise_LineWithoutStoryContext_IsSkipped()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        _lineContext = new StoryContext("", StoryContextSource.Progress);
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Skipped, Part(GameVoiceStage.DisguisePart));
+        Assert.Contains("has no story context", Detail(GameVoiceStage.DisguisePart));
+    }
+
+    [Fact]
+    public async Task Disguise_PluginWithoutContextNames_Fails()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        _lineContext = null;
+        _story.Setup(s => s.ContextFor(It.IsAny<string?>(), ClientLanguage.English))
+            .Returns(new StoryContext("T_VER610", StoryContextSource.Progress));
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.DisguisePart));
+        Assert.Contains("'E2E Disguise r1' with the line resolved None [], expected ContextName yshtola with yshtola",
+            Detail(GameVoiceStage.DisguisePart));
     }
 
     [Fact]
     public void EnginePartId_IsNotAnEnginePart() =>
         Assert.Equal("game-voice:engine-qwen-0.6b", GameVoiceStage.EnginePartId(" Qwen-0.6B "));
+
+    // ── disguise plan (pure) ──
+
+    private static GameVoiceCharacterContextName Disguise() =>
+        new() { Name = "E2E Disguise r1", Language = "EN", QuestIds = new List<uint> { 70001 } };
+
+    private static string Describe(IEnumerable<GameVoiceCharacterOp> ops) =>
+        string.Join("; ", ops.Select(o => $"{o.Kind} {o.CharacterId} {o.NpcId} {o.Text} {o.ContextName?.MatchKey()}".TrimEnd()));
+
+    [Theory]
+    [InlineData(StoryContextSource.LineQuest, "T_VER610", 70001u, "quests 70001 from ")]
+    [InlineData(StoryContextSource.LineQuestNotAccepted, "T_VER200", 66000u, "quests 66000 from ")]
+    [InlineData(StoryContextSource.AcceptedMainScenario, "T_VER610", 70001u, "quests  from 02000")]
+    [InlineData(StoryContextSource.Progress, "T_VER610", 0u, "quests  from 02000")]
+    public void DisguiseContextName_BindsTheQuestOfALineElseThePatch(StoryContextSource source, string patch, uint quest, string expected)
+    {
+        var c = GameVoiceStage.DisguiseContextName("E2E Disguise r1", "DE", new StoryContext(patch, source, quest))!;
+
+        Assert.Equal(("E2E Disguise r1", "DE", expected), (c.Name, c.Language, $"quests {string.Join(",", c.QuestIds)} from {c.FromPatch}"));
+    }
+
+    [Fact]
+    public void DisguiseContextName_WithoutContextOrPatch_IsNull()
+    {
+        Assert.Null(GameVoiceStage.DisguiseContextName("x", "EN", null));
+        Assert.Null(GameVoiceStage.DisguiseContextName("x", "EN", new StoryContext("", StoryContextSource.Progress)));
+    }
+
+    [Fact]
+    public void PlanDisguise_NameOfABaseCharacter_AddsOnlyTheContextNameToIt()
+    {
+        var plan = GameVoiceStage.PlanDisguise(_characters.Current, Yshtola, [new GameVoiceNpcInfo(1003, "Y'shtola", "Y'shtola")], Disguise());
+
+        Assert.Equal("yshtola", plan.CharacterId);
+        Assert.Equal("AddContextName yshtola 0  " + Disguise().MatchKey(), Describe(plan.OpsFor("yshtola")));
+    }
+
+    [Fact]
+    public void PlanDisguise_IdOfAnOwnCharacter_AddsTheContextNameToThatOne()
+    {
+        var id = _characters.Apply(GameVoiceCharacterOp.Create("Mystery")).CreatedId!;
+        _characters.Apply(GameVoiceCharacterOp.AddNpcId(id, 1001));
+
+        var plan = GameVoiceStage.PlanDisguise(_characters.Current, Thancred, [new GameVoiceNpcInfo(1001, "Thancred", "Thancred")], Disguise());
+
+        Assert.Equal(id, plan.CharacterId);
+    }
+
+    [Fact]
+    public void PlanDisguise_NewCharacter_GetsTheRowsWithTheNpcsOneEnglishName_PlusTheContextName()
+    {
+        GameVoiceNpcInfo[] rows =
+        [
+            new(1001, "Thancred", "Thancred"),
+            new(1005, "Thancred", "Thancred"),
+            new(1009, "Thancred", "Thancred Waters"),
+            new(1010, "Thancred's Shadow", "Thancred's Shadow"),
+        ];
+
+        var plan = GameVoiceStage.PlanDisguise(_characters.Current, Thancred, rows, Disguise());
+
+        Assert.Equal((null, "Thancred"), (plan.CharacterId, plan.DisplayName));
+        Assert.Equal("AddNpcId u-thancred 1001; AddNpcId u-thancred 1005; AddContextName u-thancred 0  " + Disguise().MatchKey(),
+            Describe(plan.OpsFor("u-thancred")));
+    }
+
+    [Fact]
+    public void PlanDisguise_NewCharacterWithoutRows_TakesTheTokenExplicitly()
+    {
+        var plan = GameVoiceStage.PlanDisguise(_characters.Current, Urianger, [], Disguise());
+
+        Assert.Equal("AddToken u-urianger 0 urianger; AddContextName u-urianger 0  " + Disguise().MatchKey(),
+            Describe(plan.OpsFor("u-urianger")));
+    }
 }

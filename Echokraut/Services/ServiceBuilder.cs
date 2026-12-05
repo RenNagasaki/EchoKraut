@@ -117,11 +117,10 @@ public static class ServiceBuilder
         container.RegisterFactory<IStoryProgressService>(c => new StoryProgressService(
             framework, unlockState, playerState, dataManager, c.GetService<ILogService>()));
 
-        container.RegisterFactory<IGameVoiceMappingService>(c => new GameVoiceMappingService(
+        container.RegisterFactory<IGameVoiceCharacterService>(c => new GameVoiceCharacterService(
             c.GetService<ILogService>(),
             pluginInterface.GetPluginConfigDirectory(),
-            c.GetService<IRemoteUrlService>().Urls.GameVoiceAliasesUrl,
-            c.GetService<IRemoteUrlService>().Urls.GameVoiceActorSplitsUrl));
+            c.GetService<IRemoteUrlService>().Urls.GameVoiceCharactersUrl));
 
         container.RegisterFactory<IGameVoiceReferenceService>(c => new GameVoiceReferenceService(
             configuration,
@@ -129,9 +128,13 @@ public static class ServiceBuilder
             c.GetService<IDatabaseService>(),
             c.GetService<IGameVoiceDataSource>(),
             new Echokraut.Backend.EchokrauTtsBackend(configuration, c.GetService<ILogService>()),
-            c.GetService<IGameVoiceMappingService>(),
+            c.GetService<IGameVoiceCharacterService>(),
             c.GetService<IStoryProgressService>(),
             c.GetService<IEchokrauTtsInstanceService>()));
+
+        // The reference service owns the text index the lookup reads: one instance serves both.
+        container.RegisterFactory<IGameVoiceCharacterLookup>(c =>
+            (GameVoiceReferenceService)c.GetService<IGameVoiceReferenceService>());
 
         container.RegisterFactory<IBatchModeService>(c => new BatchModeService(
             c.GetService<IDialogHarvestService>(),

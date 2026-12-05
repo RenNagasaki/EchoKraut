@@ -90,8 +90,7 @@ public class RemoteUrlService : IRemoteUrlService, IDisposable
             EmoticonsUrl = StringOrFallback(remote.EmoticonsUrl, fallback.EmoticonsUrl),
             VoiceNameUrls = remote.VoiceNameUrls.Count > 0 ? remote.VoiceNameUrls : fallback.VoiceNameUrls,
             QuestNpcAliasesUrl = StringOrFallback(remote.QuestNpcAliasesUrl, fallback.QuestNpcAliasesUrl),
-            GameVoiceAliasesUrl = StringOrFallback(remote.GameVoiceAliasesUrl, fallback.GameVoiceAliasesUrl),
-            GameVoiceActorSplitsUrl = StringOrFallback(remote.GameVoiceActorSplitsUrl, fallback.GameVoiceActorSplitsUrl),
+            GameVoiceCharactersUrl = StringOrFallback(remote.GameVoiceCharactersUrl, fallback.GameVoiceCharactersUrl),
             VoicePackUrl = StringOrFallback(remote.VoicePackUrl, fallback.VoicePackUrl),
             VoicePackUrls = remote.VoicePackUrls.Count > 0 ? remote.VoicePackUrls : fallback.VoicePackUrls,
         };

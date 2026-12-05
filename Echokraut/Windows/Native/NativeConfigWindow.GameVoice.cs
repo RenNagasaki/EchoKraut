@@ -32,6 +32,7 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>Height the collapsible toggle takes above the voice list.</summary>
     private const float GvToggleHeight = 28f;
     private TextButtonNode? _gvToggle;
+    private TextButtonNode? _gvCharactersButton;
     private ScrollingListNode? _gvPanel;
     private bool _gvExpanded;
     private DateTime _gvLastProbeRequest = DateTime.MinValue;
@@ -67,11 +68,17 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>The opt-in / delete popup while open — part of the dialogue-advance hit test.</summary>
     internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? GameVoiceConfirmWindow => _gvConfirmWindow;
 
-    /// <summary>Toggle + panel at the top of the Voices tab; the panel covers the voice list area.</summary>
+    /// <summary>
+    /// Toggle + panel at the top of the Voices tab; the panel covers the voice list area. The game-voice characters
+    /// button shares the toggle's row instead of going into the panel: one more control there made the last ones vanish.
+    /// </summary>
     private void SetupGameVoicePanel()
     {
         var w = _contentWidth;
-        _gvToggle = Button(GameVoiceToggleText(), w, ToggleGameVoicePanel);
+        _gvCharactersButton = Button(Loc.S("Game voice characters..."), 180, _openGameVoiceCharacters);
+        var toggleW = w - _gvCharactersButton.Width - 4;
+        _gvCharactersButton.Position = _topContentPos + new Vector2(toggleW + 4, 0);
+        _gvToggle = Button(GameVoiceToggleText(), toggleW, ToggleGameVoicePanel);
         _gvToggle.Position = _topContentPos;
         _gvPanel = Panel(_topContentPos + new Vector2(0, GvToggleHeight), _topContentSize - new Vector2(0, GvToggleHeight));
         BuildGameVoiceSection(_gvPanel, w - ScrollbarWidth);
@@ -90,6 +97,7 @@ public sealed unsafe partial class NativeConfigWindow
     private void AddGameVoiceNodes()
     {
         if (_gvToggle != null) AddNode(_gvToggle);
+        if (_gvCharactersButton != null) AddNode(_gvCharactersButton);
         if (_gvPanel != null) AddNode(_gvPanel);
     }
 
@@ -303,6 +311,9 @@ public sealed unsafe partial class NativeConfigWindow
     private void UpdateGameVoice()
     {
         if (_gvEnableCheck == null) return;
+
+        // The button shares the toggle's row, so it follows the toggle's visibility (Voices tab only).
+        SetVisible(_gvCharactersButton, _gvToggle?.IsVisible == true);
 
         var enabled = _config.GameVoiceReferenceEnabled;
         var batchActive = _batchMode.IsActive;

@@ -35,7 +35,8 @@ public sealed record GameVoiceSpeaker(int CharacterId, string Name, uint NpcBase
 /// <summary>
 /// The ONLY place game audio may be used (root <c>CLAUDE.md</c> › hard constraint; plan
 /// <c>docs/plans/game-voice-reference.md</c> §2, §4, §5): finds voiced cutscene lines of the
-/// <b>same</b> NPC (exact name or <c>GameVoiceAliases.json</c>), ranks them, stores only their ids
+/// <b>same</b> NPC (its game-voice character - npc ids, names, context names, tokens - or the exact
+/// English name; plan game-voice-characters), ranks them, stores only their ids
 /// (<c>game_voice_references</c>) and decodes the winners in memory into an
 /// <see cref="InlineVoiceReference"/> for EchokrauTTS. Nothing is written to disk; without an index
 /// (or with the feature off / an unsuitable server) the voice pack speaks.
@@ -62,7 +63,7 @@ public sealed record GameVoiceBatchResult(
 public sealed record GameVoiceSelfCheck(int Tokens, int Lines, string? DecodedClip, double DecodedSeconds);
 
 /// <summary>A voiced NPC picked for the E2E run: client-language name, its own token, the English owner name
-/// (normalized like <c>VoiceExtractKey.Normalize</c>, the form an alias entry's <c>NpcName</c> is matched in).</summary>
+/// (normalized like <c>VoiceExtractKey.Normalize</c>; for a token only a game-voice character lists, the normalized name).</summary>
 public sealed record GameVoiceSampleNpc(string Name, string Token, string EnglishName, int Lines);
 
 /// <summary>One finished ranking of a (token, epoch): quick stage and total time, stored clips, Whisper used.</summary>
@@ -105,7 +106,7 @@ public interface IGameVoiceReferenceService : IDisposable
     /// <paramref name="language"/> — voiced NPCs only, met or not — per voice-actor epoch. Resumable:
     /// tokens with a current index (version + unchanged lines) are skipped. Writes the matching
     /// report (§11.5) and, with <see cref="GameVoiceBatchOptions.DetectVoiceChanges"/>, boundary
-    /// suggestions (§11.3) into <c>&lt;save location&gt;/harvest/</c>.
+    /// suggestions (§11.3, a fragment in the game-voice characters format) into <c>&lt;save location&gt;/harvest/</c>.
     /// </summary>
     Task<GameVoiceBatchResult> BuildIndexAsync(ClientLanguage language, GameVoiceBatchOptions options,
         IProgress<GameVoiceBatchProgress>? progress, CancellationToken ct = default);

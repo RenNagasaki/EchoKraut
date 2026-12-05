@@ -13,7 +13,15 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 public sealed partial class UiStage
 {
     /// <summary>The windows the sweep and the clamp open themselves (the changelog has its own part).</summary>
-    private static readonly string[] SweptWindows = [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools];
+    private static readonly string[] SweptWindows =
+        [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters];
+
+    /// <summary>A list window whose first row (a sweep step) opens a detail window: the detail's steps are swept too.</summary>
+    private static readonly IReadOnlyDictionary<string, string> DetailWindows = new Dictionary<string, string>
+    {
+        [OwnedWindowIds.VoiceClipManager] = OwnedWindowIds.VoiceClipDetail,
+        [OwnedWindowIds.GameVoiceCharacters] = OwnedWindowIds.GameVoiceCharacterDetail,
+    };
     private static readonly string[] ClampedWindows =
         [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.FirstTime];
 
@@ -23,8 +31,8 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Every side-effect-free step of every window (tabs, dropdown open/close, list end/start, full-text popups, the
-    /// first VCM row → detail window and its steps) under the frame watchdog: no step may fail, close its window or
-    /// freeze the game.
+    /// first VCM row resp. game-voice character → detail window and its steps) under the frame watchdog: no step may
+    /// fail, close its window or freeze the game.
     /// </summary>
     private async Task<SelfTestResult> SweepAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -35,17 +43,16 @@ public sealed partial class UiStage
             foreach (var id in SweptWindows)
             {
                 count += await SweepWindowAsync(id, open: true, problems, ct).ConfigureAwait(false);
-                // The VCM's first row opens the detail window: its steps belong to the sweep too.
-                if (id == OwnedWindowIds.VoiceClipManager
-                    && await _ui.StateAsync(OwnedWindowIds.VoiceClipDetail).ConfigureAwait(false) is { IsOpen: true })
-                    count += await SweepWindowAsync(OwnedWindowIds.VoiceClipDetail, open: false, problems, ct).ConfigureAwait(false);
+                if (DetailWindows.TryGetValue(id, out var detail)
+                    && await _ui.StateAsync(detail).ConfigureAwait(false) is { IsOpen: true })
+                    count += await SweepWindowAsync(detail, open: false, problems, ct).ConfigureAwait(false);
                 await CloseAllAsync(ct).ConfigureAwait(false);
             }
         }
 
         var frames = await MeasuredAsync(ctx, "ui-sweep", Sweep, problems, "a step").ConfigureAwait(false);
         return problems.Count == 0
-            ? SelfTestResult.Pass($"{count} steps over {SweptWindows.Length} windows + detail, no error, no window lost; frames {frames}.")
+            ? SelfTestResult.Pass($"{count} steps over {SweptWindows.Length} windows + details, no error, no window lost; frames {frames}.")
             : SelfTestResult.Fail($"{string.Join("; ", problems)} (frames {frames}).");
     }
 

@@ -28,7 +28,7 @@ judging the sentence continuation (`.claude/next-session-prompt.md`), AllTalk, s
 | Reload order: old `Dispose` (saves config `Plugin.cs:430`, DB `ClearAllPools`, wrapper `Kill`) runs before the new ctor | Dalamud, `DatabaseService.cs:2270` |
 | Nothing before `GetPluginConfig()` (`Plugin.cs:103`) reads the config or opens the DB (only `NativeLibraryLoader.Initialize`, `Loc.Init`); Dalamud reads `Echokraut.json` only on that call; missing file → `new Configuration()` | `Plugin.cs:91-107` |
 | `E:` has ~93 GiB free, `E:\EkE2E` does not exist yet | `Get-PSDrive E` |
-| `pluginConfigs\Echokraut\` holds `echokraut.db` (+ `-wal`/`-shm`), `addonconfig.json`, `echolines-sent.txt`, `game_voice_aliases.json`, `selftest\` | listing |
+| `pluginConfigs\Echokraut\` holds `echokraut.db` (+ `-wal`/`-shm`), `addonconfig.json`, `echolines-sent.txt`, `game_voice_character_edits.json` (was `game_voice_aliases.json` before 2026-12-05), `selftest\` | listing |
 | Dalamud log: `%APPDATA%\XIVLauncher\dalamud.log` (~12 MB, rotates to `dalamud.old.log`) | listing |
 | Fresh `Configuration`: `FirstTime = true`, `TtsInstallRoot = C:\LocalTTS`, **`LocalSaveLocation = C:\LocalTTS\LocalSaves`**, **`ShareLinesWithCommunityDb = true`**, `JoinSplitSentences = false`, `VoiceBattleDialogue` on | `Configuration.cs:35,65,136,140,153,195` |
 | No startup probe finds `C:\LocalTTS` on a fresh config: `TtsInstallDetection` has no callers, auto-start needs `!FirstTime && LocalInstall` | `Plugin.cs:200-205,330-336` |

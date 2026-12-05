@@ -16,6 +16,8 @@ using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using EchoScd;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
@@ -25,7 +27,8 @@ namespace Echokraut.Tests;
 /// <summary>
 /// <see cref="GameVoiceReferenceService"/> against a fake game-data source (synthetic PCM, never
 /// real game audio), a mocked EchokrauTTS client, an in-memory index store keyed like the real
-/// table (language, token, epoch) and a settable story progress.
+/// table (language, token, epoch) or a real in-memory SQLite database, a settable story progress and
+/// the real game-voice character service (embedded base + edits in a temp folder).
 /// </summary>
 public sealed class GameVoiceReferenceServiceTests : IDisposable
 {
@@ -48,8 +51,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private readonly Dictionary<(int Lang, string Token, string Epoch), List<GameVoiceIndexEntity>> _store = new();
     private readonly string _configDir = Path.Combine(Path.GetTempPath(), "ek-gvr-" + Guid.NewGuid().ToString("N"));
     private readonly List<IDisposable> _created = new();
-    // The mapping service of the last Create(): tests drive alias changes through it.
-    private GameVoiceMappingService _mapping = null!;
+    // The character service of the last Create(): tests drive game-voice character changes through it.
+    private GameVoiceCharacterService _characters = null!;
+    // Set by UseRealDatabase(): the service then works on a real in-memory SQLite database.
+    private DatabaseService? _realDb;
     // Waits a test is not meant to exceed. Never reached when the code under test is right.
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
     private EchokrauTtsHealthResponse _health = new() { status = "ok", inline_reference = true, asr_check = true };
@@ -103,6 +108,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     public void Dispose()
     {
         foreach (var s in _created) s.Dispose();
+        _realDb?.Dispose();
         try { Directory.Delete(_configDir, true); } catch { /* best effort */ }
     }
 
@@ -117,10 +123,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     private GameVoiceReferenceService Create(TimeProvider? time = null)
     {
         var log = new Mock<ILogService>().Object;
-        _mapping = new GameVoiceMappingService(log, _configDir, null, null);
-        _created.Add(_mapping);
-        var svc = new GameVoiceReferenceService(_config, log, _db.Object, _data, _client.Object, _mapping, _progress.Object, _instance.Object,
-            time ?? TimeProvider.System);
+        _characters = new GameVoiceCharacterService(log, _configDir, null, null);
+        _created.Add(_characters);
+        var svc = new GameVoiceReferenceService(_config, log, (IDatabaseService?)_realDb ?? _db.Object, _data, _client.Object, _characters,
+            _progress.Object, _instance.Object, time ?? TimeProvider.System);
         _created.Add(svc);
         return svc;
     }
@@ -145,11 +151,36 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         while (Stored(token).Count == 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
     }
 
-    private void WriteSplits(string json) =>
-        File.WriteAllText(Path.Combine(_configDir, GameVoiceMappingService.SplitsOverrideFile), json);
+    /// <summary>Game-voice character edits saved before <see cref="Create"/> (what the service then starts with).</summary>
+    private string? Edit(params GameVoiceCharacterOp[] ops)
+    {
+        using var characters = new GameVoiceCharacterService(new Mock<ILogService>().Object, _configDir, null, null);
+        string? created = null;
+        foreach (var op in ops)
+        {
+            var result = characters.Apply(op with { CharacterId = op.CharacterId == "$" ? created! : op.CharacterId });
+            Assert.True(result.Success, $"{op.Kind}: {result.Error}");
+            created = result.CreatedId ?? created;
+        }
+        return created;
+    }
 
-    private void WriteAliases(string json) =>
-        File.WriteAllText(Path.Combine(_configDir, GameVoiceMappingService.AliasOverrideFile), json);
+    /// <summary>A change through the live character service, then the background map rebuild it starts.</summary>
+    private async Task<GameVoiceCharacterOpResult> Apply(GameVoiceReferenceService svc, GameVoiceCharacterOp op)
+    {
+        var result = _characters.Apply(op);
+        Assert.True(result.Success, $"{op.Kind}: {result.Error}");
+        await svc.MappingRebuild;
+        return result;
+    }
+
+    private void UseRealDatabase()
+    {
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var context = new EchokrautDbContext(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(connection).Options);
+        _realDb = new DatabaseService(new Mock<ILogService>().Object, context);
+    }
 
     /// <summary>Text with the English median rate for <paramref name="seconds"/> (tempo score ≈ 1).</summary>
     private static string Words(double seconds, string seed) =>
@@ -269,7 +300,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     [Fact]
     public async Task Rank_UsesAliasList()
     {
-        // MYSTERYVOICE matches no NPC name; the embedded GameVoiceAliases.json maps it to G'raha Tia.
+        // MYSTERYVOICE matches no NPC name; the embedded character "graha-tia" lists it explicitly.
         _data.AddLine("TEXT_VOICEMAN_04004_000010_MYSTERYVOICE", 8, Words(8, "g"));
         var svc = await AvailableService();
 
@@ -279,9 +310,9 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Rank_DisabledAlias_GivesNoGameVoice()
+    public async Task Rank_IgnoredToken_GivesNoGameVoice()
     {
-        WriteAliases("{ \"version\": 1, \"aliases\": [ { \"ShortName\": \"YSHTOLA\", \"Disabled\": true } ] }");
+        Edit(GameVoiceCharacterOp.IgnoreToken("YSHTOLA"));
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         var svc = await AvailableService();
 
@@ -349,12 +380,12 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
 
     // ── Voice-actor epochs by story progress (§11.4) ─────────────────────
 
-    private const string Splits6100 =
-        "{ \"version\": 2, \"splits\": [ { \"npcName\": \"Y'shtola\", \"language\": \"EN\", \"boundaryPatches\": [\"06100\"] } ] }";
+    // The embedded base has the game-voice character "yshtola" (name Y'shtola, a DE split only).
+    private static readonly GameVoiceCharacterOp Split6100 = GameVoiceCharacterOp.SetSplit("yshtola", "EN", new[] { "06100" });
 
     private void AddOldAndNewYshtola()
     {
-        WriteSplits(Splits6100);
+        Edit(Split6100);
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "old"));
         _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "new"));
     }
@@ -427,7 +458,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     {
         // The Zwischenlösung's flaw: quick stage (newest 10) and refine stage (newest 40) could pick
         // different actors. Now both run inside one epoch.
-        WriteSplits(Splits6100);
+        Edit(Split6100);
         for (var i = 1; i <= 12; i++)
             _data.AddLine($"TEXT_VOICEMAN_06006_{i * 10:000000}_YSHTOLA", 8, Words(8, "old" + i));
         _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "new"));
@@ -543,33 +574,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TryGetReference_UserOverride_NoGameVoice()
-    {
-        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        var svc = await AvailableService();
-        await svc.RankAsync(Yshtola(), Ev);
-
-        _config.GameVoiceNpcOverrides[GameVoiceReferenceService.OverrideKey(ClientLanguage.English, "Y'shtola")] = "";
-
-        Assert.Null(svc.TryGetReference(Yshtola(), Ev));
-    }
-
-    [Fact]
-    public async Task TryGetReference_UserOverride_OtherToken()
-    {
-        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
-        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
-        var svc = await AvailableService();
-        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
-
-        _config.GameVoiceNpcOverrides[GameVoiceReferenceService.OverrideKey(ClientLanguage.English, "Some Stranger")] = "THANCRED";
-
-        var reference = svc.TryGetReference(new GameVoiceSpeaker(0, "Some Stranger", 0, ClientLanguage.English), Ev);
-        Assert.Equal("vo_voiceman_06006_000020", Assert.Single(reference!.ClipIds));
-    }
-
-    [Fact]
-    public async Task LocalAliasChange_TakesEffectWithoutReRanking()
+    public async Task CharacterChange_TakesEffectWithoutReRanking()
     {
         _data.AddLine("TEXT_VOICEMAN_04004_000010_STRANGEHOODED", 8, Words(8, "h"));
         var svc = await AvailableService();
@@ -578,8 +583,10 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.Null(svc.TryGetReference(stranger, Ev));
         var decodes = _data.DecodeCount;
 
-        // What the maintenance window does: a local alias, then the mapping service raises Changed.
-        _mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = "STRANGEHOODED", NpcName = "Thancred" });
+        // What the character window does: an own character with the name and the token.
+        var id = (await Apply(svc, GameVoiceCharacterOp.Create("Thancred"))).CreatedId!;
+        await Apply(svc, GameVoiceCharacterOp.AddName(id, "Thancred"));
+        await Apply(svc, GameVoiceCharacterOp.AddToken(id, "STRANGEHOODED"));
 
         Assert.Equal(new[] { "vo_voiceman_04004_000010" }, svc.TryGetReference(stranger, Ev)?.ClipIds);
         Assert.Equal(decodes + 1, _data.DecodeCount); // decoded the stored clip, no ranking
@@ -875,10 +882,13 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var result = await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(DetectVoiceChanges: true), null);
 
         Assert.Equal(1, result.Suggestions);
-        var file = JsonSerializer.Deserialize<VoiceActorSplitsFile>(File.ReadAllText(result.SuggestionsPath!),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
-        var split = Assert.Single(file.Splits);
-        Assert.Equal("Y'shtola", split.NpcName);
+        Assert.Equal(Path.Combine(_configDir, "harvest", "game_voice_character_splits_suggested_en.json"), result.SuggestionsPath);
+        var file = JsonSerializer.Deserialize<GameVoiceCharacterFile>(File.ReadAllText(result.SuggestionsPath!))!;
+        // Y'shtola's token belongs to the embedded game-voice character "yshtola": the fragment keeps its id.
+        var character = Assert.Single(file.Characters);
+        Assert.Equal(("yshtola", "Y'shtola"), (character.Id, character.DisplayName));
+        var split = Assert.Single(character.Splits);
+        Assert.Equal("EN", split.Language);
         Assert.Equal(new[] { "06100" }, split.BoundaryPatches);
         Assert.Contains("listen before committing", split.Comment);
         // Suggestions are never applied: the index still has one epoch.
@@ -964,7 +974,7 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
     public async Task SampleVoicedNpcName_SkipsAnNpcWithAVoiceActorChange()
     {
         // Two epochs: which one speaks depends on the story context.
-        WriteSplits(Splits6100);
+        Edit(Split6100);
         _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
         _data.AddLine("TEXT_VOICEMAN_06100_000010_YSHTOLA", 8, Words(8, "z"));
         _data.AddLine("TEXT_VOICEMAN_06100_000020_YSHTOLA", 8, Words(8, "x"));
@@ -1021,6 +1031,294 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         var t = Assert.Single(timings);
         Assert.Equal(("yshtola", 1, true), (t.Token, t.Stored, t.WithAsr));
         Assert.True(t.TotalMs >= t.QuickMs);
+    }
+
+    // ── Game-voice characters (plan game-voice-characters "Resolution") ──────────
+
+    private static GameVoiceSpeaker Speaker(string name, ClientLanguage lang = ClientLanguage.English, uint npcBaseId = 0,
+        int characterId = 0, string? line = null) => new(characterId, name, npcBaseId, lang, line);
+
+    [Theory]
+    [InlineData(ClientLanguage.English)]
+    [InlineData(ClientLanguage.German)]
+    public async Task Yda_SpeaksWithTheTokensOfLyse_ThroughTheBaseCharacter(ClientLanguage lang)
+    {
+        // Embedded base: "lyse" with the names Yda and Lyse and the explicit token LYSENARRATION.
+        _data.EnglishNames[4] = "Yda";
+        _data.EnglishNames[5] = "Lyse";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [4] = "Yda", [5] = "Lyse" };
+        _data.AddLine("TEXT_VOICEMAN_05000_000010_LYSE", 8, Words(8, "l"), lang);
+        _data.AddLine("TEXT_VOICEMAN_05000_000020_LYSENARRATION", 8, Words(8, "n"), lang);
+        _data.AddLine("TEXT_VOICEMAN_02000_000030_YDA", 8, Words(8, "y"), lang);
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker("Yda", lang), CancellationToken.None);
+
+        Assert.Equal(("lyse", GameVoiceResolutionSource.Name), (resolution.CharacterId, resolution.Source));
+        Assert.Equal(new[] { "lyse", "lysenarration", "yda" }, resolution.Tokens.OrderBy(t => t, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task TwoGenericSpeakers_OnlyTheOneWithTheCharactersNpcIdResolves()
+    {
+        UseRealDatabase();
+        var dbCharacter = _realDb!.UpsertCharacter(new CharacterEntity { Name = "???" });
+        _realDb.GetOrCreateInstance(dbCharacter.Id, 20);
+        _realDb.GetOrCreateInstance(dbCharacter.Id, 21);
+        _data.EnglishNames[20] = "???";
+        _data.EnglishNames[21] = "???";
+        _data.AddLine("TEXT_VOICEMAN_04004_000010_HOODEDMAN", 8, Words(8, "h"));
+        Edit(GameVoiceCharacterOp.Create("Hooded Man"), GameVoiceCharacterOp.AddNpcId("$", 20), GameVoiceCharacterOp.AddToken("$", "HOODEDMAN"));
+        var svc = Create();
+
+        var owned = await svc.ResolveAsync(Speaker("???", npcBaseId: 20, characterId: dbCharacter.Id), CancellationToken.None);
+        var other = await svc.ResolveAsync(Speaker("???", npcBaseId: 21, characterId: dbCharacter.Id), CancellationToken.None);
+
+        Assert.Equal(("u-hooded-man", GameVoiceResolutionSource.NpcId), (owned.CharacterId, owned.Source));
+        Assert.Equal(new[] { "hoodedman" }, owned.Tokens);
+        Assert.Equal((null, GameVoiceResolutionSource.None, 0), (other.CharacterId, other.Source, other.Tokens.Count));
+    }
+
+    [Fact]
+    public async Task GermanOnlyName_OwnsTheTokensOfItsNpcId()
+    {
+        _data.EnglishNames[30] = "Hooded Stranger";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [30] = "Kapuzenfremder" };
+        _data.AddLine("TEXT_VOICEMAN_04004_000010_HOODEDSTRANGER", 8, Words(8, "h"), ClientLanguage.German);
+        var id = Edit(GameVoiceCharacterOp.Create("Kapuzenfremder"), GameVoiceCharacterOp.AddName("$", "Kapuzenfremder"))!;
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker("Kapuzenfremder", ClientLanguage.German), CancellationToken.None);
+
+        Assert.Equal((id, GameVoiceResolutionSource.Name), (resolution.CharacterId, resolution.Source));
+        Assert.Equal(new[] { "hoodedstranger" }, resolution.Tokens);
+        Assert.Equal(new[] { "hoodedstranger" }, await svc.TokensOfCharacterAsync(id, ClientLanguage.German, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ContextName_MatchesTheLinesQuestOnly()
+    {
+        _lineContexts["Disguised line"] = new StoryContext("06006", StoryContextSource.LineQuest, 70000);
+        _lineContexts["Other quest line"] = new StoryContext("06006", StoryContextSource.LineQuest, 70001);
+        _lineContexts["Main scenario line"] = new StoryContext("06006", StoryContextSource.AcceptedMainScenario, 70000);
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, Words(8, "t"));
+        var id = Edit(GameVoiceCharacterOp.Create("Thancred"), GameVoiceCharacterOp.AddNpcId("$", 2),
+            GameVoiceCharacterOp.AddContextName("$", new GameVoiceCharacterContextName { Name = "???", QuestIds = { 70000 } }))!;
+        var svc = Create();
+
+        var disguised = await svc.ResolveAsync(Speaker("???", line: "Disguised line"), CancellationToken.None);
+        var otherQuest = await svc.ResolveAsync(Speaker("???", line: "Other quest line"), CancellationToken.None);
+        var mainScenario = await svc.ResolveAsync(Speaker("???", line: "Main scenario line"), CancellationToken.None);
+        var noContext = await svc.ResolveAsync(Speaker("???"), CancellationToken.None);
+
+        Assert.Equal((id, GameVoiceResolutionSource.ContextName), (disguised.CharacterId, disguised.Source));
+        Assert.Equal(new[] { "thancred" }, disguised.Tokens);
+        Assert.All(new[] { otherQuest, mainScenario, noContext }, r =>
+            Assert.Equal((null, GameVoiceResolutionSource.None, 0), (r.CharacterId, r.Source, r.Tokens.Count)));
+    }
+
+    [Fact]
+    public void SplitOnACharacter_AppliesToAllItsTokens()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_HOODA", 8, Words(8, "a"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000020_HOODA", 8, Words(8, "b"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_HOODB", 8, Words(8, "c"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000040_HOODB", 8, Words(8, "d"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000050_THANCRED", 8, Words(8, "t"));
+        _data.AddLine("TEXT_VOICEMAN_06100_000060_THANCRED", 8, Words(8, "u"));
+        Edit(GameVoiceCharacterOp.Create("Hood"), GameVoiceCharacterOp.AddToken("$", "HOODA"), GameVoiceCharacterOp.AddToken("$", "HOODB"),
+            GameVoiceCharacterOp.SetSplit("$", "EN", new[] { "06100" }));
+        var svc = Create();
+
+        var index = svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
+
+        Assert.Equal(new[] { "Post06100", "Pre06100" }, svc.EpochsOf(index, "hooda").OrderBy(e => e, StringComparer.Ordinal));
+        Assert.Equal(new[] { "Post06100", "Pre06100" }, svc.EpochsOf(index, "hoodb").OrderBy(e => e, StringComparer.Ordinal));
+        Assert.Equal(new[] { "" }, svc.EpochsOf(index, "thancred")); // no character, no split
+    }
+
+    [Fact]
+    public async Task TokenDerivedIntoTwoCharacters_GivesNoGameVoice_AndIsShownAsConflict()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, Words(8, "t"));
+        var byId = Edit(GameVoiceCharacterOp.Create("Thancred A"), GameVoiceCharacterOp.AddNpcId("$", 2))!;
+        Edit(GameVoiceCharacterOp.Create("Thancred B"), GameVoiceCharacterOp.AddName("$", "Thancred"));
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker("Thancred", npcBaseId: 2), CancellationToken.None);
+        var info = (await svc.GetTokensAsync(ClientLanguage.English, CancellationToken.None)).Single(t => t.Token == "thancred");
+
+        Assert.Equal((byId, GameVoiceResolutionSource.NpcId, 0), (resolution.CharacterId, resolution.Source, resolution.Tokens.Count));
+        Assert.Equal((GameVoiceCharacterConflictKind.TokenInTwo, (string?)null, "thancred"),
+            (info.Conflict!.Value, info.DerivedOwnerId, info.AutoOwnerEnglishName));
+        var report = svc.BuildUnmatchedReport(svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev), "EN");
+        Assert.Equal("thancred", Assert.Single(report.Ambiguous).Token);
+    }
+
+    [Fact]
+    public async Task AddToken_MovesADerivedToken_WithoutConflict()
+    {
+        // "lyse" derives LYSE through its name Lyse; a user character takes the token explicitly.
+        _data.EnglishNames[5] = "Lyse";
+        _data.AddLine("TEXT_VOICEMAN_05000_000010_LYSE", 8, Words(8, "l"));
+        var svc = Create();
+        Assert.Equal(new[] { "lyse" }, await svc.TokensOfCharacterAsync("lyse", ClientLanguage.English, CancellationToken.None));
+
+        var other = (await Apply(svc, GameVoiceCharacterOp.Create("Stranger"))).CreatedId!;
+        await Apply(svc, GameVoiceCharacterOp.AddName(other, "Stranger"));
+        await Apply(svc, GameVoiceCharacterOp.AddToken(other, "LYSE"));
+
+        var stranger = await svc.ResolveAsync(Speaker("Stranger"), CancellationToken.None);
+        var info = (await svc.GetTokensAsync(ClientLanguage.English, CancellationToken.None)).Single(t => t.Token == "lyse");
+        Assert.Equal(new[] { "lyse" }, stranger.Tokens);
+        Assert.Empty(await svc.TokensOfCharacterAsync("lyse", ClientLanguage.English, CancellationToken.None));
+        Assert.Equal((other, (string?)null, (GameVoiceCharacterConflictKind?)null), (info.ExplicitOwnerId, info.DerivedOwnerId, info.Conflict));
+    }
+
+    [Fact]
+    public async Task GermanSpeakerWithoutLiveId_ResolvesThroughSeveralSameNamedRows()
+    {
+        _data.EnglishNames[40] = "Alphinaud";
+        _data.EnglishNames[41] = "Alphinaud";
+        _data.EnglishNames[42] = "Alphinaud";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [40] = "Alphinaud", [41] = "Alphinaud", [42] = "Alphinaud" };
+        _data.AddLine("TEXT_VOICEMAN_03000_000010_ALPHINAUD", 8, Words(8, "a"), ClientLanguage.German);
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker("Alphinaud", ClientLanguage.German), CancellationToken.None);
+
+        Assert.Equal((null, GameVoiceResolutionSource.Automatic), (resolution.CharacterId, resolution.Source));
+        Assert.Equal(new[] { "alphinaud" }, resolution.Tokens);
+    }
+
+    [Theory]
+    [InlineData("???")]     // generic: never expanded
+    [InlineData("Wache")]   // rows of two different NPCs: not expanded
+    public async Task SameNamedRowsOfDifferentNpcs_GiveNoGameVoice(string name)
+    {
+        _data.EnglishNames[50] = "Guard Captain";
+        _data.EnglishNames[51] = "Sentry";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [50] = name, [51] = name };
+        _data.AddLine("TEXT_VOICEMAN_03000_000010_GUARDCAPTAIN", 8, Words(8, "g"), ClientLanguage.German);
+        _data.AddLine("TEXT_VOICEMAN_03000_000020_SENTRY", 8, Words(8, "s"), ClientLanguage.German);
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker(name, ClientLanguage.German), CancellationToken.None);
+
+        Assert.Equal((null, GameVoiceResolutionSource.None, 0), (resolution.CharacterId, resolution.Source, resolution.Tokens.Count));
+    }
+
+    [Fact]
+    public async Task PlainNameWithTwoEnglishNames_MatchesTheSpeaker_ButOwnsNoTokens()
+    {
+        _data.EnglishNames[50] = "Guard Captain";
+        _data.EnglishNames[51] = "Sentry";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [50] = "Wache", [51] = "Wache" };
+        _data.AddLine("TEXT_VOICEMAN_03000_000010_GUARDCAPTAIN", 8, Words(8, "g"), ClientLanguage.German);
+        var id = Edit(GameVoiceCharacterOp.Create("Wache"), GameVoiceCharacterOp.AddName("$", "Wache"))!;
+        var svc = Create();
+
+        var resolution = await svc.ResolveAsync(Speaker("Wache", ClientLanguage.German), CancellationToken.None);
+
+        Assert.Equal((id, GameVoiceResolutionSource.Name, 0), (resolution.CharacterId, resolution.Source, resolution.Tokens.Count));
+        Assert.Equal(new uint[] { 50, 51 }, svc.NpcIdsForName("wache"));
+    }
+
+    [Fact]
+    public async Task LastLineContext_IsTheContextOfTheLastLiveLine()
+    {
+        _lineContexts["First line"] = new StoryContext("05000", StoryContextSource.LineQuest, 70000);
+        _lineContexts["Second line"] = new StoryContext("06006", StoryContextSource.LineQuestNotAccepted, 70001);
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, Words(8, "t"));
+        var svc = await AvailableService();
+        svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev);
+        Assert.Null(svc.LastLineContext(ClientLanguage.English));
+
+        await svc.GetReferenceAsync(Speaker("Nobody", line: "First line"), Ev);
+        await svc.GetReferenceAsync(Speaker("Nobody", line: "Second line"), Ev);
+
+        Assert.Equal(_lineContexts["Second line"], svc.LastLineContext(ClientLanguage.English));
+        Assert.Null(svc.LastLineContext(ClientLanguage.German));
+    }
+
+    [Fact]
+    public async Task ExplicitTokens_AreCovered_InTheReportAndInSampling()
+    {
+        _data.AddLine("TEXT_VOICEMAN_04004_000010_STRANGEHOODED", 8, Words(8, "h"));
+        _data.AddLine("TEXT_VOICEMAN_04004_000020_STRANGEHOODED", 8, Words(8, "i"));
+        _data.AddLine("TEXT_VOICEMAN_04004_000030_NOBODYKNOWN", 8, Words(8, "n"));
+        Edit(GameVoiceCharacterOp.Create("Hooded Figure"), GameVoiceCharacterOp.AddName("$", "Hooded Figure"),
+            GameVoiceCharacterOp.AddToken("$", "STRANGEHOODED"));
+        var svc = Create();
+
+        var report = svc.BuildUnmatchedReport(svc.GetOrBuildIndex(ClientLanguage.English, CancellationToken.None, Ev), "EN");
+        var sample = Assert.Single(await svc.SampleVoicedNpcsAsync(ClientLanguage.English, 5));
+
+        Assert.Equal("nobodyknown", Assert.Single(report.Unmatched).Token);
+        Assert.Empty(report.Ambiguous);
+        Assert.Equal(new GameVoiceSampleNpc("Hooded Figure", "strangehooded", "hoodedfigure", 2), sample);
+    }
+
+    [Fact]
+    public async Task MappingChange_LeavesTheStoredIndexRowsUnchanged()
+    {
+        UseRealDatabase();
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, Words(8, "y"));
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, Words(8, "t"));
+        var svc = await AvailableService();
+        await svc.BuildIndexAsync(ClientLanguage.English, new GameVoiceBatchOptions(), null);
+        string Rows(string token) => string.Join(";", _realDb!.GetGameVoiceIndex((int)ClientLanguage.English, token)
+            .OrderBy(r => r.Epoch).ThenBy(r => r.Rank).Select(r => $"{r.Epoch}|{r.Rank}|{r.AudioBase}|{r.LinesHash}"));
+        var yshtola = Rows("yshtola");
+        var thancred = Rows("thancred");
+
+        await Apply(svc, Split6100);
+        await Apply(svc, GameVoiceCharacterOp.IgnoreToken("THANCRED"));
+        svc.TryGetReference(Yshtola(), Ev);
+
+        Assert.StartsWith("|1|vo_voiceman_06006_000010|", yshtola);
+        Assert.Equal(yshtola, Rows("yshtola"));
+        Assert.Equal(thancred, Rows("thancred"));
+    }
+
+    [Fact]
+    public async Task Lookup_WithTheOptInOff_ReturnsNothingGameVoiced_ButNamesStillAnswer()
+    {
+        _config.GameVoiceReferenceEnabled = false;
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [2] = "Thancred", [3] = "G'raha Tia" };
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, Words(8, "t"));
+        var svc = Create();
+
+        Assert.False(svc.IsAvailable);
+        Assert.Empty(await svc.GetTokensAsync(ClientLanguage.English, CancellationToken.None));
+        Assert.Empty(await svc.TokensOfCharacterAsync("lyse", ClientLanguage.English, CancellationToken.None));
+        Assert.Equal(GameVoiceResolutionSource.Unavailable, (await svc.ResolveAsync(Speaker("Thancred"), CancellationToken.None)).Source);
+        Assert.Null(svc.LastLineContext(ClientLanguage.English));
+        Assert.Equal(new[] { new GameVoiceNpcInfo(2, "Thancred", "Thancred") }, svc.SearchNpcs("thanc", ClientLanguage.German, 5));
+        Assert.Equal(new uint[] { 1 }, svc.NpcIdsForName("Y'shtola"));
+        Assert.Equal(0, _data.DecodeCount);
+        Assert.Empty(svc.SearchNpcs("  ", ClientLanguage.German, 5));
+    }
+
+    [Fact]
+    public async Task GetTokens_ListsClipsSamplesAndOwners_WithoutDecoding()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_YSHTOLA", 8, "Short.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_YSHTOLA", 8, "A somewhat longer line.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_MYSTERYVOICE", 8, "Who goes there?");
+        _data.AddLine("TEXT_VOICEMAN_06006_000040_THANCRED", 8, "Thancred speaks.");
+        var svc = Create();
+
+        var tokens = (await svc.GetTokensAsync(ClientLanguage.English, CancellationToken.None)).ToDictionary(t => t.Token);
+
+        Assert.Equal(new[] { "mysteryvoice", "thancred", "yshtola" }, tokens.Keys);
+        Assert.Equal(2, tokens["yshtola"].ClipCount);
+        Assert.Equal(new[] { "A somewhat longer line.", "Short." }, tokens["yshtola"].SampleTexts);
+        Assert.Equal((null, "yshtola", "yshtola"), (tokens["yshtola"].ExplicitOwnerId, tokens["yshtola"].DerivedOwnerId, tokens["yshtola"].AutoOwnerEnglishName));
+        Assert.Equal("graha-tia", tokens["mysteryvoice"].ExplicitOwnerId);
+        Assert.Equal((null, null, "thancred", false), (tokens["thancred"].ExplicitOwnerId, tokens["thancred"].DerivedOwnerId,
+            tokens["thancred"].AutoOwnerEnglishName, tokens["thancred"].Ignored));
+        Assert.Equal(0, _data.DecodeCount);
     }
 
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>

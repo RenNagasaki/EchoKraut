@@ -28,6 +28,7 @@ public sealed class CleanupStageTests : IDisposable
     private readonly List<int> _deletedClips = new();
     private readonly List<NpcMapData> _mappedNpcs = new();
     private readonly E2eState _state = E2eStateStoreTests.State();
+    private readonly List<GameVoiceCharacterService> _services = new();
 
     public CleanupStageTests()
     {
@@ -51,12 +52,75 @@ public sealed class CleanupStageTests : IDisposable
 
     public void Dispose()
     {
+        foreach (var service in _services) service.Dispose();
         try { Directory.Delete(_root, true); } catch { /* best effort */ }
     }
 
     private Task<SelfTestResult> Run(IE2eGameSound? sound = null) =>
         new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, sound)
             .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    // ── game-voice character edits left by a crashed game-voice stage ──
+
+    private (GameVoiceCharacterService Service, string Path) Characters()
+    {
+        var dir = Path.Combine(_root, "config");
+        Directory.CreateDirectory(dir);
+        var service = new GameVoiceCharacterService(new Mock<Echotools.Logging.Services.ILogService>().Object, dir, null, null);
+        _services.Add(service);
+        return (service, E2eGameVoiceEdits.PathIn(dir));
+    }
+
+    private Task<SelfTestResult> RunWith(GameVoiceCharacterService characters) =>
+        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, null, characters, Path.Combine(_root, "config"))
+            .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    [Fact]
+    public async Task GameVoiceEditsLeftByACrash_AreWrittenBackByteForByte_AndReloaded()
+    {
+        var (characters, path) = Characters();
+        characters.Apply(GameVoiceCharacterOp.SetDisplayName("lyse", "Lyse (mine)"));
+        var original = File.ReadAllBytes(path);
+        E2eGameVoiceEdits.Snapshot(new E2eContext(_state, () => { }, _ => { }), path);
+        characters.Apply(GameVoiceCharacterOp.Create("E2E leftover"));
+
+        var r = await RunWith(characters);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("game-voice opt-in off; game-voice character edits put back.", r.Detail);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Equal("Lyse (mine)", characters.Current.Find("lyse")!.DisplayName);
+        Assert.Null(characters.Current.Find("u-e2e-leftover"));
+        Assert.False(_state.Marks.ContainsKey(E2eGameVoiceEdits.BackupMark));
+    }
+
+    [Fact]
+    public async Task GameVoiceEditsFileThatDidNotExist_IsRemovedAgain()
+    {
+        var (characters, path) = Characters();
+        E2eGameVoiceEdits.Snapshot(new E2eContext(_state, () => { }, _ => { }), path);
+        characters.Apply(GameVoiceCharacterOp.IgnoreToken("leftover"));
+
+        var r = await RunWith(characters);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.False(File.Exists(path));
+        Assert.Empty(characters.Current.IgnoredTokens);
+    }
+
+    [Fact]
+    public async Task WithoutASnapshot_TheEditsFileIsLeftAlone()
+    {
+        var (characters, path) = Characters();
+        characters.Apply(GameVoiceCharacterOp.IgnoreToken("mine"));
+        var before = File.ReadAllBytes(path);
+
+        var r = await RunWith(characters);
+
+        Assert.EndsWith("game-voice opt-in off.", r.Detail);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.True(characters.Current.IsIgnoredToken("mine"));
+    }
 
     [Fact]
     public async Task GameVoiceVolumeLeftByAScenario_IsRestored()

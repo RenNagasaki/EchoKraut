@@ -23,6 +23,8 @@ public class NativeWindowManager : IWindowManager
     private readonly NativeGameDataToolsWindow _gameDataToolsWindow;
     private readonly NativeChangelogWindow _changelogWindow;
     private readonly NativeTextViewWindow _textViewWindow;
+    private readonly NativeGameVoiceCharactersWindow _gameVoiceCharactersWindow;
+    private readonly NativeGameVoiceCharacterDetailWindow _gameVoiceCharacterDetailWindow;
     private readonly IFramework _framework;
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
@@ -68,6 +70,32 @@ public class NativeWindowManager : IWindowManager
         };
         System.Action<string, string> showFullText = (title, text) => _textViewWindow.Show(title, text);
 
+        var gameVoiceCharacters = services.GetService<IGameVoiceCharacterService>();
+        var gameVoiceLookup = services.GetService<IGameVoiceCharacterLookup>();
+        _gameVoiceCharacterDetailWindow = new NativeGameVoiceCharacterDetailWindow(
+            gameVoiceCharacters,
+            gameVoiceLookup,
+            clientState,
+            services.GetService<ILogService>(),
+            showFullText)
+        {
+            InternalName = OwnedWindowIds.GameVoiceCharacterDetail,
+            Title = Loc.S("Game voice characters"),
+            Size = new Vector2(860, 620),
+            RespectCloseAll = false,
+        };
+        _gameVoiceCharactersWindow = new NativeGameVoiceCharactersWindow(
+            gameVoiceCharacters,
+            services.GetService<ILogService>(),
+            config,
+            OpenGameVoiceCharacter)
+        {
+            InternalName = OwnedWindowIds.GameVoiceCharacters,
+            Title = Loc.S("Game voice characters"),
+            Size = new Vector2(820, 640),
+            RespectCloseAll = false,
+        };
+
         _configWindow = new NativeConfigWindow(
             config,
             services.GetService<IAudioPlaybackService>(),
@@ -90,7 +118,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IBatchModeService>(),
             services.GetService<IGameVoiceReferenceService>(),
             services.GetService<IVoiceClipManagerService>(),
-            showFullText)
+            showFullText,
+            ToggleGameVoiceCharacters)
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Configuration"),
@@ -122,7 +151,11 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IBackendService>(),
             config,
             ToggleConfig,
-            ToggleGameDataTools)
+            ToggleGameDataTools,
+            gameVoiceCharacters,
+            gameVoiceLookup,
+            OpenGameVoiceCharacter,
+            _gameVoiceCharactersWindow.ShowSearch)
         {
             InternalName = OwnedWindowIds.VoiceClipManager,
             Title = Loc.S("Voice Clip Manager"),
@@ -166,9 +199,10 @@ public class NativeWindowManager : IWindowManager
             clientState,
             services.GetService<ILogService>(),
             config,
-            services.GetService<IGameVoiceMappingService>(),
+            gameVoiceCharacters,
             ToggleConfig,
-            ToggleVoiceClipManager)
+            ToggleVoiceClipManager,
+            ToggleGameVoiceCharacters)
         {
             InternalName = OwnedWindowIds.GameDataTools,
             Title = Loc.S("Game Data Tools"),
@@ -268,6 +302,7 @@ public class NativeWindowManager : IWindowManager
         yield return _voiceClipManagerWindow;
         yield return _gameDataToolsWindow;
         yield return _changelogWindow;
+        yield return _gameVoiceCharactersWindow;
     }
 
     private void OnFrameworkUpdate(IFramework framework) => _ownedWindows.ReportAlive(AnyAlive());
@@ -288,7 +323,7 @@ public class NativeWindowManager : IWindowManager
         => window is not null && (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window != null;
 
     /// <summary>
-    /// Every native window Echokraut owns, including the two popups their parent windows create on
+    /// Every native window Echokraut owns, including the popups their parent windows create on
     /// demand. Single source of truth for the dialogue-advance hit-test.
     /// </summary>
     private IEnumerable<KamiToolKit.Core.Primitives.NativeAddon.NativeAddon?> OwnedWindows()
@@ -303,6 +338,9 @@ public class NativeWindowManager : IWindowManager
         yield return _configWindow.VoiceConfigWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
         yield return _voiceClipManagerWindow.NpcEditWindow;
+        yield return _gameVoiceCharactersWindow;
+        yield return _gameVoiceCharacterDetailWindow;
+        yield return _gameVoiceCharactersWindow.ConfirmWindow;
     }
 
     private static unsafe bool IsInsideWindow(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? window, Vector2 pos)
@@ -345,6 +383,10 @@ public class NativeWindowManager : IWindowManager
         _gameDataToolsWindow.Toggle();
     }
     public void ToggleChangelog() => _changelogWindow.Toggle();
+    public void ToggleGameVoiceCharacters() => _gameVoiceCharactersWindow.Toggle();
+
+    /// <summary>Opens the detail of one game-voice character (list rows, NPC edit). Framework thread (click handlers).</summary>
+    private void OpenGameVoiceCharacter(string characterId) => _gameVoiceCharacterDetailWindow.ShowCharacter(characterId);
     public void Draw() { }
 
     public void Dispose()
@@ -390,6 +432,8 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_gameDataToolsWindow);
         SafeDispose(_changelogWindow);
         SafeDispose(_textViewWindow);
+        SafeDispose(_gameVoiceCharactersWindow);
+        SafeDispose(_gameVoiceCharacterDetailWindow);
     }
 
     private static void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)

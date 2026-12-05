@@ -1,9 +1,11 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional.GameVoice;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.Checks;
@@ -101,5 +103,54 @@ public class FeatureChecksTests
             .ReturnsAsync(new GameVoiceSelfCheck(40, lines, clip, 3.2));
 
         Assert.Equal(expected, (await GameVoice()).Outcome);
+    }
+
+    // ── GameVoiceCharactersCheck ──
+
+    private static GameVoiceCharacterSet Set(params GameVoiceCharacterEntry[] characters) => GameVoiceCharacterMerge.Build(
+        new GameVoiceCharacterFile
+        {
+            GenericNames = { "???" },
+            IgnoredTokens = { new GameVoiceCharacterIgnoredToken { Token = "narrator" } },
+            Characters = characters.ToList(),
+        }, new GameVoiceCharacterEditsFile());
+
+    [Fact]
+    public void Characters_WithoutConflicts_Pass_WithTheCountsAndWarnings()
+    {
+        var set = Set(
+            new GameVoiceCharacterEntry { Id = "lyse", DisplayName = "Lyse", Names = { "Yda", "Lyse" } },
+            new GameVoiceCharacterEntry { Id = "empty", DisplayName = "Empty" });
+
+        var result = GameVoiceCharactersCheck.Judge(set);
+
+        Assert.Equal(SelfTestResult.Pass("2 game-voice character(s), 1 ignored token(s), 1 warning(s), no conflict."), result);
+    }
+
+    [Fact]
+    public void Characters_WithConflicts_Fail_ListedByKind()
+    {
+        var set = Set(
+            new GameVoiceCharacterEntry { Id = "a", DisplayName = "A", Names = { "Hooded Man" }, Tokens = { "hooded" } },
+            new GameVoiceCharacterEntry { Id = "b", DisplayName = "B", Names = { "Hooded Man" }, Tokens = { "hooded" } },
+            new GameVoiceCharacterEntry { Id = "c", DisplayName = "C", Names = { "???" } });
+
+        var result = GameVoiceCharactersCheck.Judge(set);
+
+        Assert.Equal(SelfTestResult.Fail("3 conflict(s), those items give no game voice - TokenInTwo 1: hooded (a, b) | " +
+            "NameInTwo 1: hoodedman (a, b) | GenericName 1: ??? (c). 3 game-voice character(s), 1 ignored token(s), 0 warning(s)."), result);
+    }
+
+    [Fact]
+    public async Task Characters_Check_JudgesTheServicesCurrentSet()
+    {
+        var characters = new Mock<IGameVoiceCharacterService>();
+        characters.SetupGet(c => c.Current).Returns(Set(new GameVoiceCharacterEntry { Id = "lyse", DisplayName = "Lyse", Names = { "Lyse" } }));
+        var check = new GameVoiceCharactersCheck(characters.Object);
+
+        var result = await check.RunAsync(CancellationToken.None);
+
+        Assert.Equal(("game-voice-characters", SelfTestOutcome.Pass), (check.Id, result.Outcome));
+        Assert.Equal("1 game-voice character(s), 1 ignored token(s), 0 warning(s), no conflict.", result.Detail);
     }
 }

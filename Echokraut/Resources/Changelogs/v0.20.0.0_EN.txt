@@ -14,7 +14,7 @@ MAJOR NEW FEATURES
   same NPC only, never a "similar" one. Off by default; the voice pack stays the
   default and is used for every NPC without a voiced line.
 
-  - Settings -> Backend -> "Game voice reference". Switching it on shows a short
+  - Settings -> Voices -> "Game voice reference". Switching it on shows a short
     notice you have to confirm. The recordings are decoded in memory only and
     never written to disk.
   - Only use it with your own, private EchokrauTTS instance - not with servers of
@@ -32,8 +32,14 @@ MAJOR NEW FEATURES
   - If a character's voice actor changed during the story (e.g. Y'shtola in the
     German version from 6.1), it speaks with the voice of the quest you are
     playing - also when replaying in New Game+.
-  - "Edit Character" in the Voice Clip Manager: a "Game voice" field for special
-    cases ("-" = no game voice for this NPC).
+  - Game voice characters: one entry bundles every appearance of a character -
+    several names (Yda / Lyse, Zenos / Zenos yae Galvus), NPC ids and voice
+    tokens - so all of them speak with the same game voice. Disguise names like
+    "???" can be tied to a quest or a story patch. A curated list ships with the
+    plugin; "Game voice characters..." (game voice settings) lets you add your
+    own changes on top, show where each entry comes from and reset to the base.
+  - "Edit Character" in the Voice Clip Manager shows which game voice character
+    an NPC speaks with and opens it (or creates one).
   - Lines made with a game voice stay on your PC: they are left out of .ekpack
     exports and Google Drive uploads, and are marked "[Game voice]" in the Voice
     Clip Manager. Switching the feature off offers to delete them.

@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional.GameVoice;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.DataClasses;
@@ -20,7 +22,8 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// Popup that lets the user override an NPC's (or player's) Race, Gender, Voice, Volume, and Mute
 /// after the fact. Used from the Voice Clip Manager when auto-detected/Lodestone values are wrong
-/// or when fine-tuning per-NPC.
+/// or when fine-tuning per-NPC. Also shows how the game-voice reference resolves the NPC and opens or
+/// creates its game-voice character (no free-text override any more).
 /// </summary>
 public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepable
 {
@@ -29,6 +32,23 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
     private readonly ILogService _log;
     private readonly Configuration _config;
     private readonly Action _onSaved;
+    private readonly IDatabaseService _db;
+    private readonly IGameVoiceCharacterService _characters;
+    private readonly IGameVoiceCharacterLookup _lookup;
+    private readonly Action<string> _openCharacter;
+    private readonly Action<string> _showCharacters;
+    private readonly Action _onCharactersChanged;
+
+    // Game-voice line: resolved off the frame thread, shown in OnUpdate.
+    private TextNode? _gameVoiceLabel;
+    private TextButtonNode? _gameVoiceButton;
+    private volatile GameVoiceSpeakerResolution? _resolution;
+    private volatile GameVoiceNpcEditPlan? _plan;
+    private volatile bool _resolveRequested = true;
+    private volatile bool _resolveReady;
+    private volatile bool _resolving;
+    private volatile string? _gameVoiceStatus;
+    private volatile string? _pendingOpen;
 
     // Dropdowns are promoted to fields so OnUpdate can dim them when live generation is
     // unavailable (None mode): Race/Gender/Voice only matter for backend voice routing,
@@ -44,8 +64,6 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
     private string _pendingVoiceKey;
     private float _pendingVolume;
     private bool _pendingEnabled;
-    private string _pendingGameVoice = string.Empty;
-    private string _gameVoiceKey = string.Empty;
 
     // Voices filtered for this NPC's identity. Built once at OnSetup against the *original*
     // race/gender/bodyType — the user re-opens the window after a race/gender change to refresh.
@@ -65,13 +83,25 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
         INpcDataService npcData,
         ILogService log,
         Configuration config,
-        Action onSaved)
+        Action onSaved,
+        IDatabaseService db,
+        IGameVoiceCharacterService characters,
+        IGameVoiceCharacterLookup lookup,
+        Action<string> openCharacter,
+        Action<string> showCharacters)
     {
         _npc = npc ?? throw new ArgumentNullException(nameof(npc));
         _npcData = npcData ?? throw new ArgumentNullException(nameof(npcData));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _onSaved = onSaved ?? throw new ArgumentNullException(nameof(onSaved));
+        _db = db ?? throw new ArgumentNullException(nameof(db));
+        _characters = characters ?? throw new ArgumentNullException(nameof(characters));
+        _lookup = lookup ?? throw new ArgumentNullException(nameof(lookup));
+        _openCharacter = openCharacter ?? throw new ArgumentNullException(nameof(openCharacter));
+        _showCharacters = showCharacters ?? throw new ArgumentNullException(nameof(showCharacters));
+        _onCharactersChanged = () => _resolveRequested = true;
+        _characters.Changed += _onCharactersChanged;
 
         // Effective*, so reopening the window shows the correction the user made last time rather
         // than snapping back to what the game reports.
@@ -259,24 +289,24 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
         AddNode(enabledCheck);
         y += 32;
 
-        // ── Game voice override (plan game-voice-reference §11.5) ─────
-        // This user's own exception until the central GameVoiceAliases.json catches up.
-        _gameVoiceKey = GameVoiceReferenceService.OverrideKey(_npc.Language, _npc.Name);
-        _pendingGameVoice = Echokraut.Helper.Functional.GameVoice.GameVoiceNpcOverride.Display(_config.GameVoiceNpcOverrides, _gameVoiceKey);
-        AddNode(new TextNode
+        // ── Game voice: how the reference resolves this NPC + its game-voice character ─────
+        _gameVoiceLabel = Label(GameVoiceCharacterListView.ResolutionText(null, _characters.Current), w);
+        _gameVoiceLabel.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+        _gameVoiceLabel.Size = new Vector2(w, 36);
+        _gameVoiceLabel.Position = new Vector2(pos.X, pos.Y + y);
+        AddNode(_gameVoiceLabel);
+        y += 38;
+        _gameVoiceButton = new TextButtonNode
         {
             Position = new Vector2(pos.X, pos.Y + y),
-            Size = new Vector2(w, 18),
-            String = Loc.S("Game voice: speaker token (empty = automatic, - = none)"),
-            FontType = FontType.Axis,
-            FontSize = 13,
-            TextColor = LabelColor,
-        });
-        y += 20;
-        var gameVoiceInput = _gameVoiceInput = Input(Loc.S("automatic"), w, 40, _pendingGameVoice, v => _pendingGameVoice = v);
-        gameVoiceInput.Position = new Vector2(pos.X, pos.Y + y);
-        AddNode(gameVoiceInput);
+            Size = new Vector2(w, 28),
+            String = GameVoiceCharacterListView.NpcEditButtonText(null),
+            OnClick = OnGameVoiceButton,
+        };
+        AddNode(_gameVoiceButton);
         y += 36;
+        // A reopen builds new nodes: show the last result again.
+        _resolveReady = _resolution != null;
 
         // ── Save / Cancel ────────────────────────────────────────────
         var saveBtn = new TextButtonNode
@@ -300,6 +330,8 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
 
     protected override void OnUpdate(AtkUnitBase* addon)
     {
+        UpdateGameVoice();
+
         // Race / Gender / Voice are pure backend-routing config — they have nothing to do
         // with playback of pre-existing audio. Lock them in None mode (Volume + Enabled stay
         // interactive). Cheap to set Alpha each frame; no transition tracking needed.
@@ -347,20 +379,140 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
     private static string Describe<T>(T? value) where T : struct => value.HasValue ? value.Value.ToString()! : "none";
 
     private SliderNode? _volumeSlider;
-    private TextInputNode? _gameVoiceInput;
 
     /// <summary>
-    /// E2E (stage <c>game-voice</c>, part <c>npc-edit</c>, plan › C3): every field waits for Save, so picks, the slider and
-    /// the game-voice field are controls; Save and Cancel are actions the stage owns. Nothing here is swept.
+    /// E2E (stage <c>game-voice</c>, part <c>npc-edit</c>, plan › C3): every field waits for Save, so picks and the slider
+    /// are controls; Save, Cancel and the game-voice button are actions the stage owns. Nothing here is swept.
     /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
         .Pick("race", _raceDropDown)
         .Pick("gender", _genderDropDown)
         .Pick("voice", _voiceDropDown)
         .Slide("volume", _volumeSlider)
-        .Type("game-voice", _gameVoiceInput)
         .Action(OwnedWindowActions.NpcEditSave, SaveClicked)
-        .Action(OwnedWindowActions.NpcEditCancel, Close);
+        .Action(OwnedWindowActions.NpcEditCancel, Close)
+        .Action(OwnedWindowActions.NpcEditGameVoice, OnGameVoiceButton);
+
+    // ── Game voice ───────────────────────────────────────────────────────────
+
+    private void UpdateGameVoice()
+    {
+        if (_resolveRequested && !_resolving)
+        {
+            _resolveRequested = false;
+            StartResolve();
+        }
+        if (_resolveReady && _gameVoiceLabel != null && _gameVoiceButton != null)
+        {
+            _resolveReady = false;
+            _gameVoiceLabel.String = GameVoiceCharacterListView.ResolutionText(_resolution, _characters.Current);
+            _gameVoiceButton.String = GameVoiceCharacterListView.NpcEditButtonText(_plan);
+        }
+        if (_gameVoiceStatus is { } status && _gameVoiceLabel != null)
+        {
+            _gameVoiceStatus = null;
+            _gameVoiceLabel.String = status;
+        }
+        if (_pendingOpen is { } id)
+        {
+            _pendingOpen = null;
+            _openCharacter(id);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the NPC like a spoken line without text would be (DB character + its instance ids) and plans the
+    /// button. DB and lookup calls only, off the frame thread; nothing reads game audio.
+    /// </summary>
+    private void StartResolve()
+    {
+        _resolving = true;
+        var name = _npc.Name;
+        var language = _npc.Language;
+        Task.Run(() =>
+        {
+            try
+            {
+                var character = _db.FindCharacter(name, _npc.Gender, _npc.Race, (int)language);
+                var characterId = character?.Id ?? 0;
+                var instanceIds = characterId > 0
+                    ? _db.GetInstancesForCharacter(characterId).Where(i => i.NpcBaseId > 0).Select(i => (uint)i.NpcBaseId).ToList()
+                    : new List<uint>();
+                // GetResult, not await: C# forbids await in this unsafe class; this runs on a pool thread.
+                var resolution = _lookup.ResolveAsync(new GameVoiceSpeaker(characterId, name, 0, language), default).GetAwaiter().GetResult();
+                var rows = instanceIds.Count > 0 ? _lookup.SearchNpcs(name, language, 500) : Array.Empty<GameVoiceNpcInfo>();
+                var uniqueIds = GameVoiceCharacterListView.UniqueEnglishNameIds(instanceIds, rows);
+                _plan = GameVoiceCharacterListView.PlanNpcEdit(name, GameVoiceCharacterResolver.LanguageCode(language), resolution,
+                    _characters.Current, uniqueIds, _lookup.LastLineContext(language));
+                _resolution = resolution;
+                _resolveReady = true;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(StartResolve), ex.Message, new EKEventId(0, TextSource.None));
+            }
+            finally
+            {
+                _resolving = false;
+            }
+        });
+    }
+
+    private void OnGameVoiceButton()
+    {
+        if (_plan is not { } plan) return;
+        switch (plan.Action)
+        {
+            case GameVoiceNpcEditAction.Open when plan.CharacterId != null:
+                _openCharacter(plan.CharacterId);
+                break;
+            case GameVoiceNpcEditAction.ShowConflict:
+                _showCharacters(_npc.Name);
+                break;
+            case GameVoiceNpcEditAction.Create:
+                CreateCharacter(plan);
+                break;
+        }
+    }
+
+    /// <summary>Create + the plan's ops, one after another off the frame thread; the new character opens.</summary>
+    private void CreateCharacter(GameVoiceNpcEditPlan plan)
+    {
+        _plan = null;
+        Task.Run(() =>
+        {
+            try
+            {
+                var created = _characters.Apply(GameVoiceCharacterOp.Create(plan.DisplayName));
+                if (created.CreatedId is not { } id)
+                {
+                    _gameVoiceStatus = GameVoiceCharacterListView.OpErrorText(created.Error);
+                    return;
+                }
+                foreach (var op in plan.OpsFor(id))
+                {
+                    var result = _characters.Apply(op);
+                    if (!result.Success) _gameVoiceStatus = GameVoiceCharacterListView.OpErrorText(result.Error);
+                }
+                _pendingOpen = id;
+            }
+            catch (Exception ex)
+            {
+                _log.Error(nameof(CreateCharacter), ex.ToString(), new EKEventId(0, TextSource.None));
+                _gameVoiceStatus = Loc.S("Failed — see logs");
+            }
+            finally
+            {
+                _resolveRequested = true;
+            }
+        });
+    }
+
+    public override void Dispose()
+    {
+        try { _characters.Changed -= _onCharactersChanged; } catch { }
+        base.Dispose();
+    }
 
     private void SaveClicked()
     {
@@ -377,12 +529,6 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
                 || _pendingVoiceKey != (_npc.voice ?? "")
                 || Math.Abs(_pendingVolume - _npc.Volume) > 0.001f
                 || _pendingEnabled != _npc.IsEnabled;
-
-            if (Echokraut.Helper.Functional.GameVoice.GameVoiceNpcOverride.Apply(_config.GameVoiceNpcOverrides, _gameVoiceKey, _pendingGameVoice))
-            {
-                _config.Save();
-                _log.Info(nameof(NativeNpcEditWindow), $"Game-voice override for {_gameVoiceKey}: '{_pendingGameVoice}'", new EKEventId(0, TextSource.None));
-            }
 
             if (!anyChange)
             {

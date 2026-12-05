@@ -33,11 +33,17 @@ public sealed class CleanupStage : E2eStage
     private readonly INpcDataService _npcData;
     private readonly IGameVoiceReferenceService _gameVoice;
     private readonly IE2eGameSound? _gameSound;
+    private readonly IGameVoiceCharacterService? _characters;
+    private readonly string? _pluginConfigDir;
 
+    /// <param name="characters">Reloads the game-voice character edits the game-voice stage snapshotted.</param>
+    /// <param name="pluginConfigDir">Where the edits file lives.</param>
     public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice,
-        IE2eGameSound? gameSound = null)
+        IE2eGameSound? gameSound = null, IGameVoiceCharacterService? characters = null, string? pluginConfigDir = null)
     {
         _gameSound = gameSound;
+        _characters = characters;
+        _pluginConfigDir = pluginConfigDir;
         _config = config;
         _db = db;
         _npcData = npcData;
@@ -61,6 +67,7 @@ public sealed class CleanupStage : E2eStage
         }
 
         var options = RestoreOptions(ctx);
+        var edits = RestoreGameVoiceEdits(ctx);
         ctx.Save();
         ct.ThrowIfCancellationRequested();
 
@@ -70,7 +77,8 @@ public sealed class CleanupStage : E2eStage
         var leftRows = CharactersNamed(PipelineCheck.SpeakerName).Count;
 
         var detail = $"{removed} created id(s) removed, {selftest} '{PipelineCheck.SpeakerName}' character(s) removed, " +
-                     $"options restored: {(options.Count == 0 ? "none" : string.Join(", ", options))}; game-voice opt-in off.";
+                     $"options restored: {(options.Count == 0 ? "none" : string.Join(", ", options))}; game-voice opt-in off" +
+                     (edits ? "; game-voice character edits put back." : ".");
         if (kept.Count == 0 && leftRows == 0) return Task.FromResult(SelfTestResult.Pass(detail));
 
         var problems = new List<string>();
@@ -89,6 +97,11 @@ public sealed class CleanupStage : E2eStage
         _gameVoice.ClearMemory();
         return forced ? restored.Append($"{nameof(Configuration.GameVoiceReferenceEnabled)} (forced)").ToList() : restored;
     }
+
+    /// <summary>The edits file a game-voice stage left changed (crash, reload) goes back to its snapshot.</summary>
+    private bool RestoreGameVoiceEdits(E2eContext ctx) =>
+        _characters != null && _pluginConfigDir != null
+        && E2eGameVoiceEdits.Restore(ctx.State, E2eGameVoiceEdits.PathIn(_pluginConfigDir), _characters);
 
     /// <summary>WAVs first, then clip rows, then characters (their clip rows go with them). Unknown or failed ids stay listed.</summary>
     private (int Removed, IReadOnlyList<string> Kept) RemoveCreated(E2eContext ctx)

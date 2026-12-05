@@ -45,7 +45,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly Configuration _config;
-    private readonly IGameVoiceMappingService _gameVoiceMapping;
+    private readonly IGameVoiceCharacterService _gameVoiceCharacters;
+    private readonly Action _toggleGameVoiceCharacters;
 
     // ── Assign game voices (plan game-voice-reference §11.5) ─────────────────
     private GameVoiceAssignmentSession? _gvaSession;
@@ -176,11 +177,13 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         IClientState clientState,
         ILogService log,
         Configuration config,
-        IGameVoiceMappingService gameVoiceMapping,
+        IGameVoiceCharacterService gameVoiceCharacters,
         Action toggleConfig,
-        Action toggleVoiceClipManager)
+        Action toggleVoiceClipManager,
+        Action toggleGameVoiceCharacters)
     {
-        _gameVoiceMapping = gameVoiceMapping;
+        _gameVoiceCharacters = gameVoiceCharacters;
+        _toggleGameVoiceCharacters = toggleGameVoiceCharacters;
         _dialogHarvest = dialogHarvest;
         _voicePack = voicePack;
         _audioPackage = audioPackage;
@@ -429,11 +432,11 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
         list.AddNode(Separator(w));
 
-        // ── Assign game voices (§11.5): maintainer tool for the central alias file ─────
+        // ── Assign game voices: maintainer tool for the base file of the game-voice characters ─────
         var gvaDesc = WrappedLabel(
             Loc.S("For maintainers: walk through the speaker tokens the game-voice index could not match to an NPC " +
                   "(report of the last index build). Decisions apply at once on this PC; \"Export for the repo\" writes " +
-                  "the complete alias file to hand in, so every user gets the same matching."),
+                  "all game voice characters as the base file to hand in, so every user gets the same matching."),
             w);
         gvaDesc.Size = new Vector2(w, 52);
         _gvaEntryLabel = WrappedLabel(Loc.S("No report loaded."), w);
@@ -444,6 +447,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         var gvaLoadRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
         gvaLoadRow.AddNode(Button(Loc.S("Load report"), 140, OnGameVoiceReportLoad));
         gvaLoadRow.AddNode(Button(Loc.S("Export for the repo"), 160, OnGameVoiceExport));
+        gvaLoadRow.AddNode(Button(Loc.S("Game voice characters..."), 180, _toggleGameVoiceCharacters));
         var gvaActionRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
         gvaActionRow.AddNode(Button(Loc.S("Assign"), 100, () => GameVoiceStep(s => s.Assign(_gvaTypedName))));
         gvaActionRow.AddNode(Button(Loc.S("No game voice"), 140, () => GameVoiceStep(s => s.Disable())));
@@ -1121,7 +1125,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             ShowGameVoiceEntry();
             return;
         }
-        _gvaSession = new GameVoiceAssignmentSession(_gameVoiceMapping, report);
+        _gvaSession = new GameVoiceAssignmentSession(_gameVoiceCharacters, report);
         SetGameVoiceStatus(string.Format(Loc.S("{0} token(s) to check (report of {1:yyyy-MM-dd HH:mm})."), _gvaSession.Count, report.CreatedUtc.ToLocalTime()));
         ShowGameVoiceEntry();
     }
@@ -1165,9 +1169,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     {
         try
         {
-            var path = System.IO.Path.Combine(GameVoiceHarvestDir(), GameVoiceReferenceService.AliasRepoExportFile);
-            var count = _gameVoiceMapping.ExportAliasesForRepo(path);
-            SetGameVoiceStatus(string.Format(Loc.S("{0} alias(es) written to {1} — copy it over Echokraut/Resources/GameVoiceAliases.json and commit."), count, path));
+            var path = NativeGameVoiceCharactersWindow.RepoExportPath(_config);
+            SetGameVoiceStatus(NativeGameVoiceCharactersWindow.ExportStatus(_gameVoiceCharacters.ExportForRepo(path), path));
         }
         catch (Exception ex)
         {

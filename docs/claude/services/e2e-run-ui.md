@@ -59,6 +59,9 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   without a search.
 - Sweep: the `text:<list>:open-first` steps open the full-text popup; after each the sweep waits for it, counts its texts as
   seen (part `loc`; the body is verbatim) and closes it.
+- Game voice characters (2026-12-05): `EKGameVoiceCharacters` is a swept top-level window; a table in `UiStage.Sweep.cs`
+  maps list windows to their detail window, so the detail opened by the first row (`EKGameVoiceCharacterDetail`, like
+  `VoiceClipDetail` for the VCM) is swept and closed too. Steps and controls: `docs/claude/windows/game-voice-characters.md`.
 - Opt-in stage `bubble-wait` (`start.sh --bubble-wait MIN`, request `bubbleWaitMinutes` 1-30): the user places the
   character first; the stage only waits (`BubbleScenario.WaitAsync`, shared with `scenarios:bubble`); no bubble = fail,
   the line must name its speaker.

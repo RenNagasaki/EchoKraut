@@ -25,12 +25,14 @@ namespace Echokraut.Services;
 /// <inheritdoc cref="IGameVoiceReferenceService"/>
 /// <remarks>
 /// Phase 6 (plan game-voice-reference §11): the index lives per <b>speaker token + voice-actor
-/// epoch</b>, not per character. A speaker resolves to the tokens it owns (alias file, exact
-/// name), each token to the epoch its story progress selects (<see cref="IStoryProgressService"/>),
-/// and the index rows of those (token, epoch) pairs give the clips. Ranking a pair happens in the
-/// batch for every voiced token, or live as a fallback for pairs without a current index.
+/// epoch</b>, not per character. A speaker resolves to the tokens it owns (its game-voice character,
+/// plan game-voice-characters, else exact name), each token to the epoch its story progress selects
+/// (<see cref="IStoryProgressService"/>), and the index rows of those (token, epoch) pairs give the
+/// clips. Ranking a pair happens in the batch for every voiced token, or live as a fallback for
+/// pairs without a current index. Also the <see cref="IGameVoiceCharacterLookup"/> of the UI: text
+/// index, npc names and the character set only, never audio.
 /// </remarks>
-public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
+public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGameVoiceCharacterLookup
 {
     /// <summary>How long a <c>/health</c> answer is trusted before the next line asks again.</summary>
     internal static readonly TimeSpan ProbeTtl = TimeSpan.FromMinutes(5);
@@ -79,7 +81,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly IDatabaseService _db;
     private readonly IGameVoiceDataSource _data;
     private readonly IEchokrauTtsReferenceClient _client;
-    private readonly IGameVoiceMappingService _mapping;
+    private readonly IGameVoiceCharacterService _characters;
     private readonly IStoryProgressService _progress;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _cts = new();
@@ -116,6 +118,18 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private readonly ConcurrentDictionary<string, byte> _seenWithoutToken = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ReferenceLru _lru = new(LruCapacity);
+
+    // Npc name tables (text only), loaded once per language; the name index spans every client language.
+    private readonly ConcurrentDictionary<ClientLanguage, IReadOnlyDictionary<uint, string>> _npcNames = new();
+    private readonly object _nameIndexLock = new();
+    private Dictionary<string, List<uint>>? _nameIndex;
+    private readonly object _mappingLock = new();
+    private Task _mappingRebuild = Task.CompletedTask;
+    // Story context of the last live line per language (evaluated only when the UI asks for it).
+    private readonly ConcurrentDictionary<ClientLanguage, Lazy<StoryContext?>> _lastLine = new();
+
+    private static readonly ClientLanguage[] AllLanguages =
+        { ClientLanguage.English, ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese };
     private readonly IEchokrauTtsInstanceService _instance;
     private volatile bool _indexBuildRunning;
 
@@ -134,10 +148,10 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IDatabaseService db,
         IGameVoiceDataSource data,
         IEchokrauTtsReferenceClient client,
-        IGameVoiceMappingService mapping,
+        IGameVoiceCharacterService characters,
         IStoryProgressService progress,
         IEchokrauTtsInstanceService instance)
-        : this(config, log, db, data, client, mapping, progress, instance, TimeProvider.System)
+        : this(config, log, db, data, client, characters, progress, instance, TimeProvider.System)
     {
     }
 
@@ -147,7 +161,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IDatabaseService db,
         IGameVoiceDataSource data,
         IEchokrauTtsReferenceClient client,
-        IGameVoiceMappingService mapping,
+        IGameVoiceCharacterService characters,
         IStoryProgressService progress,
         IEchokrauTtsInstanceService instance,
         TimeProvider time)
@@ -157,11 +171,11 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _data = data ?? throw new ArgumentNullException(nameof(data));
         _client = client ?? throw new ArgumentNullException(nameof(client));
-        _mapping = mapping ?? throw new ArgumentNullException(nameof(mapping));
+        _characters = characters ?? throw new ArgumentNullException(nameof(characters));
         _progress = progress ?? throw new ArgumentNullException(nameof(progress));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _instance = instance ?? throw new ArgumentNullException(nameof(instance));
-        _mapping.Changed += OnMappingChanged;
+        _characters.Changed += OnMappingChanged;
         _instance.OnInstanceReady += OnInstanceReady;
     }
 
@@ -294,6 +308,12 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     public InlineVoiceReference? TryGetReference(GameVoiceSpeaker speaker, EKEventId eventId)
     {
         ArgumentNullException.ThrowIfNull(speaker);
+        return TryGetReference(speaker, eventId, LineContext(speaker));
+    }
+
+    /// <param name="context">Story context of the line, computed at most once and shared by resolution and epoch choice.</param>
+    private InlineVoiceReference? TryGetReference(GameVoiceSpeaker speaker, EKEventId eventId, Lazy<StoryContext?> context)
+    {
         if (_disposed || string.IsNullOrWhiteSpace(speaker.Name)) return null;
 
         var availability = Availability;
@@ -310,7 +330,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             return null;
         }
 
-        var selection = Select(speaker, index, out var context, out var split);
+        var selection = Select(speaker, index, context, out var storyContext, out var split);
         if (selection.Count == 0)
         {
             _seenWithoutToken.TryAdd(speaker.Name.Trim(), 0);
@@ -318,7 +338,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         }
         if (split)
             _log.Info(nameof(TryGetReference),
-                $"Game voice for '{speaker.Name}': {string.Join(", ", selection)} — story {(context?.ToString() ?? "unknown, newest epoch")}", eventId);
+                $"Game voice for '{speaker.Name}': {string.Join(", ", selection)} — story {(storyContext?.ToString() ?? "unknown, newest epoch")}", eventId);
 
         var key = LruKey(selection);
         if (_lru.TryGet(key, out var cached)) return cached;
@@ -377,11 +397,14 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         // stage. Each TryGetReference call starts the next step; nothing pending → voice pack now.
         // A step can finish between the lookup and the pending check without the lookup having
         // started the next one: the progress counter catches that and looks again.
+        ArgumentNullException.ThrowIfNull(speaker);
         var deadline = UtcNow + FirstLineWait;
+        var context = LineContext(speaker);
+        _lastLine[speaker.Language] = context;
         while (true)
         {
             var finished = Volatile.Read(ref _stepsFinished);
-            var reference = TryGetReference(speaker, eventId);
+            var reference = TryGetReference(speaker, eventId, context);
             if (reference != null) return reference;
             BeforePendingCheck?.Invoke();
             var pending = PendingWorkFor(speaker);
@@ -409,7 +432,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         if (_indexBuildsPending.TryGetValue(speaker.Language, out var build)) return build;
         var index = TryGetBuiltIndex(speaker.Language);
         if (index == null) return null;
-        var waits = Select(speaker, index)
+        var waits = Select(speaker, index, LineContext(speaker), out _, out _)
             .Select(p => _quickReady.TryGetValue(p, out var q) && !q.Task.IsCompleted ? q.Task : null)
             .OfType<Task<bool>>()
             .ToList();
@@ -479,18 +502,20 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
     /// <summary>The (token, epoch) pairs a speaker speaks with right now.</summary>
     internal List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index) =>
-        Select(speaker, index, out _, out _);
+        Select(speaker, index, LineContext(speaker), out _, out _);
 
+    /// <param name="lineContext">Story context of the line, shared with the character resolution.</param>
     /// <param name="context">Story patch the epochs were chosen for (null = unknown → newest epoch).</param>
     /// <param name="split">True when at least one token has more than one epoch (a voice-actor change applies).</param>
-    private List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index, out StoryContext? context, out bool split)
+    private List<TokenEpoch> Select(GameVoiceSpeaker speaker, LanguageIndex index, Lazy<StoryContext?> lineContext,
+        out StoryContext? context, out bool split)
     {
         var result = new List<TokenEpoch>();
         context = null;
         split = false;
         Func<string, bool>? reached = null;
         var contextAsked = false;
-        foreach (var token in OwnedTokens(speaker, index))
+        foreach (var token in Resolve(speaker, index, lineContext).Tokens)
         {
             var epochs = EpochsOf(index, token);
             if (epochs.Count == 0) continue;
@@ -500,7 +525,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 // accepted quests' texts) — every other NPC skips it.
                 contextAsked = true;
                 split = true;
-                var ctx = _progress.ContextFor(speaker.LineText, speaker.Language);
+                var ctx = lineContext.Value;
                 context = ctx;
                 if (ctx != null) reached = t => _progress.IsReached(t, ctx.PatchKey);
             }
@@ -509,39 +534,90 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         return result;
     }
 
+    /// <summary>The story context of a line, computed on first use (word match on quest texts).</summary>
+    private Lazy<StoryContext?> LineContext(GameVoiceSpeaker speaker) =>
+        new(() => _progress.ContextFor(speaker.LineText, speaker.Language));
+
+    /// <summary>The tokens that are "the same NPC" (§2.2, §3, F2) as the speaker.</summary>
+    internal List<string> OwnedTokens(GameVoiceSpeaker speaker, LanguageIndex index) =>
+        Resolve(speaker, index, LineContext(speaker)).Tokens.ToList();
+
     /// <summary>
-    /// The tokens that are "the same NPC" (§2.2, §3, F2): a user override first (§11.5, local), else
-    /// resolve the speaker to ENpcResident ids (live base id, the character's DB instances, exact
-    /// client-language name), take their English names and ask the speaker map which tokens those own.
+    /// Plan game-voice-characters "Resolution": (1) collect ids - the live base id always, the DB
+    /// instances' and the exact client name's ids only when they carry exactly one English name, none
+    /// for a generic name; (2-4) game-voice character by npc id, name, context name; (5) otherwise the
+    /// tokens the English names own automatically. A conflict or a disabled character gives no tokens.
     /// </summary>
-    internal List<string> OwnedTokens(GameVoiceSpeaker speaker, LanguageIndex index)
+    internal GameVoiceSpeakerResolution Resolve(GameVoiceSpeaker speaker, LanguageIndex index, Lazy<StoryContext?> context)
     {
-        var name = speaker.Name.Trim();
-        if (_config.GameVoiceNpcOverrides.TryGetValue(OverrideKey(speaker.Language, name), out var forced))
-        {
-            var token = VoiceExtractKey.Normalize(forced ?? "");
-            return token.Length == 0 || index.Text.LinesFor(token).Count == 0 ? new List<string>() : new List<string> { token };
-        }
+        var set = index.Characters;
+        var name = (speaker.Name ?? "").Trim();
+        var generic = set.IsGenericName(name);
 
         var ids = new HashSet<uint>();
         if (speaker.NpcBaseId != 0) ids.Add(speaker.NpcBaseId);
-        if (speaker.CharacterId > 0)
-            foreach (var instance in _db.GetInstancesForCharacter(speaker.CharacterId))
-                if (instance.NpcBaseId > 0) ids.Add((uint)instance.NpcBaseId);
-        foreach (var (id, clientName) in index.ClientNames)
-            if (string.Equals(clientName, name, StringComparison.OrdinalIgnoreCase)) ids.Add(id);
+        if (!generic)
+        {
+            if (speaker.CharacterId > 0)
+                AddIfOneEnglishName(ids, _db.GetInstancesForCharacter(speaker.CharacterId)
+                    .Where(i => i.NpcBaseId > 0).Select(i => (uint)i.NpcBaseId), index.EnglishNames);
+            AddIfOneEnglishName(ids, index.ClientNames
+                .Where(row => string.Equals(row.Value, name, StringComparison.OrdinalIgnoreCase)).Select(row => row.Key), index.EnglishNames);
+        }
 
-        var englishNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var englishNames = new List<string>();
         foreach (var id in ids)
-            if (index.EnglishNames.TryGetValue(id, out var en)) englishNames.Add(en);
-        if (speaker.Language == ClientLanguage.English) englishNames.Add(name);
+            if (index.EnglishNames.TryGetValue(id, out var en) && !set.IsGenericName(en) && !englishNames.Contains(en, StringComparer.OrdinalIgnoreCase))
+                englishNames.Add(en);
+        if (speaker.Language == ClientLanguage.English && name.Length > 0 && !generic && !englishNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+            englishNames.Add(name);
 
-        return index.Speakers.TokensFor(englishNames).ToList();
+        var match = GameVoiceCharacterResolver.Resolve(set, name, speaker.Language, ids, englishNames, context,
+            (boundary, patchKey) => _progress.IsReached(boundary, patchKey));
+        switch (match.Source)
+        {
+            case GameVoiceResolutionSource.NpcId:
+            case GameVoiceResolutionSource.Name:
+            case GameVoiceResolutionSource.ContextName:
+                return new GameVoiceSpeakerResolution(match.CharacterId, match.Source, CharacterTokens(index, match.CharacterId!));
+            case GameVoiceResolutionSource.None:
+                var automatic = index.Speakers.TokensFor(englishNames);
+                return new GameVoiceSpeakerResolution(null,
+                    automatic.Count > 0 ? GameVoiceResolutionSource.Automatic : GameVoiceResolutionSource.None, automatic);
+            default:
+                return new GameVoiceSpeakerResolution(match.CharacterId, match.Source, Array.Empty<string>());
+        }
     }
 
-    /// <summary>Key of <see cref="Configuration.GameVoiceNpcOverrides"/>: <c>DE|y'shtola</c>.</summary>
-    public static string OverrideKey(ClientLanguage language, string npcName) =>
-        LanguageCode(language) + "|" + (npcName ?? "").Trim().ToLowerInvariant();
+    /// <summary>Effective tokens of a character in this index: explicit + derived, minus ignored and conflicting.</summary>
+    private static IReadOnlyList<string> CharacterTokens(LanguageIndex index, string characterId)
+    {
+        var result = new List<string>();
+        foreach (var token in index.Characters.UsableTokensOf(characterId).Concat(index.Speakers.DerivedTokensOf(characterId)))
+            if (!result.Contains(token) && index.Text.LinesFor(token).Count > 0)
+                result.Add(token);
+        return result;
+    }
+
+    /// <summary>Adds <paramref name="candidates"/> when they carry exactly one distinct English name (any number of rows).</summary>
+    private static void AddIfOneEnglishName(HashSet<uint> ids, IEnumerable<uint> candidates, IReadOnlyDictionary<uint, string> english)
+    {
+        var list = candidates.Distinct().ToList();
+        if (list.Count > 0 && UniqueEnglishName(list, english) != null) ids.UnionWith(list);
+    }
+
+    /// <summary>The one English name <paramref name="ids"/> carry, or null for none or several.</summary>
+    private static string? UniqueEnglishName(IEnumerable<uint> ids, IReadOnlyDictionary<uint, string> english)
+    {
+        string? found = null;
+        foreach (var id in ids)
+        {
+            if (!english.TryGetValue(id, out var en) || VoiceExtractKey.Normalize(en ?? "").Length == 0) continue;
+            if (found == null) found = en;
+            else if (VoiceExtractKey.Normalize(found) != VoiceExtractKey.Normalize(en)) return null;
+        }
+        return found;
+    }
 
     /// <summary>Epochs a token has clips in (one empty epoch without a split).</summary>
     internal List<string> EpochsOf(LanguageIndex index, string token) =>
@@ -556,41 +632,120 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         return index.Epochs.GetOrAdd(token, t =>
         {
             var langCode = LanguageCode(index.Language);
-            var splits = _mapping.Splits;
-            var splitName = SplitNameFor(index, t, splits, langCode);
+            var splitName = SplitNameFor(index, t, langCode);
             return index.Text.LinesFor(t)
-                .GroupBy(l => splitName == null ? "" : splits.ResolveEpoch(splitName, langCode, l.AudioBase), StringComparer.Ordinal)
+                .GroupBy(l => splitName == null ? "" : index.Splits.ResolveEpoch(splitName, langCode, l.AudioBase), StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => EpochLines.Of(g.ToList()), StringComparer.Ordinal);
         });
     }
 
     /// <summary>
-    /// The name a split entry for this token is filed under: the token itself, or a client-language
-    /// / English name of the NPC that owns it (the research files splits under the name shown in
-    /// the client, e.g. "Y'shtola"). Null when no split applies.
+    /// The split key of the game-voice character owning the token (explicitly or derived), when that
+    /// character has a split for the language. Tokens without a character have none.
     /// </summary>
-    private static string? SplitNameFor(LanguageIndex index, string token, VoiceActorSplits splits, string langCode)
+    private static string? SplitNameFor(LanguageIndex index, string token, string langCode)
     {
-        if (splits.HasSplit(token, langCode)) return token;
         var owner = index.Speakers.OwnerOf(token);
-        if (owner == null || !index.NamesByOwner.TryGetValue(owner, out var names)) return null;
-        return names.FirstOrDefault(n => splits.HasSplit(n, langCode));
+        return CharacterIdOf(owner) != null && index.Splits.HasSplit(owner!, langCode) ? owner : null;
     }
+
+    private static readonly string CharacterOwnerPrefix = GameVoiceCharacter.OwnerKeyOf("");
+
+    /// <summary>Character id of an owner key (<c>character:&lt;id&gt;</c>), null for an English owner.</summary>
+    private static string? CharacterIdOf(string? owner) =>
+        owner != null && owner.StartsWith(CharacterOwnerPrefix, StringComparison.Ordinal) ? owner[CharacterOwnerPrefix.Length..] : null;
+
+    /// <summary>Test seam: the background rebuild started by the last mapping change.</summary>
+    internal Task MappingRebuild => Volatile.Read(ref _mappingRebuild);
 
     private void OnMappingChanged()
     {
-        // New aliases/splits: rebuild the token maps, forget epoch groupings and decoded references.
-        // The index itself is per token, so nothing needs re-ranking (§11.5 "Wirkung").
-        List<LanguageIndex> built;
-        lock (_indexLock) built = _indexes.Values.ToList();
-        foreach (var index in built)
+        if (_disposed) return;
+        // Raised from the character service's Apply (possibly the framework thread): the rebuild
+        // walks every token, so it runs in the background.
+        Volatile.Write(ref _mappingRebuild, Task.Run(RebuildSpeakerMaps));
+    }
+
+    private void RebuildSpeakerMaps()
+    {
+        // New characters/splits: rebuild the token maps, forget epoch groupings and decoded references.
+        // The index itself is per token + epoch, so nothing needs re-ranking and no row is touched.
+        try
         {
-            var speakers = GameVoiceSpeakerMap.Build(index.Text.Tokens, index.EnglishNames, _mapping.Aliases, out _);
-            var rebuilt = index with { Speakers = speakers, Epochs = new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal) };
-            lock (_indexLock) _indexes[index.Language] = rebuilt;
-            MarkProgress();
+            lock (_mappingLock)
+            {
+                var set = _characters.Current;
+                var splits = SplitsOf(set);
+                List<LanguageIndex> built;
+                lock (_indexLock) built = _indexes.Values.ToList();
+                foreach (var index in built)
+                {
+                    var rebuilt = index with
+                    {
+                        Characters = set,
+                        Splits = splits,
+                        Speakers = BuildSpeakerMap(index.Text, index.EnglishNames, set),
+                        Epochs = new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal),
+                    };
+                    lock (_indexLock)
+                        if (_indexes.TryGetValue(index.Language, out var current) && ReferenceEquals(current, index))
+                            _indexes[index.Language] = rebuilt;
+                    MarkProgress();
+                }
+            }
+            _lru.Clear();
         }
-        _lru.Clear();
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(RebuildSpeakerMaps), ex.ToString(), new EKEventId(0, TextSource.None));
+        }
+    }
+
+    /// <summary>Speaker map of one text index for a character set: explicit, derived and ignored tokens.</summary>
+    private GameVoiceSpeakerMap BuildSpeakerMap(GameVoiceTextIndex text, IReadOnlyDictionary<uint, string> english, GameVoiceCharacterSet set)
+    {
+        var explicitConflicts = set.Conflicts
+            .Where(c => c.Kind == GameVoiceCharacterConflictKind.TokenInTwo && !c.IsWarning)
+            .Select(c => c.Value);
+        return GameVoiceSpeakerMap.Build(text.Tokens, english, set.ExplicitTokenOwners, DerivedNames(set, english),
+            set.IgnoredTokens.Select(t => t.Value), explicitConflicts);
+    }
+
+    /// <summary>
+    /// (English name, character id) for every active character: the English names of its npc ids, and
+    /// of the ids each name resolves to in any client language when those carry exactly one English name.
+    /// </summary>
+    private List<(string EnglishName, string CharacterId)> DerivedNames(GameVoiceCharacterSet set, IReadOnlyDictionary<uint, string> english)
+    {
+        var result = new List<(string, string)>();
+        foreach (var character in set.Characters.Where(c => c.IsActive))
+        {
+            foreach (var id in set.UsableNpcIdsOf(character.Id))
+                if (english.TryGetValue(id, out var en) && !set.IsGenericName(en))
+                    result.Add((en, character.Id));
+            foreach (var name in set.UsableNamesOf(character.Id))
+                if (UniqueEnglishName(NpcIdsForName(name), english) is { } en && !set.IsGenericName(en))
+                    result.Add((en, character.Id));
+        }
+        return result;
+    }
+
+    /// <summary>echoscd splits keyed by <c>character:&lt;id&gt;</c> for every active character with a split.</summary>
+    private VoiceActorSplits SplitsOf(GameVoiceCharacterSet set)
+    {
+        var file = new VoiceActorSplitsFile { Version = 2 };
+        foreach (var character in set.Characters.Where(c => c.IsActive))
+            foreach (var split in character.Splits)
+                file.Splits.Add(new VoiceActorSplitEntry
+                {
+                    NpcName = character.OwnerKey,
+                    Language = split.Value.Language,
+                    BoundaryPatches = split.Value.BoundaryPatches.ToList(),
+                    Comment = split.Value.Comment,
+                });
+        var splits = VoiceActorSplits.Build(file, out var warnings);
+        foreach (var w in warnings) _log.Warning(nameof(SplitsOf), w, new EKEventId(0, TextSource.None));
+        return splits;
     }
 
     // ── Ranking (§4) ────────────────────────────────────────────────────────
@@ -842,8 +997,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                     try
                     {
                         var file = await DetectVoiceChangesAsync(index, encoder, eventId, progress, watch, ct).ConfigureAwait(false);
-                        suggestions = file.Splits.Count;
-                        suggestionsPath = WriteJson(harvest, $"game_voice_actor_splits_suggested_{langCode.ToLowerInvariant()}.json", file);
+                        suggestions = file.Characters.Sum(c => c.Splits.Count);
+                        suggestionsPath = WriteJson(harvest, SuggestedSplitsFile(language), file);
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested)
                     {
@@ -867,6 +1022,10 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         static GameVoiceBatchResult NotRun(string why) =>
             new(0, 0, 0, 0, 0, 0, null, null, TimeSpan.Zero, false, why);
     }
+
+    /// <summary>File name of the voice-change suggestions in <c>harvest/</c>: a fragment in the game-voice characters format.</summary>
+    public static string SuggestedSplitsFile(ClientLanguage language) =>
+        $"game_voice_character_splits_suggested_{LanguageCode(language).ToLowerInvariant()}.json";
 
     /// <summary>File name of the matching report in <c>harvest/</c> (the maintenance window reads it).</summary>
     public static string UnmatchedReportFile(ClientLanguage language) =>
@@ -907,6 +1066,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             var indexed = unindexedOnly
                 ? new HashSet<string>(_db.GetGameVoiceIndexStates((int)language).Select(s => s.Token), StringComparer.Ordinal)
                 : new HashSet<string>(StringComparer.Ordinal);
+            // Explicit and derived tokens count as owned (by their character), ignored ones never.
             var candidates = index.Text.Tokens
                 .Where(t => index.Speakers.OwnerOf(t) != null && !indexed.Contains(t))
                 .OrderByDescending(t => index.Text.LinesFor(t).Count)
@@ -916,13 +1076,14 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             {
                 ct.ThrowIfCancellationRequested();
                 if (EpochsOf(index, token).Count != 1) continue; // a voice-actor change needs the story context
-                var owner = index.Speakers.OwnerOf(token)!;
-                if (!index.NamesByOwner.TryGetValue(owner, out var names) || names.Count == 0) continue;
+                var english = index.Speakers.EnglishOwnerOf(token);
+                var names = SpeakerNamesOf(index, token);
+                if (names.Count == 0) continue;
                 var name = names[0];
                 if (result.Any(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
                 // Round trip: the name must resolve to exactly this NPC's tokens, and this one among them.
                 if (!OwnedTokens(new GameVoiceSpeaker(0, name, 0, language), index).Contains(token, StringComparer.Ordinal)) continue;
-                result.Add(new GameVoiceSampleNpc(name, token, owner, index.Text.LinesFor(token).Count));
+                result.Add(new GameVoiceSampleNpc(name, token, english ?? VoiceExtractKey.Normalize(name), index.Text.LinesFor(token).Count));
                 if (result.Count == count) break;
             }
             return result;
@@ -953,13 +1114,28 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         return work;
     }
 
+    /// <summary>
+    /// Names a speaker of <paramref name="token"/> shows: the client-language then English names of its
+    /// English owner, else (an explicit token) the names of its character.
+    /// </summary>
+    private static IReadOnlyList<string> SpeakerNamesOf(LanguageIndex index, string token)
+    {
+        var english = index.Speakers.EnglishOwnerOf(token);
+        if (english != null && index.NamesByOwner.TryGetValue(english, out var names) && names.Count > 0) return names;
+        return CharacterIdOf(index.Speakers.OwnerOf(token)) is { } id ? index.Characters.UsableNamesOf(id) : Array.Empty<string>();
+    }
+
+    /// <summary>
+    /// What the game-voice characters do not cover: tokens without an owner (explicit, derived or
+    /// automatic) that are not ignored. Ambiguous names and conflicting tokens go to <c>Ambiguous</c>.
+    /// </summary>
     internal GameVoiceUnmatchedReport BuildUnmatchedReport(LanguageIndex index, string langCode)
     {
         var report = new GameVoiceUnmatchedReport { Language = langCode, CreatedUtc = UtcNow };
         var names = index.EnglishNames.Values.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var token in index.Text.Tokens.OrderBy(t => t, StringComparer.Ordinal))
         {
-            if (index.Speakers.OwnerOf(token) != null || index.Speakers.DisabledTokens.Contains(token)) continue;
+            if (index.Speakers.OwnerOf(token) != null || index.Speakers.IgnoredTokens.Contains(token)) continue;
             var lines = index.Text.LinesFor(token);
             var entry = new GameVoiceUnmatchedToken
             {
@@ -968,7 +1144,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
                 Samples = lines.OrderByDescending(l => l.Text.Length).Take(3).Select(l => l.Text).ToList(),
                 Suggestions = GameVoiceMatchSuggester.Suggest(token, names),
             };
-            (index.Speakers.AmbiguousTokens.Contains(token) ? report.Ambiguous : report.Unmatched).Add(entry);
+            var ambiguous = index.Speakers.AmbiguousTokens.Contains(token) || index.Speakers.ConflictTokens.Contains(token);
+            (ambiguous ? report.Ambiguous : report.Unmatched).Add(entry);
         }
         report.SeenWithoutToken = _seenWithoutToken.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         // Biggest first: a token with 200 clips matters more than a one-line extra.
@@ -978,10 +1155,11 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
     /// <summary>
     /// §11.3: embeds a few clips per patch of every token with enough patches, then lets
-    /// <see cref="SpeakerChangeDetector"/> suggest boundaries. Written as a split file for review —
-    /// never applied by itself (the measured margins are too thin, see the detector's remarks).
+    /// <see cref="SpeakerChangeDetector"/> suggest boundaries. Written as a fragment of the game-voice
+    /// characters format (an existing character keeps its id) for review — never applied by itself
+    /// (the measured margins are too thin, see the detector's remarks).
     /// </summary>
-    private async Task<VoiceActorSplitsFile> DetectVoiceChangesAsync(LanguageIndex index, string encoder, EKEventId eventId,
+    private async Task<GameVoiceCharacterFile> DetectVoiceChangesAsync(LanguageIndex index, string encoder, EKEventId eventId,
         IProgress<GameVoiceBatchProgress>? progress, System.Diagnostics.Stopwatch watch, CancellationToken ct)
     {
         var langCode = LanguageCode(index.Language);
@@ -1020,24 +1198,46 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
 
         var mean = SpeakerChangeDetector.Mean(samples.Values.SelectMany(s => s).Select(s => s.Vector));
         var threshold = SpeakerChangeDetector.ThresholdFor(encoder);
-        var splits = _mapping.Splits;
-        var file = new VoiceActorSplitsFile { Version = 2 };
-        foreach (var (token, list) in samples)
+        var file = new GameVoiceCharacterFile();
+        var taken = new HashSet<string>(index.Characters.Characters.Select(c => c.Id), StringComparer.Ordinal);
+        foreach (var token in samples.Keys.OrderBy(t => t, StringComparer.Ordinal))
         {
-            var found = SpeakerChangeDetector.Detect(list, mean, threshold);
+            var found = SpeakerChangeDetector.Detect(samples[token], mean, threshold);
             if (found.Count == 0) continue;
-            var owner = index.Speakers.OwnerOf(token);
-            var name = owner != null && index.NamesByOwner.TryGetValue(owner, out var n) && n.Count > 0 ? n[0] : token;
-            var known = SplitNameFor(index, token, splits, langCode) != null;
-            file.Splits.Add(new VoiceActorSplitEntry
+            var known = SplitNameFor(index, token, langCode) != null;
+            var split = new GameVoiceCharacterSplit
             {
-                NpcName = name,
                 Language = langCode,
                 BoundaryPatches = found.Select(f => f.BoundaryToken).ToList(),
                 Comment = $"auto-detected {UtcNow:yyyy-MM-dd}, token {token}, encoder {encoder}" +
                           (SpeakerChangeDetector.IsCalibrated(encoder) ? "" : " (UNCALIBRATED)") + ": " +
                           string.Join("; ", found.Select(f => $"{f.BoundaryToken} gap {f.Gap:0.00} ({f.PatchesBefore}|{f.PatchesAfter} patches)")) +
                           (known ? "; a split is already configured" : "") + " — listen before committing",
+            };
+
+            var character = CharacterIdOf(index.Speakers.OwnerOf(token)) is { } id ? index.Characters.Find(id) : null;
+            if (character != null && file.Characters.FirstOrDefault(c => c.Id == character.Id) is { } existing)
+            {
+                // A second token of the same character: one split per language, the other one is noted.
+                existing.Splits[0].Comment += $" | also token {token}: {string.Join(", ", split.BoundaryPatches)}";
+                continue;
+            }
+            if (character != null)
+            {
+                file.Characters.Add(new GameVoiceCharacterEntry { Id = character.Id, DisplayName = character.DisplayName, Splits = { split } });
+                continue;
+            }
+            var names = SpeakerNamesOf(index, token);
+            var name = names.Count > 0 ? names[0] : token;
+            var newId = GameVoiceCharacterId.NewBaseId(name, taken);
+            taken.Add(newId);
+            file.Characters.Add(new GameVoiceCharacterEntry
+            {
+                Id = newId,
+                DisplayName = name,
+                Names = names.Count > 0 ? new List<string> { name } : new List<string>(),
+                Tokens = names.Count > 0 ? new List<string>() : new List<string> { token },
+                Splits = { split },
             });
         }
         return file;
@@ -1056,8 +1256,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     public static string HarvestDirectoryOf(Configuration config) =>
         Path.Combine(config.SaveToLocal ? config.LocalSaveLocation : config.TtsInstallRoot, "harvest");
 
-    /// <summary>File name of the alias export "Export for the repo" (Game Data Tools) in <c>harvest/</c>.</summary>
-    public const string AliasRepoExportFile = "game_voice_aliases_for_repo.json";
+    /// <summary>File name of the game-voice characters export "Export for the repo" in <c>harvest/</c>.</summary>
+    public const string CharacterRepoExportFile = "game_voice_characters_for_repo.json";
 
     private static string WriteJson<T>(string directory, string file, T value)
     {
@@ -1071,11 +1271,13 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     {
         _lru.Clear();
         _provisional.Clear();
+        _lastLine.Clear();
         lock (_indexLock) _indexes.Clear();
     }
 
     // ── Text index (§2.2) ───────────────────────────────────────────────────
 
+    /// <param name="Characters">The game-voice characters <see cref="Speakers"/> and <see cref="Splits"/> were built from.</param>
     internal sealed record LanguageIndex(
         ClientLanguage Language,
         GameVoiceTextIndex Text,
@@ -1084,7 +1286,9 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
         IReadOnlyDictionary<uint, string> ClientNames,
         IReadOnlyDictionary<uint, string> EnglishNames,
         IReadOnlyDictionary<string, List<string>> NamesByOwner,
-        ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>> Epochs);
+        ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>> Epochs,
+        GameVoiceCharacterSet Characters,
+        VoiceActorSplits Splits);
 
     private LanguageIndex? TryGetBuiltIndex(ClientLanguage language)
     {
@@ -1102,10 +1306,10 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             if (TryGetBuiltIndex(language) is { } existing) return existing;
 
             var text = GameVoiceTextIndex.Build(_data.EnumerateCutsceneRows(language, ct));
-            var english = _data.GetNpcNames(ClientLanguage.English);
-            var client = language == ClientLanguage.English ? english : _data.GetNpcNames(language);
-            var speakers = GameVoiceSpeakerMap.Build(text.Tokens, english, _mapping.Aliases, out var warnings);
-            foreach (var w in warnings) _log.Warning(nameof(GetOrBuildIndex), w, eventId);
+            var english = NpcNames(ClientLanguage.English);
+            var client = NpcNames(language);
+            var characters = _characters.Current;
+            var speakers = BuildSpeakerMap(text, english, characters);
 
             var byBase = new Dictionary<string, GameVoiceLine>(StringComparer.Ordinal);
             foreach (var token in text.Tokens)
@@ -1127,12 +1331,127 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
             }
 
             var built = new LanguageIndex(language, text, speakers, byBase, client, english, namesByOwner,
-                new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal));
+                new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal),
+                characters, SplitsOf(characters));
             lock (_indexLock) _indexes[language] = built;
             MarkProgress();
             _log.Info(nameof(GetOrBuildIndex),
                 $"Game-voice text index ({LanguageCode(language)}): {text.LineCount} voiced line(s), {text.Tokens.Count()} speaker token(s).", eventId);
+            // A change that arrived while this index was built was not seen by its rebuild.
+            if (!ReferenceEquals(characters, _characters.Current)) OnMappingChanged();
             return built;
+        }
+    }
+
+    /// <summary>ENpcResident names of a client language, read once (text only).</summary>
+    private IReadOnlyDictionary<uint, string> NpcNames(ClientLanguage language) =>
+        _npcNames.GetOrAdd(language, l => _data.GetNpcNames(l));
+
+    // ── Game-voice character lookup for the UI (text and ids only, never audio) ──
+
+    public bool IsAvailable => _config.GameVoiceReferenceEnabled && !_disposed;
+
+    public Task<IReadOnlyList<GameVoiceTokenInfo>> GetTokensAsync(ClientLanguage language, CancellationToken ct)
+    {
+        if (!IsAvailable) return Task.FromResult<IReadOnlyList<GameVoiceTokenInfo>>(Array.Empty<GameVoiceTokenInfo>());
+        return Task.Run<IReadOnlyList<GameVoiceTokenInfo>>(() =>
+        {
+            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var set = index.Characters;
+            var result = new List<GameVoiceTokenInfo>();
+            foreach (var token in index.Text.Tokens.OrderBy(t => t, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                var lines = index.Text.LinesFor(token);
+                var hits = set.ByToken(token);
+                var explicitConflict = hits.Any(h => h.Conflicted);
+                var conflict = explicitConflict || index.Speakers.ConflictTokens.Contains(token)
+                    ? GameVoiceCharacterConflictKind.TokenInTwo
+                    : (GameVoiceCharacterConflictKind?)null;
+                result.Add(new GameVoiceTokenInfo(
+                    token,
+                    lines.Count,
+                    lines.OrderByDescending(l => l.Text.Length).Take(3).Select(l => l.Text).ToList(),
+                    hits.Count == 1 && !explicitConflict ? hits[0].Character.Id : null,
+                    index.Speakers.DerivedOwnerOf(token),
+                    index.Speakers.EnglishOwnerOf(token),
+                    set.IsIgnoredToken(token),
+                    conflict));
+            }
+            return result;
+        }, ct);
+    }
+
+    public Task<IReadOnlyList<string>> TokensOfCharacterAsync(string characterId, ClientLanguage language, CancellationToken ct)
+    {
+        if (!IsAvailable || string.IsNullOrEmpty(characterId)) return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+        return Task.Run(() =>
+        {
+            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            return CharacterTokens(index, characterId);
+        }, ct);
+    }
+
+    public Task<GameVoiceSpeakerResolution> ResolveAsync(GameVoiceSpeaker speaker, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(speaker);
+        if (!IsAvailable)
+            return Task.FromResult(new GameVoiceSpeakerResolution(null, GameVoiceResolutionSource.Unavailable, Array.Empty<string>()));
+        return Task.Run(() =>
+        {
+            var index = GetOrBuildIndex(speaker.Language, ct, new EKEventId(0, TextSource.None));
+            return Resolve(speaker, index, LineContext(speaker));
+        }, ct);
+    }
+
+    public IReadOnlyList<GameVoiceNpcInfo> SearchNpcs(string query, ClientLanguage language, int max)
+    {
+        var q = (query ?? "").Trim();
+        if (q.Length == 0 || max <= 0) return Array.Empty<GameVoiceNpcInfo>();
+        var hasId = uint.TryParse(q, out var queriedId);
+        var english = NpcNames(ClientLanguage.English);
+        return NpcNames(language)
+            .Where(row => row.Value.Contains(q, StringComparison.OrdinalIgnoreCase) || (hasId && row.Key == queriedId))
+            .OrderBy(row => string.Equals(row.Value, q, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(row => row.Value, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => row.Key)
+            .Take(max)
+            .Select(row => new GameVoiceNpcInfo(row.Key, row.Value, english.GetValueOrDefault(row.Key, "")))
+            .ToList();
+    }
+
+    public IReadOnlyList<uint> NpcIdsForName(string name)
+    {
+        var normalized = VoiceExtractKey.Normalize(name ?? "");
+        if (normalized.Length == 0) return Array.Empty<uint>();
+        lock (_nameIndexLock)
+        {
+            if (_nameIndex == null)
+            {
+                var index = new Dictionary<string, List<uint>>(StringComparer.Ordinal);
+                foreach (var language in AllLanguages)
+                    foreach (var (id, npcName) in NpcNames(language))
+                    {
+                        var key = VoiceExtractKey.Normalize(npcName ?? "");
+                        if (key.Length == 0) continue;
+                        if (!index.TryGetValue(key, out var ids)) index[key] = ids = new List<uint>();
+                        if (!ids.Contains(id)) ids.Add(id);
+                    }
+                foreach (var ids in index.Values) ids.Sort();
+                _nameIndex = index;
+            }
+            return _nameIndex.TryGetValue(normalized, out var found) ? found.ToList() : Array.Empty<uint>();
+        }
+    }
+
+    public StoryContext? LastLineContext(ClientLanguage language)
+    {
+        if (!IsAvailable || !_lastLine.TryGetValue(language, out var context)) return null;
+        try { return context.Value; }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(LastLineContext), ex.Message, new EKEventId(0, TextSource.None));
+            return null;
         }
     }
 
@@ -1141,14 +1460,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     private static string LruKey(IEnumerable<TokenEpoch> selection) =>
         string.Join(" ", selection.Select(p => p.ToString()).OrderBy(s => s, StringComparer.Ordinal));
 
-    /// <summary>echoscd language code (also what <c>SpeechTextFilter</c> and the splits file use).</summary>
-    internal static string LanguageCode(ClientLanguage language) => language switch
-    {
-        ClientLanguage.German => "DE",
-        ClientLanguage.French => "FR",
-        ClientLanguage.Japanese => "JA",
-        _ => "EN",
-    };
+    /// <summary>echoscd language code (also what <c>SpeechTextFilter</c>, splits and context names use).</summary>
+    internal static string LanguageCode(ClientLanguage language) => GameVoiceCharacterResolver.LanguageCode(language);
 
     /// <summary>The data source already resamples to 24 kHz mono; this guards a source that does not.</summary>
     private static short[] ToMono24k(PcmBuffer pcm) =>
@@ -1160,7 +1473,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService
     {
         if (_disposed) return;
         _disposed = true;
-        _mapping.Changed -= OnMappingChanged;
+        _characters.Changed -= OnMappingChanged;
         _instance.OnInstanceReady -= OnInstanceReady;
         _cts.Cancel();
         _cts.Dispose();

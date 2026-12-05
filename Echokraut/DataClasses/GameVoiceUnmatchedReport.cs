@@ -6,8 +6,9 @@ namespace Echokraut.DataClasses;
 
 /// <summary>
 /// <c>&lt;save location&gt;/harvest/game_voice_unmatched_&lt;lang&gt;.json</c>, written by the batch index
-/// (plan game-voice-reference §11.5): what the central <c>GameVoiceAliases.json</c> does not cover
-/// yet. Read by the "Assign game voices" window. Text only — game text samples, no audio.
+/// (plan game-voice-reference §11.5): the tokens the game-voice characters (explicit or derived
+/// tokens, ignored list) and the automatic name match do not cover yet. Read by the "Assign game
+/// voices" window. Text only — game text samples, no audio.
 /// </summary>
 public sealed class GameVoiceUnmatchedReport
 {
@@ -15,13 +16,13 @@ public sealed class GameVoiceUnmatchedReport
     public string Language { get; set; } = "";
     public DateTime CreatedUtc { get; set; }
 
-    /// <summary>Tokens no NPC owns (no exact name, no alias, not disabled).</summary>
+    /// <summary>Tokens nobody owns (no exact name, no game-voice character, not ignored).</summary>
     public List<GameVoiceUnmatchedToken> Unmatched { get; set; } = new();
 
-    /// <summary>Tokens whose name match hit several different full names (shared first name).</summary>
+    /// <summary>Tokens whose name match hit several different full names (shared first name), or that several game-voice characters claim.</summary>
     public List<GameVoiceUnmatchedToken> Ambiguous { get; set; } = new();
 
-    /// <summary>NPC names met live in this session that own no token (a missing alias, or no voice).</summary>
+    /// <summary>NPC names met live in this session that own no token (a missing game-voice character, or no voice).</summary>
     public List<string> SeenWithoutToken { get; set; } = new();
 }
 

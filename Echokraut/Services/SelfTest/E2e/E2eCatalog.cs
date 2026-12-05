@@ -34,8 +34,9 @@ public static class E2eCatalog
         var gvEngine = c.GetService<IEchokrauTtsInstanceService>();
         var gvBackend = c.GetService<IBackendService>();
         var gvNpcData = c.GetService<INpcDataService>();
-        var gameVoice = new GameVoiceStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<IGameVoiceMappingService>(),
-            gameVoiceLines, health, EmbeddedAliases, pluginInterface.GetPluginConfigDirectory(),
+        var gameVoice = new GameVoiceStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<IGameVoiceCharacterService>(),
+            c.GetService<IGameVoiceCharacterLookup>(), c.GetService<IStoryProgressService>(),
+            gameVoiceLines, health, EmbeddedCharacters, pluginInterface.GetPluginConfigDirectory(),
             ui: new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), reload: reload,
             engineWait: new E2eEngineWait(gvEngine, gvBackend, gvNpcData), npcData: gvNpcData, backend: gvBackend);
         return new List<E2eStage>
@@ -67,7 +68,7 @@ public static class E2eCatalog
                 root => new E2eInstallerWrapperLog(root), c.GetService<INpcDataService>(),
                 c.GetService<IBackendService>(), c.GetService<IVoiceClipManagerService>(), c.GetService<IDatabaseService>(),
                 c.GetService<ILogService>(), () => clientState.ClientLanguage, new NvidiaSmiGpuProbe()),
-            // On the engine the loop left on (plan › B6): first line without index, character field, alias + export.
+            // On the engine the loop left on (plan › B6): first line without index, game-voice characters, export, disguise.
             gameVoice,
             // Opt-in (only when listed): the batch index, abort/resume, Whisper, voice-change suggestions.
             new GameVoiceIndexStage(config, c.GetService<IGameVoiceReferenceService>(), c.GetService<INpcDataService>(),
@@ -84,7 +85,8 @@ public static class E2eCatalog
             new ChecksStage("checks:remote", checks, [RemoteStage.SwitchPart]),
             // Always (stage 8), also after an abort; before restore, which puts the real DB back.
             new CleanupStage(config, c.GetService<IDatabaseService>(), c.GetService<INpcDataService>(),
-                c.GetService<IGameVoiceReferenceService>(), gameSound),
+                c.GetService<IGameVoiceReferenceService>(), gameSound, c.GetService<IGameVoiceCharacterService>(),
+                pluginInterface.GetPluginConfigDirectory()),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
@@ -116,10 +118,10 @@ public static class E2eCatalog
             c.GetService<IAudioPlaybackService>(), speaker);
     }
 
-    /// <summary>The embedded <c>Resources/GameVoiceAliases.json</c>: the format the repo export must match.</summary>
-    private static string? EmbeddedAliases()
+    /// <summary>The embedded <c>Resources/GameVoiceCharacters.json</c>: the format the repo export must match.</summary>
+    private static string? EmbeddedCharacters()
     {
-        using var stream = typeof(E2eCatalog).Assembly.GetManifestResourceStream(GameVoiceMappingService.AliasResource);
+        using var stream = typeof(E2eCatalog).Assembly.GetManifestResourceStream(GameVoiceCharacterService.EmbeddedResource);
         if (stream == null) return null;
         using var reader = new System.IO.StreamReader(stream);
         return reader.ReadToEnd();

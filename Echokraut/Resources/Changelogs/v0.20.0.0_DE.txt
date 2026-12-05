@@ -14,7 +14,7 @@ GROSSE NEUERUNGEN
   nur fuer denselben NPC, nie fuer einen "aehnlichen". Standardmaessig aus; das
   Stimmenpaket bleibt Standard und spricht fuer jeden NPC ohne vertonte Zeile.
 
-  - Einstellungen -> Backend -> "Spielstimme als Referenz". Beim Einschalten
+  - Einstellungen -> Stimmen -> "Spielstimme als Referenz". Beim Einschalten
     erscheint ein kurzer Hinweis, den du bestaetigen musst. Die Aufnahmen werden
     nur im Arbeitsspeicher dekodiert und nie auf die Festplatte geschrieben.
   - Nur mit deiner eigenen, privaten EchokrauTTS-Instanz verwenden - nicht mit
@@ -32,8 +32,15 @@ GROSSE NEUERUNGEN
   - Hat ein Charakter im Laufe der Story den Synchronsprecher gewechselt (z. B.
     Y'shtola ab 6.1), spricht er mit der Stimme, die zu der Quest passt, die du
     gerade spielst - auch beim Nachspielen im New Game+.
-  - "Charakter bearbeiten" in der Sprachaufnahmen-Verwaltung: Feld "Spielstimme"
-    fuer Sonderfaelle ("-" = keine Spielstimme fuer diesen NPC).
+  - Spielstimmen-Figuren: Ein Eintrag buendelt alle Auftritte einer Figur -
+    mehrere Namen (Yda / Lyse, Zenos / Zenos yae Galvus), NPC-IDs und
+    Stimm-Tokens -, damit alle mit derselben Spielstimme sprechen. Tarnnamen wie
+    "???" lassen sich an eine Quest oder einen Story-Patch binden. Eine gepflegte
+    Liste kommt mit dem Plugin; ueber "Spielstimmen-Figuren..." (Spielstimmen-
+    Einstellungen) legst du eigene Aenderungen darueber, siehst, woher jeder
+    Eintrag kommt, und setzt bei Bedarf auf die Basis zurueck.
+  - "Charakter bearbeiten" in der Sprachaufnahmen-Verwaltung zeigt, mit welcher
+    Spielstimmen-Figur ein NPC spricht, und oeffnet sie (oder legt sie an).
   - Mit Spielstimme erzeugte Zeilen bleiben auf deinem PC: Sie fehlen in
     .ekpack-Exporten und Google-Drive-Uploads und sind in der
     Sprachaufnahmen-Verwaltung mit "[Spielstimme]" markiert. Beim Abschalten

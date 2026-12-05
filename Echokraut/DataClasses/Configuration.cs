@@ -180,13 +180,6 @@ public class Configuration : IPluginConfiguration
     /// index yet (that line still uses the voice pack — no waiting in dialogue).</summary>
     public bool GameVoiceRankOnConversationStart { get; set; } = true;
 
-    /// <summary>
-    /// Per-NPC game-voice override of THIS user (plan §11.5), key <c>DE|y'shtola</c>
-    /// (<c>GameVoiceReferenceService.OverrideKey</c>): value = speaker token to use, or empty =
-    /// "no game voice". For special cases until the central <c>GameVoiceAliases.json</c> catches up.
-    /// </summary>
-    public Dictionary<string, string> GameVoiceNpcOverrides { get; set; } = new();
-
     /// <summary>Batch index (§11.2): Whisper-check the best clips (off = "fast without Whisper").</summary>
     public bool GameVoiceBatchWithAsr { get; set; } = true;
 

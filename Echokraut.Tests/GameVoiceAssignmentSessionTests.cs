@@ -18,17 +18,17 @@ namespace Echokraut.Tests;
 public sealed class GameVoiceAssignmentSessionTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ek-gva-" + Guid.NewGuid().ToString("N"));
-    private readonly GameVoiceMappingService _mapping;
+    private readonly GameVoiceCharacterService _characters;
 
     public GameVoiceAssignmentSessionTests()
     {
         Directory.CreateDirectory(_dir);
-        _mapping = new GameVoiceMappingService(new Mock<ILogService>().Object, _dir, null, null, null);
+        _characters = new GameVoiceCharacterService(new Mock<ILogService>().Object, _dir, null, null);
     }
 
     public void Dispose()
     {
-        _mapping.Dispose();
+        _characters.Dispose();
         try { Directory.Delete(_dir, true); } catch { /* best effort */ }
     }
 
@@ -45,19 +45,10 @@ public sealed class GameVoiceAssignmentSessionTests : IDisposable
     };
 
     [Fact]
-    public void AlreadyCoveredTokens_AreLeftOut()
+    public void Walk_Assign_Disable_Skip_Back_MoveThroughTheReport()
     {
-        // iceheart is in the embedded GameVoiceAliases.json.
-        var s = new GameVoiceAssignmentSession(_mapping, Report());
-        Assert.Equal(3, s.Count);
-        Assert.Equal("spheneyoung", s.Current!.Token);
-        Assert.Equal("Sphene", s.SuggestedName);
-    }
-
-    [Fact]
-    public void Assign_Disable_Skip_Back_WriteTheLocalFile()
-    {
-        var s = new GameVoiceAssignmentSession(_mapping, Report(), () => new DateTime(2026, 11, 15));
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+        Assert.Equal(("spheneyoung", "Sphene"), (s.Current!.Token, s.SuggestedName));
 
         Assert.True(s.Assign("Sphene"));
         Assert.True(s.Disable());
@@ -65,15 +56,104 @@ public sealed class GameVoiceAssignmentSessionTests : IDisposable
         Assert.Equal("strangehooded", s.Current!.Token);
         s.Skip();
         Assert.Equal("alphinaud", s.Current!.Token);
-        Assert.False(s.Assign("  "));                 // empty name does nothing
+        Assert.False(s.Assign("  "));
         s.Skip();
         Assert.Null(s.Current);
 
-        var local = _mapping.LocalAliases.ToDictionary(a => a.ShortName);
-        Assert.Equal("Sphene", local["spheneyoung"].NpcName);
-        Assert.Contains("2026-11-15", local["spheneyoung"].Comment);
-        Assert.True(local["strangehooded"].Disabled);
-        Assert.Equal((1, 1), (s.Assigned, s.Disabled));
+        Assert.Equal((1, 1, 3), (s.Assigned, s.Disabled, s.Index));
+        Assert.True(_characters.Current.IsIgnoredToken("strangehooded"));
+    }
+
+    // ── On game-voice characters ──────────────────────────────────────────────
+
+    private GameVoiceCharacter Character(string id) => _characters.Current.Find(id)!;
+
+    [Fact]
+    public void Characters_TokensACharacterListsOrIgnores_AreLeftOut()
+    {
+        // iceheart is listed by the embedded character "ysayle"; spheneyoung is ignored locally.
+        _characters.Apply(GameVoiceCharacterOp.IgnoreToken("spheneyoung"));
+
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.Equal(2, s.Count);
+        Assert.Equal("strangehooded", s.Current!.Token);
+    }
+
+    [Fact]
+    public void Characters_Assign_ToTheCharacterWithThatName()
+    {
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.True(s.Assign("Sphene"));
+
+        Assert.Contains("spheneyoung", Character("sphene").Tokens.Select(t => t.Value));
+        Assert.Equal(("strangehooded", 1), (s.Current!.Token, s.Assigned));
+    }
+
+    [Fact]
+    public void Characters_Assign_ToTheOnlyCharacterWithThatDisplayName()
+    {
+        var id = _characters.Apply(GameVoiceCharacterOp.Create("Mystery Woman")).CreatedId!;
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.True(s.Assign("mystery woman"));
+
+        Assert.Equal(new[] { "spheneyoung" }, Character(id).Tokens.Select(t => t.Value));
+        Assert.Empty(Character(id).Names);
+    }
+
+    [Fact]
+    public void Characters_Assign_UnknownName_CreatesAnOwnCharacter()
+    {
+        var s = new GameVoiceAssignmentSession(_characters, Report(), () => new DateTime(2026, 12, 5));
+
+        Assert.True(s.Assign("Young Sphene"));
+
+        var created = Character("u-young-sphene");
+        Assert.Equal(GameVoiceCharacterOrigin.Own, created.Origin);
+        Assert.Equal(new[] { "Young Sphene" }, created.Names.Select(n => n.Value));
+        Assert.Equal(new[] { "spheneyoung" }, created.Tokens.Select(t => t.Value));
+        Assert.Equal("assigned 2026-12-05, 5 clip(s)", created.Comment);
+    }
+
+    [Fact]
+    public void Characters_Assign_GenericName_IsRefusedAndCreatesNothing()
+    {
+        var before = _characters.Current.Characters.Count;
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.False(s.Assign("???"));
+
+        Assert.Equal((0, 0, before), (s.Index, s.Assigned, _characters.Current.Characters.Count));
+    }
+
+    [Fact]
+    public void Characters_Assign_NameAlreadyInTwoCharacters_IsRefusedAndCreatesNothing()
+    {
+        foreach (var display in new[] { "Zephyr A", "Zephyr B" })
+        {
+            var id = _characters.Apply(GameVoiceCharacterOp.Create(display)).CreatedId!;
+            _characters.Apply(GameVoiceCharacterOp.AddName(id, "Zephyr"));
+        }
+        var before = _characters.Current.Characters.Count;
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.False(s.Assign("Zephyr"));
+
+        Assert.Equal((0, 0, before), (s.Index, s.Assigned, _characters.Current.Characters.Count));
+        Assert.DoesNotContain(_characters.Current.Characters, c => c.Tokens.Any(t => t.Value == "spheneyoung"));
+    }
+
+    [Fact]
+    public void Characters_Disable_IgnoresTheToken()
+    {
+        var s = new GameVoiceAssignmentSession(_characters, Report());
+
+        Assert.True(s.Disable());
+
+        Assert.True(_characters.Current.IsIgnoredToken("spheneyoung"));
+        Assert.Equal((1, "strangehooded"), (s.Disabled, s.Current!.Token));
     }
 
     [Fact]

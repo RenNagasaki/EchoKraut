@@ -321,6 +321,10 @@ Außerdem ist `GameVoiceActorSplits.json` ausgeliefert **leer** → Sprecherwech
   Mangel oben).
 
 ### 11.5 Index ↔ NPC zuordnen, wenn die Namen nicht passen (User-Hinweis 2026-11-15)
+> **Superseded (2026-12-05)** by plan `2026-12-05-game-voice-characters`: alias file, split file and
+> the per-NPC override were replaced by game-voice characters (`Resources/GameVoiceCharacters.json` +
+> local edits, `RemoteUrls.gameVoiceCharactersUrl`). Current state: `docs/claude/services/game-voice-and-packages.md`.
+
 Sprecher-Tokens sind nicht immer namensgleich mit dem NPC (`MYSTERYVOICE` → G'raha Tia, `ICEHEART` →
 Ysayle, `BLACKKNIGHT` → Golbez). Heute deckt das nur die kuratierte `Resources/GameVoiceAliases.json`
 (+ lokale `game_voice_aliases.json`) ab — ohne Bedienung und ohne Überblick, was fehlt.
@@ -530,6 +534,6 @@ auf; ob sie strenger filtern muss, nach dem Batch-Test entscheiden.
 - Offen außerhalb dieses Tests: Qwen-Betonung (teils kein Satzende, „Ruinen" → „Ruh-Inen").
 
 **Live-Test im Spiel abgeschlossen (User, 2026-11-16).** **Offen:**
-`RemoteUrls.json` nach dem Plugin-Release um `gameVoiceAliasesUrl`/`gameVoiceActorSplitsUrl` ergänzen,
+`RemoteUrls.json` nach dem Plugin-Release um `gameVoiceCharactersUrl` ergänzen (ersetzt die früheren Alias-/Split-URLs),
 Minfilia (4 Klanggruppen, Ryne heißt in 5.0 auch „Minfilia“) und Matoya (`04500` anders, `05400` wieder
 alt) anhören und entscheiden; EN/FR/JA-Recherche.

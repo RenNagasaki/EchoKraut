@@ -254,6 +254,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     // Opens the shared full-text popup (NativeTextViewWindow); framework thread only.
     private readonly Action<string, string> _showFullText;
+    // Opens the game-voice characters window (button next to the game-voice toggle).
+    private readonly Action _openGameVoiceCharacters;
 
     private bool _collisionListStale;
 
@@ -279,7 +281,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IBatchModeService batchMode,
         IGameVoiceReferenceService gameVoice,
         IVoiceClipManagerService voiceClipManager,
-        Action<string, string> showFullText)
+        Action<string, string> showFullText,
+        Action openGameVoiceCharacters)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -303,6 +306,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _gameVoice = gameVoice;
         _voiceClipManager = voiceClipManager;
         _showFullText = showFullText;
+        _openGameVoiceCharacters = openGameVoiceCharacters;
 
         _backend.VoicesMapped += OnVoicesMapped;
         _log.LogUpdated += OnLogUpdated;

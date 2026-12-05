@@ -7,12 +7,13 @@ namespace Echokraut.Tests.SelfTest.E2e;
 public class E2eGameVoiceChecksTests
 {
     private const string Embedded = """
-        { "version": 1, "_comment": "x", "aliases": [
-          { "ShortName": "vritra", "NpcName": "Vrtra", "Comment": "" },
-          { "ShortName": "mysteryvoice", "NpcName": "G'raha Tia", "Comment": "" } ] }
+        { "version": 1, "_comment": "x", "genericNames": [ "???" ], "ignoredTokens": [], "characters": [
+          { "id": "graha-tia", "displayName": "G'raha Tia", "tokens": [ "mysteryvoice" ] },
+          { "id": "vrtra", "displayName": "Vrtra", "tokens": [ "vritra" ] } ] }
         """;
 
-    private static string Export(string aliases, int version = 1) => $$"""{ "version": {{version}}, "aliases": [ {{aliases}} ] }""";
+    private static string Export(string characters, int version = 1) =>
+        $$"""{ "version": {{version}}, "genericNames": [ "???" ], "ignoredTokens": [], "characters": [ {{characters}} ] }""";
 
     [Theory]
     [InlineData(true, GameVoiceAvailability.Available)]
@@ -22,59 +23,66 @@ public class E2eGameVoiceChecksTests
         Assert.Equal(expected, E2eGameVoiceChecks.ExpectedAvailability(inline));
 
     [Fact]
-    public void AliasExport_InTheResourceFormat_Passes()
+    public void CharacterExport_InTheResourceFormat_WithTheOwnPrefixStripped_Passes()
     {
         var json = Export("""
-            { "ShortName": "mysteryvoice", "NpcName": "G'raha Tia" },
-            { "ShortName": "thancred", "NpcName": "Thancred Waters" },
-            { "ShortName": "vritra", "NpcName": "Vrtra" }
+            { "id": "graha-tia", "tokens": [ "mysteryvoice" ] },
+            { "id": "thancred", "names": [ "Thancred" ], "tokens": [ "thancred" ] },
+            { "id": "vrtra", "tokens": [ "vritra" ] }
             """);
-        var (problems, detail) = E2eGameVoiceChecks.JudgeAliasExport(json, Embedded, "THANCRED", "Thancred Waters");
+        var (problems, detail) = E2eGameVoiceChecks.JudgeCharacterExport(json, Embedded, "THANCRED", "u-thancred");
         Assert.Empty(problems);
-        Assert.Equal("export 3 entries (resource 2), thancred -> Thancred Waters", detail);
+        Assert.Equal("export 3 characters (resource 2), thancred -> thancred", detail);
     }
 
     [Fact]
-    public void AliasExport_Unsorted_Duplicated_LosingAResourceToken_AndWrongVersion_ListsEach()
+    public void CharacterExport_Unsorted_Duplicated_LosingAResourceCharacter_AndWrongVersion_ListsEach()
     {
         var json = Export("""
-            { "ShortName": "thancred", "NpcName": "Thancred Waters" },
-            { "ShortName": "thancred", "NpcName": "Thancred Waters" },
-            { "ShortName": "mysteryvoice", "NpcName": "G'raha Tia" }
+            { "id": "thancred", "tokens": [ "thancred" ] },
+            { "id": "thancred", "tokens": [] },
+            { "id": "graha-tia", "tokens": [ "mysteryvoice" ] }
             """, version: 2);
-        var (problems, _) = E2eGameVoiceChecks.JudgeAliasExport(json, Embedded, "thancred", "Thancred Waters");
+        var (problems, _) = E2eGameVoiceChecks.JudgeCharacterExport(json, Embedded, "thancred", "thancred");
         Assert.Equal(new[]
         {
             "version 2, resource has 1",
-            "token(s) twice: thancred",
-            "entries not sorted by token",
-            "resource token(s) missing from the export: vritra",
+            "id(s) twice: thancred",
+            "characters not sorted by id",
+            "resource character(s) missing from the export: vrtra",
         }, problems);
     }
 
     [Fact]
-    public void AliasExport_AssignedTokenDisabledOrMissing_Fails()
+    public void CharacterExport_TokenInAnotherOrSeveralOrNoCharacter_Fails()
     {
-        var disabled = Export("""
-            { "ShortName": "mysteryvoice", "NpcName": "G'raha Tia" },
-            { "ShortName": "thancred", "Disabled": true },
-            { "ShortName": "vritra", "NpcName": "Vrtra" }
+        var other = Export("""
+            { "id": "graha-tia", "tokens": [ "mysteryvoice", "thancred" ] },
+            { "id": "vrtra", "tokens": [ "vritra" ] }
             """);
-        Assert.Equal(new[] { "thancred exported as disabled, assigned Thancred Waters" },
-            E2eGameVoiceChecks.JudgeAliasExport(disabled, Embedded, "thancred", "Thancred Waters").Problems);
+        Assert.Equal(new[] { "thancred exported in graha-tia, assigned to u-thancred" },
+            E2eGameVoiceChecks.JudgeCharacterExport(other, Embedded, "thancred", "u-thancred").Problems);
 
-        var missing = Export("""{ "ShortName": "mysteryvoice" }, { "ShortName": "vritra" }""");
-        Assert.Contains("assigned token thancred not in the export",
-            E2eGameVoiceChecks.JudgeAliasExport(missing, Embedded, "thancred", "Thancred Waters").Problems);
+        var twice = Export("""
+            { "id": "graha-tia", "tokens": [ "mysteryvoice", "thancred" ] },
+            { "id": "thancred", "tokens": [ "thancred" ] },
+            { "id": "vrtra", "tokens": [ "vritra" ] }
+            """);
+        Assert.Equal(new[] { "thancred exported in 2 characters: graha-tia, thancred" },
+            E2eGameVoiceChecks.JudgeCharacterExport(twice, Embedded, "thancred", "thancred").Problems);
+
+        var missing = Export("""{ "id": "graha-tia", "tokens": [ "mysteryvoice" ] }, { "id": "vrtra", "tokens": [ "vritra" ] }""");
+        Assert.Equal(new[] { "assigned token thancred not in the export" },
+            E2eGameVoiceChecks.JudgeCharacterExport(missing, Embedded, "thancred", "thancred").Problems);
     }
 
     [Fact]
-    public void AliasExport_MissingTopLevelField_AndBrokenJson_Fail()
+    public void CharacterExport_MissingTopLevelField_AndBrokenJson_Fail()
     {
-        Assert.Contains("top-level field(s) missing: version",
-            E2eGameVoiceChecks.JudgeAliasExport("""{ "aliases": [] }""", Embedded, "x", "X").Problems);
+        Assert.Contains("top-level field(s) missing: version, genericNames, ignoredTokens",
+            E2eGameVoiceChecks.JudgeCharacterExport("""{ "characters": [] }""", Embedded, "x", "x").Problems);
         Assert.StartsWith("export is not valid JSON",
-            Assert.Single(E2eGameVoiceChecks.JudgeAliasExport("{", Embedded, "x", "X").Problems));
+            Assert.Single(E2eGameVoiceChecks.JudgeCharacterExport("{", Embedded, "x", "x").Problems));
     }
 
     [Fact]
@@ -102,10 +110,10 @@ public class E2eGameVoiceChecksTests
     public void SplitSuggestions_WithTheMeasuredBoundaries_Pass()
     {
         var json = """
-            { "Version": 2, "Splits": [
-              { "NpcName": "Y'shtola", "Language": "DE", "BoundaryPatches": [ "06100" ] },
-              { "NpcName": "Hydaelyn", "Language": "DE", "BoundaryPatches": [ "06000" ] },
-              { "NpcName": "Thancred", "Language": "EN", "BoundaryPatches": [ "05000" ] } ] }
+            { "version": 1, "characters": [
+              { "id": "yshtola", "displayName": "Y'shtola", "splits": [ { "language": "DE", "boundaryPatches": [ "06100" ] } ] },
+              { "id": "hydaelyn", "displayName": "Hydaelyn", "splits": [ { "language": "DE", "boundaryPatches": [ "06000" ] } ] },
+              { "id": "thancred", "displayName": "Thancred", "splits": [ { "language": "EN", "boundaryPatches": [ "05000" ] } ] } ] }
             """;
         var (problems, detail) = E2eGameVoiceChecks.JudgeSplitSuggestions(json, "DE");
         Assert.Empty(problems);
@@ -116,9 +124,9 @@ public class E2eGameVoiceChecksTests
     public void SplitSuggestions_MissingOrWrongPatch_AndAFalseBoundary_Fail()
     {
         var json = """
-            { "Version": 2, "Splits": [
-              { "NpcName": "Y'shtola", "Language": "DE", "BoundaryPatches": [ "06010" ] },
-              { "NpcName": "Alphinaud", "Language": "DE", "BoundaryPatches": [ "04000" ] } ] }
+            { "version": 1, "characters": [
+              { "id": "yshtola", "displayName": "Y'shtola", "splits": [ { "language": "DE", "boundaryPatches": [ "06010" ] } ] },
+              { "id": "c-1", "displayName": "Alphinaud", "splits": [ { "language": "DE", "boundaryPatches": [ "04000" ] } ] } ] }
             """;
         Assert.Equal(new[]
         {
@@ -130,5 +138,5 @@ public class E2eGameVoiceChecksTests
 
     [Fact]
     public void SplitSuggestions_OtherLanguage_HasNoExpectation() =>
-        Assert.Empty(E2eGameVoiceChecks.JudgeSplitSuggestions("""{ "Splits": [] }""", "EN").Problems);
+        Assert.Empty(E2eGameVoiceChecks.JudgeSplitSuggestions("""{ "version": 1, "characters": [] }""", "EN").Problems);
 }

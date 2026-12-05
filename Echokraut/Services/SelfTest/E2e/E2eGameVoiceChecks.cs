@@ -4,13 +4,13 @@ using System.Linq;
 using System.Text.Json;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
-using EchoScd;
+using Echokraut.Helper.Functional.GameVoice;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
 /// <summary>
 /// Judgements of the game-voice parts (plan › B6), pure so they are unit-tested: which availability an engine's
-/// <c>/health</c> implies, the repo export of the alias file, the matching report and the voice-change suggestions
+/// <c>/health</c> implies, the repo export of the game-voice characters, the matching report and the voice-change suggestions
 /// of the batch.
 /// </summary>
 public static class E2eGameVoiceChecks
@@ -31,26 +31,27 @@ public static class E2eGameVoiceChecks
         inlineReference == true ? GameVoiceAvailability.Available : GameVoiceAvailability.ServerUnsupported;
 
     /// <summary>
-    /// The file "Export for the repo" wrote must be the resource format of <c>Resources/GameVoiceAliases.json</c>:
-    /// same top-level fields, version, one entry per token sorted by token, every embedded token still in it, and
-    /// <paramref name="token"/> → <paramref name="englishName"/> (the entry the part assigned).
+    /// The file "Export for the repo" wrote must be the format of <c>Resources/GameVoiceCharacters.json</c>: same
+    /// top-level fields, version, ids unique and sorted, every resource character still in it, and
+    /// <paramref name="token"/> listed by exactly one character, the one the part assigned it to
+    /// (<paramref name="characterId"/>, or that id without the own-character prefix <c>u-</c>).
     /// </summary>
-    public static (IReadOnlyList<string> Problems, string Detail) JudgeAliasExport(string exportJson, string embeddedJson,
-        string token, string englishName)
+    public static (IReadOnlyList<string> Problems, string Detail) JudgeCharacterExport(string exportJson, string embeddedJson,
+        string token, string characterId)
     {
         var problems = new List<string>();
-        GameVoiceAliasFile? export, embedded;
+        GameVoiceCharacterFile? export, embedded;
         try
         {
-            export = JsonSerializer.Deserialize<GameVoiceAliasFile>(exportJson, ReadOpts);
-            embedded = JsonSerializer.Deserialize<GameVoiceAliasFile>(embeddedJson, ReadOpts);
+            export = JsonSerializer.Deserialize<GameVoiceCharacterFile>(exportJson, ReadOpts);
+            embedded = JsonSerializer.Deserialize<GameVoiceCharacterFile>(embeddedJson, ReadOpts);
         }
         catch (JsonException ex)
         {
             return (["export is not valid JSON: " + ex.Message], "");
         }
-        if (export?.Aliases == null) return (["export has no aliases list"], "");
-        var embeddedAliases = embedded?.Aliases ?? new List<GameVoiceAliasEntry>();
+        if (export?.Characters == null) return (["export has no characters list"], "");
+        var embeddedCharacters = embedded?.Characters ?? new List<GameVoiceCharacterEntry>();
 
         var exportFields = TopLevelFields(exportJson);
         var embeddedFields = TopLevelFields(embeddedJson).Where(f => !f.StartsWith('_')).ToList();
@@ -59,22 +60,30 @@ public static class E2eGameVoiceChecks
         if (embedded != null && export.Version != embedded.Version)
             problems.Add($"version {export.Version}, resource has {embedded.Version}");
 
-        var keys = export.Aliases.Select(a => VoiceExtractKey.Normalize(a.ShortName)).ToList();
-        var duplicates = keys.GroupBy(k => k, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-        if (duplicates.Count > 0) problems.Add($"token(s) twice: {string.Join(", ", duplicates.Take(5))}");
-        if (!keys.SequenceEqual(keys.OrderBy(k => k, StringComparer.Ordinal), StringComparer.Ordinal))
-            problems.Add("entries not sorted by token");
-        var lost = embeddedAliases.Select(a => VoiceExtractKey.Normalize(a.ShortName)).Except(keys, StringComparer.Ordinal).ToList();
-        if (lost.Count > 0) problems.Add($"resource token(s) missing from the export: {string.Join(", ", lost.Take(5))}");
+        var ids = export.Characters.Select(c => c.Id).ToList();
+        var duplicates = ids.Where((id, i) => ids.IndexOf(id) != i).Distinct(StringComparer.Ordinal).ToList();
+        if (duplicates.Count > 0) problems.Add($"id(s) twice: {string.Join(", ", duplicates.Take(5))}");
+        if (!ids.SequenceEqual(ids.OrderBy(i => i, StringComparer.Ordinal), StringComparer.Ordinal))
+            problems.Add("characters not sorted by id");
+        var lost = embeddedCharacters.Select(c => c.Id).Except(ids, StringComparer.Ordinal).ToList();
+        if (lost.Count > 0) problems.Add($"resource character(s) missing from the export: {string.Join(", ", lost.Take(5))}");
 
         var normalized = VoiceExtractKey.Normalize(token);
-        var entry = export.Aliases.FirstOrDefault(a => VoiceExtractKey.Normalize(a.ShortName) == normalized);
-        if (entry == null) problems.Add($"assigned token {normalized} not in the export");
-        else if (entry.Disabled || !string.Equals(entry.NpcName?.Trim(), englishName.Trim(), StringComparison.OrdinalIgnoreCase))
-            problems.Add($"{normalized} exported as {(entry.Disabled ? "disabled" : entry.NpcName)}, assigned {englishName}");
+        var owners = export.Characters
+            .Where(c => (c.Tokens ?? new List<string>()).Any(t => VoiceExtractKey.Normalize(t) == normalized))
+            .Select(c => c.Id).ToList();
+        var expected = new[] { characterId, StripUserPrefix(characterId) };
+        if (owners.Count == 0) problems.Add($"assigned token {normalized} not in the export");
+        else if (owners.Count > 1) problems.Add($"{normalized} exported in {owners.Count} characters: {string.Join(", ", owners)}");
+        else if (!expected.Contains(owners[0], StringComparer.Ordinal))
+            problems.Add($"{normalized} exported in {owners[0]}, assigned to {characterId}");
 
-        return (problems, $"export {export.Aliases.Count} entries (resource {embeddedAliases.Count}), {normalized} -> {entry?.NpcName}");
+        return (problems, $"export {export.Characters.Count} characters (resource {embeddedCharacters.Count}), " +
+                          $"{normalized} -> {(owners.Count == 0 ? "-" : string.Join("/", owners))}");
     }
+
+    private static string StripUserPrefix(string id) =>
+        id.StartsWith(GameVoiceCharacterId.UserPrefix, StringComparison.Ordinal) ? id[GameVoiceCharacterId.UserPrefix.Length..] : id;
 
     /// <summary><c>harvest/game_voice_unmatched_&lt;lang&gt;.json</c>: readable, the right language, entries complete.</summary>
     public static (IReadOnlyList<string> Problems, string Detail) JudgeUnmatchedReport(string? json, string langCode)
@@ -104,24 +113,26 @@ public static class E2eGameVoiceChecks
     }
 
     /// <summary>
-    /// The batch's voice-change suggestions (split format) against the measured German boundaries: each of
-    /// <see cref="ExpectedSplitsDe"/> present, none for <see cref="NoSplitDe"/>.
+    /// The batch's voice-change suggestions (a fragment in the game-voice characters format: one split per character
+    /// and language) against the measured German boundaries: each of <see cref="ExpectedSplitsDe"/> present, none for
+    /// <see cref="NoSplitDe"/>. A character is matched through its display name.
     /// </summary>
     public static (IReadOnlyList<string> Problems, string Detail) JudgeSplitSuggestions(string? json, string langCode)
     {
         if (string.IsNullOrWhiteSpace(json)) return (["suggestions file missing or empty"], "");
-        VoiceActorSplitsFile? file;
+        GameVoiceCharacterFile? file;
         try
         {
-            file = JsonSerializer.Deserialize<VoiceActorSplitsFile>(json, ReadOpts);
+            file = JsonSerializer.Deserialize<GameVoiceCharacterFile>(json, ReadOpts);
         }
         catch (JsonException ex)
         {
             return (["suggestions file is not valid JSON: " + ex.Message], "");
         }
-        var entries = (file?.Splits ?? new List<VoiceActorSplitEntry>())
-            .Where(e => string.Equals(e.Language, langCode, StringComparison.OrdinalIgnoreCase))
-            .Select(e => (Npc: VoiceExtractKey.Normalize(e.NpcName), Patches: e.BoundaryPatches ?? new List<string>()))
+        var entries = (file?.Characters ?? new List<GameVoiceCharacterEntry>())
+            .SelectMany(c => (c.Splits ?? new List<GameVoiceCharacterSplit>()).Select(s => (Character: c, Split: s)))
+            .Where(e => string.Equals(e.Split.Language, langCode, StringComparison.OrdinalIgnoreCase))
+            .Select(e => (Npc: VoiceExtractKey.Normalize(e.Character.DisplayName), Patches: e.Split.BoundaryPatches ?? new List<string>()))
             .ToList();
         var problems = new List<string>();
         if (!string.Equals(langCode, "DE", StringComparison.OrdinalIgnoreCase))

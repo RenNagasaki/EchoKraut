@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -98,16 +99,12 @@ public class RemoteUrlsData
     public string QuestNpcAliasesUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// Optional URL of the central game-voice token → NPC mapping (plan game-voice-reference §11.5):
-    /// <c>Resources/GameVoiceAliases.json</c> on <c>main</c>. Layered over the embedded copy, under
-    /// the local <c>game_voice_aliases.json</c>. Empty = embedded + local only.
+    /// Optional URL of the central game-voice characters (plan game-voice-characters):
+    /// <c>Resources/GameVoiceCharacters.json</c> on <c>main</c>. Replaces the embedded copy as the base
+    /// when it parses and its version is supported; the local edits apply on top. Empty = embedded only.
     /// </summary>
-    [JsonPropertyName("gameVoiceAliasesUrl")]
-    public string GameVoiceAliasesUrl { get; set; } = string.Empty;
-
-    /// <summary>Same for <c>Resources/GameVoiceActorSplits.json</c> (voice-actor boundaries, §11.3/§11.6).</summary>
-    [JsonPropertyName("gameVoiceActorSplitsUrl")]
-    public string GameVoiceActorSplitsUrl { get; set; } = string.Empty;
+    [JsonPropertyName("gameVoiceCharactersUrl")]
+    public string GameVoiceCharactersUrl { get; set; } = string.Empty;
 
     /// <summary>
     /// Download URL for the curated voice pack zip (freely-licensed reference voices, see

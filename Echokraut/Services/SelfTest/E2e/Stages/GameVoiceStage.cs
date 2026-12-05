@@ -17,18 +17,22 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <summary>
 /// Build step B6 (plan › Coverage, R2/R5): the game voice on the local E2E engine. Hard constraint (root CLAUDE.md):
 /// only through <see cref="IGameVoiceReferenceService"/>, only after the opt-in (decision D2, switched off again at
-/// the end), only the same NPC, only in memory — every part runs inside an <see cref="E2eAudioFileWatch"/> and fails
-/// when an audio file appeared under the install root, <c>pluginConfigs</c> or <c>%TEMP%</c>.
+/// the end), only the same NPC (a game-voice character), only in memory — every part runs inside an
+/// <see cref="E2eAudioFileWatch"/> and fails when an audio file appeared under the install root, <c>pluginConfigs</c>
+/// or <c>%TEMP%</c>. Every game-voice character edit is undone after its part: the edits file is snapshotted first
+/// (<see cref="E2eGameVoiceEdits"/>) and written back byte for byte.
 /// <list type="bullet">
 /// <item><c>game-voice:engine-&lt;id&gt;</c> — reported from inside the engine loop (<see cref="RunOnEngineAsync"/>) while
 /// that engine runs: <c>/health inline_reference</c> → availability (true → Available, else ServerUnsupported, e.g.
 /// MOSS on PyTorch) → one line of the same NPC with the game voice resp. the voice pack.</item>
 /// <item><c>game-voice:first-line</c> — two voiced NPCs without any index, one after the other: the first line waits for
 /// the quick stage and must already speak with the game voice; quick and total ranking times into the report.</item>
-/// <item><c>game-voice:character-field</c> — the NPC edit window's field through <see cref="GameVoiceNpcOverride"/>:
-/// <c>-</c> → voice pack, the own token → game voice, empty → automatic, game voice.</item>
-/// <item><c>game-voice:alias</c> — the maintenance walk's local alias: disabled → voice pack, assigned to its own
-/// English name → game voice without re-ranking; "Export for the repo" in the resource format.</item>
+/// <item><c>game-voice:character</c> — the game-voice character of the NPC (an own one with its name when none
+/// resolves): disabled → voice pack, enabled again → game voice.</item>
+/// <item><c>game-voice:token</c> — the NPC's token ignored → voice pack; added to its character → game voice without
+/// re-ranking; "Export for the repo" in the resource format.</item>
+/// <item><c>game-voice:disguise</c> — a context name <c>E2E Disguise &lt;run&gt;</c> bound to the quest (or the patch) of a
+/// real line of a voiced NPC: a speaker with that name and line resolves by context name to that NPC's tokens.</item>
 /// </list>
 /// </summary>
 public sealed partial class GameVoiceStage : E2eStage
@@ -36,8 +40,9 @@ public sealed partial class GameVoiceStage : E2eStage
     public const string StageId = "game-voice";
     public const string PartPrefix = StageId + ":";
     public const string FirstLinePart = PartPrefix + "first-line";
-    public const string CharacterFieldPart = PartPrefix + "character-field";
-    public const string AliasPart = PartPrefix + "alias";
+    public const string CharacterPart = PartPrefix + "character";
+    public const string TokenPart = PartPrefix + "token";
+    public const string DisguisePart = PartPrefix + "disguise";
 
     /// <summary>The NPC the engine parts speak with (ranked once, by the first engine part).</summary>
     internal const string EngineNpcMark = "game-voice-engine-npc";
@@ -45,23 +50,34 @@ public sealed partial class GameVoiceStage : E2eStage
     /// <summary>The first-line NPCs (JSON), for the parts after it — also after a reload.</summary>
     internal const string FirstLineNpcsMark = "game-voice-first-line-npcs";
 
-    /// <summary>The alias part's token and the local entry it had before (JSON, empty = none), put back at the next start.</summary>
-    internal const string AliasOriginalMark = "game-voice-alias-original";
+    /// <summary>
+    /// <c>fromPatch</c> of the disguise context name when the line has no quest: 2.0, the first story patch, which every
+    /// known story patch has reached (a token the story table cannot place, such as <c>00000</c>, never counts as reached).
+    /// </summary>
+    internal const string FirstStoryPatch = "02000";
 
     /// <summary>How long the Whisper refinement after a first line may take before its timing is missing from the report.</summary>
     internal static readonly TimeSpan RankWait = TimeSpan.FromMinutes(3);
+
+    /// <summary>How long a character edit may take to reach the resolution (the speaker maps rebuild in the background).</summary>
+    internal static readonly TimeSpan ResolveWait = TimeSpan.FromSeconds(30);
+
+    private const string NoEditsBackup = "no plugin config dir wired: the game-voice character edits could not be put back";
 
     private static readonly EKEventId Event = new(0, TextSource.VoiceTest);
 
     private readonly Configuration _config;
     private readonly IGameVoiceReferenceService _gameVoice;
-    private readonly IGameVoiceMappingService _mapping;
+    private readonly IGameVoiceCharacterService _characters;
+    private readonly IGameVoiceCharacterLookup _lookup;
+    private readonly IStoryProgressService _story;
     private readonly E2eGameVoiceGeneration _lines;
     private readonly Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> _health;
-    private readonly Func<string?> _embeddedAliases;
+    private readonly Func<string?> _embeddedCharacters;
     private readonly string? _pluginConfigDir;
     private readonly Func<E2eRequest, IEnumerable<(string Label, string? Path)>> _watchRoots;
     private readonly TimeSpan _rankWait;
+    private readonly TimeSpan _resolveWait;
     private readonly TimeSpan _poll;
     private readonly E2eUiDriver? _ui;
     private readonly E2eSelfReload? _reload;
@@ -69,15 +85,17 @@ public sealed partial class GameVoiceStage : E2eStage
     private readonly INpcDataService? _npcData;
     private readonly IBackendService? _backend;
 
-    /// <param name="embeddedAliases">The JSON of the embedded <c>Resources/GameVoiceAliases.json</c> (format reference of the export).</param>
-    /// <param name="pluginConfigDir">The plugin's config dir; its parent (<c>pluginConfigs</c>) is watched.</param>
+    /// <param name="lookup">Resolution, tokens and npc rows of the game-voice characters (the reference service in the plugin).</param>
+    /// <param name="story">Story context of the disguise part's line (quest or patch).</param>
+    /// <param name="embeddedCharacters">The JSON of the embedded <c>Resources/GameVoiceCharacters.json</c> (format reference of the export).</param>
+    /// <param name="pluginConfigDir">The plugin's config dir: its parent (<c>pluginConfigs</c>) is watched, the edits file lives in it.</param>
     /// <param name="watchRoots">Folders the file watch covers; null = install root, <c>pluginConfigs</c>, <c>%TEMP%</c>.</param>
-    public GameVoiceStage(Configuration config, IGameVoiceReferenceService gameVoice, IGameVoiceMappingService mapping,
-        E2eGameVoiceGeneration lines, Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> health,
-        Func<string?> embeddedAliases, string? pluginConfigDir, TimeSpan? rankWait = null, TimeSpan? poll = null,
-        Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null,
+    public GameVoiceStage(Configuration config, IGameVoiceReferenceService gameVoice, IGameVoiceCharacterService characters,
+        IGameVoiceCharacterLookup lookup, IStoryProgressService story, E2eGameVoiceGeneration lines,
+        Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> health, Func<string?> embeddedCharacters, string? pluginConfigDir,
+        TimeSpan? rankWait = null, TimeSpan? poll = null, Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null,
         E2eUiDriver? ui = null, E2eSelfReload? reload = null, E2eEngineWait? engineWait = null,
-        INpcDataService? npcData = null, IBackendService? backend = null)
+        INpcDataService? npcData = null, IBackendService? backend = null, TimeSpan? resolveWait = null)
     {
         _ui = ui;
         _reload = reload;
@@ -86,13 +104,16 @@ public sealed partial class GameVoiceStage : E2eStage
         _backend = backend;
         _config = config;
         _gameVoice = gameVoice;
-        _mapping = mapping;
+        _characters = characters;
+        _lookup = lookup;
+        _story = story;
         _lines = lines;
         _health = health;
-        _embeddedAliases = embeddedAliases;
+        _embeddedCharacters = embeddedCharacters;
         _pluginConfigDir = pluginConfigDir;
         _watchRoots = watchRoots ?? (r => E2eAudioFileWatch.RunRoots(r.InstallRoot, _pluginConfigDir));
         _rankWait = rankWait ?? RankWait;
+        _resolveWait = resolveWait ?? ResolveWait;
         _poll = poll ?? TimeSpan.FromMilliseconds(250);
     }
 
@@ -101,8 +122,8 @@ public sealed partial class GameVoiceStage : E2eStage
 
     public override string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs) ?? EngineStage.ActiveEngineUnmet(state);
 
-    // Two first lines with their Whisper refinement, five more lines, the export.
-    public override TimeSpan Timeout => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(16)
+    // Two first lines with their Whisper refinement, nine more lines, the exports.
+    public override TimeSpan Timeout => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(20)
         + (_reload?.StageTimeout ?? TimeSpan.Zero) + UiStage.EngineReadyWait;
 
     /// <summary>Per engine of the loop: <c>game-voice:engine-qwen-0.6b</c>.</summary>
@@ -110,6 +131,8 @@ public sealed partial class GameVoiceStage : E2eStage
 
     /// <summary>Whether the engine loop reports the per-engine parts: only when this stage belongs to the run.</summary>
     public static bool InRun(E2eRequest request) => request.Includes(StageId);
+
+    private string? EditsPath => _pluginConfigDir == null ? null : E2eGameVoiceEdits.PathIn(_pluginConfigDir);
 
     public override async Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -123,40 +146,62 @@ public sealed partial class GameVoiceStage : E2eStage
 
         // Left over from a run that unloaded mid-stage.
         E2eGameVoiceGeneration.RestoreOptIn(ctx, _config, _gameVoice);
-        PutBackAlias(ctx);
+        PutBackEdits(ctx, keepSnapshot: false);
         RemoveNpcEditCharacter(ctx);
         try
         {
+            if (EditsPath is { } editsPath) E2eGameVoiceEdits.Snapshot(ctx, editsPath);
             E2eGameVoiceGeneration.EnableOptIn(ctx, _config, rankOnFirstLine: true);
             var availability = await _gameVoice.RefreshAvailabilityAsync(Event, ct).ConfigureAwait(false);
             var blocker = availability == GameVoiceAvailability.Available
                 ? null
                 : $"game voice is {availability} on {_config.EchokrauTts.TtsBackendArg} (needs an engine with inline_reference)";
+            var noEdits = EditsPath == null ? NoEditsBackup : null;
 
             var first = await RunPartAsync(ctx, outcomes, FirstLinePart, blocker, c => Watched(ctx, FirstLineAsync, c), ct).ConfigureAwait(false);
             var npcs = FirstLineNpcs(ctx);
             var needFirst = blocker ?? (first == SelfTestOutcome.Pass && npcs.Count >= 2 ? null : $"needs {FirstLinePart} ({E2eLogFormat.Kind(first)})");
-            await RunPartAsync(ctx, outcomes, CharacterFieldPart, needFirst,
-                c => Watched(ctx, (x, cc) => CharacterFieldAsync(x, npcs[0], cc), c), ct).ConfigureAwait(false);
-            await RunPartAsync(ctx, outcomes, AliasPart, needFirst,
-                c => Watched(ctx, (x, cc) => AliasAsync(x, npcs[1], cc), c), ct).ConfigureAwait(false);
-            await RunPartAsync(ctx, outcomes, AssignWindowPart, WindowBlocker(needFirst),
-                c => Watched(ctx, (x, cc) => AssignWindowAsync(x, npcs[1], cc), c), ct).ConfigureAwait(false);
-            await RunPartAsync(ctx, outcomes, NpcEditPart, WindowBlocker(needFirst),
-                c => Watched(ctx, (x, cc) => NpcEditAsync(x, npcs[0], cc), c), ct).ConfigureAwait(false);
+            var needEdits = needFirst ?? noEdits;
+            await RunEditPartAsync(ctx, outcomes, CharacterPart, needEdits, (x, c) => CharacterAsync(x, npcs[0], c), ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, TokenPart, needEdits, (x, c) => TokenAsync(x, npcs[1], c), ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, DisguisePart, blocker ?? noEdits, DisguiseAsync, ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, AssignWindowPart, WindowBlocker(needEdits),
+                (x, c) => AssignWindowAsync(x, npcs[1], c), ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, NpcEditPart, WindowBlocker(needEdits),
+                (x, c) => NpcEditAsync(x, npcs[0], c), ct).ConfigureAwait(false);
             // Last: it reloads the plugin; the restarted stage checks first (top) and keeps the parts above.
             await RunPartAsync(ctx, outcomes, AfterReloadPart, WindowBlocker(blocker) ?? (_reload == null ? "no self-reload wired" : null),
                 c => RequestAfterReloadAsync(ctx, c), ct).ConfigureAwait(false);
         }
         finally
         {
-            if (!ct.IsCancellationRequested)
-            {
-                PutBackAlias(ctx);
-                E2eGameVoiceGeneration.RestoreOptIn(ctx, _config, _gameVoice);
-            }
+            // Also on a cancel: neither the file nor the in-memory set may keep an E2E edit.
+            PutBackEdits(ctx, keepSnapshot: false);
+            if (!ct.IsCancellationRequested) E2eGameVoiceGeneration.RestoreOptIn(ctx, _config, _gameVoice);
         }
         return FromParts(outcomes);
+    }
+
+    /// <summary>A part that edits game-voice characters: watched, and the edits file is put back after it (snapshot kept).</summary>
+    private Task<SelfTestOutcome> RunEditPartAsync(E2eContext ctx, List<(string Id, SelfTestOutcome Outcome)> outcomes, string id,
+        string? blocker, Func<E2eContext, CancellationToken, Task<SelfTestResult>> part, CancellationToken ct) =>
+        RunPartAsync(ctx, outcomes, id, blocker, async c =>
+        {
+            try
+            {
+                return await Watched(ctx, part, c).ConfigureAwait(false);
+            }
+            finally
+            {
+                PutBackEdits(ctx, keepSnapshot: true);
+            }
+        }, ct);
+
+    /// <summary>Writes the snapshot back and reloads the service; <paramref name="keepSnapshot"/> keeps it for the next part.</summary>
+    private void PutBackEdits(E2eContext ctx, bool keepSnapshot)
+    {
+        if (EditsPath is not { } path) return;
+        if (E2eGameVoiceEdits.Restore(ctx.State, path, _characters, keepSnapshot)) ctx.Save();
     }
 
     // ── per engine (called by the engine loop) ─────────────────────────────
@@ -267,112 +312,210 @@ public sealed partial class GameVoiceStage : E2eStage
         catch (JsonException) { return new(); }
     }
 
-    // ── character field ────────────────────────────────────────────────────
+    // ── resolution helpers ─────────────────────────────────────────────────
 
-    private async Task<SelfTestResult> CharacterFieldAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
+    private GameVoiceSpeaker Speaker(string name, string? lineText = null) => new(0, name, 0, _lines.Language, lineText);
+
+    /// <summary>
+    /// Asks the resolution until <paramref name="want"/> holds or the resolve wait passed (an edit reaches the speaker
+    /// maps through a background rebuild); returns the last answer.
+    /// </summary>
+    private async Task<GameVoiceSpeakerResolution> WaitForResolutionAsync(GameVoiceSpeaker speaker,
+        Func<GameVoiceSpeakerResolution, bool> want, CancellationToken ct)
     {
-        var key = GameVoiceReferenceService.OverrideKey(_lines.Language, npc.Name);
-        // Recorded once (touchedOptions), the edits then go to the live dictionary like the window's.
-        E2eOptions.Set(ctx.State, _config, nameof(Configuration.GameVoiceNpcOverrides),
-            new Dictionary<string, string>(_config.GameVoiceNpcOverrides));
-        ctx.Save();
-        var steps = new (string Input, string Display, ReferenceSource Want)[]
+        var deadline = DateTime.UtcNow + _resolveWait;
+        while (true)
         {
-            (GameVoiceNpcOverride.NoneMarker, GameVoiceNpcOverride.NoneMarker, ReferenceSource.VoicePack),
-            (npc.Token, npc.Token.ToUpperInvariant(), ReferenceSource.GameVoice),
-            ("", "", ReferenceSource.GameVoice),
-        };
-        var problems = new List<string>();
-        var details = new List<string>();
-        try
-        {
-            foreach (var (input, display, want) in steps)
-            {
-                GameVoiceNpcOverride.Apply(_config.GameVoiceNpcOverrides, key, input);
-                _config.Save();
-                var shown = GameVoiceNpcOverride.Display(_config.GameVoiceNpcOverrides, key);
-                var label = input.Length == 0 ? "empty" : $"'{input}'";
-                if (shown != display) problems.Add($"field {label} shows '{shown}', expected '{display}'");
-                var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
-                if (E2eGameVoiceGeneration.Mismatch(line, want, $"field {label}") is { } wrong) problems.Add(wrong);
-                details.Add($"{label} -> {E2eGameVoiceGeneration.Describe(line)}");
-            }
+            var resolution = await _lookup.ResolveAsync(speaker, ct).ConfigureAwait(false);
+            if (want(resolution) || DateTime.UtcNow >= deadline) return resolution;
+            await Task.Delay(_poll, ct).ConfigureAwait(false);
         }
-        finally
-        {
-            E2eOptions.Restore(ctx.State, _config, [nameof(Configuration.GameVoiceNpcOverrides)]);
-            _config.Save();
-            ctx.Save();
-        }
-        var detail = $"{npc.Name}: {string.Join(", ", details)}";
-        return FromProblems(problems, detail);
     }
 
-    // ── alias assign + export ──────────────────────────────────────────────
+    internal static string Describe(GameVoiceSpeakerResolution r) =>
+        $"{r.Source}{(r.CharacterId == null ? "" : " " + r.CharacterId)} [{string.Join(", ", r.Tokens)}]";
 
-    private async Task<SelfTestResult> AliasAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
+    /// <summary>The character the NPC resolves to, else a new own one carrying its name (its id, or an error).</summary>
+    private async Task<(string? Id, string? Error)> CharacterOfAsync(GameVoiceSampleNpc npc, CancellationToken ct)
+    {
+        var resolution = await _lookup.ResolveAsync(Speaker(npc.Name), ct).ConfigureAwait(false);
+        if (resolution.CharacterId != null) return (resolution.CharacterId, null);
+        var created = _characters.Apply(GameVoiceCharacterOp.Create(npc.EnglishName));
+        if (created.CreatedId is not { } id) return (null, $"Create '{npc.EnglishName}': {created.Error}");
+        var named = _characters.Apply(GameVoiceCharacterOp.AddName(id, npc.Name));
+        return named.Success ? (id, null) : (null, $"AddName '{npc.Name}' to {id}: {named.Error}");
+    }
+
+    /// <summary>One op, its effect on the resolution, then one line; every mismatch goes to <paramref name="problems"/>.</summary>
+    private async Task EditStepAsync(E2eContext ctx, GameVoiceSampleNpc npc, string label, GameVoiceCharacterOp op,
+        Func<GameVoiceSpeakerResolution, bool> want, string expected, ReferenceSource source,
+        List<string> problems, List<string> details, CancellationToken ct)
+    {
+        var applied = _characters.Apply(op);
+        if (!applied.Success)
+        {
+            problems.Add($"{label}: {op.Kind} refused ({applied.Error})");
+            return;
+        }
+        var resolution = await WaitForResolutionAsync(Speaker(npc.Name), want, ct).ConfigureAwait(false);
+        if (!want(resolution)) problems.Add($"{label}: resolved {Describe(resolution)}, expected {expected}");
+        var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
+        if (E2eGameVoiceGeneration.Mismatch(line, source, label) is { } wrong) problems.Add(wrong);
+        details.Add($"{label} -> {Describe(resolution)}, {E2eGameVoiceGeneration.Describe(line)}");
+    }
+
+    // ── character: disabled / enabled ──────────────────────────────────────
+
+    private async Task<SelfTestResult> CharacterAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
     {
         var token = VoiceExtractKey.Normalize(npc.Token);
-        var before = _mapping.LocalAliases.FirstOrDefault(a => VoiceExtractKey.Normalize(a.ShortName) == token);
-        ctx.State.Marks[AliasOriginalMark] = JsonSerializer.Serialize(new AliasOriginal(token, before));
-        ctx.Save();
+        var (id, error) = await CharacterOfAsync(npc, ct).ConfigureAwait(false);
+        if (id == null) return SelfTestResult.Fail(error!);
 
+        var problems = new List<string>();
+        var details = new List<string>();
+        await EditStepAsync(ctx, npc, "disabled", GameVoiceCharacterOp.SetDisabled(id, true),
+            r => r.Source == GameVoiceResolutionSource.Disabled, "Disabled", ReferenceSource.VoicePack, problems, details, ct).ConfigureAwait(false);
+        await EditStepAsync(ctx, npc, "enabled", GameVoiceCharacterOp.SetDisabled(id, false),
+            r => r.CharacterId == id && r.Tokens.Contains(token), $"{id} with {token}", ReferenceSource.GameVoice, problems, details, ct).ConfigureAwait(false);
+        return FromProblems(problems, $"{npc.Name} ({id}): {string.Join(", ", details)}");
+    }
+
+    // ── token: ignored / added + export ────────────────────────────────────
+
+    private async Task<SelfTestResult> TokenAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
+    {
+        var token = VoiceExtractKey.Normalize(npc.Token);
         var problems = new List<string>();
         var details = new List<string>();
         using var ranks = new E2eRankRecorder(_gameVoice);
 
-        _mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = token, Disabled = true, Comment = "E2E: no game voice" });
-        var off = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
-        if (E2eGameVoiceGeneration.Mismatch(off, ReferenceSource.VoicePack, $"{token} disabled") is { } w1) problems.Add(w1);
-        details.Add($"disabled -> {E2eGameVoiceGeneration.Describe(off)}");
+        await EditStepAsync(ctx, npc, $"{token} ignored", GameVoiceCharacterOp.IgnoreToken(token),
+            r => !r.Tokens.Contains(token), $"no {token}", ReferenceSource.VoicePack, problems, details, ct).ConfigureAwait(false);
+        var unignored = _characters.Apply(GameVoiceCharacterOp.UnignoreToken(token));
+        if (!unignored.Success) problems.Add($"UnignoreToken {token} refused ({unignored.Error})");
 
-        _mapping.SetLocalAlias(new GameVoiceAliasEntry { ShortName = token, NpcName = npc.EnglishName, Comment = "E2E: assigned" });
-        var on = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
-        if (E2eGameVoiceGeneration.Mismatch(on, ReferenceSource.GameVoice, $"{token} -> {npc.EnglishName}") is { } w2) problems.Add(w2);
-        details.Add($"assigned -> {E2eGameVoiceGeneration.Describe(on)}");
+        var (id, error) = await CharacterOfAsync(npc, ct).ConfigureAwait(false);
+        if (id == null) return SelfTestResult.Fail($"{error} | {string.Join(", ", details)}");
+        await EditStepAsync(ctx, npc, $"{token} -> {id}", GameVoiceCharacterOp.AddToken(id, token),
+            r => r.CharacterId == id && r.Tokens.Contains(token), $"{id} with {token}", ReferenceSource.GameVoice, problems, details, ct).ConfigureAwait(false);
         // The index is per token: a mapping change must not rank again (§11.5 "Wirkung").
         if (ranks.Timings.Count > 0)
-            problems.Add($"alias change ranked again: {string.Join(", ", ranks.Timings.Select(t => t.Token))}");
+            problems.Add($"character change ranked again: {string.Join(", ", ranks.Timings.Select(t => t.Token))}");
 
-        var path = Path.Combine(GameVoiceReferenceService.HarvestDirectoryOf(_config), GameVoiceReferenceService.AliasRepoExportFile);
+        var path = Path.Combine(GameVoiceReferenceService.HarvestDirectoryOf(_config), GameVoiceReferenceService.CharacterRepoExportFile);
         var existed = File.Exists(path);
         try
         {
-            var count = _mapping.ExportAliasesForRepo(path);
-            var embedded = _embeddedAliases();
-            if (embedded == null) problems.Add("embedded GameVoiceAliases.json unreadable");
+            var exported = _characters.ExportForRepo(path);
+            if (_embeddedCharacters() is not { } embedded) problems.Add("embedded GameVoiceCharacters.json unreadable");
             else
             {
-                var (exportProblems, exportDetail) = E2eGameVoiceChecks.JudgeAliasExport(File.ReadAllText(path), embedded, token, npc.EnglishName);
+                var (exportProblems, exportDetail) = E2eGameVoiceChecks.JudgeCharacterExport(File.ReadAllText(path), embedded, token, id);
                 problems.AddRange(exportProblems);
-                details.Add($"{exportDetail} (returned {count})");
+                details.Add($"{exportDetail} (returned {exported.Characters.Count})");
             }
         }
         finally
         {
             if (!existed && File.Exists(path)) File.Delete(path);
         }
-
-        var detail = $"{npc.Name} ({token}): {string.Join(", ", details)}";
-        return FromProblems(problems, detail);
+        return FromProblems(problems, $"{npc.Name} ({token}): {string.Join(", ", details)}");
     }
 
-    internal sealed record AliasOriginal(string Token, GameVoiceAliasEntry? Entry);
+    // ── disguise: a context name ───────────────────────────────────────────
 
-    /// <summary>Puts the alias part's token back to the local entry it had before (or none).</summary>
-    private void PutBackAlias(E2eContext ctx)
+    /// <summary>What the disguise part adds: to an existing character, or to a new own one named <see cref="DisplayName"/>.</summary>
+    /// <param name="CharacterId">The character that already has the NPC's name or one of its ids; null = create one.</param>
+    /// <param name="NpcIds">Ids of a new character: the NPC's rows, all with its one English name.</param>
+    /// <param name="Token">Explicit token of a new character without ids (none of its rows was found).</param>
+    internal sealed record DisguisePlan(string? CharacterId, string DisplayName, IReadOnlyList<uint> NpcIds, string? Token,
+        GameVoiceCharacterContextName ContextName)
     {
-        if (ctx.State.Marks.GetValueOrDefault(AliasOriginalMark) is not { Length: > 0 } json) return;
-        AliasOriginal? original = null;
-        try { original = JsonSerializer.Deserialize<AliasOriginal>(json); }
-        catch (JsonException) { }
-        if (original != null)
+        public IReadOnlyList<GameVoiceCharacterOp> OpsFor(string characterId)
         {
-            if (original.Entry != null) _mapping.SetLocalAlias(original.Entry);
-            else _mapping.RemoveLocalAlias(original.Token);
+            var ops = NpcIds.Select(i => GameVoiceCharacterOp.AddNpcId(characterId, i)).ToList();
+            if (Token != null) ops.Add(GameVoiceCharacterOp.AddToken(characterId, Token));
+            ops.Add(GameVoiceCharacterOp.AddContextName(characterId, ContextName));
+            return ops;
         }
-        ctx.State.Marks.Remove(AliasOriginalMark);
-        ctx.Save();
+    }
+
+    /// <summary>
+    /// The disguise context name: bound to the line's quest when the story context names one, else to
+    /// <see cref="FirstStoryPatch"/> onwards; null when the line has no usable context (no match possible).
+    /// </summary>
+    internal static GameVoiceCharacterContextName? DisguiseContextName(string name, string languageCode, StoryContext? context)
+    {
+        if (GameVoiceCharacterListView.IsQuestContext(context))
+            return new GameVoiceCharacterContextName { Name = name, Language = languageCode, QuestIds = new List<uint> { context!.QuestId } };
+        if (context is not { PatchKey.Length: > 0 }) return null;
+        return new GameVoiceCharacterContextName { Name = name, Language = languageCode, FromPatch = FirstStoryPatch };
+    }
+
+    /// <summary>
+    /// Where the context name goes: the active character owning one of the NPC's ids or its (client or English) name,
+    /// else a new own character with the NPC's rows (<paramref name="rows"/> filtered to its exact name and English name).
+    /// </summary>
+    internal static DisguisePlan PlanDisguise(GameVoiceCharacterSet set, GameVoiceSampleNpc npc, IEnumerable<GameVoiceNpcInfo> rows,
+        GameVoiceCharacterContextName contextName)
+    {
+        var name = VoiceExtractKey.Normalize(npc.Name);
+        var english = VoiceExtractKey.Normalize(npc.EnglishName);
+        var ids = rows
+            .Where(r => VoiceExtractKey.Normalize(r.Name) == name && VoiceExtractKey.Normalize(r.EnglishName) == english)
+            .Select(r => r.NpcId).Distinct().OrderBy(i => i).ToList();
+        var owner = ids.SelectMany(set.ByNpcId).Concat(set.ByName(npc.Name)).Concat(set.ByName(npc.EnglishName))
+            .Where(h => !h.Conflicted && h.Character.IsActive)
+            .Select(h => h.Character.Id)
+            .FirstOrDefault();
+        return owner != null
+            ? new DisguisePlan(owner, "", Array.Empty<uint>(), null, contextName)
+            : new DisguisePlan(null, npc.EnglishName, ids, ids.Count == 0 ? VoiceExtractKey.Normalize(npc.Token) : null, contextName);
+    }
+
+    private async Task<SelfTestResult> DisguiseAsync(E2eContext ctx, CancellationToken ct)
+    {
+        var language = _lines.Language;
+        var npc = (await _gameVoice.SampleVoicedNpcsAsync(language, 1, ct: ct).ConfigureAwait(false)).FirstOrDefault();
+        if (npc == null) return SelfTestResult.Fail($"No voiced NPC with its own token in the text index ({language}).");
+        var token = VoiceExtractKey.Normalize(npc.Token);
+        var info = (await _lookup.GetTokensAsync(language, ct).ConfigureAwait(false)).FirstOrDefault(t => t.Token == token);
+        if (info?.SampleTexts.FirstOrDefault() is not { Length: > 0 } text)
+            return SelfTestResult.Fail($"{npc.Name}: the token list has no line text of {token}.");
+
+        var story = _story.ContextFor(text, language);
+        var name = $"E2E Disguise {ctx.State.Id}";
+        if (DisguiseContextName(name, GameVoiceCharacterResolver.LanguageCode(language), story) is not { } contextName)
+            return SelfTestResult.Skip($"{npc.Name}: the line \"{text}\" has no story context ({story?.ToString() ?? "none"}), no context name can match it.");
+
+        var plan = PlanDisguise(_characters.Current, npc, _lookup.SearchNpcs(npc.Name, language, 500), contextName);
+        var id = plan.CharacterId;
+        if (id == null)
+        {
+            var created = _characters.Apply(GameVoiceCharacterOp.Create(plan.DisplayName));
+            if (created.CreatedId is not { } createdId) return SelfTestResult.Fail($"Create '{plan.DisplayName}': {created.Error}");
+            id = createdId;
+        }
+        var problems = new List<string>();
+        foreach (var op in plan.OpsFor(id))
+            if (_characters.Apply(op) is { Success: false } refused) problems.Add($"{op.Kind} on {id} refused ({refused.Error})");
+
+        bool Matches(GameVoiceSpeakerResolution r) =>
+            r.Source == GameVoiceResolutionSource.ContextName && r.CharacterId == id && r.Tokens.Contains(token);
+        var resolution = await WaitForResolutionAsync(Speaker(name, text), Matches, ct).ConfigureAwait(false);
+        if (!Matches(resolution)) problems.Add($"'{name}' with the line resolved {Describe(resolution)}, expected ContextName {id} with {token}");
+        var tokens = await _lookup.TokensOfCharacterAsync(id, language, ct).ConfigureAwait(false);
+        if (!resolution.Tokens.OrderBy(t => t, StringComparer.Ordinal).SequenceEqual(tokens.OrderBy(t => t, StringComparer.Ordinal), StringComparer.Ordinal))
+            problems.Add($"'{name}' got [{string.Join(", ", resolution.Tokens)}], {id} has [{string.Join(", ", tokens)}]");
+        // Without a line there is no story context: the context name must not match.
+        var bare = await _lookup.ResolveAsync(Speaker(name), ct).ConfigureAwait(false);
+        if (bare.Source == GameVoiceResolutionSource.ContextName) problems.Add($"'{name}' without a line still resolved {Describe(bare)}");
+
+        var condition = contextName.QuestIds.Count > 0 ? $"quest {contextName.QuestIds[0]}" : $"from {contextName.FromPatch}";
+        var where = plan.CharacterId != null ? $"added to {id}" : $"new {id} with {plan.NpcIds.Count} npc id(s)";
+        return FromProblems(problems, $"{npc.Name} ({token}), line context {story}, '{name}' {condition} {where}: " +
+                                      $"{Describe(resolution)}; without a line {Describe(bare)}");
     }
 
     // ── file watch ─────────────────────────────────────────────────────────
