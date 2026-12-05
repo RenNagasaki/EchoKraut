@@ -1,9 +1,9 @@
-# Plan: Spielstimme als Referenz + optionales privates Modell
+# Plan: Spielstimme als Referenz
 
 Stand: 2026-11-09 · Status: **FREIGEGEBEN (2026-11-08, F1–F8 entschieden)** · Phasen 1–4 umgesetzt (nicht committet), nächste: Phase 5
-Betrifft: `echokraut` (Plugin), `echokrautts` (Wrapper), `echokraut-tools` (Training)
+Betrifft: `echokraut` (Plugin), `echokrautts` (Wrapper)
 Bezug: Commit `485eb43` (Extraktor entfernt), `5f876ee` (IsSpeech, VoiceActorSplits),
-`echokraut-tools/docs/AUDIO-EXTRACTION.md`, `docs/claude/services/voice-pack.md` › Voice Pack.
+`docs/claude/services/voice-pack.md` › Voice Pack.
 
 Nicht Teil dieses Plans: Veröffentlichung von Modellen, Weitergabe von Audio, Rechtsberatung.
 
@@ -18,7 +18,7 @@ sie **teilweise** auf. Damit die Entscheidung bewusst fällt, hier der ehrliche 
 | | Alter Extraktor (bis v0.19.2) | Dieser Plan |
 |---|---|---|
 | Spiel-Audio dekodiert | ja | **ja** (unverändert) |
-| Audio auf Platte | ja, WAV-Starter-Set in `samples/` | nein (Plugin); Tools nur temporär fürs Training |
+| Audio auf Platte | ja, WAV-Starter-Set in `samples/` | nein |
 | Weitergabe möglich | ja, Dateien lagen offen herum | erschwert, nicht verhindert (Ausgabe-Clips, s. §6) |
 | OGG-XOR-Entschlüsselung | ja (`ScdOggEntry`, eigener Code) | **nein**, OGG wird übersprungen |
 | Stimme fremder NPCs verliehen | ja (Starter-Set als Pool) | **nein**, nur derselbe NPC |
@@ -183,28 +183,8 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
 - Offen: ob die erzeugten Clips überhaupt gecacht werden dürfen oder jedes Mal neu erzeugt
   werden (F3).
 
-## 7. Teil D – Privates Modell (nur echokraut-tools)
-- **Training nur in echokraut-tools**, nur nach eigenem Opt-in (gleicher Zustimmungstext + Zusatz
-  „Modell nicht weitergeben“). Das Plugin trainiert nie.
-- Voraussetzung: der offene Worklog-Punkt „OGG-XOR-Pfad vermeiden“ – SaintCoinachs
-  `new ScdFile()` dekodiert im Konstruktor **alle** Einträge inkl. OGG-XOR. Tools braucht
-  denselben ADPCM-only-Leser wie das Plugin (geteilter Quellcode, siehe F6).
-- Trainingsdaten (WAV + `metadata_train/eval.csv`) liegen zwangsläufig auf Platte, aber nur in
-  einem Arbeitsordner, der **nach Trainingsende automatisch gelöscht** wird – auch bei Abbruch
-  (beim nächsten Start: verwaiste Arbeitsordner melden und löschen).
-- Modell-Metadaten `echokraut_model.json` neben den Gewichten:
-  `{ "source": "game-data-private", "notice": "Privat, keine Weitergabe …", "created", "tool_version", "language" }`
-  (Hinweis zusätzlich als `NOTICE.txt`).
-- Plugin:
-  - `CustomModelUrl` (Installation per URL) bleibt für frei lizenzierte Modelle; enthält das
-    entpackte Archiv `echokraut_model.json` mit `source: game-data-private` → Installation
-    abbrechen + Meldung.
-  - Neu: „Lokales Modell laden“ (Ordnerpfad) → kopiert/verlinkt nach `models/echokraut_custom`;
-    nur dieser Weg akzeptiert `game-data-private`, und nur mit erteiltem Opt-in (§5.2) und
-    eigener Instanz (§5.3).
-  - Ehrliche Grenze: Ein Modell ohne Metadaten ist nicht als „aus Spieldaten“ erkennbar. Die
-    Prüfung schützt vor Versehen, nicht vor Absicht.
-- `docs/AUDIO-EXTRACTION.md` in Tools bei jeder Änderung am Extraktionspfad nachziehen.
+## 7. Teil D – Privates Modell (entfallen 2026-12-05)
+Kein Training aus Spieldaten, auch kein Laden eines daraus trainierten Modells im Plugin.
 
 ## 8. Umsetzung in Phasen (jeweils mit Tests, `node .claude/verify.js` grün)
 1. **CLAUDE.md-Regel ersetzen** (erst nach Freigabe, Textvorschlag §10) + Changelog-Eintrag.
@@ -216,7 +196,7 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
    - ✅ 2026-11-08 ebenfalls in `echoscd`: `SignalAnalyzer` (WavEffectGate-Port, gleiche Schwellen),
      `SpeechTextFilter.IsSpeech`, `SampleSelector.PickDiverse`, `VoiceActorSplits` (Schlüssel
      NPC-Name + Sprache, JSON liest der Aufrufer), 149 Tests. Begründung für echoscd statt Plugin:
-     Plugin und Tools brauchen beide dieselbe Auswahl (kein Doppelcode).
+     eigenständig testbar, ohne Dalamud-Abhängigkeit.
 3. **Wrapper**: Inline-Referenz, `/asr-check`, `inline_reference` in `/health`, Tests in `wrapper/tests`.
    - ✅ 2026-11-08 in `echokrautts` (nicht committet, live/GPU ungetestet): `/tts` mit `ref_audio` +
      `ref_text` (Pflicht) + `ref_ids` (Cache-Schlüssel), `/asr-check`, `/health` `inline_reference` +
@@ -244,13 +224,13 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
      Remote-Hinweis, Status aus `Availability`, „Index aufbauen“ mit Fortschritt; VCM-Präfix
      „[Spielstimme]“; Changelog v0.19.3.3 + Checkliste (`gv-*`).
      **Offen:** pro NPC abschaltbar (§3), README/pluginmaster-Hinweis (F7).
-6. **Tools**: ADPCM-only-Leser statt SaintCoinach-`ScdFile`, Opt-in, Auto-Löschen, Metadaten.
-7. **Plugin**: lokales Modell laden, URL-Install-Prüfung.
+6. ~~Training aus Spieldaten~~ entfallen (§7).
+7. ~~Lokales Modell laden, URL-Install-Prüfung~~ entfallen (§7).
 8. Test-Checkliste (`Testing/checklist.json`) + ingame-Test mit echten Daten (Codec-Verteilung
    `cut/*/sound/*.scd` messen – offener Worklog-Punkt).
 
 ## 9. Entscheidungen (abgestimmt 2026-11-08)
-- **F1** Teil A **und** D wie geplant (Zero-Shot im Plugin per Opt-in + privates Modell aus Tools).
+- **F1** Teil A wie geplant (Zero-Shot im Plugin per Opt-in); Teil D entfallen (2026-12-05, §7).
 - **F2** Exakter Name **plus gepflegte Alias-Liste**: `GameVoiceAliases.json` (eingebettet +
   lokale Überschreibung, Format wie die alte `VoiceExtractAliases.json` aus `485eb43^`) ordnet
   Namensvarianten („???“, Verkleidung, Titel) demselben Charakter zu. Nur Text, gilt als „derselbe
@@ -261,7 +241,7 @@ Google-Drive-Sync geteilt werden – also genau die Weitergabe, die ausgeschloss
   `IBatchModeService` wie andere Bulk-Läufe) **plus Option** „Beim Gesprächsstart den aktuellen
   NPC sofort ranken“ (Standard an), falls er noch keinen Index hat. Ohne Index → Voice-Pack.
 - **F6** **Neues kleines Repo** (netstandard2.0-Bibliothek, Arbeitsname `echoscd`, AGPL-3.0),
-  eingebunden als Submodul in Plugin und Tools; eigene Tests dort.
+  eingebunden als Submodul im Plugin; eigene Tests dort.
 - **F7** **Ja**: Hinweis in README und pluginmaster-Beschreibung (KI-Sprachausgabe, optional
   Spielstimme als Referenz, standardmäßig aus).
 - **F8** **Jeder Server erlaubt, nur deutlicher Hinweis** „nur eigene private Instanz“ (§5.3).
