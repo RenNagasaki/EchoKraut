@@ -12,12 +12,13 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## 0. Vor dem Spiel (Build/CI)
 > `tools/release/preflight.sh` prüft die Punkte dieses Abschnitts (außer SonarQube) sowie R0/R6 in einem Lauf, nur lesend.
-- [ ] `dotnet build -p:Platform=x64` → 0 Fehler
-- [ ] `dotnet test` → 0 Failures
+- [x] `dotnet build -p:Platform=x64` → 0 Fehler
+- [x] `dotnet test` → 0 Failures
 - [ ] SonarQube-Scan → keine neuen Issues
-- [ ] GitLab-Pipeline grün (inkl. GitHub-Mirror)
-- [ ] Changelog `v{Version}_EN/DE.txt` aktualisiert + `<Version>` gebumpt (> letzter GitHub-Tag)
-- [ ] Bei Installer-/Wrapper-Änderungen: Installer (`ELI-*`) neu released + `RemoteUrls.json` passt
+- [x] GitLab-Pipeline grün (inkl. GitHub-Mirror)
+- [x] Changelog `v{Version}_EN/DE.txt` aktualisiert + `<Version>` gebumpt (> letzter GitHub-Tag)
+- [x] Bei Installer-/Wrapper-Änderungen: Installer (`ELI-*`) neu released + `RemoteUrls.json` passt
+  - (2026-12-05 ✅ `tools/release/preflight.sh` on `98debd0`: full `node .claude/verify.js` green in echokraut and echokrautts, pipelines 2478 / `29d7a8d` green incl. mirror, `<Version>` 0.19.3.3 > GitHub tag 0.19.3.2, both changelogs embedded, live `RemoteUrls.json` = ELI-1.3.5.0 / 0.0.3.0)
 
 ---
 
@@ -175,6 +176,12 @@ Unit tests already cover: arg slots `[13]`/`[15]`, installer flag and `Describe(
 - Mixed states (expected behaviour + evidence):
   - [ ] (1) Plugin **0.19.3.2** after `RemoteUrls` points to 0.0.3.0: OmniVoice selectable from the tag catalog,
     description untranslated, no steps UI, wrapper default 16; a 422 shows as a generic error log (old code). Evidence: in game
+    (2026-12-05: in game NOT checkable: tag 0.19.3.2 has no E2E harness (`Services/SelfTest/E2e` came later) and the live
+    install is off limits. Code at tag 0.19.3.2 instead: `TtsEngineCatalogService.Parse` accepts the 0.0.3.0 `engines.json`
+    (schema 1, extra fields ignored) -> omnivoice listed, selectable once the installed wrapper is >= 0.0.3.0, English
+    description; no steps UI; no `--omnivoice-steps` -> wrapper default 16, see (3); `EchokrauTtsBackend` 422 ->
+    `EnsureSuccessStatusCode` -> `_log.Error` (Dalamud error popup possible) -> line skipped. 422 needs ASR fallback off,
+    which a default install never has. Risk low, accepted until users are on 0.19.3.3)
   - [x] (2) Plugin 0.19.3.3 while ELI-1.3.3.0 is still provisioned: steps change is persisted, NO restart, status
     shows the mismatch text "... takes effect after the next installer update". Evidence: `EchokrauTtsInstanceServiceTests`
     (old installed + old remote installer), in game -> E2E part `ui:omnivoice-old-installer` (no restart by four signals,
@@ -225,14 +232,15 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Wrapper 0.0.3.0 tagged -> `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.3.0/engines.json` lists `omnivoice` first
   (2026-12-05 ✅ tag on echokrautts `29d7a8d`, GitHub pre-release with `EchokrauTTS.zip` sha256 `ef156619…c2c2a0`; engines.json at the tag: omnivoice, qwen-1.7b, qwen-0.6b, …;
   windows-test on the PC green: omnivoice over the existing install (`--keep`), xtts on a fresh venv)
-- [ ] ELI-1.3.5.0 uploaded (VirusTotal clean), then ONE `RemoteUrls.json` push (`echokrauTtsVersion` 0.0.3.0,
+- [x] ELI-1.3.5.0 uploaded (VirusTotal clean), then ONE `RemoteUrls.json` push (`echokrauTtsVersion` 0.0.3.0,
   `installerVersion`/`installerUrl` ELI-1.3.5.0) -> plugin reloads the installer on next start; steps switch now restarts
   (2026-12-05: ELI-1.3.5.0 tagged on `c4cac83`, GitHub pre-release, VirusTotal 0/66 on sha256 `423077c4…af9c`; E2E `20261205-035749`
   14/0/0 with a test-switch build = ELI-1.3.5.0 / 0.0.3.0: fresh install from both pre-releases, installer exe 1.3.5.0, 260 voices,
   checks:local 9/0/2, engine omnivoice + steps 8/32/16 + 422 refusal pass, no leftover process. Wrapper 0.0.3.0 full release, then
   E2E `20261205-130537` 21/0/0 (`--wrapper-version 0.0.2.0`, same test-switch build): real 0.0.2.0 installed, omnivoice greyed
   ("from 0.0.3.0"), update offered 'Wrapper: 0.0.2.0 (neueste: 0.0.3.0)', in-game update 0.0.2.0 -> 0.0.3.0 ready with 260 voices,
-  omnivoice unlocked and started, engine loop omnivoice + xtts pass, no leftover process. Open: the `RemoteUrls.json` push)
+  omnivoice unlocked and started, engine loop omnivoice + xtts pass, no leftover process. `RemoteUrls.json` push `98debd0`:
+  pipeline 2478 green incl. mirror-to-github; raw GitHub `main` names ELI-1.3.5.0 + 0.0.3.0, checked 2026-12-05)
 
 ---
 
