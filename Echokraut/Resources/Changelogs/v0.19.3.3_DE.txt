@@ -59,7 +59,7 @@ GROSSE NEUERUNGEN
     Engine tatsaechlich arbeitet.
   - Stimmproben brauchen ein passendes Transkript. Fehlt es, wird die Zeile
     uebersprungen und das Log sagt warum, statt einen Fehler anzuzeigen.
-  - Braucht EchokrauTTS 0.0.3.0 und den lokalen Installer 1.3.4.0; bis dahin
+  - Braucht EchokrauTTS 0.0.3.0 und den lokalen Installer 1.3.5.0; bis dahin
     steht beim Eintrag "(ab Wrapper-Version 0.0.3.0)".
 
 [Stimmen] Neue EchokrauTTS-Engines: Qwen 0.6B und Qwen 1.7B

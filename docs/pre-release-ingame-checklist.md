@@ -222,9 +222,17 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] Wrapper 0.0.2.0 getaggt → `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.2.0/engines.json` liefert die Datei mit den Bewertungen; Docker-Release-Workflow grün
 - [ ] ELI-1.3.3.0 hochgeladen (VirusTotal sauber) → Zip-Name passt zu `installerUrl`; nach `RemoteUrls.json` (installerUrl/Version **und** echokrauTtsUrl/Version 0.0.2.0) lädt das Plugin den neuen Installer beim nächsten Start
 - [ ] Plugin 0.19.3.3 aus dem Repository installiert (kein Dev-Build): Quick-Smoke + R2 Engine-Liste + ein Qwen-Satz
-- [ ] Wrapper 0.0.3.0 tagged -> `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.3.0/engines.json` lists `omnivoice` first
-- [ ] ELI-1.3.4.0 uploaded (VirusTotal clean), then ONE `RemoteUrls.json` push (`echokrauTtsVersion` 0.0.3.0,
-  `installerVersion`/`installerUrl` ELI-1.3.4.0) -> plugin reloads the installer on next start; steps switch now restarts
+- [x] Wrapper 0.0.3.0 tagged -> `raw.githubusercontent.com/RenNagasaki/Echokrautts/0.0.3.0/engines.json` lists `omnivoice` first
+  (2026-12-05 ✅ tag on echokrautts `29d7a8d`, GitHub pre-release with `EchokrauTTS.zip` sha256 `ef156619…c2c2a0`; engines.json at the tag: omnivoice, qwen-1.7b, qwen-0.6b, …;
+  windows-test on the PC green: omnivoice over the existing install (`--keep`), xtts on a fresh venv)
+- [ ] ELI-1.3.5.0 uploaded (VirusTotal clean), then ONE `RemoteUrls.json` push (`echokrauTtsVersion` 0.0.3.0,
+  `installerVersion`/`installerUrl` ELI-1.3.5.0) -> plugin reloads the installer on next start; steps switch now restarts
+  (2026-12-05: ELI-1.3.5.0 tagged on `c4cac83`, GitHub pre-release, VirusTotal 0/66 on sha256 `423077c4…af9c`; E2E `20261205-035749`
+  14/0/0 with a test-switch build = ELI-1.3.5.0 / 0.0.3.0: fresh install from both pre-releases, installer exe 1.3.5.0, 260 voices,
+  checks:local 9/0/2, engine omnivoice + steps 8/32/16 + 422 refusal pass, no leftover process. Wrapper 0.0.3.0 full release, then
+  E2E `20261205-130537` 21/0/0 (`--wrapper-version 0.0.2.0`, same test-switch build): real 0.0.2.0 installed, omnivoice greyed
+  ("from 0.0.3.0"), update offered 'Wrapper: 0.0.2.0 (neueste: 0.0.3.0)', in-game update 0.0.2.0 -> 0.0.3.0 ready with 260 voices,
+  omnivoice unlocked and started, engine loop omnivoice + xtts pass, no leftover process. Open: the `RemoteUrls.json` push)
 
 ---
 
