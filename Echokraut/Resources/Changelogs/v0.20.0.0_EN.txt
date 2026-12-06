@@ -295,6 +295,11 @@ BUG FIXES
   "Phonetics" empty until you searched, and a reopened Voice Clip Manager
   stayed empty until you clicked a tab.
 
+[UI] Voice Clip Manager forgets its search when closed
+  After closing the Voice Clip Manager with a search or a quest type picked,
+  it reopened with an empty search field but still showed only the NPCs of
+  the old search. It now opens with all NPCs, as the empty field says.
+
 [UI] More texts in your game language
   The install progress texts of the first-time setup, the red error line on the
   Backend tab and the tabs on the Logs page ("General", "Dialogue", ...) were

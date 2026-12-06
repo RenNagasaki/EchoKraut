@@ -256,7 +256,7 @@
       "contextNames": [],
       "splits": [],
       "disabled": false,
-      "comment": "names only, verify in game"
+      "comment": "in-game E2E 2026-12-06: Yda and Lyse resolve to lyse, yda, lysenarration in all four languages"
     },
     {
       "id": "nanamo",
@@ -270,7 +270,7 @@
       "contextNames": [],
       "splits": [],
       "disabled": false,
-      "comment": "names only, verify in game"
+      "comment": "in-game E2E 2026-12-06: tokens nanamo + nanamoulnamo derived in all four languages"
     },
     {
       "id": "pipin",
@@ -467,11 +467,13 @@
         "Zenos",
         "Zenos yae Galvus"
       ],
-      "tokens": [],
+      "tokens": [
+        "zenos"
+      ],
       "contextNames": [],
       "splits": [],
       "disabled": false,
-      "comment": "names only, verify in game"
+      "comment": "token zenos explicit: no automatic owner (first name shared); in-game E2E 2026-12-06, all four languages"
     }
   ]
 }

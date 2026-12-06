@@ -56,7 +56,8 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   were removed 2026-12-05); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
 - `ui:reopen-lists`: every seeded list closed and reopened, then only its tab: Voices, Phonetics and VCM read their List
   control total (`ListAsync`; game-voice section folded for the Voices read); each must show at least its seeded rows
-  without a search.
+  without a search. Before the VCM reopen `NarrowVcmAsync` types `VcmTerm` and picks a quest type, then closes: the
+  reopened window builds empty controls and must filter like them (`OnSetup` resets search and quest type; found 2026-12-06).
 - Sweep: the `text:<list>:open-first` steps open the full-text popup; after each the sweep waits for it, counts its texts as
   seen (part `loc`; the body is verbatim) and closes it.
 - Game voice characters (2026-12-05): `EKGameVoiceCharacters` is a swept top-level window; a table in `UiStage.Sweep.cs`

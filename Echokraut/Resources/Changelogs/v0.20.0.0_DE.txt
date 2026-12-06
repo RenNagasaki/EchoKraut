@@ -322,6 +322,11 @@ FEHLERBEHEBUNGEN
   Listen unter "Stimmen" und "Phonetik" leer, bis man suchte, und die
   Sprachaufnahmen-Verwaltung blieb leer, bis man einen Tab anklickte.
 
+[UI] Sprachaufnahmen-Verwaltung vergisst ihre Suche beim Schliessen
+  Wurde die Sprachaufnahmen-Verwaltung mit einer Suche oder einem gewaehlten
+  Questtyp geschlossen, oeffnete sie sich mit leerem Suchfeld, zeigte aber
+  weiter nur die NPCs der alten Suche. Jetzt zeigt sie wieder alle NPCs.
+
 [UI] Mehr Texte in der Spielsprache
   Die Installationstexte der Ersteinrichtung, die rote Fehlerzeile im
   Backend-Tab und die Tabs auf der Protokoll-Seite ("General", "Dialogue", ...)

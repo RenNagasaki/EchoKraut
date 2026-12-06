@@ -191,6 +191,11 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         CancelBuild();
         _searchPendingSince = null;
         _refreshPendingSince = null;
+        // The search field and quest-type dropdown are created empty / on "All": filter like they show.
+        _filterText = "";
+        _selectedQuestType = -1;
+        _pendingQuestTypeSelection = -1;
+        _statusForceRecompute = true;
         _firstFrame = true;
         var pos = ContentStartPosition;
         var size = ContentSize;

@@ -69,7 +69,7 @@ public sealed class GameVoiceCharactersResourceTests
     }
 
     [Fact]
-    public void SeedCharacters_ZenosAndNanamo_AreNamesOnly()
+    public void SeedCharacters_ZenosOwnsHisFirstNameToken_NanamoStaysNamesOnly()
     {
         var file = Load();
         var zenos = file.Characters.Single(c => c.Id == "zenos");
@@ -77,7 +77,8 @@ public sealed class GameVoiceCharactersResourceTests
 
         Assert.Equal(new[] { "Zenos", "Zenos yae Galvus" }, zenos.Names);
         Assert.Equal(new[] { "Nanamo Ul Namo", "Nanamo" }, nanamo.Names);
-        Assert.Equal((0, 0), (zenos.Tokens.Count, nanamo.Tokens.Count));
-        Assert.Equal("names only, verify in game", zenos.Comment);
+        // "zenos" has no automatic owner: the first name matches several full names (E2E game-voice:seeds, 2026-12-06).
+        Assert.Equal(new[] { "zenos" }, zenos.Tokens);
+        Assert.Empty(nanamo.Tokens);
     }
 }

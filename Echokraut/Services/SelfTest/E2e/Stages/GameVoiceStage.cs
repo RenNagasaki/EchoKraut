@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
@@ -27,6 +28,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// MOSS on PyTorch) → one line of the same NPC with the game voice resp. the voice pack.</item>
 /// <item><c>game-voice:first-line</c> — two voiced NPCs without any index, one after the other: the first line waits for
 /// the quick stage and must already speak with the game voice; quick and total ranking times into the report.</item>
+/// <item><c>game-voice:seeds</c> — the seed characters' tokens per language and their names resolved as speakers
+/// (<c>GameVoiceStage.Seeds.cs</c>).</item>
 /// <item><c>game-voice:character</c> — the game-voice character of the NPC (an own one with its name when none
 /// resolves): disabled → voice pack, enabled again → game voice.</item>
 /// <item><c>game-voice:token</c> — the NPC's token ignored → voice pack; added to its character → game voice without
@@ -84,19 +87,26 @@ public sealed partial class GameVoiceStage : E2eStage
     private readonly E2eEngineWait? _engineWait;
     private readonly INpcDataService? _npcData;
     private readonly IBackendService? _backend;
+    private readonly IReadOnlyList<string> _seeds;
+    private readonly IReadOnlyList<ClientLanguage> _seedLanguages;
 
     /// <param name="lookup">Resolution, tokens and npc rows of the game-voice characters (the reference service in the plugin).</param>
     /// <param name="story">Story context of the disguise part's line (quest or patch).</param>
     /// <param name="embeddedCharacters">The JSON of the embedded <c>Resources/GameVoiceCharacters.json</c> (format reference of the export).</param>
     /// <param name="pluginConfigDir">The plugin's config dir: its parent (<c>pluginConfigs</c>) is watched, the edits file lives in it.</param>
     /// <param name="watchRoots">Folders the file watch covers; null = install root, <c>pluginConfigs</c>, <c>%TEMP%</c>.</param>
+    /// <param name="seeds">Characters the seeds part lists; null = <see cref="DefaultSeeds"/>.</param>
+    /// <param name="seedLanguages">Languages the seeds part lists; null = <see cref="AllSeedLanguages"/>.</param>
     public GameVoiceStage(Configuration config, IGameVoiceReferenceService gameVoice, IGameVoiceCharacterService characters,
         IGameVoiceCharacterLookup lookup, IStoryProgressService story, E2eGameVoiceGeneration lines,
         Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> health, Func<string?> embeddedCharacters, string? pluginConfigDir,
         TimeSpan? rankWait = null, TimeSpan? poll = null, Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null,
         E2eUiDriver? ui = null, E2eSelfReload? reload = null, E2eEngineWait? engineWait = null,
-        INpcDataService? npcData = null, IBackendService? backend = null, TimeSpan? resolveWait = null)
+        INpcDataService? npcData = null, IBackendService? backend = null, TimeSpan? resolveWait = null,
+        IReadOnlyList<string>? seeds = null, IReadOnlyList<ClientLanguage>? seedLanguages = null)
     {
+        _seeds = seeds ?? DefaultSeeds;
+        _seedLanguages = seedLanguages ?? AllSeedLanguages;
         _ui = ui;
         _reload = reload;
         _engineWait = engineWait;
@@ -159,6 +169,7 @@ public sealed partial class GameVoiceStage : E2eStage
             var noEdits = EditsPath == null ? NoEditsBackup : null;
 
             var first = await RunPartAsync(ctx, outcomes, FirstLinePart, blocker, c => Watched(ctx, FirstLineAsync, c), ct).ConfigureAwait(false);
+            await RunPartAsync(ctx, outcomes, SeedsPart, blocker, c => Watched(ctx, SeedsAsync, c), ct).ConfigureAwait(false);
             var npcs = FirstLineNpcs(ctx);
             var needFirst = blocker ?? (first == SelfTestOutcome.Pass && npcs.Count >= 2 ? null : $"needs {FirstLinePart} ({E2eLogFormat.Kind(first)})");
             var needEdits = needFirst ?? noEdits;
@@ -508,9 +519,11 @@ public sealed partial class GameVoiceStage : E2eStage
         var tokens = await _lookup.TokensOfCharacterAsync(id, language, ct).ConfigureAwait(false);
         if (!resolution.Tokens.OrderBy(t => t, StringComparer.Ordinal).SequenceEqual(tokens.OrderBy(t => t, StringComparer.Ordinal), StringComparer.Ordinal))
             problems.Add($"'{name}' got [{string.Join(", ", resolution.Tokens)}], {id} has [{string.Join(", ", tokens)}]");
-        // Without a line there is no story context: the context name must not match.
+        // Without a line the player's progress is the context: a quest-bound name never matches, a patch-bound one may.
         var bare = await _lookup.ResolveAsync(Speaker(name), ct).ConfigureAwait(false);
-        if (bare.Source == GameVoiceResolutionSource.ContextName) problems.Add($"'{name}' without a line still resolved {Describe(bare)}");
+        var bareExpected = GameVoiceCharacterResolver.ContextMatches(contextName, _story.ContextFor(null, language), _story.IsReached);
+        if (bare.Source == GameVoiceResolutionSource.ContextName != bareExpected)
+            problems.Add($"'{name}' without a line resolved {Describe(bare)}, expected {(bareExpected ? "ContextName " + id : "no context-name match")}");
 
         var condition = contextName.QuestIds.Count > 0 ? $"quest {contextName.QuestIds[0]}" : $"from {contextName.FromPatch}";
         var where = plan.CharacterId != null ? $"added to {id}" : $"new {id} with {plan.NpcIds.Count} npc id(s)";

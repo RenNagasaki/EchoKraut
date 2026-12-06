@@ -247,6 +247,28 @@ public sealed partial class UiStage
     }
 
     /// <summary>
+    /// A search and a quest-type pick left behind at close: the reopened VCM builds new, empty controls, so it must not
+    /// keep filtering by them (it did until 2026-12-06: 1 of 120 NPCs after the clips walk's search).
+    /// </summary>
+    private async Task<string?> NarrowVcmAsync(CancellationToken ct)
+    {
+        const string window = OwnedWindowIds.VoiceClipManager;
+        if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) return openError;
+        try
+        {
+            if (await _ui.StepAsync(window, E2eSweepSteps.TypeStep(SearchInput, VcmTerm), ct).ConfigureAwait(false) is { } typeError)
+                return $"{window} type '{VcmTerm}': {typeError}";
+            if (await _ui.StepAsync(window, E2eSweepSteps.PickStep("quest-type", 1), ct).ConfigureAwait(false) is { } pickError)
+                return $"{window} quest-type pick: {pickError}";
+            return null;
+        }
+        finally
+        {
+            await _ui.CloseAsync(window, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Part <c>reopen-lists</c>: every seeded list closed and opened again, then only the tab a user clicks to see it (none
     /// for the VCM, which opens on its list) — the list must show its rows without a search or scroll.
     /// </summary>
@@ -266,6 +288,11 @@ public sealed partial class UiStage
         foreach (var (window, tab, list, atLeast, gameVoiceAbove) in lists)
         {
             await CloseAllAsync(ct).ConfigureAwait(false);
+            if (window == OwnedWindowIds.VoiceClipManager && await NarrowVcmAsync(ct).ConfigureAwait(false) is { } narrowError)
+            {
+                problems.Add(narrowError);
+                continue;
+            }
             // Opened and closed once before, so this open is a reopen of the same window object.
             if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); continue; }
             if (tab != null && await _ui.StepAsync(window, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{tab}: {tabError}"); continue; }

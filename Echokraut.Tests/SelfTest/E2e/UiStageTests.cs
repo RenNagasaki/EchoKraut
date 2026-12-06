@@ -1185,6 +1185,7 @@ public class UiStageTests
 
         var (npcs, _) = VcmWindows(headerRows);
         var vcm = _windows[OwnedWindowIds.VoiceClipManager];
+        vcm.Steps[$"type:search={UiStage.VcmTerm}"] = () => npcs.Total = 10;
         string[] questTypes = ["All", "Main Scenario", "Side Quest", "Event"];
         var selected = 0;
         vcm.Extra.Add(() => new OwnedWindowControl("quest-type", OwnedWindowControlKind.Pick, questTypes, questTypes[selected], 0, 3, -1));
@@ -1245,6 +1246,18 @@ public class UiStageTests
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Equal("Reopened, every list shows its rows: voices 150 rows, phonetics 111 rows, npcs 121 rows.", r.Detail);
+    }
+
+    [Fact]
+    public async Task ReopenLists_VcmKeepsTheSearchAndQuestFilterOfTheLastOpen_FailsWithIt()
+    {
+        SeededWindows();
+        _windows[OwnedWindowIds.VoiceClipManager].OnOpen = () => { };
+
+        var r = await RunPart("reopen-lists", Seeded("reopen-lists"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("npcs after reopening the window shows 40 rows, it has at least 120.", r.Detail);
     }
 
     [Fact]

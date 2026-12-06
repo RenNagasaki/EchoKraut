@@ -51,6 +51,9 @@ public sealed class GameVoiceStageTests : IDisposable
     private EchokrauTtsHealthResponse? _health = new() { inline_reference = true };
     private GameVoiceAvailability _availability = GameVoiceAvailability.Available;
     private StoryContext? _lineContext = new("T_VER610", StoryContextSource.LineQuest, 70001);
+    // What the plugin's story context says without a line text: the player's progress.
+    private StoryContext? _bareContext = new("T_VER710", StoryContextSource.Progress);
+    private bool _pluginHasContextNames = true;
     private Func<GameVoiceCharacterSet, Exception?> _resolveFault = _ => null;
     private int _ranks;
 
@@ -83,7 +86,9 @@ public sealed class GameVoiceStageTests : IDisposable
         _lookup.Setup(l => l.SearchNpcs(It.IsAny<string>(), ClientLanguage.English, It.IsAny<int>()))
             .Returns((string q, ClientLanguage _, int _) =>
                 World.Where(n => n.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(n => new GameVoiceNpcInfo(n.Id, n.Name, n.Name)).ToList());
-        _story.Setup(s => s.ContextFor(It.IsAny<string?>(), ClientLanguage.English)).Returns(() => _lineContext);
+        _story.Setup(s => s.ContextFor(It.IsAny<string?>(), ClientLanguage.English))
+            .Returns((string? line, ClientLanguage _) => line == null ? _bareContext : _lineContext);
+        _story.Setup(s => s.IsReached(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
 
         _rig.GeneratedWith = name => _availability == GameVoiceAvailability.Available
                                      && Resolve(new GameVoiceSpeaker(0, name, 0, ClientLanguage.English)).Tokens.Count > 0
@@ -110,7 +115,10 @@ public sealed class GameVoiceStageTests : IDisposable
         _lookup.Object, _story.Object, _rig.Generation(), _ => Task.FromResult(_health), () => embedded ?? EmbeddedJson(),
         pluginConfigDir: configDir == "" ? _configDir : configDir,
         rankWait: TimeSpan.FromMilliseconds(200), poll: TimeSpan.FromMilliseconds(5),
-        watchRoots: _ => [("<install>", Path.Combine(_root, "install"))], resolveWait: TimeSpan.FromMilliseconds(200));
+        watchRoots: _ => [("<install>", Path.Combine(_root, "install"))], resolveWait: TimeSpan.FromMilliseconds(200),
+        seeds: _seeds, seedLanguages: [ClientLanguage.English]);
+
+    private string[] _seeds = ["yshtola"];
 
     private SelfTestOutcome? Part(string id) => _rig.State.ResultOf(id)?.Outcome;
     private string Detail(string id) => _rig.State.ResultOf(id)!.Detail;
@@ -122,8 +130,8 @@ public sealed class GameVoiceStageTests : IDisposable
         var set = _characters.Current;
         var npc = World.FirstOrDefault(n => n.Name == s.Name);
         uint[] ids = npc == null ? [] : [npc.Id];
-        var context = new Lazy<StoryContext?>(() => s.LineText == null ? null : _lineContext);
-        var match = GameVoiceCharacterResolver.Resolve(set, s.Name, s.Language, ids, [s.Name], context, (_, _) => true);
+        var context = new Lazy<StoryContext?>(() => _pluginHasContextNames ? _story.Object.ContextFor(s.LineText, s.Language) : null);
+        var match = GameVoiceCharacterResolver.Resolve(set, s.Name, s.Language, ids, [s.Name], context, _story.Object.IsReached);
         return match.Source switch
         {
             GameVoiceResolutionSource.NpcId or GameVoiceResolutionSource.Name or GameVoiceResolutionSource.ContextName =>
@@ -263,7 +271,7 @@ public sealed class GameVoiceStageTests : IDisposable
         var r = await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
         Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
-        Assert.All(new[] { GameVoiceStage.FirstLinePart, GameVoiceStage.CharacterPart, GameVoiceStage.TokenPart, GameVoiceStage.DisguisePart },
+        Assert.All(new[] { GameVoiceStage.FirstLinePart, GameVoiceStage.SeedsPart, GameVoiceStage.CharacterPart, GameVoiceStage.TokenPart, GameVoiceStage.DisguisePart },
             id => Assert.Equal(SelfTestOutcome.Skipped, Part(id)));
         Assert.Empty(_rig.Sent);
         Assert.False(File.Exists(EditsPath));
@@ -432,18 +440,114 @@ public sealed class GameVoiceStageTests : IDisposable
     }
 
     [Fact]
+    public async Task Disguise_PatchBoundName_ResolvesWithoutALineThroughTheProgress_AndPasses()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        _lineContext = new StoryContext("T_VER610", StoryContextSource.Progress);
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.DisguisePart));
+        Assert.Contains("'E2E Disguise r1' from 02000 added to yshtola: ContextName yshtola [yshtola]; without a line ContextName yshtola [yshtola]",
+            Detail(GameVoiceStage.DisguisePart));
+    }
+
+    [Fact]
+    public async Task Disguise_PatchBoundName_WithoutAnyProgress_ExpectsNoMatchWithoutALine()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        _lineContext = new StoryContext("T_VER610", StoryContextSource.Progress);
+        _bareContext = null;
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.DisguisePart));
+        Assert.Contains("without a line None []", Detail(GameVoiceStage.DisguisePart));
+    }
+
+    [Fact]
     public async Task Disguise_PluginWithoutContextNames_Fails()
     {
         RaiseRankingWhenSpoken("thancred", "urianger");
-        _lineContext = null;
-        _story.Setup(s => s.ContextFor(It.IsAny<string?>(), ClientLanguage.English))
-            .Returns(new StoryContext("T_VER610", StoryContextSource.Progress));
+        _lineContext = new StoryContext("T_VER610", StoryContextSource.Progress);
+        _pluginHasContextNames = false;
 
         await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
 
         Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.DisguisePart));
         Assert.Contains("'E2E Disguise r1' with the line resolved None [], expected ContextName yshtola with yshtola",
             Detail(GameVoiceStage.DisguisePart));
+    }
+
+    // ── seeds ──
+
+    [Fact]
+    public async Task Seeds_ListsTheTokensPerLanguage_AndEveryNamedSpeakerResolvesToThem()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.SeedsPart));
+        Assert.StartsWith("EN yshtola [yshtola (Y'shtola, 3 clips)]; Y'shtola 1003 -> Name yshtola | ", Detail(GameVoiceStage.SeedsPart));
+    }
+
+    [Fact]
+    public async Task Seeds_CharacterWithoutTokens_Fails()
+    {
+        RaiseRankingWhenSpoken("thancred", "urianger");
+        _seeds = ["nanamo"];
+
+        await Stage().RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.SeedsPart));
+        Assert.StartsWith("EN nanamo: no token; index tokens with its names: none; EN nanamo: no name has an npc row, its speakers are unchecked | ",
+            Detail(GameVoiceStage.SeedsPart));
+    }
+
+    [Fact]
+    public void JudgeSeed_WithoutTokens_NamesTheIndexTokensCarryingAPartOfItsNames()
+    {
+        var infos = new Dictionary<string, GameVoiceTokenInfo>
+        {
+            ["zenos"] = new("zenos", 210, ["I have waited long for this moment, so very long."], null, null, null, false, null),
+            ["zenosyaegalvus"] = new("zenosyaegalvus", 12, ["Hm."], null, null, "Zenos yae Galvus", false, GameVoiceCharacterConflictKind.TokenInTwo),
+            ["galvusnarration"] = new("galvusnarration", 2, [], "solus", null, null, true, null),
+            ["thancred"] = new("thancred", 400, ["Hello."], null, null, "Thancred", false, null),
+        };
+        GameVoiceStage.SeedSpeaker[] speakers =
+            [new("Zenos yae Galvus", 1018053, new GameVoiceSpeakerResolution("zenos", GameVoiceResolutionSource.Name, []))];
+
+        var (_, problems) = GameVoiceStage.JudgeSeed("EN", "zenos", [], infos, speakers, ["Zenos", "Zenos yae Galvus"]);
+
+        Assert.Equal("EN zenos: no token; index tokens with its names: " +
+                     "galvusnarration (explicit solus, ignored, 2 clips, ''), " +
+                     "zenos (no owner, 210 clips, 'I have waited long for this moment, so very ...'), " +
+                     "zenosyaegalvus (auto Zenos yae Galvus, conflict TokenInTwo, 12 clips, 'Hm.')", problems[0]);
+    }
+
+    [Fact]
+    public void JudgeSeed_SpeakerOfAnotherCharacterOrOtherTokens_IsAProblemPerName()
+    {
+        var infos = new Dictionary<string, GameVoiceTokenInfo>
+        {
+            ["yda"] = new("yda", 120, [], null, "lyse", "Yda", false, null),
+            ["lysenarration"] = new("lysenarration", 4, [], "lyse", null, null, false, null),
+        };
+        GameVoiceStage.SeedSpeaker[] speakers =
+        [
+            new("Yda", 1009, new GameVoiceSpeakerResolution("lyse", GameVoiceResolutionSource.Name, ["yda", "lysenarration"])),
+            new("Lyse", 1010, new GameVoiceSpeakerResolution("lyse", GameVoiceResolutionSource.Name, ["yda"])),
+            new("Papalymo", 1011, new GameVoiceSpeakerResolution("papalymo", GameVoiceResolutionSource.Name, ["papalymo"])),
+            new("Unknown", 0, new GameVoiceSpeakerResolution(null, GameVoiceResolutionSource.None, [])),
+        ];
+
+        var (line, problems) = GameVoiceStage.JudgeSeed("DE", "lyse", ["lysenarration", "yda"], infos, speakers, ["Yda", "Lyse"]);
+
+        Assert.Equal("DE lyse [lysenarration (-, 4 clips), yda (Yda, 120 clips)]; Yda 1009 -> Name lyse, Lyse 1010 -> Name lyse, " +
+                     "Papalymo 1011 -> Name papalymo, Unknown (no npc row)", line);
+        Assert.Equal(["DE lyse: Lyse resolved Name lyse [yda], expected lyse [lysenarration, yda]",
+                      "DE lyse: Papalymo resolved Name papalymo [papalymo], expected lyse [lysenarration, yda]"], problems);
     }
 
     [Fact]
