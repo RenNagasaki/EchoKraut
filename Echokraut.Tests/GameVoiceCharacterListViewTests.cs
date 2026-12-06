@@ -243,10 +243,99 @@ public class GameVoiceCharacterListViewTests
             Token("a-token", 5, new[] { "Nothing here." }, explicitOwner: "lyse"),
             Token("c-token", 9, new[] { "To Ala Mhigo!" }),
         };
-        Assert.Equal(new[] { "c-token", "a-token", "b-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "", set).Select(t => t.Token));
-        Assert.Equal(new[] { "c-token", "b-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "ala mhigo", set).Select(t => t.Token));
-        Assert.Equal(new[] { "a-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "LYSE", set).Select(t => t.Token));
-        Assert.Empty(GameVoiceCharacterListView.FilterTokens(tokens, "garlemald", set));
+        Assert.Equal(new[] { "c-token", "a-token", "b-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "", set, showAll: true).Select(t => t.Token));
+        Assert.Equal(new[] { "c-token", "b-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "ala mhigo", set, showAll: true).Select(t => t.Token));
+        Assert.Equal(new[] { "a-token" }, GameVoiceCharacterListView.FilterTokens(tokens, "LYSE", set, showAll: true).Select(t => t.Token));
+        Assert.Empty(GameVoiceCharacterListView.FilterTokens(tokens, "garlemald", set, showAll: true));
+    }
+
+    [Fact]
+    public void FilterTokens_ByDefault_OnlyUnassigned_ShowAllListsEveryOwnerKind()
+    {
+        var set = Set(Base(Lyse()));
+        var tokens = new[]
+        {
+            Token("free", 4, new[] { "Free line." }),
+            Token("explicit", 9, explicitOwner: "lyse"),
+            Token("derived", 8, derivedOwner: "lyse", autoOwner: "lyse"),
+            Token("auto", 7, autoOwner: "thancred"),
+            Token("ignored", 6, ignored: true),
+            Token("clash", 5, conflict: GameVoiceCharacterConflictKind.TokenInTwo),
+            Token("free-too", 3, new[] { "Another line." }),
+        };
+
+        Assert.Equal(new[] { "free", "free-too" }, GameVoiceCharacterListView.FilterTokens(tokens, "", set, showAll: false).Select(t => t.Token));
+        Assert.Equal(new[] { "explicit", "derived", "auto", "ignored", "clash", "free", "free-too" },
+            GameVoiceCharacterListView.FilterTokens(tokens, "", set, showAll: true).Select(t => t.Token));
+        Assert.Equal(new[] { "free-too" }, GameVoiceCharacterListView.FilterTokens(tokens, "another", set, showAll: false).Select(t => t.Token));
+        Assert.Equal(new[] { "auto" }, GameVoiceCharacterListView.FilterTokens(tokens, "thancred", set, showAll: true).Select(t => t.Token));
+        Assert.Equal(1, GameVoiceCharacterListView.HiddenAssignedMatches(tokens, "thancred", set));
+        Assert.Equal(5, GameVoiceCharacterListView.HiddenAssignedMatches(tokens, "", set));
+        Assert.Equal(0, GameVoiceCharacterListView.HiddenAssignedMatches(tokens, "another", set));
+    }
+
+    [Fact]
+    public void HiddenMatchesPlaceholder_NamesTheCount()
+    {
+        Assert.Equal("No matching tokens.", GameVoiceCharacterListView.TokenPlaceholder(0));
+        Assert.Equal("3 assigned token(s) match - tick \"Show all tokens\"", GameVoiceCharacterListView.TokenPlaceholder(3));
+    }
+
+    // ── Automatic speakers in the list window ─────────────────────────────────
+
+    private static GameVoiceAutomaticSpeaker Auto(string owner, string english, string name, int clips, params string[] tokens) =>
+        new(owner, english, name, tokens, clips);
+
+    [Fact]
+    public void CharacterRows_MergeCharactersAndAutomaticSpeakers_SortedByDisplayName()
+    {
+        var set = Set(Base(Zenos(), Lyse()));
+        var automatic = new[] { Auto("alisaie", "Alisaie", "Alisaie", 120, "alisaie"), Auto("thancred", "Thancred", "Thancred", 300, "thancred", "thancrednarration") };
+
+        var rows = GameVoiceCharacterListView.CharacterRows(set.Characters, automatic, "", set);
+
+        Assert.Equal(new[] { "Alisaie", "Lyse", "Thancred", "Zenos" }, rows.Select(r => r.Text));
+        Assert.Equal("2 token(s) · 300 clip(s) · automatic", rows[2].Detail);
+        Assert.Equal(("Take over", "Open"), (rows[0].Button, rows[1].Button));
+        Assert.Equal(new GameVoiceCharacterRowTag.Automatic(automatic[0]), rows[0].Tag);
+        Assert.Equal(new GameVoiceCharacterRowTag.Character("lyse"), rows[1].Tag);
+        Assert.Equal(new GameVoiceCharacterRowTag.Character("lyse"), GameVoiceCharacterListView.FirstCharacterRow(rows)!.Tag);
+    }
+
+    [Fact]
+    public void CharacterRows_SearchFindsAutomaticSpeakersByNameOrToken()
+    {
+        var set = Set(Base(Lyse()));
+        var automatic = new[] { Auto("thancred", "Thancred", "Thancred W.", 300, "thancred", "thancrednarration"), Auto("alisaie", "Alisaie", "Alisaie", 1, "alisaie") };
+
+        Assert.Equal(new[] { "Thancred W." }, GameVoiceCharacterListView.CharacterRows(set.Characters, automatic, "NARRATION", set)
+            .Where(r => r.Tag is GameVoiceCharacterRowTag.Automatic).Select(r => r.Text));
+        Assert.Equal(new[] { "Thancred W." }, GameVoiceCharacterListView.CharacterRows(set.Characters, automatic, "thancred", set).Select(r => r.Text));
+        Assert.Null(GameVoiceCharacterListView.FirstCharacterRow(GameVoiceCharacterListView.CharacterRows(set.Characters, automatic, "alisaie", set)));
+    }
+
+    [Fact]
+    public void TakeOverPlan_CreatesWithClientNameEnglishNameAndIds()
+    {
+        var set = Set(Base(Lyse()));
+
+        var plan = GameVoiceCharacterListView.TakeOverPlan(Auto("alisaie", "Alisaie", "Alisaie (DE)", 5, "alisaie"), set, new uint[] { 9, 4 });
+
+        Assert.Equal((GameVoiceNpcEditAction.Create, "Alisaie (DE)", "Alisaie"), (plan.Action, plan.DisplayName, plan.PlainName));
+        Assert.Equal(new[] { "AddName x Alisaie", "AddNpcId x 9", "AddNpcId x 4" },
+            plan.OpsFor("x").Select(o => $"{o.Kind} {o.CharacterId} {(o.Kind == GameVoiceCharacterOpKind.AddName ? o.Text : o.NpcId.ToString())}"));
+    }
+
+    [Fact]
+    public void TakeOverPlan_ExistingCharacterWithTheName_OpensIt_SeveralShowTheConflict_GenericIsRefused()
+    {
+        var set = Set(Base(Lyse(), Entry("yda2", "Yda 2", new[] { "Lyse" })));
+        var setOne = Set(Base(Lyse()));
+
+        Assert.Equal((GameVoiceNpcEditAction.Open, "lyse"),
+            (GameVoiceCharacterListView.TakeOverPlan(Auto("yda", "Yda", "Yda", 1, "yda"), setOne, []) is var open ? (open.Action, open.CharacterId) : default));
+        Assert.Equal(GameVoiceNpcEditAction.ShowConflict, GameVoiceCharacterListView.TakeOverPlan(Auto("lyse", "Lyse", "Lyse", 1, "lyse"), set, []).Action);
+        Assert.Equal(GameVoiceNpcEditAction.Refused, GameVoiceCharacterListView.TakeOverPlan(Auto("x", "???", "???", 1, "x"), setOne, []).Action);
     }
 
     // ── Context names and splits ─────────────────────────────────────────────

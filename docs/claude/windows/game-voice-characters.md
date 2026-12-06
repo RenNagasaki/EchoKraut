@@ -27,10 +27,21 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
   `GameVoiceReferenceService.CharacterRepoExportFile`), then `OwnCharactersCoveredBy` -> confirm
   "drop own copies" (default Keep; `ConfirmWindow` is in `OwnedWindows()`).
 - Recycled lists: characters (incl. hidden and superseded; row = name, token count, origin,
-  conflict/warning marker), ignored tokens (Remove = `UnignoreToken`), generic names (add/remove).
+  conflict/warning marker) merged with the automatic speakers (`GetAutomaticSpeakersAsync` of the client
+  language, loaded off the frame thread on open, on `SpeakerMapsChanged` and when `IsAvailable` flips;
+  rows from `GameVoiceCharacterListView.CharacterRows`, tag `GameVoiceCharacterRowTag.Character|Automatic`),
+  ignored tokens (Remove = `UnignoreToken`), generic names (add/remove).
+- Automatic rows act only through their "Take over" button (`TakeOverPlan`: an existing character with the
+  name opens, several show the search, a generic name is refused; else `GameVoiceCharacterCreation.Apply`
+  with display name = client name, name = English name, ids carrying only that English name). Afterwards
+  `TokensOfCharacterAsync` must equal the speaker's tokens, else the character is deleted again
+  ("The game voice changed while taking over: undone."). One take-over per owner at a time. A text click
+  on an automatic row does nothing; `detail:characters:open-first` opens the first CHARACTER row.
+- Status line: an op/export result while non-empty, else the automatic state (opt-in hint, loading,
+  load failed).
 - `ShowSearch(text)`: opens pre-filtered (NPC edit conflict case).
 - E2E: steps `list:characters|ignored-tokens|generic-names:end|start`, `detail:characters:open-first`;
-  `Type("search")`; actions `action:gvc-export`, `action:gvc-open:<id>`.
+  `Type("search")`; actions `action:gvc-export`, `action:gvc-open:<id>`, `action:gvc-take-over:<owner>`.
 
 ## Detail window `NativeGameVoiceCharacterDetailWindow` (`EKGameVoiceCharacterDetail`)
 - Opened only via `OpenGameVoiceCharacter(id)`; `ShowCharacter(id)` stores the id, `OnUpdate` fills.
@@ -39,12 +50,18 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
   enabled only when it applies and re-checked in the handler, conflicts, effective tokens),
   NPC ids (`SearchNpcs` pick list), Names (marks: generic, conflict, owns no tokens, ambiguous),
   Tokens (pick list: Assign = `AddToken` move, "No game voice" = `IgnoreToken`, text opens samples in
-  `NativeTextViewWindow`), Context names (language dropdown, quest ids, from / until-before patch,
+  `NativeTextViewWindow`; only unassigned tokens (`GameVoiceCharacterListView.IsUnassigned`) unless the
+  checkbox "Show all tokens" is ticked, reset per subject; an empty filtered list names the hidden assigned
+  matches), Context names (language dropdown, quest ids, from / until-before patch,
   "Use the current quest" only for `LastLineContext` source `LineQuest`/`LineQuestNotAccepted`),
   Splits (per DE/EN/FR/JA: Set, No split = empty `SetSplit`, Back to base = `ClearSplit`).
+- Tab visibility: `ApplyTabVisibility()` runs in `ShowTab` AND after every text update (`ApplyLookups`): setting the
+  text of a hidden, so far empty KTK `TextNode` shows it again in the game (the effective-token and split labels of
+  other tabs overlapped tab 0 at the first open with the opt-in on, run 20261206-024010).
 - E2E: steps `tab:*`, `list:npc-ids|npc-pick|names|tokens|token-pick|context-names:end|start`,
   `text:token-pick:open-first`, `dropdown:context-language:open|close`; controls
-  `Pick("context-language")`, `Type("npc-search")`, `Type("token-search")`.
+  `Pick("context-language")`, `Type("npc-search")`, `Type("token-search")`; action
+  `action:gvc-token-show-all:on|off`.
 
 ## NPC edit window
 - The free-text override is gone. Line "Game voice: ..." from `ResolveAsync` (speaker = the DB

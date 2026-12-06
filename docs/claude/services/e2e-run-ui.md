@@ -54,6 +54,11 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   cleared → all; on the List control `TypeAndCountAsync` waits until the total equals the expected count (no-match = 0), so a
   stale total right after typing is never accepted; VCM search `Echokraut Selftest 01` → exactly 10. The Voices tab lists only voices (the old NPC lists in it
   were removed 2026-12-05); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
+- `ui:gv-detail-first-tab` (before `sweep`; first open of the detail only in a run WITHOUT `game-voice`, which opens
+  it earlier in the same load): game-voice opt-in on (options restored after), list window, `detail:characters:open-first`,
+  wait up to `DetailLookupWait` for the effective-tokens line, snapshot; then `tab:npc-ids` + `tab:character`, snapshot
+  again. Fails on a text only the first snapshot has, on a tab-1..5 label/placeholder, or on a missing `Display
+  name`/`Comment`. With the opt-in off run 20261206-022651 did not reproduce the overlap the developer saw.
 - `ui:reopen-lists`: every seeded list closed and reopened, then only its tab: Voices, Phonetics and VCM read their List
   control total (`ListAsync`; game-voice section folded for the Voices read); each must show at least its seeded rows
   without a search. Before the VCM reopen `NarrowVcmAsync` types `VcmTerm` and picks a quest type, then closes: the

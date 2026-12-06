@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,6 +24,15 @@ public interface IGameVoiceCharacterLookup
     /// <see cref="IsAvailable"/>.
     /// </summary>
     Task<IReadOnlyList<GameVoiceTokenInfo>> GetTokensAsync(ClientLanguage language, CancellationToken ct);
+
+    /// <summary>
+    /// Speakers whose tokens are owned only automatically by their English name (no explicit, derived, ignored or
+    /// conflicting token), sorted by English name; generic names excluded. Empty when not <see cref="IsAvailable"/>.
+    /// </summary>
+    Task<IReadOnlyList<GameVoiceAutomaticSpeaker>> GetAutomaticSpeakersAsync(ClientLanguage language, CancellationToken ct);
+
+    /// <summary>The speaker maps of a language were (re)built: after a first index build and after character edits.</summary>
+    event Action? SpeakerMapsChanged;
 
     /// <summary>Effective tokens of a character (explicit + derived, minus ignored and conflicting); empty when not available.</summary>
     Task<IReadOnlyList<string>> TokensOfCharacterAsync(string characterId, ClientLanguage language, CancellationToken ct);

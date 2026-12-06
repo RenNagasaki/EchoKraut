@@ -55,6 +55,14 @@ public sealed record GameVoiceTokenInfo(
     bool Ignored,
     GameVoiceCharacterConflictKind? Conflict);
 
+/// <summary>A speaker whose tokens nobody but its English name owns: listed in the characters window, taken over to edit.</summary>
+/// <param name="Owner">Normalized English full name owning the tokens (the stable key).</param>
+/// <param name="EnglishName">Readable English name (lowest npc row with that name and a client name).</param>
+/// <param name="Name">Name in the client language of that row; the English name when it has none.</param>
+/// <param name="Tokens">Its tokens, sorted.</param>
+/// <param name="ClipCount">Voiced lines of all its tokens.</param>
+public sealed record GameVoiceAutomaticSpeaker(string Owner, string EnglishName, string Name, IReadOnlyList<string> Tokens, int ClipCount);
+
 /// <summary>An ENpcResident row for the npc id pick list.</summary>
 /// <param name="Name">Name in the requested client language.</param>
 /// <param name="EnglishName">English name of the row ("" when it has none).</param>

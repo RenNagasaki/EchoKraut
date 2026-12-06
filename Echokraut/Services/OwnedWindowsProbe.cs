@@ -56,6 +56,14 @@ public static class OwnedWindowActions
     public const string GameVoiceCharacterOpenPrefix = "action:gvc-open";
     public static string GameVoiceCharacterOpen(string characterId) => $"{GameVoiceCharacterOpenPrefix}:{characterId}";
 
+    /// <summary>Game-voice characters window: "Take over" of the automatic speaker with that owner (normalized English name).</summary>
+    public const string GameVoiceCharacterTakeOverPrefix = "action:gvc-take-over";
+    public static string GameVoiceCharacterTakeOver(string owner) => $"{GameVoiceCharacterTakeOverPrefix}:{owner}";
+
+    /// <summary>Game-voice character detail: the Tokens tab's "Show all tokens" checkbox (argument on/off).</summary>
+    public const string GameVoiceTokenShowAllPrefix = "action:gvc-token-show-all";
+    public static string GameVoiceTokenShowAll(bool on) => $"{GameVoiceTokenShowAllPrefix}:{(on ? "on" : "off")}";
+
     /// <summary>"Edit Character": the game-voice button (opens, creates or shows the conflicting game-voice character).</summary>
     public const string NpcEditGameVoice = "action:npc-edit-game-voice";
 }

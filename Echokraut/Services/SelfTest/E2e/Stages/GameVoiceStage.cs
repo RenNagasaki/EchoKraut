@@ -30,6 +30,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// the quick stage and must already speak with the game voice; quick and total ranking times into the report.</item>
 /// <item><c>game-voice:seeds</c> — the seed characters' tokens per language and their names resolved as speakers
 /// (<c>GameVoiceStage.Seeds.cs</c>).</item>
+/// <item><c>game-voice:automatic-list</c> - an automatic speaker in the characters window, taken over, its token pick
+/// list filter (<c>GameVoiceStage.Automatic.cs</c>).</item>
 /// <item><c>game-voice:character</c> — the game-voice character of the NPC (an own one with its name when none
 /// resolves): disabled → voice pack, enabled again → game voice.</item>
 /// <item><c>game-voice:token</c> — the NPC's token ignored → voice pack; added to its character → game voice without
@@ -180,6 +182,8 @@ public sealed partial class GameVoiceStage : E2eStage
                 (x, c) => AssignWindowAsync(x, npcs[1], c), ct).ConfigureAwait(false);
             await RunEditPartAsync(ctx, outcomes, NpcEditPart, WindowBlocker(needEdits),
                 (x, c) => NpcEditAsync(x, npcs[0], c), ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, AutomaticListPart, WindowBlocker(blocker ?? noEdits), AutomaticListAsync, ct)
+                .ConfigureAwait(false);
             // Last: it reloads the plugin; the restarted stage checks first (top) and keeps the parts above.
             await RunPartAsync(ctx, outcomes, AfterReloadPart, WindowBlocker(blocker) ?? (_reload == null ? "no self-reload wired" : null),
                 c => RequestAfterReloadAsync(ctx, c), ct).ConfigureAwait(false);

@@ -86,6 +86,8 @@ public class NativeWindowManager : IWindowManager
         };
         _gameVoiceCharactersWindow = new NativeGameVoiceCharactersWindow(
             gameVoiceCharacters,
+            gameVoiceLookup,
+            clientState,
             services.GetService<ILogService>(),
             config,
             OpenGameVoiceCharacter)

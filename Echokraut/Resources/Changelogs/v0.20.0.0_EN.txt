@@ -203,6 +203,16 @@ IMPROVEMENTS
   - Clip window: play and generate buttons are greyed out and do nothing while
     they are not available (before, they only looked dimmed).
 
+[Voices] Game voice characters: every speaker with a game voice is listed
+  The game voice characters window now also lists the speakers that get their
+  game voice automatically through their name (e.g. Alphinaud, Alisaie), next
+  to the curated and your own entries. "Take over" turns one into your own
+  entry you can edit; it keeps the same game voice.
+
+[Voices] Assigning tokens shows only unassigned ones
+  The token list of a game voice character shows only tokens nobody has yet;
+  tick "Show all tokens" to see and correct assigned ones too.
+
 ==============================================================================
 BUG FIXES
 ==============================================================================
@@ -299,6 +309,11 @@ BUG FIXES
   After closing the Voice Clip Manager with a search or a quest type picked,
   it reopened with an empty search field but still showed only the NPCs of
   the old search. It now opens with all NPCs, as the empty field says.
+
+[UI] Game voice character window: no overlapping tabs at the first open
+  With the game voice on, the first open of a game voice character showed the
+  effective tokens and the split lines of other tabs on top of the first tab
+  until you switched tabs.
 
 [UI] More texts in your game language
   The install progress texts of the first-time setup, the red error line on the

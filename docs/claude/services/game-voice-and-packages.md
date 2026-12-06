@@ -108,9 +108,16 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `game_voice_aliases.json` / `game_voice_actor_splits.json` are only logged and ignored.
 - **Lookup for the UI (`IGameVoiceCharacterLookup`, implemented by `GameVoiceReferenceService`):**
   `GetTokensAsync` (clip count, 3 sample TEXTS, owners, conflict), `TokensOfCharacterAsync`,
-  `ResolveAsync`, `SearchNpcs`, `NpcIdsForName`, `LastLineContext`. Never decodes audio. With the
+  `ResolveAsync`, `SearchNpcs`, `NpcIdsForName`, `LastLineContext`, `GetAutomaticSpeakersAsync`
+  (speakers whose tokens only their English name owns: owner key, readable English + client name of the
+  lowest npc row with a client name, tokens, clip count; generic names out) and `SpeakerMapsChanged`
+  (after a first index build and after each speaker-map rebuild). Never decodes audio. With the
   opt-in off the token/resolve calls return empty / `Unavailable` without building the index;
   `SearchNpcs`/`NpcIdsForName` (name tables only) keep working.
+- **`CurrentIndex`:** the lookups read an index whose speaker maps were built from the current character
+  set (`ReferenceEquals(index.Characters, _characters.Current)`, else rebuilt synchronously under the
+  mapping lock): a read right after an `Apply` never sees the maps before it (the take-over compares tokens
+  at once; the background rebuild from `Changed` may not have run yet).
 - **Epoch by the story patch OF THE LINE (§11.4, changed 2026-11-15 after the live test):** a token's
   split is the one of the game-voice character owning it (explicit or derived); tokens without a
   character have none. The epoch follows the content being played, not the player's

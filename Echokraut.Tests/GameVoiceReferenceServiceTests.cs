@@ -1321,6 +1321,93 @@ public sealed class GameVoiceReferenceServiceTests : IDisposable
         Assert.Equal(0, _data.DecodeCount);
     }
 
+    // -- automatic speakers (list window) --
+
+    [Fact]
+    public async Task AutomaticSpeakers_OnlyThoseWithoutACharacterOrIgnoredOrConflictingToken()
+    {
+        _data.EnglishNames[6] = "Urianger";
+        _data.EnglishNames[7] = "Estinien";
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, "One.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000020_THANCRED", 8, "Two.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000030_YSHTOLA", 8, "Derived into the base character.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000040_MYSTERYVOICE", 8, "Explicit token of a base character.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000050_URIANGER", 8, "Ignored.");
+        _data.AddLine("TEXT_VOICEMAN_06006_000060_ESTINIEN", 8, "Derived into two characters.");
+        Edit(GameVoiceCharacterOp.IgnoreToken("URIANGER"));
+        Edit(GameVoiceCharacterOp.Create("Estinien A"), GameVoiceCharacterOp.AddName("$", "Estinien"));
+        Edit(GameVoiceCharacterOp.Create("Estinien B"), GameVoiceCharacterOp.AddNpcId("$", 7));
+        var svc = Create();
+
+        var speakers = await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None);
+
+        var thancred = Assert.Single(speakers);
+        Assert.Equal(("thancred", "Thancred", "Thancred", 2), (thancred.Owner, thancred.EnglishName, thancred.Name, thancred.ClipCount));
+        Assert.Equal(new[] { "thancred" }, thancred.Tokens);
+    }
+
+    [Fact]
+    public async Task AutomaticSpeakers_TakeTheNamesOfTheLowestRowWithAClientName()
+    {
+        _data.EnglishNames[20] = "Alisaie";
+        _data.EnglishNames[10] = "Alisaie";
+        _data.EnglishNames[8] = "Alisaie";
+        _data.ClientNames[ClientLanguage.German] = new Dictionary<uint, string> { [20] = "Alisaie (20)", [10] = "Alisaie (10)", [8] = " " };
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_ALISAIE", 8, "Eins.", ClientLanguage.German);
+        var svc = Create();
+
+        var speaker = Assert.Single(await svc.GetAutomaticSpeakersAsync(ClientLanguage.German, CancellationToken.None));
+
+        Assert.Equal(("alisaie", "Alisaie", "Alisaie (10)"), (speaker.Owner, speaker.EnglishName, speaker.Name));
+    }
+
+    [Fact]
+    public async Task AutomaticSpeakers_WithTheOptInOff_AreEmpty()
+    {
+        _config.GameVoiceReferenceEnabled = false;
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, "One.");
+        var svc = Create();
+
+        Assert.Empty(await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadRightAfterAnEdit_SeesIt_WithoutWaitingForTheBackgroundRebuild()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, "One.");
+        var svc = Create();
+        Assert.Single(await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None));
+
+        var id = _characters.Apply(GameVoiceCharacterOp.Create("Thancred")).CreatedId!;
+        _characters.Apply(GameVoiceCharacterOp.AddName(id, "Thancred"));
+
+        Assert.Equal(new[] { "thancred" }, await svc.TokensOfCharacterAsync(id, ClientLanguage.English, CancellationToken.None));
+        Assert.Empty(await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TakeOver_KeepsTheTokens_RaisesSpeakerMapsChanged_AndDeleteListsTheSpeakerAgain()
+    {
+        _data.AddLine("TEXT_VOICEMAN_06006_000010_THANCRED", 8, "One.");
+        var svc = Create();
+        var before = await svc.ResolveAsync(Speaker("Thancred"), CancellationToken.None);
+        var raised = 0;
+        svc.SpeakerMapsChanged += () => raised++;
+
+        var id = (await Apply(svc, GameVoiceCharacterOp.Create("Thancred"))).CreatedId!;
+        await Apply(svc, GameVoiceCharacterOp.AddName(id, "Thancred"));
+        var after = await svc.ResolveAsync(Speaker("Thancred"), CancellationToken.None);
+        var listedAfterTakeOver = await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None);
+        await Apply(svc, GameVoiceCharacterOp.Delete(id));
+        var listedAfterDelete = await svc.GetAutomaticSpeakersAsync(ClientLanguage.English, CancellationToken.None);
+
+        Assert.Equal((GameVoiceResolutionSource.Automatic, "thancred"), (before.Source, Assert.Single(before.Tokens)));
+        Assert.Equal((id, GameVoiceResolutionSource.Name, "thancred"), (after.CharacterId, after.Source, Assert.Single(after.Tokens)));
+        Assert.Empty(listedAfterTakeOver);
+        Assert.Equal("thancred", Assert.Single(listedAfterDelete).Owner);
+        Assert.True(raised >= 3, $"SpeakerMapsChanged raised {raised} time(s) for 3 edits");
+    }
+
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
     {
         public void Report(T value) => onReport(value);

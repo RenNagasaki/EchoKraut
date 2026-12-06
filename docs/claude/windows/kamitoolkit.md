@@ -24,6 +24,10 @@ workarounds for all plugins were written against older pins, so this is what re-
 `62349f6` found. **Re-check this list on the next KTK bump** — a workaround kept past its cause is
 worse than none, because it hides the real API.
 
+- **Setting the text of a hidden, empty `TextNode` shows it again (ed99707, measured 2026-12-06).** A tab hidden in
+  `OnSetup` whose labels were created with `""` and filled later showed on top of the active tab until the next
+  tab switch. Re-apply the active tab's visibility after text updates (game-voice character detail:
+  `ApplyTabVisibility`, `docs/claude/windows/game-voice-characters.md`).
 - **`TextDropDownNode` crash workaround — DEAD.** The type no longer exists in KTK; the plugin has
   been on `StringDropDownNode` for a while. Nothing to work around.
 - **`TabBarNode.SelectTab` only highlights — STILL TRUE.** It routes through `ClickHandler`

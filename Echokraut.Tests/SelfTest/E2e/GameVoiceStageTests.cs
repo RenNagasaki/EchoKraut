@@ -116,7 +116,9 @@ public sealed class GameVoiceStageTests : IDisposable
         pluginConfigDir: configDir == "" ? _configDir : configDir,
         rankWait: TimeSpan.FromMilliseconds(200), poll: TimeSpan.FromMilliseconds(5),
         watchRoots: _ => [("<install>", Path.Combine(_root, "install"))], resolveWait: TimeSpan.FromMilliseconds(200),
-        seeds: _seeds, seedLanguages: [ClientLanguage.English]);
+        seeds: _seeds, seedLanguages: [ClientLanguage.English], ui: _ui);
+
+    private E2eUiDriver? _ui;
 
     private string[] _seeds = ["yshtola"];
 
@@ -548,6 +550,113 @@ public sealed class GameVoiceStageTests : IDisposable
                      "Papalymo 1011 -> Name papalymo, Unknown (no npc row)", line);
         Assert.Equal(["DE lyse: Lyse resolved Name lyse [yda], expected lyse [lysenarration, yda]",
                       "DE lyse: Papalymo resolved Name papalymo [papalymo], expected lyse [lysenarration, yda]"], problems);
+    }
+
+    // ── automatic-list (characters window, fake windows) ──
+
+    private readonly FakeWindows _windows = new();
+    // What the fake take-over gives the new character as tokens (the real window keeps the speaker's; a broken one would not).
+    private Func<string, string[]> _takeOverTokens = _ => [];
+    private int _unassignedShown = 0;
+
+    private static GameVoiceAutomaticSpeaker AutoThancred => new("thancred", "Thancred", "Thancred", ["thancred"], 2);
+
+    /// <summary>Every part except automatic-list already reported; the characters windows answer like the real ones.</summary>
+    private E2eContext AutomaticOnly(bool speakerAvailable = true)
+    {
+        foreach (var id in new[] { GameVoiceStage.FirstLinePart, GameVoiceStage.SeedsPart, GameVoiceStage.CharacterPart, GameVoiceStage.TokenPart,
+                     GameVoiceStage.DisguisePart, GameVoiceStage.AssignWindowPart, GameVoiceStage.NpcEditPart, GameVoiceStage.AfterReloadPart })
+            _rig.State.StageResults.Add(new E2eStageReport(id, SelfTestOutcome.Pass, "", 0));
+        _ui = new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
+            TimeSpan.FromMilliseconds(200));
+
+        bool TakenOver() => _characters.Current.Characters.Any(c => c.IsActive && c.Names.Any(n => n.Value == "Thancred"));
+        _lookup.Setup(l => l.GetAutomaticSpeakersAsync(ClientLanguage.English, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => speakerAvailable && !TakenOver() ? [AutoThancred] : []);
+
+        var list = _windows[OwnedWindowIds.GameVoiceCharacters];
+        var detail = _windows[OwnedWindowIds.GameVoiceCharacterDetail];
+        list.Steps["type:search=Thancred"] = () => list.Texts = ["Thancred", "2 token(s) · 2 clip(s) · automatic", "Take over"];
+        list.Steps["action:gvc-take-over:thancred"] = () =>
+        {
+            var id = _characters.Apply(GameVoiceCharacterOp.Create("Thancred")).CreatedId!;
+            _characters.Apply(GameVoiceCharacterOp.AddName(id, "Thancred"));
+            foreach (var token in _takeOverTokens(id)) _characters.Apply(GameVoiceCharacterOp.AddToken(id, token));
+            detail.Open = true;
+        };
+        var pick = detail.List("token-pick", 0, 10);
+        var showAll = false;
+        var search = "";
+        void Count() => pick.Total = search.Length > 0 ? (showAll ? 1 : 0) : showAll ? World.Length : _unassignedShown;
+        detail.OnOpen = Count;
+        detail.Steps["tab:tokens"] = Count;
+        detail.Steps["action:gvc-token-show-all:on"] = () => { showAll = true; Count(); };
+        detail.Steps["action:gvc-token-show-all:off"] = () => { showAll = false; Count(); };
+        detail.Steps["type:token-search=thancred"] = () => { search = "thancred"; Count(); };
+        return _rig.Ctx();
+    }
+
+    [Fact]
+    public async Task AutomaticList_TakeOverKeepsTheTokens_TokenFilterSplitsUnassignedFromAll_Pass()
+    {
+        var original = UserEdit();
+
+        var ctx = AutomaticOnly();
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.AutomaticListPart));
+        Assert.StartsWith("Thancred [thancred] taken over as u-thancred: Name u-thancred [thancred], " +
+                          "token pick list 0 unassigned of 3, 'thancred' 1 with all, 0 unassigned only", Detail(GameVoiceStage.AutomaticListPart));
+        AssertEditsAre(original);
+        Assert.All(new[] { OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail }, id => Assert.False(_windows[id].Open));
+    }
+
+    [Fact]
+    public async Task AutomaticList_TakeOverWithTheSpeakersNpcIds_ResolvesByNpcId_Pass()
+    {
+        var ctx = AutomaticOnly();
+        _windows[OwnedWindowIds.GameVoiceCharacters].Steps["action:gvc-take-over:thancred"] += () =>
+            _characters.Apply(GameVoiceCharacterOp.AddNpcId(_characters.Current.Characters.Single(c => c.Origin == GameVoiceCharacterOrigin.Own).Id, 1001));
+
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.AutomaticListPart));
+        Assert.StartsWith("Thancred [thancred] taken over as u-thancred: NpcId u-thancred [thancred]", Detail(GameVoiceStage.AutomaticListPart));
+    }
+
+    [Fact]
+    public async Task AutomaticList_NoAutomaticSpeaker_Skips()
+    {
+        var ctx = AutomaticOnly(speakerAvailable: false);
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Skipped, Part(GameVoiceStage.AutomaticListPart));
+        Assert.StartsWith("No speaker of the English text index resolves automatically by its name. | ", Detail(GameVoiceStage.AutomaticListPart));
+    }
+
+    [Fact]
+    public async Task AutomaticList_TakeOverResolvingOtherTokens_FailsNamingThem()
+    {
+        _takeOverTokens = _ => ["urianger"];
+
+        var ctx = AutomaticOnly();
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.AutomaticListPart));
+        Assert.Contains("after the take over Thancred resolved Name u-thancred [urianger, thancred], expected NpcId or Name u-thancred [thancred]",
+            Detail(GameVoiceStage.AutomaticListPart));
+    }
+
+    [Fact]
+    public async Task AutomaticList_FilterShowingAssignedTokens_Fails()
+    {
+        _unassignedShown = 3;
+
+        var ctx = AutomaticOnly();
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceStage.AutomaticListPart));
+        Assert.Contains("token pick list unassigned only: 3 rows, expected 0", Detail(GameVoiceStage.AutomaticListPart));
     }
 
     [Fact]

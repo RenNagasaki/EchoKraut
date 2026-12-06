@@ -142,6 +142,8 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
 
     public event Action<GameVoiceAvailability>? AvailabilityChanged;
 
+    public event Action? SpeakerMapsChanged;
+
     public GameVoiceReferenceService(
         Configuration config,
         ILogService log,
@@ -680,20 +682,12 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
                 lock (_indexLock) built = _indexes.Values.ToList();
                 foreach (var index in built)
                 {
-                    var rebuilt = index with
-                    {
-                        Characters = set,
-                        Splits = splits,
-                        Speakers = BuildSpeakerMap(index.Text, index.EnglishNames, set),
-                        Epochs = new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal),
-                    };
-                    lock (_indexLock)
-                        if (_indexes.TryGetValue(index.Language, out var current) && ReferenceEquals(current, index))
-                            _indexes[index.Language] = rebuilt;
+                    StoreRebuilt(index, WithSpeakerMaps(index, set, splits));
                     MarkProgress();
                 }
             }
             _lru.Clear();
+            SpeakerMapsChanged?.Invoke();
         }
         catch (Exception ex)
         {
@@ -1290,6 +1284,45 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
         GameVoiceCharacterSet Characters,
         VoiceActorSplits Splits);
 
+    private LanguageIndex WithSpeakerMaps(LanguageIndex index, GameVoiceCharacterSet set, VoiceActorSplits splits) => index with
+    {
+        Characters = set,
+        Splits = splits,
+        Speakers = BuildSpeakerMap(index.Text, index.EnglishNames, set),
+        Epochs = new ConcurrentDictionary<string, IReadOnlyDictionary<string, EpochLines>>(StringComparer.Ordinal),
+    };
+
+    /// <summary>Stores <paramref name="rebuilt"/> unless another rebuild replaced <paramref name="index"/> meanwhile.</summary>
+    private LanguageIndex StoreRebuilt(LanguageIndex index, LanguageIndex rebuilt)
+    {
+        lock (_indexLock)
+        {
+            if (!_indexes.TryGetValue(index.Language, out var current) || ReferenceEquals(current, index))
+            {
+                _indexes[index.Language] = rebuilt;
+                return rebuilt;
+            }
+            return current;
+        }
+    }
+
+    /// <summary>
+    /// The index with speaker maps of the current character set: a lookup right after an edit must not read the maps the
+    /// background rebuild has not replaced yet (a take-over compares tokens at once).
+    /// </summary>
+    internal LanguageIndex CurrentIndex(ClientLanguage language, CancellationToken ct, EKEventId eventId)
+    {
+        var index = GetOrBuildIndex(language, ct, eventId);
+        var set = _characters.Current;
+        if (ReferenceEquals(index.Characters, set)) return index;
+        lock (_mappingLock)
+        {
+            index = TryGetBuiltIndex(language) ?? index;
+            set = _characters.Current;
+            return ReferenceEquals(index.Characters, set) ? index : StoreRebuilt(index, WithSpeakerMaps(index, set, SplitsOf(set)));
+        }
+    }
+
     private LanguageIndex? TryGetBuiltIndex(ClientLanguage language)
     {
         lock (_indexLock) return _indexes.TryGetValue(language, out var idx) ? idx : null;
@@ -1339,6 +1372,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
                 $"Game-voice text index ({LanguageCode(language)}): {text.LineCount} voiced line(s), {text.Tokens.Count()} speaker token(s).", eventId);
             // A change that arrived while this index was built was not seen by its rebuild.
             if (!ReferenceEquals(characters, _characters.Current)) OnMappingChanged();
+            SpeakerMapsChanged?.Invoke();
             return built;
         }
     }
@@ -1356,7 +1390,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
         if (!IsAvailable) return Task.FromResult<IReadOnlyList<GameVoiceTokenInfo>>(Array.Empty<GameVoiceTokenInfo>());
         return Task.Run<IReadOnlyList<GameVoiceTokenInfo>>(() =>
         {
-            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var index = CurrentIndex(language, ct, new EKEventId(0, TextSource.None));
             var set = index.Characters;
             var result = new List<GameVoiceTokenInfo>();
             foreach (var token in index.Text.Tokens.OrderBy(t => t, StringComparer.Ordinal))
@@ -1382,12 +1416,55 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
         }, ct);
     }
 
+    public Task<IReadOnlyList<GameVoiceAutomaticSpeaker>> GetAutomaticSpeakersAsync(ClientLanguage language, CancellationToken ct)
+    {
+        if (!IsAvailable) return Task.FromResult<IReadOnlyList<GameVoiceAutomaticSpeaker>>(Array.Empty<GameVoiceAutomaticSpeaker>());
+        return Task.Run(() => AutomaticSpeakers(CurrentIndex(language, ct, new EKEventId(0, TextSource.None)), ct), ct);
+    }
+
+    private static IReadOnlyList<GameVoiceAutomaticSpeaker> AutomaticSpeakers(LanguageIndex index, CancellationToken ct)
+    {
+        var tokensByOwner = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var token in index.Text.Tokens)
+        {
+            ct.ThrowIfCancellationRequested();
+            var owner = index.Speakers.OwnerOf(token);
+            if (owner == null || CharacterIdOf(owner) != null) continue;
+            if (!tokensByOwner.TryGetValue(owner, out var list)) tokensByOwner[owner] = list = new List<string>();
+            list.Add(token);
+        }
+
+        var idsByOwner = new Dictionary<string, List<uint>>(StringComparer.Ordinal);
+        foreach (var (id, english) in index.EnglishNames)
+        {
+            var owner = VoiceExtractKey.Normalize(english ?? "");
+            if (!tokensByOwner.ContainsKey(owner)) continue;
+            if (!idsByOwner.TryGetValue(owner, out var ids)) idsByOwner[owner] = ids = new List<uint>();
+            ids.Add(id);
+        }
+
+        var result = new List<GameVoiceAutomaticSpeaker>();
+        foreach (var (owner, tokens) in tokensByOwner)
+        {
+            var ids = idsByOwner.TryGetValue(owner, out var found) ? found.OrderBy(i => i).ToList() : new List<uint>();
+            var named = ids.FirstOrDefault(i => !string.IsNullOrWhiteSpace(index.ClientNames.GetValueOrDefault(i)), ids.FirstOrDefault());
+            var englishName = (index.EnglishNames.GetValueOrDefault(named) ?? "").Trim();
+            if (englishName.Length == 0) englishName = owner;
+            if (index.Characters.IsGenericName(englishName)) continue;
+            var clientName = index.ClientNames.GetValueOrDefault(named)?.Trim();
+            tokens.Sort(StringComparer.Ordinal);
+            result.Add(new GameVoiceAutomaticSpeaker(owner, englishName, string.IsNullOrEmpty(clientName) ? englishName : clientName,
+                tokens, tokens.Sum(t => index.Text.LinesFor(t).Count)));
+        }
+        return result.OrderBy(r => r.EnglishName, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Owner, StringComparer.Ordinal).ToList();
+    }
+
     public Task<IReadOnlyList<string>> TokensOfCharacterAsync(string characterId, ClientLanguage language, CancellationToken ct)
     {
         if (!IsAvailable || string.IsNullOrEmpty(characterId)) return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         return Task.Run(() =>
         {
-            var index = GetOrBuildIndex(language, ct, new EKEventId(0, TextSource.None));
+            var index = CurrentIndex(language, ct, new EKEventId(0, TextSource.None));
             return CharacterTokens(index, characterId);
         }, ct);
     }
@@ -1399,7 +1476,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
             return Task.FromResult(new GameVoiceSpeakerResolution(null, GameVoiceResolutionSource.Unavailable, Array.Empty<string>()));
         return Task.Run(() =>
         {
-            var index = GetOrBuildIndex(speaker.Language, ct, new EKEventId(0, TextSource.None));
+            var index = CurrentIndex(speaker.Language, ct, new EKEventId(0, TextSource.None));
             return Resolve(speaker, index, LineContext(speaker));
         }, ct);
     }

@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
+using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
 using Echokraut.Helper.Functional.GameVoice;
@@ -20,20 +23,26 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Game-voice characters: every merged character (search over display name, id, names and tokens; row = display name,
-/// token count, origin, conflict marker), New, Export for the repo (then the "drop own copies" question), the ignored
-/// tokens and the generic names. A row opens <see cref="NativeGameVoiceCharacterDetailWindow"/>. Every change is one
+/// Game-voice characters: every merged character plus every speaker whose tokens only its English name owns
+/// (automatic, from the client language's text index; search over display name, id, names and tokens; row = display
+/// name, token count, origin, conflict marker), New, Export for the repo (then the "drop own copies" question), the
+/// ignored tokens and the generic names. A character row opens <see cref="NativeGameVoiceCharacterDetailWindow"/>; an
+/// automatic row only acts through "Take over" (an own character carrying its names, checked to keep the same tokens). Every change is one
 /// <see cref="IGameVoiceCharacterService.Apply"/> off the frame thread; <see cref="IGameVoiceCharacterService.Changed"/>
 /// only sets a flag, the lists are rebuilt in <c>OnUpdate</c>. Text only: nothing here touches game audio.
 /// </summary>
 public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly IGameVoiceCharacterService _characters;
+    private readonly IGameVoiceCharacterLookup _lookup;
+    private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly Configuration _config;
     private readonly Action<string> _openCharacter;
     private readonly TimeProvider _time;
     private readonly Action _onChanged;
+    private readonly Action _onSpeakerMapsChanged;
+    private readonly HashSet<string> _takingOver = new(StringComparer.Ordinal);
 
     private readonly GameVoiceRowList<GameVoiceRowNode1> _characterList = new();
     private readonly GameVoiceRowList<GameVoiceRowNode1> _ignoredList = new();
@@ -49,25 +58,41 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
     private DateTimeOffset? _searchPendingSince;
     private string? _pendingSearch;
     private volatile bool _dirty = true;
-    private volatile string? _status;
+    // Op and export results; empty = show the state of the automatic speakers instead.
+    private volatile string _opStatus = "";
+    private string? _shownStatus;
+    private List<GameVoiceCharacterRow> _rows = new();
+    private IReadOnlyList<GameVoiceAutomaticSpeaker> _automatic = Array.Empty<GameVoiceAutomaticSpeaker>();
+    private volatile IReadOnlyList<GameVoiceAutomaticSpeaker>? _pendingAutomatic;
+    private volatile bool _automaticDirty = true;
+    private volatile bool _loading;
+    private volatile bool _loadFailed;
+    private bool? _loadedAvailable;
+    private CancellationTokenSource? _loadCts;
     private volatile string? _pendingOpen;
     private volatile IReadOnlyList<string>? _pendingDropAsk;
 
     public NativeGameVoiceCharactersWindow(
         IGameVoiceCharacterService characters,
+        IGameVoiceCharacterLookup lookup,
+        IClientState clientState,
         ILogService log,
         Configuration config,
         Action<string> openCharacter,
         TimeProvider? timeProvider = null)
     {
         _characters = characters;
+        _lookup = lookup;
+        _clientState = clientState;
         _log = log;
         _config = config;
         _openCharacter = openCharacter;
         _time = timeProvider ?? TimeProvider.System;
         _onChanged = () => _dirty = true;
+        _onSpeakerMapsChanged = () => _automaticDirty = true;
         // Subscribed for the window's lifetime: OnFinalize runs on every close.
         _characters.Changed += _onChanged;
+        _lookup.SpeakerMapsChanged += _onSpeakerMapsChanged;
     }
 
     /// <summary>The "drop own copies?" popup while open, part of the dialogue-advance hit test.</summary>
@@ -84,7 +109,11 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
         .Add(OpenFirstDetailStep, OpenFirstVisible)
         .Type("search", _searchInput)
         .Action(OwnedWindowActions.GameVoiceCharactersExport, Export)
-        .Command(OwnedWindowActions.GameVoiceCharacterOpenPrefix, id => _openCharacter(id));
+        .Command(OwnedWindowActions.GameVoiceCharacterOpenPrefix, id => _openCharacter(id))
+        .Command(OwnedWindowActions.GameVoiceCharacterTakeOverPrefix, owner =>
+        {
+            if (_automatic.FirstOrDefault(a => a.Owner == owner) is { } speaker) TakeOver(speaker);
+        });
 
     internal const string OpenFirstDetailStep = "detail:characters:open-first";
 
@@ -103,6 +132,9 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
         _newGenericName = "";
         _searchPendingSince = null;
         _dirty = true;
+        _automaticDirty = true;
+        _opStatus = "";
+        _shownStatus = null;
 
         var pos = ContentStartPosition;
         var size = ContentSize;
@@ -179,6 +211,14 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             RebuildCharacters(toTop: true);
         }
 
+        if (_automaticDirty || _loadedAvailable != _lookup.IsAvailable) StartAutomaticLoad();
+        if (_pendingAutomatic is { } loaded)
+        {
+            _pendingAutomatic = null;
+            _automatic = loaded;
+            _dirty = true;
+        }
+
         if (_dirty)
         {
             _dirty = false;
@@ -191,9 +231,10 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             RebuildCharacters(toTop: true);
         }
 
-        if (_status is { } status && _statusLabel != null)
+        var status = _opStatus.Length > 0 ? _opStatus : AutomaticStatus();
+        if (_statusLabel != null && status != _shownStatus)
         {
-            _status = null;
+            _shownStatus = status;
             _statusLabel.String = status;
         }
 
@@ -217,10 +258,113 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
     private void RebuildCharacters(bool toTop)
     {
         var set = _characters.Current;
-        var rows = GameVoiceCharacterListView.Filter(set.Characters, _search)
-            .Select(c => new GameVoiceListRow(c.DisplayName, GameVoiceCharacterListView.RowDetail(c, set), Loc.S("Open"), Tag: c.Id))
-            .ToList();
-        _characterList.SetRows(rows, toTop, Loc.S("No game voice characters found."));
+        _rows = GameVoiceCharacterListView.CharacterRows(set.Characters, _automatic, _search, set);
+        _characterList.SetRows(_rows.Select(r => new GameVoiceListRow(r.Text, r.Detail, r.Button, Tag: r.Tag)).ToList(), toTop,
+            Loc.S("No game voice characters found."));
+    }
+
+    private string AutomaticStatus() =>
+        !_lookup.IsAvailable ? Loc.S(GameVoiceCharacterListView.OptInHint)
+        : _loading ? Loc.S("Loading game-voice speakers...")
+        : _loadFailed ? Loc.S("Game-voice speakers could not be loaded - see logs")
+        : "";
+
+    /// <summary>Automatic speakers off the frame thread; the opt-in off gives none (and the status says why).</summary>
+    private void StartAutomaticLoad()
+    {
+        _automaticDirty = false;
+        _loadCts?.Cancel();
+        var available = _lookup.IsAvailable;
+        _loadedAvailable = available;
+        _loadFailed = false;
+        if (!available)
+        {
+            _loading = false;
+            _pendingAutomatic = Array.Empty<GameVoiceAutomaticSpeaker>();
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        _loadCts = cts;
+        var language = _clientState.ClientLanguage;
+        _loading = true;
+        Task.Run(() =>
+        {
+            try
+            {
+                var speakers = _lookup.GetAutomaticSpeakersAsync(language, cts.Token).GetAwaiter().GetResult();
+                if (!cts.IsCancellationRequested) _pendingAutomatic = speakers;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(StartAutomaticLoad), ex.ToString(), new EKEventId(0, TextSource.None));
+                _loadFailed = true;
+            }
+            finally
+            {
+                if (ReferenceEquals(_loadCts, cts)) _loading = false;
+            }
+        });
+    }
+
+    protected override void OnFinalize(AtkUnitBase* addon)
+    {
+        _loadCts?.Cancel();
+        _loading = false;
+    }
+
+    /// <summary>
+    /// "Take over": an own character carrying the speaker's names (and its rows' ids), kept only when it resolves the same
+    /// tokens the speaker had; an existing character with the name opens instead (several: the search shows them).
+    /// </summary>
+    private void TakeOver(GameVoiceAutomaticSpeaker speaker)
+    {
+        lock (_takingOver)
+            if (!_takingOver.Add(speaker.Owner)) return;
+        var language = _clientState.ClientLanguage;
+        Task.Run(() =>
+        {
+            try
+            {
+                var ids = _lookup.NpcIdsForName(speaker.EnglishName).ToHashSet();
+                var ownIds = _lookup.SearchNpcs(speaker.EnglishName, ClientLanguage.English, 500)
+                    .Where(r => ids.Contains(r.NpcId) && VoiceExtractKey.Normalize(r.EnglishName) == speaker.Owner)
+                    .Select(r => r.NpcId).Distinct().OrderBy(i => i).ToList();
+                var plan = GameVoiceCharacterListView.TakeOverPlan(speaker, _characters.Current, ownIds);
+                switch (plan.Action)
+                {
+                    case GameVoiceNpcEditAction.Open:
+                        _pendingOpen = plan.CharacterId;
+                        return;
+                    case GameVoiceNpcEditAction.ShowConflict:
+                        _pendingSearch = plan.DisplayName;
+                        return;
+                    case GameVoiceNpcEditAction.Refused:
+                        _opStatus = Loc.S("This name is generic and cannot be taken over.");
+                        return;
+                }
+                var (id, error) = GameVoiceCharacterCreation.Apply(_characters, plan);
+                _opStatus = GameVoiceCharacterListView.OpErrorText(error);
+                if (id == null) return;
+                var tokens = _lookup.TokensOfCharacterAsync(id, language, CancellationToken.None).GetAwaiter().GetResult();
+                if (!tokens.OrderBy(t => t, StringComparer.Ordinal).SequenceEqual(speaker.Tokens.OrderBy(t => t, StringComparer.Ordinal)))
+                {
+                    _characters.Apply(GameVoiceCharacterOp.Delete(id));
+                    _opStatus = Loc.S("The game voice changed while taking over: undone.");
+                    return;
+                }
+                _pendingOpen = id;
+            }
+            catch (Exception ex)
+            {
+                _log.Error(nameof(TakeOver), ex.ToString(), new EKEventId(0, TextSource.None));
+                _opStatus = Loc.S("Failed — see logs");
+            }
+            finally
+            {
+                lock (_takingOver) _takingOver.Remove(speaker.Owner);
+            }
+        });
     }
 
     private void RebuildIgnoredAndGeneric()
@@ -237,16 +381,23 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             .ToList(), toTop: false, Loc.S("No generic names."));
     }
 
-    private void OnCharacterAction(GameVoiceListRow row, int _) => OpenRow(row);
-
-    private void OpenRow(GameVoiceListRow row)
+    private void OnCharacterAction(GameVoiceListRow row, int _)
     {
-        if (row.Tag is string id) _openCharacter(id);
+        if (row.Tag is GameVoiceCharacterRowTag.Automatic automatic) TakeOver(automatic.Speaker);
+        else OpenRow(row);
     }
 
+    /// <summary>A click on the row text: opens a character; an automatic row has nothing to open.</summary>
+    private void OpenRow(GameVoiceListRow row)
+    {
+        if (row.Tag is GameVoiceCharacterRowTag.Character character) _openCharacter(character.Id);
+    }
+
+    /// <summary>The first character row (never an automatic one: this step must not change anything).</summary>
     private void OpenFirstVisible()
     {
-        if (_characterList.FirstVisibleRow() is { } row) OpenRow(row);
+        if (GameVoiceCharacterListView.FirstCharacterRow(_rows) is { Tag: GameVoiceCharacterRowTag.Character character })
+            _openCharacter(character.Id);
     }
 
     private void OnIgnoredAction(GameVoiceListRow row, int _)
@@ -271,13 +422,13 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             try
             {
                 var result = _characters.Apply(op);
-                _status = GameVoiceCharacterListView.OpErrorText(result.Error);
+                _opStatus = GameVoiceCharacterListView.OpErrorText(result.Error);
                 if (openCreated && result.CreatedId is { } created) _pendingOpen = created;
             }
             catch (Exception ex)
             {
                 _log.Error(nameof(NativeGameVoiceCharactersWindow), ex.ToString(), new EKEventId(0, TextSource.None));
-                _status = Loc.S("Failed — see logs");
+                _opStatus = Loc.S("Failed — see logs");
             }
         });
     }
@@ -299,14 +450,14 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             try
             {
                 var file = _characters.ExportForRepo(path);
-                _status = ExportStatus(file, path);
+                _opStatus = ExportStatus(file, path);
                 var covered = _characters.OwnCharactersCoveredBy(file);
                 if (covered.Count > 0) _pendingDropAsk = covered;
             }
             catch (Exception ex)
             {
                 _log.Error(nameof(Export), ex.ToString(), new EKEventId(0, TextSource.None));
-                _status = Loc.S("Failed — see logs");
+                _opStatus = Loc.S("Failed — see logs");
             }
         });
     }
@@ -340,6 +491,8 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
     public override void Dispose()
     {
         try { _characters.Changed -= _onChanged; } catch { }
+        try { _lookup.SpeakerMapsChanged -= _onSpeakerMapsChanged; } catch { }
+        _loadCts?.Cancel();
         try { if (_confirmWindow?.IsOpen == true) _confirmWindow.Close(); } catch { }
         try { _confirmWindow?.Dispose(); } catch { }
         _confirmWindow = null;

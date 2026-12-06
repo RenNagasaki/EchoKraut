@@ -120,7 +120,7 @@ public class UiStageTests
     }
 
     private static readonly string[] AllParts =
-        ["commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
+        ["commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -1235,6 +1235,70 @@ public class UiStageTests
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("filter 'Main Scenario': not filtered (121 of 121)", r.Detail);
         Assert.Contains("filter 'Side Quest': not filtered (121 of 121)", r.Detail);
+    }
+
+    // -- part gv-detail-first-tab --
+
+    /// <summary>The detail as the first open shows it, and what tab 0 shows after switching away and back.</summary>
+    private void GameVoiceDetailOpensWith(string[] first, string[]? afterSwitch = null)
+    {
+        var detail = _windows[OwnedWindowIds.GameVoiceCharacterDetail];
+        _windows[OwnedWindowIds.GameVoiceCharacters].Steps["detail:characters:open-first"] = () =>
+        {
+            detail.Open = true;
+            detail.Texts = [.. first];
+        };
+        detail.Steps["tab:npc-ids"] = () => detail.Texts = ["NPC ids"];
+        detail.Steps["tab:character"] = () => detail.Texts = [.. afterSwitch ?? first];
+    }
+
+    private static readonly string[] TabZero = ["Character", "NPC ids", "Display name", "Comment", "Effective tokens: zada"];
+
+    [Fact]
+    public async Task GvDetailFirstTab_SameTextsAsAfterSwitching_Pass_AndTheOptInIsOffAgain()
+    {
+        GameVoiceDetailOpensWith(TabZero);
+
+        var r = await RunPart("gv-detail-first-tab");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("The detail opened on its first tab with only that tab's texts ('Display name', 'Comment'), 5 text(s) as after switching tabs.", r.Detail);
+        Assert.False(_config.GameVoiceReferenceEnabled);
+        Assert.All(new[] { OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail }, id => Assert.False(_windows[id].Open));
+    }
+
+    [Fact]
+    public async Task GvDetailFirstTab_OtherTabsTextsAtTheFirstOpen_FailsNamingThem()
+    {
+        GameVoiceDetailOpensWith([.. TabZero, "Search NPC name", "zada", "No names."], afterSwitch: TabZero);
+
+        var r = await RunPart("gv-detail-first-tab");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("At the first open the detail shows texts of other tabs on its first tab: 'Search NPC name', 'No names.', 'zada'.", r.Detail);
+    }
+
+    [Fact]
+    public async Task GvDetailFirstTab_TabZeroTextMissing_Fails()
+    {
+        GameVoiceDetailOpensWith(["Display name", "Effective tokens: none"]);
+
+        var r = await RunPart("gv-detail-first-tab");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("At the first open the detail does not show its first tab: 'Comment' missing.", r.Detail);
+    }
+
+    [Fact]
+    public async Task GvDetailFirstTab_DetailNeverOpens_Fails()
+    {
+        _windows[OwnedWindowIds.GameVoiceCharacters].Steps["detail:characters:open-first"] = () => { };
+
+        var r = await RunPart("gv-detail-first-tab");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("detail:characters:open-first did not open EKGameVoiceCharacterDetail.", r.Detail);
+        Assert.False(_config.GameVoiceReferenceEnabled);
     }
 
     [Fact]

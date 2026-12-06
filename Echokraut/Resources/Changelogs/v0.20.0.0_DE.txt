@@ -223,6 +223,18 @@ VERBESSERUNGEN
   - Clip-Fenster: Abspielen und Generieren sind ausgegraut und tun nichts,
     solange sie nicht verfuegbar sind (vorher sahen sie nur gedimmt aus).
 
+[Stimmen] Spielstimmen-Figuren: jeder Sprecher mit Spielstimme steht in der Liste
+  Das Fenster der Spielstimmen-Figuren listet jetzt auch die Sprecher, die ihre
+  Spielstimme automatisch ueber ihren Namen bekommen (z. B. Alphinaud,
+  Alisaie), neben den mitgelieferten und deinen eigenen Eintraegen.
+  "Uebernehmen" macht daraus einen eigenen Eintrag zum Bearbeiten; die
+  Spielstimme bleibt dieselbe.
+
+[Stimmen] Token-Zuordnung zeigt nur freie Tokens
+  Die Token-Liste einer Spielstimmen-Figur zeigt nur Tokens, die noch niemand
+  hat; mit "Alle Tokens zeigen" lassen sich auch zugeordnete sehen und
+  korrigieren.
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================
@@ -326,6 +338,11 @@ FEHLERBEHEBUNGEN
   Wurde die Sprachaufnahmen-Verwaltung mit einer Suche oder einem gewaehlten
   Questtyp geschlossen, oeffnete sie sich mit leerem Suchfeld, zeigte aber
   weiter nur die NPCs der alten Suche. Jetzt zeigt sie wieder alle NPCs.
+
+[UI] Spielstimmen-Figur: keine ueberlappenden Reiter beim ersten Oeffnen
+  Mit eingeschalteter Spielstimme zeigte das erste Oeffnen einer
+  Spielstimmen-Figur die wirksamen Tokens und die Aufteilungen anderer Reiter
+  ueber dem ersten Reiter, bis man den Reiter wechselte.
 
 [UI] Mehr Texte in der Spielsprache
   Die Installationstexte der Ersteinrichtung, die rote Fehlerzeile im

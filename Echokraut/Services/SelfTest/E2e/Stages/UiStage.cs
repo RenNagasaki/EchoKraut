@@ -117,6 +117,7 @@ public sealed partial class UiStage : E2eStage
         new("omnivoice-steps", OmniVoiceStepsAsync),
         new("omnivoice-old-installer", OmniVoiceOldInstallerAsync),
         new("wizard", WizardAsync),
+        new("gv-detail-first-tab", GvDetailFirstTabAsync),
         new("sweep", SweepAsync),
         new("controls", ControlsAsync),
         new("lists", ListsAsync),

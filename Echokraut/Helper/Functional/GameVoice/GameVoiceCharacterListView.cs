@@ -31,7 +31,19 @@ public enum GameVoiceNpcEditAction
     ShowConflict,
     /// <summary>A generic name without a quest line: nothing to create yet.</summary>
     NeedsLine,
+    /// <summary>Take over of an automatic speaker with a generic name: nothing to create.</summary>
+    Refused,
 }
+
+/// <summary>What a row of the characters window stands for: a character (opens it) or an automatic speaker (taken over).</summary>
+public abstract record GameVoiceCharacterRowTag
+{
+    public sealed record Character(string Id) : GameVoiceCharacterRowTag;
+    public sealed record Automatic(GameVoiceAutomaticSpeaker Speaker) : GameVoiceCharacterRowTag;
+}
+
+/// <summary>One row of the characters window: name, detail column, button text and what it stands for.</summary>
+public sealed record GameVoiceCharacterRow(string Text, string Detail, string Button, GameVoiceCharacterRowTag Tag);
 
 /// <summary>
 /// Decision of the NPC edit window's game-voice button. For <see cref="GameVoiceNpcEditAction.Create"/> the ops after
@@ -240,15 +252,84 @@ public static class GameVoiceCharacterListView
         return string.Join(" · ", parts);
     }
 
-    /// <summary>Tokens whose token, sample texts or owner contain <paramref name="query"/>; sorted by clip count, then token.</summary>
-    public static List<GameVoiceTokenInfo> FilterTokens(IEnumerable<GameVoiceTokenInfo> tokens, string? query, GameVoiceCharacterSet set)
+    /// <summary>No explicit, derived or automatic owner, not ignored, no conflict: what the pick list shows by default.</summary>
+    public static bool IsUnassigned(GameVoiceTokenInfo info) =>
+        info is { ExplicitOwnerId: null, DerivedOwnerId: null, AutoOwnerEnglishName: null, Ignored: false, Conflict: null };
+
+    /// <summary>
+    /// Tokens whose token, sample texts or owner contain <paramref name="query"/>, only unassigned ones unless
+    /// <paramref name="showAll"/>; sorted by clip count, then token.
+    /// </summary>
+    public static List<GameVoiceTokenInfo> FilterTokens(IEnumerable<GameVoiceTokenInfo> tokens, string? query, GameVoiceCharacterSet set,
+        bool showAll)
     {
         var q = (query ?? "").Trim();
         return tokens
+            .Where(t => showAll || IsUnassigned(t))
             .Where(t => q.Length == 0 || Contains(t.Token, q) || t.SampleTexts.Any(s => Contains(s, q)) || Contains(TokenOwnerText(t, set), q))
             .OrderByDescending(t => t.ClipCount)
             .ThenBy(t => t.Token, StringComparer.Ordinal)
             .ToList();
+    }
+
+    /// <summary>Search hits the default filter hides (assigned tokens).</summary>
+    public static int HiddenAssignedMatches(IReadOnlyCollection<GameVoiceTokenInfo> tokens, string? query, GameVoiceCharacterSet set) =>
+        FilterTokens(tokens, query, set, showAll: true).Count - FilterTokens(tokens, query, set, showAll: false).Count;
+
+    public const string HiddenMatchesFormat = "{0} assigned token(s) match - tick \"Show all tokens\"";
+
+    /// <summary>Placeholder of an empty token pick list: how many assigned tokens the filter hides, else "no match".</summary>
+    public static string TokenPlaceholder(int hiddenAssigned) => hiddenAssigned > 0
+        ? string.Format(CultureInfo.InvariantCulture, Loc.S(HiddenMatchesFormat), hiddenAssigned)
+        : Loc.S("No matching tokens.");
+
+    /// <summary>
+    /// The characters window's rows: every character plus every automatic speaker, sorted by display name; the query
+    /// matches like <see cref="Filter"/> and, for a speaker, its English name, client name or tokens.
+    /// </summary>
+    public static List<GameVoiceCharacterRow> CharacterRows(IEnumerable<GameVoiceCharacter> characters,
+        IEnumerable<GameVoiceAutomaticSpeaker> automatic, string? query, GameVoiceCharacterSet set)
+    {
+        var q = (query ?? "").Trim();
+        var rows = Filter(characters, q)
+            .Select(c => (Order: c.Id, Row: new GameVoiceCharacterRow(c.DisplayName, RowDetail(c, set), Loc.S("Open"),
+                new GameVoiceCharacterRowTag.Character(c.Id))))
+            .Concat(automatic
+                .Where(a => q.Length == 0 || Contains(a.EnglishName, q) || Contains(a.Name, q) || a.Tokens.Any(t => Contains(t, q)))
+                .Select(a => (Order: a.Owner, Row: new GameVoiceCharacterRow(a.Name, AutomaticDetail(a), Loc.S("Take over"),
+                    new GameVoiceCharacterRowTag.Automatic(a)))));
+        return rows
+            .OrderBy(r => r.Row.Text, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Order, StringComparer.Ordinal)
+            .Select(r => r.Row)
+            .ToList();
+    }
+
+    private static string AutomaticDetail(GameVoiceAutomaticSpeaker a) => string.Join(" · ",
+        string.Format(CultureInfo.InvariantCulture, Loc.S("{0} token(s)"), a.Tokens.Count),
+        string.Format(CultureInfo.InvariantCulture, Loc.S("{0} clip(s)"), a.ClipCount),
+        Loc.S("automatic"));
+
+    /// <summary>The first row standing for a character (the side-effect-free "open first" of the E2E sweep).</summary>
+    public static GameVoiceCharacterRow? FirstCharacterRow(IEnumerable<GameVoiceCharacterRow> rows) =>
+        rows.FirstOrDefault(r => r.Tag is GameVoiceCharacterRowTag.Character);
+
+    /// <summary>
+    /// "Take over" of an automatic speaker: a character carrying its English or client name opens (several: the
+    /// conflict); a generic name is refused; else an own character with the client name as display name, the English
+    /// name (its tokens are derived through it) and <paramref name="ids"/> (rows carrying only that English name).
+    /// </summary>
+    public static GameVoiceNpcEditPlan TakeOverPlan(GameVoiceAutomaticSpeaker speaker, GameVoiceCharacterSet set, IReadOnlyList<uint> ids)
+    {
+        if (set.IsGenericName(speaker.EnglishName) || set.IsGenericName(speaker.Name))
+            return new(GameVoiceNpcEditAction.Refused, null, speaker.Name, null, Array.Empty<uint>(), null);
+        var hits = set.ByName(speaker.EnglishName).Concat(set.ByName(speaker.Name)).ToList();
+        var owners = hits.Select(h => h.Character.Id).Distinct(StringComparer.Ordinal).ToList();
+        if (owners.Count == 1 && hits.All(h => !h.Conflicted))
+            return new(GameVoiceNpcEditAction.Open, owners[0], speaker.Name, null, Array.Empty<uint>(), null);
+        if (owners.Count > 0)
+            return new(GameVoiceNpcEditAction.ShowConflict, null, speaker.EnglishName, null, Array.Empty<uint>(), null);
+        return new(GameVoiceNpcEditAction.Create, null, speaker.Name, speaker.EnglishName, ids, null);
     }
 
     /// <summary>One line for a context name: name, language, quests, patch range.</summary>
@@ -380,5 +461,9 @@ public static class GameVoiceCharacterListView
         "No context names.", "Speak a line of a quest first: the last line has no quest.",
         "Voice-actor splits per dub language: the first patch of each new actor, e.g. 06100.", "Set", "No split", "Back to base",
         "Patches", "Game voice characters...",
+        // Automatic speakers, take over, token filter
+        "automatic", "Take over", "Show all tokens", HiddenMatchesFormat, "Loading game-voice speakers...",
+        "Game-voice speakers could not be loaded - see logs", "The game voice changed while taking over: undone.",
+        "This name is generic and cannot be taken over.",
     };
 }

@@ -483,18 +483,9 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
         {
             try
             {
-                var created = _characters.Apply(GameVoiceCharacterOp.Create(plan.DisplayName));
-                if (created.CreatedId is not { } id)
-                {
-                    _gameVoiceStatus = GameVoiceCharacterListView.OpErrorText(created.Error);
-                    return;
-                }
-                foreach (var op in plan.OpsFor(id))
-                {
-                    var result = _characters.Apply(op);
-                    if (!result.Success) _gameVoiceStatus = GameVoiceCharacterListView.OpErrorText(result.Error);
-                }
-                _pendingOpen = id;
+                var (id, error) = GameVoiceCharacterCreation.Apply(_characters, plan);
+                if (error != GameVoiceCharacterOpError.None) _gameVoiceStatus = GameVoiceCharacterListView.OpErrorText(error);
+                if (id != null) _pendingOpen = id;
             }
             catch (Exception ex)
             {

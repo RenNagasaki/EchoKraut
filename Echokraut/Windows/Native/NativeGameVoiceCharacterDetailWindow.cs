@@ -77,6 +77,8 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     private TextNode? _statusLabel;
     private TextInputNode? _displayNameInput;
     private CheckboxNode? _disabledCheck;
+    private CheckboxNode? _showAllTokensCheck;
+    private bool _showAllTokens;
     private TextInputNode? _commentInput;
     private TextButtonNode? _resetButton;
     private TextButtonNode? _deleteButton;
@@ -140,6 +142,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     /// </summary>
     public void ShowCharacter(string characterId)
     {
+        if (characterId != _characterId) _showAllTokens = false;
         _characterId = characterId;
         _subjectChanged = true;
         if (!IsOpen) Open();
@@ -168,7 +171,8 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
             .DropDown("context-language", _contextLanguageDropDown)
             .Pick("context-language", _contextLanguageDropDown)
             .Type("npc-search", _npcSearchInput)
-            .Type("token-search", _tokenSearchInput);
+            .Type("token-search", _tokenSearchInput)
+            .Command(OwnedWindowActions.GameVoiceTokenShowAllPrefix, value => SetShowAllTokens(value == "on"));
     }
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
@@ -180,6 +184,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
         Array.Fill(_splitInputs, "");
         _npcSearchPendingSince = _tokenSearchPendingSince = null;
         _npcResults = null;
+        _showAllTokens = false;
         _appliedTitle = "";
         _subjectChanged = true;
 
@@ -246,13 +251,20 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     private void ShowTab(int index)
     {
         _activeTab = index;
+        ApplyTabVisibility();
+        if (index == 3 && _tokenInfos == null) _dirty = true;
+    }
+
+    // Setting the text of a hidden, so far empty TextNode shows it again in the game (first open: the effective-token
+    // and split labels of other tabs overlapped tab 0), so every text update re-applies the active tab.
+    private void ApplyTabVisibility()
+    {
         for (var i = 0; i < _tabNodes.Length; i++)
         {
-            foreach (var node in _tabNodes[i]) SetVisible(node, i == index);
+            foreach (var node in _tabNodes[i]) SetVisible(node, i == _activeTab);
             foreach (var setVisible in _tabLists[i])
-                if (setVisible(i == index)) _collisionListStale = true;
+                if (setVisible(i == _activeTab)) _collisionListStale = true;
         }
-        if (index == 3 && _tokenInfos == null) _dirty = true;
     }
 
     private void BuildCharacterTab(float x, float y, float w)
@@ -340,11 +352,14 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
             if (row.Tag is string token) Apply(id => GameVoiceCharacterOp.RemoveToken(id, token));
         }), Loc.S("No tokens."));
         y += itemsH + 4;
-        _tokenSearchInput = Place(tab, Input(Loc.S("Search token, text or owner"), w, 60, "", v =>
+        const float showAllW = 200f;
+        _tokenSearchInput = Place(tab, Input(Loc.S("Search token, text or owner"), w - showAllW - 8, 60, "", v =>
         {
             _tokenSearch = v;
             _tokenSearchPendingSince = _time.GetUtcNow();
         }), x, y);
+        _showAllTokensCheck = Place(tab, WithLabelColor(Check(Loc.S("Show all tokens"), showAllW, false, SetShowAllTokens)),
+            x + w - showAllW, y + 2);
         y += 32;
         PlaceList(tab, _tokenPickList, x, y, w, bottom - y, new GameVoiceRowContext(OnTokenPick, ShowTokenSamples),
             Loc.S("No matching tokens."));
@@ -527,6 +542,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
             _nameOwnership.Clear();
         }
         _disabledCheck?.SetValueSilent(c.Disabled);
+        if (newSubject) _showAllTokensCheck?.SetValueSilent(_showAllTokens);
 
         Dim(_resetButton, CanReset(c));
         Dim(_deleteButton, c.Origin is GameVoiceCharacterOrigin.Own or GameVoiceCharacterOrigin.BaseRemoved);
@@ -581,6 +597,14 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     private static bool CanReset(GameVoiceCharacter c) =>
         c.HasDelta && c.Origin is GameVoiceCharacterOrigin.Base or GameVoiceCharacterOrigin.BaseRemoved;
 
+    /// <summary>Unassigned tokens only, or every token (to correct a wrong assignment).</summary>
+    private void SetShowAllTokens(bool showAll)
+    {
+        _showAllTokens = showAll;
+        _showAllTokensCheck?.SetValueSilent(showAll);
+        ApplyLookups(toTop: true);
+    }
+
     /// <summary>Effective tokens, the token pick list and the name marks from the last background lookup.</summary>
     private void ApplyLookups(bool toTop)
     {
@@ -597,13 +621,19 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
 
         var assign = Loc.S("Assign");
         var ignore = Loc.S("No game voice");
-        var rows = !available || _tokenInfos is not { } infos
+        var infos = available ? _tokenInfos : null;
+        var rows = infos == null
             ? new List<GameVoiceListRow>()
-            : GameVoiceCharacterListView.FilterTokens(infos, _tokenSearch, set)
+            : GameVoiceCharacterListView.FilterTokens(infos, _tokenSearch, set, _showAllTokens)
                 .Select(t => new GameVoiceListRow(t.Token, GameVoiceCharacterListView.TokenDetail(t, set),
                     t.ExplicitOwnerId == _characterId ? null : assign, t.Ignored ? null : ignore, t))
                 .ToList();
-        _tokenPickList.SetRows(rows, toTop, available ? Loc.S("No matching tokens.") : Loc.S(GameVoiceCharacterListView.OptInHint));
+        var placeholder = !available
+            ? Loc.S(GameVoiceCharacterListView.OptInHint)
+            : GameVoiceCharacterListView.TokenPlaceholder(
+                infos == null || _showAllTokens ? 0 : GameVoiceCharacterListView.HiddenAssignedMatches(infos, _tokenSearch, set));
+        _tokenPickList.SetRows(rows, toTop, placeholder);
+        ApplyTabVisibility();
     }
 
     // ── Background lookups (text and ids only) ───────────────────────────────
