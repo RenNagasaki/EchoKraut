@@ -14,7 +14,8 @@ namespace Echokraut.Services.SelfTest.E2e.Scenarios;
 /// Narrator voice (test plan R5): pick a voice (what "Use as narrator voice" stores) → a line without a speaker
 /// uses it → plugin reload (<see cref="E2eSelfReload"/>; the stage restarts and this scenario resumes from
 /// <see cref="PhaseMark"/>) → still picked → unpicked → the shipped <c>Narrator.wav</c> → picked again but the
-/// voice switched off → <c>Narrator.wav</c>. <see cref="NarratorVoicePolicy.Resolve"/> is asserted next to every
+/// voice switched off → <c>Narrator.wav</c>; without a flagged <c>Narrator.wav</c> both keep the pick.
+/// <see cref="NarratorVoicePolicy.Resolve"/> is asserted next to every
 /// line. The original pick and the voice's enabled state are put back.
 /// </summary>
 public sealed class NarratorScenario : E2eScenario
@@ -69,7 +70,7 @@ public sealed class NarratorScenario : E2eScenario
                 marks[PickMark] = pick.BackendVoice;
                 SetPick(pick.BackendVoice);
                 ctx.Save();
-                await StepAsync("picked", pick.BackendVoice, problems).ConfigureAwait(false);
+                await StepAsync("picked", pick.BackendVoice, pick.BackendVoice, problems).ConfigureAwait(false);
                 if (problems.Count > 0) return Finish(ctx, problems);
                 if (_reload == null) return await AfterRestartAsync(ctx, pick.BackendVoice, "no reload wired", problems, ct).ConfigureAwait(false);
 
@@ -101,17 +102,13 @@ public sealed class NarratorScenario : E2eScenario
         CancellationToken ct)
     {
         var flagged = _npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsDefault)?.BackendVoice;
-        await StepAsync(restart, picked, problems).ConfigureAwait(false);
-        if (flagged == null)
-        {
-            // Without the shipped default there is nothing to fall back to: unpick/disable cannot be judged.
-            problems.Add($"pick {(problems.Count == 0 ? "and " + restart + " ok" : "checked")}, but no flagged default narrator (Narrator.wav) among the voices - unpicked/switched off cannot fall back");
-            return Finish(ctx, problems);
-        }
+        await StepAsync(restart, picked, picked, problems).ConfigureAwait(false);
+        // Without a flagged Narrator.wav (voice pack 1.1.0) the nameless row keeps its last voice (decision 2026-12-05).
+        var fallbackLine = flagged ?? picked;
 
         ct.ThrowIfCancellationRequested();
         SetPick(string.Empty);
-        await StepAsync("unpicked", flagged, problems).ConfigureAwait(false);
+        await StepAsync("unpicked", fallbackLine, flagged, problems).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
         SetPick(picked);
@@ -121,19 +118,21 @@ public sealed class NarratorScenario : E2eScenario
         {
             voice.IsEnabled = false;
             _npcData.SaveVoice(voice);
-            await StepAsync("picked but switched off", flagged, problems).ConfigureAwait(false);
+            await StepAsync("picked but switched off", fallbackLine, flagged, problems).ConfigureAwait(false);
         }
-        if (problems.Count == 0)
-            return Finish(ctx, problems, $"'{picked}' narrates when picked and {restart}; unpicked and switched off '{flagged}' takes over.");
-        return Finish(ctx, problems);
+        if (problems.Count > 0) return Finish(ctx, problems);
+        return Finish(ctx, problems, flagged == null
+            ? $"'{picked}' narrates when picked and {restart}; no Narrator.wav in the voice pack, so unpicked and switched off it keeps narrating."
+            : $"'{picked}' narrates when picked and {restart}; unpicked and switched off '{flagged}' takes over.");
     }
 
-    /// <summary>One line without a speaker: the policy and the queued line must both name <paramref name="expected"/>.</summary>
-    private async Task StepAsync(string step, string expected, List<string> problems)
+    /// <summary>One line without a speaker: the policy must resolve <paramref name="expectedPolicy"/> and the queued
+    /// line must use <paramref name="expected"/>.</summary>
+    private async Task StepAsync(string step, string expected, string? expectedPolicy, List<string> problems)
     {
         var policy = NarratorVoicePolicy.Resolve(_npcData.GetEchokrautVoices(), _config.NarratorVoice)?.BackendVoice;
-        if (!string.Equals(policy, expected, StringComparison.OrdinalIgnoreCase))
-            problems.Add($"{step}: policy resolves '{policy}' instead of '{expected}'");
+        if (!string.Equals(policy, expectedPolicy, StringComparison.OrdinalIgnoreCase))
+            problems.Add($"{step}: policy resolves '{policy ?? "nothing"}' instead of '{expectedPolicy ?? "nothing"}'");
         var speech = await _speaker.SendAsync(TextSource.VoiceTest, _speaker.TestText, speakerName: string.Empty).ConfigureAwait(false);
         _playback.ClearQueue(TextSource.VoiceTest);
         if (speech.Queued is not { } message) problems.Add($"{step}: narrator line not queued ({speech.WhyNotQueued()})");

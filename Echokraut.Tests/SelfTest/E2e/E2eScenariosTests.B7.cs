@@ -204,14 +204,16 @@ public sealed partial class E2eScenariosTests
 
     private readonly NpcMapData _narratorRow = new(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None) { Name = "" };
 
-    /// <summary>Like EnsureFittingVoice: a nameless line gets the current narrator (pick, else the flagged default).</summary>
-    private void NarratesLikeThePipeline(bool honoursPick = true)
+    /// <summary>Like EnsureFittingVoice: a nameless line gets the current narrator (pick, else the flagged default),
+    /// without either it keeps its voice; <paramref name="withoutNarrator"/> replaces that last rule.</summary>
+    private void NarratesLikeThePipeline(bool honoursPick = true, Func<string?>? withoutNarrator = null)
     {
         VoicesLikeTheService();
         _processor.Setup(p => p.ProcessSelfTestSpeechAsync(It.IsAny<EKEventId>(), "", It.IsAny<string>()))
             .Returns((EKEventId e, string _, string t) =>
             {
-                _narratorRow.voice = NarratorVoicePolicy.Resolve(_voices, honoursPick ? _config.NarratorVoice : null)!.BackendVoice;
+                _narratorRow.voice = NarratorVoicePolicy.Resolve(_voices, honoursPick ? _config.NarratorVoice : null)?.BackendVoice
+                                     ?? (withoutNarrator != null ? withoutNarrator() : _narratorRow.voice);
                 return Task.FromResult(new SelfTestSpeech(Enqueue(e.TextSource, t, _narratorRow), _narratorRow));
             });
     }
@@ -256,13 +258,27 @@ public sealed partial class E2eScenariosTests
     }
 
     [Fact]
-    public async Task Narrator_NoFlaggedDefault_ChecksThePick_ThenFailsNamingIt()
+    public async Task Narrator_NoFlaggedDefault_UnpickAndDisable_KeepThePick_Passes()
     {
         NarratesLikeThePipeline();
         _voices = [Voice("Male_All_NPC001.wav"), Voice("Male_All_NPC002.wav")];
+        _config.NarratorVoice = "previous.wav";
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("'Male_All_NPC001.wav' narrates when picked and no reload wired; no Narrator.wav in the voice pack, so unpicked and switched off it keeps narrating.", r.Detail);
+        Assert.Equal("previous.wav", _config.NarratorVoice);
+        Assert.All(_voices, v => Assert.True(v.IsEnabled));
+        Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith(NarratorScenario.PhaseMark)));
+    }
+
+    [Fact]
+    public async Task Narrator_NoFlaggedDefault_LineJumpsToAnotherVoice_Fails()
+    {
+        NarratesLikeThePipeline(withoutNarrator: () => "Male_All_NPC002.wav");
+        _voices = [Voice("Male_All_NPC001.wav"), Voice("Male_All_NPC002.wav")];
         var r = await Narrator().RunAsync(Ctx(), Soon());
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Equal("pick and no reload wired ok, but no flagged default narrator (Narrator.wav) among the voices - unpicked/switched off cannot fall back.", r.Detail);
+        Assert.Contains("unpicked: narrator line uses 'Male_All_NPC002.wav' instead of 'Male_All_NPC001.wav'", r.Detail);
         Assert.Equal("", _config.NarratorVoice);
     }
 
