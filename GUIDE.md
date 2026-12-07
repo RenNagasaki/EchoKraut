@@ -166,7 +166,8 @@ wizard.
 4. Choose that engine's **instance type** (Local / Remote / Audio Files Only).
 5. Configure it:
    - **Local** — set the install path and click **Install** (or **Reinstall** if it was
-     installed before), then **Start**.
+     installed before), then **Start**. AllTalk can no longer be installed: an AllTalk that is
+     already installed still starts and stops here; otherwise use EchokrauTTS or a Remote AllTalk.
    - **Remote** — enter the base URL and click **Test** until you get **Ready**.
    - **Audio Files Only** — set the audio folder.
 
@@ -174,7 +175,7 @@ Notes:
 
 - Each engine keeps its own settings, so switching back and forth doesn't lose your
   configuration.
-- The first time you switch to an engine in **Local** mode you'll need to install it
+- The first time you switch to EchokrauTTS in **Local** mode you'll need to install it
   once. After that, switching is instant.
 - If you switch to **Audio Files Only** mode, tabs that require live generation (the
   **Voices** and **Phonetics** tabs and the **Chat** sub-tab) are hidden, because there's

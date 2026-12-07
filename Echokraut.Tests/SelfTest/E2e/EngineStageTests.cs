@@ -139,6 +139,66 @@ public class EngineStageTests : IDisposable
             withChecks ? FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")) : null,
             () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30), gameVoice: gameVoice);
 
+    // -- plan 2026-12-07: measuring parts (latency, fps) wired after a passed engine --
+
+    private EngineStage ExtrasStage(Func<string?> testVoice, Func<bool?> backgroundFpsLimited) =>
+        new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
+            new FakeCheck("generation", _ => Task.FromResult(SelfTestResult.Pass("ok"))),
+            FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")),
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30),
+            latency: new E2eLatencyPart(Mock.Of<IE2eWrapperHttp>(), _ => new WrapperHttpStageTests.FakeLog()),
+            fps: new E2eFpsPart(new E2eTelemetryProbes(new E2eFrameMonitor(), Mock.Of<IE2eGpuProbe>(),
+                    _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), () => 0, Mock.Of<IE2eInstallFootprint>()),
+                _ => new WrapperHttpStageTests.FakeLog(), (_, _, _) => Task.FromResult<string?>(null),
+                backgroundFpsLimited: backgroundFpsLimited),
+            testVoice: testVoice);
+
+    [Fact]
+    public async Task MeasuringParts_RunOnlyAfterAPassedEngineOfTheirKind_ThenTheComparison()
+    {
+        WithEngines("xtts", "qwen-0.6b", "qwen-1.7b");
+        _failing.Add("qwen-1.7b");
+        Request("xtts", "qwen-0.6b", "qwen-1.7b");
+
+        await ExtrasStage(() => null, () => true).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Null(_state.ResultOf(EngineStage.LatencyPartId("xtts")));
+        Assert.Equal(SelfTestOutcome.Skipped, _state.ResultOf(EngineStage.LatencyPartId("qwen-0.6b"))!.Outcome);
+        Assert.Equal("No enabled voice to generate with.", _state.ResultOf(EngineStage.LatencyPartId("qwen-0.6b"))!.Detail);
+        Assert.Null(_state.ResultOf(EngineStage.LatencyPartId("qwen-1.7b")));
+        Assert.Contains("'limit FPS in the background' is on", _state.ResultOf(E2eFpsPart.PartId("xtts"))!.Detail);
+        Assert.Equal(SelfTestOutcome.Skipped, _state.ResultOf(E2eFpsPart.PartId("qwen-0.6b"))!.Outcome);
+        Assert.Null(_state.ResultOf(E2eFpsPart.PartId("qwen-1.7b")));
+        var compare = _state.ResultOf(E2eFpsPart.CompareId)!;
+        Assert.Equal(SelfTestOutcome.Skipped, compare.Outcome);
+        var order = _state.StageResults.Select(p => p.Id).ToList();
+        Assert.True(order.IndexOf(E2eFpsPart.PartId("qwen-0.6b")) < order.IndexOf(E2eFpsPart.CompareId));
+        Assert.True(order.IndexOf(EngineStage.PartId("qwen-0.6b")) < order.IndexOf(EngineStage.LatencyPartId("qwen-0.6b")));
+    }
+
+    [Fact]
+    public async Task MeasuringParts_NoFpsEngineInTheRun_NoComparison()
+    {
+        Request("pocket");
+
+        await ExtrasStage(() => null, () => true).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Null(_state.ResultOf(E2eFpsPart.CompareId));
+    }
+
+    [Fact]
+    public void Timeout_CoversTheMeasuringParts()
+    {
+        var plain = Stage();
+        var withParts = ExtrasStage(() => null, () => null);
+
+        var latency = new E2eLatencyPart(Mock.Of<IE2eWrapperHttp>(), _ => new WrapperHttpStageTests.FakeLog()).Timeout;
+        var fps = new E2eFpsPart(new E2eTelemetryProbes(new E2eFrameMonitor(), Mock.Of<IE2eGpuProbe>(),
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), () => 0, Mock.Of<IE2eInstallFootprint>()),
+            _ => new WrapperHttpStageTests.FakeLog(), (_, _, _) => Task.FromResult<string?>(null)).Timeout;
+        Assert.Equal(latency * 2 + fps * 3, withParts.Timeout - plain.Timeout);
+    }
+
     [Fact]
     public async Task GameVoicePart_RunsWhileEachPassedEngineIsActive_AndOnlyWithTheGameVoiceStageInTheRun()
     {
@@ -553,6 +613,20 @@ public class EngineStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.QwenTemperaturePart).Outcome);
         Assert.Equal(SelfTestOutcome.Skipped, Result(EngineStage.PocketLayersPart).Outcome);
         Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith("options-")));
+    }
+
+    [Fact]
+    public async Task InterruptedPocketLanguage_LayersPutBack_PartSkipped()
+    {
+        _config.EchokrauTts.PocketLayers = 6;
+        _state.Marks[E2ePocketLanguagePart.OriginalMark] = "24|4|8";
+        Request("xtts");
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+        Assert.Equal((24, 4, 8), (_config.EchokrauTts.PocketLayers, _config.EchokrauTts.PocketDecodeSteps24, _config.EchokrauTts.PocketDecodeSteps6));
+        var part = Result(E2ePocketLanguagePart.PartId);
+        Assert.Equal(SelfTestOutcome.Skipped, part.Outcome);
+        Assert.Equal("Interrupted by a reload; pocket put back to 24 layers, steps 4/8.", part.Detail);
+        Assert.False(_state.Marks.ContainsKey(E2ePocketLanguagePart.OriginalMark));
     }
 
     [Theory]

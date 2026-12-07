@@ -29,7 +29,6 @@ public class RemoteUrlsJsonTests
     {
         var data = LoadFromFile();
 
-        Assert.False(string.IsNullOrWhiteSpace(data.AlltalkUrl), "alltalkUrl is missing");
         Assert.False(string.IsNullOrWhiteSpace(data.InstallerUrl), "installerUrl is missing");
         Assert.False(string.IsNullOrWhiteSpace(data.VoicesUrl), "voicesUrl is missing");
         Assert.False(string.IsNullOrWhiteSpace(data.Voices2Url), "voices2Url is missing");
@@ -84,7 +83,6 @@ public class RemoteUrlsJsonTests
 
         var allUrls = new List<string>
         {
-            data.AlltalkUrl,
             data.InstallerUrl,
             data.VoicesUrl,
             data.Voices2Url,
@@ -130,7 +128,6 @@ public class RemoteUrlsJsonTests
         var embedded = RemoteUrlService.LoadEmbeddedFallback();
 
         Assert.Equal(fileData.Version, embedded.Version);
-        Assert.Equal(fileData.AlltalkUrl, embedded.AlltalkUrl);
         Assert.Equal(fileData.InstallerUrl, embedded.InstallerUrl);
         Assert.Equal(fileData.VoicesUrl, embedded.VoicesUrl);
         Assert.Equal(fileData.Voices2Url, embedded.Voices2Url);

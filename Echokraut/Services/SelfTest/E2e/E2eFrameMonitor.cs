@@ -12,6 +12,12 @@ public sealed record E2eFrameStats(int Frames, double MeanMs, double P95Ms, doub
     /// <summary>Mean frames per second over the window (0 without frames).</summary>
     public double MeanFps => MeanMs > 0 ? Math.Round(1000 / MeanMs, 1) : 0;
 
+    /// <summary>Frames per second of the slowest frame (0 without frames).</summary>
+    public double MinFps => MaxMs > 0 ? Math.Round(1000 / MaxMs, 1) : 0;
+
+    /// <summary>Frames per second over the slowest 1 % of the frames, at least one frame (0 without frames, or in state files from before it existed).</summary>
+    public double OnePercentLowFps { get; init; }
+
     public override string ToString() =>
         Frames == 0 ? "no frames" : $"{MeanFps:0.#} fps, p95 {P95Ms:0} ms, max {MaxMs:0} ms, {Hitches} hitch(es)";
 }
@@ -104,7 +110,12 @@ public sealed class E2eFrameMonitor
         if (ms.Count == 0) return new E2eFrameStats(0, 0, 0, 0, 0);
         var sorted = ms.OrderBy(x => x).ToArray();
         var p95 = sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(sorted.Length * 0.95) - 1)];
+        var slowest = sorted.Skip(sorted.Length - Math.Max(1, (int)Math.Ceiling(sorted.Length * 0.01))).ToArray();
+        var lowMean = slowest.Average();
         return new E2eFrameStats(sorted.Length, Math.Round(sorted.Average(), 2), Math.Round(p95, 1),
-            Math.Round(sorted[^1], 1), sorted.Count(x => x > HitchMs));
+            Math.Round(sorted[^1], 1), sorted.Count(x => x > HitchMs))
+        {
+            OnePercentLowFps = lowMean > 0 ? Math.Round(1000 / lowMean, 1) : 0,
+        };
     }
 }

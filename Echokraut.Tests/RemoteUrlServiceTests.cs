@@ -26,7 +26,6 @@ public class RemoteUrlServiceTests
         var data = new RemoteUrlsData
         {
             Version = 1,
-            AlltalkUrl = "https://example.com/alltalk.zip",
             InstallerUrl = "https://example.com/installer.zip",
             VoicesUrl = "https://example.com/voices.zip",
             Voices2Url = "https://example.com/voices2.zip",
@@ -55,7 +54,6 @@ public class RemoteUrlServiceTests
 
         var service = new RemoteUrlService(_logMock.Object, http);
 
-        Assert.Equal("https://example.com/alltalk.zip", service.Urls.AlltalkUrl);
         Assert.Equal("https://example.com/installer.zip", service.Urls.InstallerUrl);
         Assert.Equal(2, service.Urls.XttsModelUrls.Length);
     }
@@ -68,7 +66,6 @@ public class RemoteUrlServiceTests
         var service = new RemoteUrlService(_logMock.Object, http);
         var fallback = MakeFallback();
 
-        Assert.Equal(fallback.AlltalkUrl, service.Urls.AlltalkUrl);
         Assert.Equal(fallback.InstallerUrl, service.Urls.InstallerUrl);
     }
 
@@ -81,7 +78,7 @@ public class RemoteUrlServiceTests
         var service = new RemoteUrlService(_logMock.Object, http);
         var fallback = MakeFallback();
 
-        Assert.Equal(fallback.AlltalkUrl, service.Urls.AlltalkUrl);
+        Assert.Equal(fallback.InstallerUrl, service.Urls.InstallerUrl);
     }
 
     [Fact]
@@ -92,7 +89,7 @@ public class RemoteUrlServiceTests
         var service = new RemoteUrlService(_logMock.Object, http);
         var fallback = MakeFallback();
 
-        Assert.Equal(fallback.AlltalkUrl, service.Urls.AlltalkUrl);
+        Assert.Equal(fallback.InstallerUrl, service.Urls.InstallerUrl);
     }
 
     [Fact]
@@ -106,8 +103,8 @@ public class RemoteUrlServiceTests
 
         // VoicesUrl was empty in remote → falls back
         Assert.Equal(fallback.VoicesUrl, service.Urls.VoicesUrl);
-        // AlltalkUrl was present in remote → uses remote
-        Assert.Equal("https://example.com/alltalk.zip", service.Urls.AlltalkUrl);
+        // InstallerUrl was present in remote -> uses remote
+        Assert.Equal("https://example.com/installer.zip", service.Urls.InstallerUrl);
     }
 
     [Fact]
@@ -202,7 +199,7 @@ public class RemoteUrlServiceTests
         var service = new RemoteUrlService(_logMock.Object, http);
         var fallback = MakeFallback();
 
-        Assert.Equal(fallback.AlltalkUrl, service.Urls.AlltalkUrl);
+        Assert.Equal(fallback.InstallerUrl, service.Urls.InstallerUrl);
     }
 
     [Fact]
@@ -214,7 +211,7 @@ public class RemoteUrlServiceTests
         var service = new RemoteUrlService(_logMock.Object, http);
 
         // Access Urls multiple times
-        _ = service.Urls.AlltalkUrl;
+        _ = service.Urls.InstallerUrl;
         _ = service.Urls.VoicesUrl;
 
         // Constructor fetches once; subsequent access uses cached property
@@ -227,7 +224,6 @@ public class RemoteUrlServiceTests
         var fallback = MakeFallback();
 
         Assert.Equal(1, fallback.Version);
-        Assert.False(string.IsNullOrWhiteSpace(fallback.AlltalkUrl));
         Assert.False(string.IsNullOrWhiteSpace(fallback.InstallerUrl));
         Assert.False(string.IsNullOrWhiteSpace(fallback.VoicesUrl));
         Assert.False(string.IsNullOrWhiteSpace(fallback.Voices2Url));

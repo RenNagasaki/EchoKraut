@@ -1,8 +1,11 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Services;
 using Echotools.Logging.DataClasses;
 using Moq;
@@ -10,8 +13,10 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
-public class FirstTimeWizardControllerTests
+public class FirstTimeWizardControllerTests : IDisposable
 {
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "ek_wizard_" + Guid.NewGuid().ToString("N"));
+
     private readonly Configuration _config = new();
     private readonly Mock<IAlltalkInstanceService> _alltalk = new();
     private readonly Mock<IEchokrauTtsInstanceService> _ek = new();
@@ -20,6 +25,22 @@ public class FirstTimeWizardControllerTests
 
     private FirstTimeWizardController Create() =>
         new(_config, _alltalk.Object, _ek.Object, _backend.Object, _batch.Object);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+        GC.SuppressFinalize(this);
+    }
+
+    private void UseAllTalkRoot(bool localInstall, bool folderPresent)
+    {
+        _config.TtsInstallRoot = _root;
+        _config.Alltalk.LocalInstall = localInstall;
+        if (!folderPresent) return;
+        var dir = TtsPaths.AllTalkRoot(_root);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "script.py"), "");
+    }
 
     [Fact]
     public void StartsOnStepZero()
@@ -239,13 +260,69 @@ public class FirstTimeWizardControllerTests
     }
 
     [Fact]
-    public async Task StartInstall_AllTalk_InstallsAllTalk()
+    public async Task StartInstall_AllTalkInstalled_StartsTheInstanceOnceAndInstallsNothing()
     {
+        UseAllTalkRoot(localInstall: true, folderPresent: true);
         var w = Create();
         w.ChooseEngine(TTSBackends.Alltalk);
+
         await w.StartInstall();
-        _alltalk.Verify(a => a.Install(), Times.Once);
-        _ek.Verify(e => e.Install(), Times.Never);
+
+        var calls = _alltalk.Invocations.Select(i => i.Method.Name).ToList();
+        Assert.Equal(1, calls.Count(n => n == nameof(IAlltalkInstanceService.StartInstance)));
+        Assert.All(calls, n => Assert.Contains(n, new[]
+        {
+            nameof(IAlltalkInstanceService.StartInstance),
+            "get_" + nameof(IAlltalkInstanceService.InstanceRunning),
+            "get_" + nameof(IAlltalkInstanceService.InstanceStarting),
+        }));
+        Assert.Empty(_ek.Invocations);
+    }
+
+    [Fact]
+    public async Task StartInstall_AllTalkAlreadyRunning_DoesNotRestartIt()
+    {
+        UseAllTalkRoot(localInstall: true, folderPresent: true);
+        _alltalk.SetupGet(a => a.InstanceRunning).Returns(true);
+        var w = Create();
+        w.ChooseEngine(TTSBackends.Alltalk);
+
+        await w.StartInstall();
+
+        _alltalk.Verify(a => a.StartInstance(), Times.Never);
+        _alltalk.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task StartInstall_AllTalkWithoutInstall_TouchesNoAllTalkService(bool localInstall, bool folderPresent)
+    {
+        UseAllTalkRoot(localInstall, folderPresent);
+        var w = Create();
+        w.ChooseEngine(TTSBackends.Alltalk);
+
+        await w.StartInstall();
+
+        Assert.Empty(_alltalk.Invocations);
+        Assert.Empty(_ek.Invocations);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void Next_LocalAllTalk_NeedsFlagAndInstallFolder(bool localInstall, bool folderPresent, bool expected)
+    {
+        UseAllTalkRoot(localInstall, folderPresent);
+        var w = Create();
+        w.ChooseEngine(TTSBackends.Alltalk);
+        w.ChooseMode(AlltalkInstanceType.Local);
+
+        Assert.Equal(expected, w.CanAdvance);
+        Assert.Equal(expected, w.Next());
     }
 
     [Fact]

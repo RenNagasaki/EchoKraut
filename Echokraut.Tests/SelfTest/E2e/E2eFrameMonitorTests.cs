@@ -66,4 +66,45 @@ public class E2eFrameMonitorTests
         t.Ops.Add(new E2eOpTelemetry("install", 1, new E2eFrameStats(1, 1200, 1200, 1200, 1)));
         Assert.Equal(new[] { "install" }, t.Freezes().Select(o => o.Op));
     }
+
+    [Fact]
+    public void MinFps_IsOneOverTheSlowestFrame_ZeroWithoutFrames()
+    {
+        Assert.Equal(0, E2eFrameMonitor.Summarize([]).MinFps);
+        Assert.Equal(0, E2eFrameMonitor.Summarize([]).OnePercentLowFps);
+        Assert.Equal(40, E2eFrameMonitor.Summarize([10, 25, 12]).MinFps);
+    }
+
+    [Fact]
+    public void OnePercentLow_OneFrame_IsThatFrame()
+    {
+        var s = E2eFrameMonitor.Summarize([20]);
+        Assert.Equal(50, s.OnePercentLowFps);
+        Assert.Equal(50, s.MinFps);
+    }
+
+    [Fact]
+    public void OnePercentLow_Of100Frames_IsTheSlowestFrame()
+    {
+        var ms = Enumerable.Repeat(10.0, 99).Append(40).ToArray();
+        var s = E2eFrameMonitor.Summarize(ms);
+        Assert.Equal(25, s.OnePercentLowFps);
+        Assert.Equal(25, s.MinFps);
+    }
+
+    [Fact]
+    public void OnePercentLow_Of200Frames_MeansTheSlowestTwo()
+    {
+        var ms = Enumerable.Repeat(10.0, 198).Concat([30.0, 50.0]).ToArray();
+        Assert.Equal(25, E2eFrameMonitor.Summarize(ms).OnePercentLowFps);
+        Assert.Equal(20, E2eFrameMonitor.Summarize(ms).MinFps);
+    }
+
+    [Fact]
+    public void FrameStats_FromOldStateWithoutNewProps_StillConstructs()
+    {
+        var s = new E2eFrameStats(3, 10, 12, 20, 0);
+        Assert.Equal(50, s.MinFps);
+        Assert.Equal(0, s.OnePercentLowFps);
+    }
 }

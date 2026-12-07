@@ -518,7 +518,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | Item | Class | How / why |
 |---|---|---|
 | R1 xtts f5 moss fresh, lazy install | a + b · B2 | engine loop passes all six (`20261124-184749`); new: install-root size after each engine, `f5_tts` absent from `.venv` before `f5` |
-| R1 qwen: `.venv-qwen`, `/health` cuda, first word ≈ 0.3 s | a + b · B2 | engine loop (first bytes 0.5 s); new: `/health` device + venv folder recorded per engine |
+| R1 qwen: `.venv-qwen`, `/health` cuda, first word ≈ 0.3 s | a + b · B2 + `latency:qwen-*` | engine loop: `/health` device + venv folder per engine; wrapper `first` from the `tts request done` line, median of 3 `no_cache` generations <= 1.0 s with the game rendering (plan 2026-12-07) |
 | R1 pocket + pocket-6; `--language fr` fallback | b · B3 + c · B10 | layers 24/6 via the plugin option; the fr fallback with `windows-test.sh pocket -Extra "--pocket-layers 6"` + `--language fr`, assert `pocket.layers_fallback` in NDJSON |
 | R1 response cache (miss/hit/bypass/shared, one `tts request start`, `/health response_cache`, web UI bypass) | b · B4 | stage `wrapper-http` against the running E2E engine; web UI: request body the page sends |
 | R1 cancel refcount (one of two, both → GPU drops, then `miss`) | b · B4 | same stage, `nvidia-smi` sampled from the stage (dev only, read-only query) |
@@ -527,9 +527,9 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R2 XTTS → Qwen 0.6B: German console, no mojibake, ready, installer log line | b · B3 (+d) | engine loop switches already; new: parse `EchokrautLocalInstaller.log` (`ttsBackend=… | xttsFp16=… | qwenTemperature=…`, no `qwenXvecOnly`), scan the log for mojibake (`Ã`, U+FFFD); the console window itself: one look, d |
 | R2 Qwen "calmer emphasis" → restart, `--qwen-temperature 0.7` | b · B3 + d | option set through the same path as the UI, restart + log arg; "sounds different" = hearing, d; no xvec checkbox: code (a) |
 | R2 Qwen 1.7B ready, VRAM ≈ 5 GB | a + b · B2 | engine loop + VRAM per engine from `nvidia-smi` |
-| R2 ⚠ FPS drop with Qwen | b · B2 | frame times from `IFramework.Update`: idle and during generation, per engine (xtts/qwen-0.6b/qwen-1.7b), with GPU load; not the Limsa walk, but the same render loop next to the same generation |
+| R2 ⚠ FPS drop with Qwen | b · B2 + `fps:*` | frame times from `IFramework.Update`: idle and during the same 4-sentence dialog per engine (xtts/qwen-0.6b/qwen-1.7b), mean/min/1 %-low fps + GPU load, `fps:compare` table; throttled game = skip; the "choppy" verdict stays d |
 | R2 Pocket: CPU, steps, layers 24 ↔ 6, own steps kept | a + b · B3 | `/health` device cpu + GPU load; layer switch → restart + first bytes; `--pocket-decode-steps 8` in the log; step options for 6 layers; back to 24 keeps its steps (`EngineOptionScopeTests` for the logic) |
-| R2 Japanese client + Pocket → clear message, no half download | c · B10 + d | wrapper side via `windows-test.sh pocket --language ja`; the JA text in the plugin needs a JA client, d |
+| R2 Japanese client + Pocket → clear message, no half download | c · B10 + b `options:pocket-language` + d | wrapper side via B10; plugin side: fr fallback (`pocket.layers_fallback`) and ja refusal through the language override; the JA text in a real JA client stays d |
 | R2 VCM "regenerate" twice → fresh; dialog line twice → cache hit | a + b · B4 | `EchokrauTtsBackendTests` (`no_cache` only from the VCM); live: `IVoiceClipManagerService` regenerate twice + wrapper log (2 starts, bypass); a non-self-test line twice → second first-byte ≈ 0 |
 | R2 fast clicking (cancel on advance) | a + b · B4 + d | `scenarios:epoch-cancel`; new: cancel during generation → wrapper job cancelled, GPU drops; the real click: d |
 | R2 game voice phase 6 index (with/without Whisper, abort/resume, hint, button active after reload) | b · B6 (opt-in) | stage `game-voice-index`: start through the service, progress + ETA + frame times, cancel after N tokens, start again → "current" count rises; full runs only when requested (15-30 min / 1-2 h) |
@@ -554,8 +554,8 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R5 first line of a new NPC without index, quick-stage ms, two NPCs in a row | b · B6 | index cleared, two sampled NPCs back to back, `RankAsync` timings into the report |
 | R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step |
 | R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | d | needs a Talk dialog and a real mouse click |
-| R5 dialog voice dropdown after add/remove voice / VCM change | d (+b) | the dropdown lives in the Talk toolbar; its data refresh events can be checked in B7 |
-| R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 (half) | switch to AllTalk (not installed): E2E process gone, port closed, VRAM back; with a real AllTalk install d (AllTalk is not in the E2E run) |
+| R5 dialog voice dropdown after add/remove voice / VCM change | b · scenario `dialog-voice-dropdown` (+d) | data level through `DialogVoiceDropdown` (plan 2026-12-07); the rendering in the Talk toolbar stays d |
+| R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 | EK -> AllTalk: `alltalk-off` (process gone, ports closed, VRAM back); AllTalk -> EK: `alltalk-switch` with a stub AllTalk (process tree gone, port closed before the EK start; no VRAM, plan 2026-12-07) |
 | R5 slow source → plays in one piece | b · B2 + c | underrun counter per played line in every pipeline check; the artificial GPU load from the Mac (second generator loop via ssh) |
 | R6 `RemoteUrls.json` game-voice URLs → no "Remote … unavailable" | c · B1 | `curl` both URLs + grep `dalamud.log` after the next load |
 | R6 `engines.json` at tag 0.0.2.0, Docker release workflow | c · B1 | `curl` + `gh run list` |

@@ -235,6 +235,13 @@ VERBESSERUNGEN
   hat; mit "Alle Tokens zeigen" lassen sich auch zugeordnete sehen und
   korrigieren.
 
+[Backend] Neue AllTalk-Installationen werden nicht mehr angeboten
+  Den AllTalk-Download gibt es nicht mehr; EchokrauTTS ersetzt ihn. Eine
+  vorhandene lokale AllTalk-Installation funktioniert weiter (Starten /
+  Stoppen), und mit deinem eigenen AllTalk-Server kannst du dich weiterhin im
+  Remote-Modus verbinden. Ohne lokale Installation verweisen der Backend-Tab
+  und die Ersteinrichtung auf EchokrauTTS oder den Remote-Modus.
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================

@@ -77,6 +77,7 @@ public sealed partial class EngineStage
                  {
                      (QwenOriginalMark, QwenTemperaturePart), (PocketOriginalMark, PocketLayersPart),
                      (OmniVoiceOriginalMark, OmniVoiceStepsPart),
+                     (E2ePocketLanguagePart.OriginalMark, E2ePocketLanguagePart.PartId),
                  })
         {
             if (PutBackFromMark(ctx, mark) is not { } restored) continue;
@@ -99,6 +100,7 @@ public sealed partial class EngineStage
                 data.QwenTemperature = double.Parse(value, CultureInfo.InvariantCulture);
                 return $"temperature put back to {value}";
             case PocketOriginalMark:
+            case E2ePocketLanguagePart.OriginalMark:
                 var v = value.Split('|').Select(s => int.Parse(s, CultureInfo.InvariantCulture)).ToArray();
                 (data.PocketLayers, data.PocketDecodeSteps24, data.PocketDecodeSteps6) = (v[0], v[1], v[2]);
                 return $"pocket put back to {v[0]} layers, steps {v[1]}/{v[2]}";

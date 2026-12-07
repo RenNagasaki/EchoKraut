@@ -79,14 +79,8 @@ public sealed unsafe class DialogTalkController : IDisposable
     private bool _pausedForDropDown;
     private bool _dropDownWasOpen; // PostUpdate snapshot for resume-on-close detection
 
-    // What the dropdown was last built for. The speaker alone is not enough: the voice LIST can
-    // change underneath (voices reloaded, added, removed — tracked by INpcDataService.VoicesRevision)
-    // and so can the speaker's ASSIGNED voice (changed in the Voice Clip Manager's Edit Character
-    // popup, which mutates the very same NpcMapData instance). Keying on the speaker only left the
-    // dropdown showing a list and a selection that no longer existed.
-    private string _lastSpeakerKey = string.Empty;
-    private int _lastVoicesRevision = -1;
-    private string _lastAssignedVoiceKey = string.Empty;
+    // What the dropdown was last built for (see DialogVoiceDropdown.Key); null forces a rebuild.
+    private DialogVoiceDropdown.Key? _lastDropDownKey;
 
     // The voices currently offered by the dropdown, positionally aligned with its Options.
     // The picked label is resolved against THIS snapshot (see VoiceOptionList) instead of a
@@ -207,9 +201,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _muteCheckbox = null;
         _autoAdvanceCheckbox = null;
         _voiceDropDown = null;
-        _lastSpeakerKey = string.Empty;
-        _lastVoicesRevision = -1;
-        _lastAssignedVoiceKey = string.Empty;
+        _lastDropDownKey = null;
         _dropDownVoices = new List<EchokrautVoice>();
         _suppressNextAdvance = false;
         _dropDownIsOpen = false;
@@ -535,34 +527,14 @@ public sealed unsafe class DialogTalkController : IDisposable
         }
         if (voiceUsable)
         {
-            var speakerKey = speaker!.ToString();
-            var voicesRevision = _npcData.VoicesRevision;
-            var assignedVoiceKey = speaker.voice ?? string.Empty;
-            if (speakerKey != _lastSpeakerKey
-                || voicesRevision != _lastVoicesRevision
-                || !string.Equals(assignedVoiceKey, _lastAssignedVoiceKey, StringComparison.OrdinalIgnoreCase))
+            var dropDownKey = DialogVoiceDropdown.For(speaker!, _npcData.VoicesRevision);
+            if (dropDownKey != _lastDropDownKey)
             {
-                _lastSpeakerKey = speakerKey;
-                _lastVoicesRevision = voicesRevision;
-                _lastAssignedVoiceKey = assignedVoiceKey;
-                var voices = _npcData.GetEchokrautVoices()
-                    .FindAll(f => f.IsSelectable(speaker.Name, speaker.Gender, speaker.Race, speaker.BodyType));
-                // The assigned voice must be offered even when the race/gender filter would reject it
-                // (a voice picked before a gender correction, or a narrator). Without this the dropdown
-                // shows an empty selection and picking anything else is the only way out.
-                if (assignedVoiceKey.Length > 0
-                    && !voices.Exists(v => string.Equals(v.BackendVoice, assignedVoiceKey, StringComparison.OrdinalIgnoreCase)))
-                {
-                    var assigned = _npcData.GetEchokrautVoices()
-                        .Find(v => string.Equals(v.BackendVoice, assignedVoiceKey, StringComparison.OrdinalIgnoreCase));
-                    if (assigned != null) voices.Add(assigned);
-                }
-                _dropDownVoices   = voices;
-                var voiceNames    = VoiceOptionList.BuildLabels(voices);
-                // Resolve by the persisted KEY, not through NpcMapData.Voice: that getter looks the
-                // key up in the character's own (possibly stale) selectable list and answers null for
-                // a voice that arrived with the latest reload.
-                var selectedVoice = VoiceOptionList.LabelForKey(voices, assignedVoiceKey);
+                _lastDropDownKey = dropDownKey;
+                var model = DialogVoiceDropdown.Build(speaker!, _npcData.GetEchokrautVoices());
+                _dropDownVoices   = model.Voices;
+                var voiceNames    = model.Labels;
+                var selectedVoice = model.Selected;
                 // Only assign Options when the list actually changed in content. The reworked
                 // DropDownNode pools its popup buttons (RebuildPopupList only reallocates when the
                 // visible-button count changes) and guards disposals, so re-assigning is far safer
@@ -610,8 +582,7 @@ public sealed unsafe class DialogTalkController : IDisposable
                 _config.Save();
 
                 // Force dropdown label refresh on next frame.
-                _lastSpeakerKey = string.Empty;
-                _lastAssignedVoiceKey = string.Empty;
+                _lastDropDownKey = null;
 
                 _lipSync.TryStopLipSync(msg);
                 _audioPlayback.StopPlaying(msg);

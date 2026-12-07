@@ -6,6 +6,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Services.SelfTest.Checks;
+using Echokraut.Services.SelfTest.E2e.Scenarios;
+using Echotools.Logging.Enums;
 
 namespace Echokraut.Services.SelfTest.E2e.Stages;
 
@@ -35,12 +37,22 @@ public sealed class CleanupStage : E2eStage
     private readonly IE2eGameSound? _gameSound;
     private readonly IGameVoiceCharacterService? _characters;
     private readonly string? _pluginConfigDir;
+    private readonly IAlltalkInstanceService? _allTalk;
+    private readonly IEchokrauTtsInstanceService? _engine;
+    private readonly Func<Task>? _reloadVoices;
 
     /// <param name="characters">Reloads the game-voice character edits the game-voice stage snapshotted.</param>
     /// <param name="pluginConfigDir">Where the edits file lives.</param>
+    /// <param name="allTalk">Stops a stub AllTalk scenario <c>alltalk-switch</c> left running.</param>
+    /// <param name="engine">Its client-language override (part <c>options:pocket-language</c>) is cleared.</param>
+    /// <param name="reloadVoices">Runs after a voice WAV of <c>dialog-voice-dropdown</c> was deleted, so its DB row goes too.</param>
     public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice,
-        IE2eGameSound? gameSound = null, IGameVoiceCharacterService? characters = null, string? pluginConfigDir = null)
+        IE2eGameSound? gameSound = null, IGameVoiceCharacterService? characters = null, string? pluginConfigDir = null,
+        IAlltalkInstanceService? allTalk = null, IEchokrauTtsInstanceService? engine = null, Func<Task>? reloadVoices = null)
     {
+        _allTalk = allTalk;
+        _engine = engine;
+        _reloadVoices = reloadVoices;
         _gameSound = gameSound;
         _characters = characters;
         _pluginConfigDir = pluginConfigDir;
@@ -66,13 +78,21 @@ public sealed class CleanupStage : E2eStage
                                       $"{s.TouchedOptions.Count} option(s): {string.Join(", ", s.CreatedIds.Concat(s.TouchedOptions.Keys))}."));
         }
 
+        _engine?.SetClientLanguageOverride(null);
         var options = RestoreOptions(ctx);
+        if (AllTalkSwitchScenario.RestoreAllTalkOptions(ctx.State, _config))
+        {
+            _config.Save();
+            options = options.Append("AllTalk options").ToList();
+        }
         var edits = RestoreGameVoiceEdits(ctx);
         ctx.Save();
         ct.ThrowIfCancellationRequested();
 
+        var dropdownCopy = ctx.State.CreatedIds.Any(IsDropdownCopy);
         var (removed, kept) = RemoveCreated(ctx);
         ctx.Save();
+        if (dropdownCopy && _reloadVoices != null) _reloadVoices().GetAwaiter().GetResult();
         var selftest = RemoveCharacters(PipelineCheck.SpeakerName);
         var leftRows = CharactersNamed(PipelineCheck.SpeakerName).Count;
 
@@ -118,6 +138,7 @@ public sealed class CleanupStage : E2eStage
                 _ when id.StartsWith(CharacterPrefix, StringComparison.Ordinal) => DeleteCharacter(id[CharacterPrefix.Length..]),
                 _ when id.StartsWith(PhoneticPrefix, StringComparison.Ordinal) => DeletePhonetic(id[PhoneticPrefix.Length..]),
                 _ when E2eGameSoundIds.Parse(id) is { } volume => RestoreVoiceVolume(volume),
+                E2eAllTalkStub.CreatedId => RemoveAllTalkStub(ctx.Request.InstallRoot),
                 _ => false,
             };
             if (done)
@@ -128,6 +149,25 @@ public sealed class CleanupStage : E2eStage
             else kept.Add(id);
         }
         return (removed, kept);
+    }
+
+    internal static bool IsDropdownCopy(string id) =>
+        id.StartsWith(WavPrefix, StringComparison.Ordinal) && id.Contains(DialogVoiceDropdownScenario.CopyPrefix, StringComparison.Ordinal);
+
+    /// <summary>A stub AllTalk (scenario <c>alltalk-switch</c>): stopped, folder removed only with its marker, Ready file gone.</summary>
+    private bool RemoveAllTalkStub(string installRoot)
+    {
+        if (_allTalk is { } allTalk && (allTalk.InstanceRunning || allTalk.InstanceStarting))
+            allTalk.StopInstance(new EKEventId(0, TextSource.None));
+        E2eAllTalkStub.RemoveReadyFile(installRoot);
+        try
+        {
+            return E2eAllTalkStub.Remove(installRoot) != E2eAllTalkStub.Removal.RefusedNoMarker;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The game's own voice slider (scenario <c>volume</c>); thread pool, the setter hops to the framework thread.</summary>

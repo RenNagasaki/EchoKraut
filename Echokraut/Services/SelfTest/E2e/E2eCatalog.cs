@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Dalamud.Game.Config;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
@@ -56,13 +57,7 @@ public static class E2eCatalog
             // Only with the request's wrapperVersion (plan › B8): old wrapper → greyed engines → update → unlocked.
             MixedWrapper(c, config, framework, frames),
             new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
-            new EngineStage(c.GetService<IEchokrauTtsInstanceService>(), config,
-                new E2eEngineWait(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
-                    c.GetService<INpcDataService>()),
-                Check("generation"), Check("pipeline"),
-                SystemDriveFree, probes: Probes(c, frames, health), gameVoice: gameVoice.RunOnEngineAsync,
-                generateWithVoice: (key, text, ct) => GenerateWithVoiceAsync(c, clientState, key, text, ct),
-                eventLog: id => EventLogAsync(c.GetService<ILogService>(), framework, id)),
+            Engine(c, config, framework, clientState, frames, health, gameVoice, Check, gameConfig),
             // On the engine the loop left on (plan › B4): response cache, cancel refcount, VCM regenerate, repeat hit.
             new WrapperHttpStage(config, new EchokrauTtsWrapperHttp(config),
                 root => new E2eInstallerWrapperLog(root), c.GetService<INpcDataService>(),
@@ -86,10 +81,36 @@ public static class E2eCatalog
             // Always (stage 8), also after an abort; before restore, which puts the real DB back.
             new CleanupStage(config, c.GetService<IDatabaseService>(), c.GetService<INpcDataService>(),
                 c.GetService<IGameVoiceReferenceService>(), gameSound, c.GetService<IGameVoiceCharacterService>(),
-                pluginInterface.GetPluginConfigDirectory()),
+                pluginInterface.GetPluginConfigDirectory(), c.GetService<IAlltalkInstanceService>(),
+                c.GetService<IEchokrauTtsInstanceService>(), () => VoiceReload.RunAsync(config, c.GetService<IBackendService>())),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
+    }
+
+    /// <summary>The engine loop with its option, refusal, game-voice and measuring parts (plan 2026-12-07).</summary>
+    private static EngineStage Engine(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
+        E2eFrameMonitor frames, Func<System.Threading.CancellationToken, Task<EchokrauTtsHealthResponse?>> health,
+        GameVoiceStage gameVoice, Func<string, SelfTestCheck?> check, IGameConfig gameConfig)
+    {
+        var engine = c.GetService<IEchokrauTtsInstanceService>();
+        var npcData = c.GetService<INpcDataService>();
+        var db = c.GetService<IDatabaseService>();
+        var engineWait = new E2eEngineWait(engine, c.GetService<IBackendService>(), npcData);
+        var probes = Probes(c, frames, health);
+        Func<string, IE2eWrapperLog> wrapperLog = root => new E2eInstallerWrapperLog(root);
+        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
+            c.GetService<ILogService>());
+        var dialog = new E2eDialogSpeaker(speaker, c.GetService<IVoiceMessageQueue>(), c.GetService<IAudioPlaybackService>(), db);
+        return new EngineStage(engine, config, engineWait, check("generation"), check("pipeline"),
+            SystemDriveFree, probes: probes, gameVoice: gameVoice.RunOnEngineAsync,
+            generateWithVoice: (key, text, ct) => GenerateWithVoiceAsync(c, clientState, key, text, ct),
+            eventLog: id => EventLogAsync(c.GetService<ILogService>(), framework, id),
+            pocketLanguage: new E2ePocketLanguagePart(engine, config, engineWait, new EchokrauTtsWrapperHttp(config), wrapperLog, npcData),
+            latency: new E2eLatencyPart(new EchokrauTtsWrapperHttp(config), wrapperLog),
+            fps: new E2eFpsPart(probes, wrapperLog, dialog.SpeakAsync,
+                backgroundFpsLimited: () => gameConfig.TryGet(SystemConfigOption.FPSInActive, out uint v) ? v != 0 : null),
+            testVoice: () => Checks.LiveGeneration.PickTestVoice(npcData)?.BackendVoice);
     }
 
     /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>
@@ -276,6 +297,7 @@ public static class E2eCatalog
             new PhoneticsScenario(config, npcData, playback, speaker),
             new VoiceReassignScenario(config, backend, npcData, playback, speaker),
             new ReloadVoicesScenario(config, backend, npcData),
+            new DialogVoiceDropdownScenario(config, backend, npcData, playback, speaker),
             // Reloads the plugin in the middle: the stage restarts and keeps the parts above.
             new NarratorScenario(config, npcData, playback, speaker, reload, engineWait),
             new ChatFcScenario(config, chat, queue, playback, speaker),
@@ -284,6 +306,10 @@ public static class E2eCatalog
             new VolumeScenario(config, gameSound, queue, playback, speaker),
             new BubbleScenario(config, queue),
             new HarvestScenario(c.GetService<IDialogHarvestService>(), db, () => clientState.ClientLanguage),
+            // Needs the running engine; judges the AllTalk stop before it starts EchokrauTTS again.
+            new AllTalkSwitchScenario(config, c.GetService<ITtsVoiceSyncService>(), c.GetService<IAlltalkInstanceService>(), engine,
+                engineWait, E2eSelfReload.IsPortOpenAsync,
+                E2eAllTalkProcessCounter.For(new WindowsProcessTable(), () => config.TtsInstallRoot)),
             // Last: it stops the engine (and starts it again for the stages after).
             new AllTalkOffScenario(config, c.GetService<ITtsVoiceSyncService>(), engine, engineWait, reload.Ports,
                 E2eSelfReload.IsPortOpenAsync, new NvidiaSmiGpuProbe(), health),

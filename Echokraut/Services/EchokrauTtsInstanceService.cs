@@ -318,7 +318,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     public IReadOnlyList<TtsEngineInfo> AvailableEngines => _engineCatalog.Engines;
 
     /// <inheritdoc/>
-    public string ClientLanguageCode => LanguageCode(_clientState.ClientLanguage);
+    public string ClientLanguageCode => _languageOverride ?? LanguageCode(_clientState.ClientLanguage);
+
+    private volatile string? _languageOverride;
+
+    /// <inheritdoc/>
+    public void SetClientLanguageOverride(string? code) => _languageOverride = code;
 
     /// <inheritdoc/>
     public bool ConfiguredEngineBlockedByLanguage =>
@@ -535,7 +540,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             NeedsDownload(mode) ? WrapperDownloadUrl : string.Empty,
             IsWindows.ToString(),
             Port().ToString(),
-            LanguageCode(_clientState.ClientLanguage),
+            ClientLanguageCode,
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,
@@ -652,7 +657,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             IsWindows.ToString(),
             shouldRestart.ToString(),
             Port().ToString(),
-            LanguageCode(_clientState.ClientLanguage),
+            ClientLanguageCode,
             Environment.ProcessId.ToString(),
             _config.EchokrauTts.TtsBackendArg,
             _config.EchokrauTts.XttsFp16Arg,

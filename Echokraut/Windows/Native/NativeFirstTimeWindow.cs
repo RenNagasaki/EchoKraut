@@ -65,10 +65,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
 
     // Local instance nodes
     private NativeAlltalkBuilder.LocalInstanceNodes? _localNodes;
-    private NodeBase[]? _localEssentialNodes;
-    private NodeBase[]? _localAdvancedNodes;
-    private NodeBase[]? _localPostAdvancedNodes;
-    private TextButtonNode? _localAdvancedToggle;
+    private NodeBase[]? _localAllNodes;
 
     // Remote instance nodes
     private NativeAlltalkBuilder.RemoteInstanceNodes? _remoteNodes;
@@ -109,9 +106,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     private int? _lastVisibilitySignature;
 
     // Install progress bar pinned at the very top of the window. Driven by
-    // IAlltalkInstanceService.CurrentInstallStatus / CurrentInstallProgress. Visible only
-    // while Local install is running on Step 1; the user gets phase-level feedback
-    // (Preparing → Installer → Voice samples N/M → Finalizing → Done).
+    // IEchokrauTtsInstanceService.CurrentInstallStatus / CurrentInstallProgress (AllTalk has no
+    // install any more). Visible only while Local install is running on Step 1; phase-level feedback
+    // (Installing -> Voice samples N/M -> Done).
     private StatusProgressBar? _installProgressBar;
 
     public NativeFirstTimeWindow(
@@ -221,25 +218,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         list.AddNode(_step1Sep);
 
         // Local instance
-        _localNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance,
-            _wizard.SetInstallRoot, () => _ = _wizard.StartInstall());
-        _localEssentialNodes = _localNodes.EssentialNodes;
-        _localAdvancedNodes = _localNodes.AdvancedNodes;
-        _localPostAdvancedNodes = _localNodes.PostAdvancedNodes;
-        foreach (var n in _localEssentialNodes) list.AddNode(n);
-
-        _localAdvancedToggle = Btn(Loc.S("[+] Advanced Options"), w, () =>
-        {
-            var isHidden = _localAdvancedNodes!.Length > 0 && !_localAdvancedNodes[0].IsVisible;
-            foreach (var n in _localAdvancedNodes!) n.IsVisible = isHidden;
-            _localAdvancedToggle!.String = isHidden ? Loc.S("[-] Advanced Options") : Loc.S("[+] Advanced Options");
-            // Re-flow so the post-advanced block doesn't leave a gap when collapsed,
-            // and doesn't push past the visible area when expanded.
-            _list?.RecalculateLayout();
-        });
-        list.AddNode(_localAdvancedToggle);
-        foreach (var n in _localAdvancedNodes) list.AddNode(n);
-        foreach (var n in _localPostAdvancedNodes) list.AddNode(n);
+        _localNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance, _wizard.SetInstallRoot);
+        _localAllNodes = _localNodes.AllNodes;
+        foreach (var n in _localAllNodes) list.AddNode(n);
 
         // Remote instance
         _remoteNodes = NativeAlltalkBuilder.BuildRemoteInstance(w, _config, _backend);
@@ -383,16 +364,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         var showEkRemote = s1 &&  isEk && isRemote;
 
         // AllTalk local nodes
-        if (_localEssentialNodes != null)
-            foreach (var n in _localEssentialNodes) SetVisible(n, showAtLocal);
-        SetVisible(_localAdvancedToggle, showAtLocal);
-        if (!showAtLocal)
-        {
-            if (_localAdvancedNodes != null)
-                foreach (var n in _localAdvancedNodes) SetVisible(n, false);
-        }
-        if (_localPostAdvancedNodes != null)
-            foreach (var n in _localPostAdvancedNodes) SetVisible(n, showAtLocal);
+        var atRows = showAtLocal && _localNodes != null ? _localNodes.Rows(_config) : null;
+        if (_localAllNodes != null && _localNodes != null)
+            foreach (var n in _localAllNodes) SetVisible(n, atRows != null && _localNodes.IsShownFor(n, atRows, _config));
         if (showAtLocal) _localNodes?.Update(_config, _alltalkInstance, batchActive);
 
         // AllTalk remote nodes
@@ -434,7 +408,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         Dim(_choiceNoneBtn,   !batchActive);
 
         // Next button — gated per mode:
-        //   Local : LocalInstall must be true (install completed)
+        //   Local : EchokrauTTS LocalInstall; AllTalk LocalInstall + the install folder on disk
         //   Remote: a successful CheckReady against the *current* BaseUrl
         //   None  : always allowed
         // Batch lock also blocks Next so the user can't advance the wizard while the
@@ -473,9 +447,9 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // list (pinned to the top), so toggling its visibility doesn't perturb the list layout.
         if (_installProgressBar != null)
         {
-            var installing = isEk ? _echokrauTtsInstance.Installing : _alltalkInstance.Installing;
-            var installStatus = isEk ? _echokrauTtsInstance.CurrentInstallStatus : _alltalkInstance.CurrentInstallStatus;
-            var installProgress = isEk ? _echokrauTtsInstance.CurrentInstallProgress : _alltalkInstance.CurrentInstallProgress;
+            var installing = isEk && _echokrauTtsInstance.Installing;
+            var installStatus = isEk ? _echokrauTtsInstance.CurrentInstallStatus : string.Empty;
+            var installProgress = isEk ? _echokrauTtsInstance.CurrentInstallProgress : 0f;
             var hasTerminalStatus = !string.IsNullOrEmpty(installStatus);
             var showBar = s1 && isLocal && (installing || hasTerminalStatus);
             _installProgressBar.IsVisible = showBar;

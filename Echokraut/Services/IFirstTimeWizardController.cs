@@ -43,8 +43,9 @@ public interface IFirstTimeWizardController
     void SetShareLines(bool share);
 
     /// <summary>
-    /// Installs the active engine locally: stops a running instance first, then <c>Install()</c>,
-    /// both on the thread pool (both block). Returns the task that started the install, not the install.
+    /// Installs EchokrauTTS locally: stops a running instance first, then <c>Install()</c>, both on the
+    /// thread pool (both block). On AllTalk it only starts an existing install (no new AllTalk install since
+    /// 0.20.0.0). Returns the task that started the install, not the install.
     /// <paramref name="testWrapper"/> (EchokrauTTS only, the E2E run's <c>testWrapper</c>): install the
     /// developer's local wrapper zip (<c>InstallTestWrapper</c>) instead of downloading the release.
     /// </summary>

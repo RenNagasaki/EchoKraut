@@ -3,6 +3,7 @@
 Standalone console app (`net10.0`, eigene Versionierung über `ELI-*`-Tags). Wird vom Plugin
 gestartet und installiert bzw. betreibt das lokale TTS-Backend — entweder den neuen
 **EchokrauTTS**-Wrapper oder das ältere **AllTalk**.
+Since plugin 0.20.0.0 the plugin no longer calls `install`/`installcustomdata` for AllTalk, only `start`.
 
 ## Dateien
 

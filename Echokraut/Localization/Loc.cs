@@ -96,7 +96,6 @@ public static class Loc
         ["Chat channels"] = new() { { DE, "Chat-Kanäle" }, { FR, "Canaux de chat" }, { JP, "チャットチャンネル" } },
         ["Instance type"] = new() { { DE, "Instanztyp" }, { FR, "Type d'instance" }, { JP, "インスタンスタイプ" } },
         ["Local instance"] = new() { { DE, "Lokale Instanz" }, { FR, "Instance locale" }, { JP, "ローカルインスタンス" } },
-        ["Advanced options"] = new() { { DE, "Erweiterte Optionen" }, { FR, "Options avancées" }, { JP, "詳細オプション" } },
         ["Remote connection"] = new() { { DE, "Remote-Verbindung" }, { FR, "Connexion distante" }, { JP, "リモート接続" } },
         ["Service options"] = new() { { DE, "Dienstoptionen" }, { FR, "Options du service" }, { JP, "サービスオプション" } },
         ["Filter Options"] = new() { { DE, "Filteroptionen" }, { FR, "Options de filtre" }, { JP, "フィルターオプション" } },
@@ -237,7 +236,6 @@ public static class Loc
             { JP, "ストリーミング生成（全文生成前に音声を再生）" },
         },
         ["Auto-start local instance on plugin load"] = new() { { DE, "Lokale Instanz beim Laden des Plugins automatisch starten" }, { FR, "Démarrer l'instance locale au chargement du plugin" }, { JP, "プラグイン読み込み時にローカルインスタンスを自動起動" } },
-        ["CPU mode (no GPU required, slower)"] = new() { { DE, "CPU-Modus (keine GPU erforderlich, langsamer)" }, { FR, "Mode CPU (pas de GPU requis, plus lent)" }, { JP, "CPUモード（GPU不要、低速）" } },
         ["TTS engine (restarts local instance on change)"] = new() { { DE, "TTS-Engine (startet lokale Instanz bei Änderung neu)" }, { FR, "Moteur TTS (redémarre l'instance locale en cas de changement)" }, { JP, "TTSエンジン（変更時にローカルインスタンスを再起動）" } },
         ["Solid quality. Needs a graphics card and takes about two seconds before the first word is heard. Pick this if your GPU has room to spare."] = new() { { DE, "Solide Qualität. Braucht eine Grafikkarte und lässt etwa zwei Sekunden bis zum ersten Wort verstreichen. Nimm sie, wenn deine GPU Luft hat." }, { FR, "Qualité solide. Nécessite une carte graphique et met environ deux secondes avant le premier mot. À choisir si votre GPU a de la marge." }, { JP, "安定した品質。グラフィックカードが必要で、最初の一語まで約2秒かかります。GPUに余裕があるならこちら。" } },
         ["Fastest overall once it starts, but the slowest to begin, and it needs a written transcript for every voice sample. Largest download."] = new() { { DE, "Insgesamt am schnellsten, sobald sie läuft, aber am langsamsten beim Anfangen — und sie braucht zu jeder Stimmprobe einen geschriebenen Text. Größter Download." }, { FR, "La plus rapide dans l'ensemble une fois lancée, mais la plus lente à démarrer, et elle exige une transcription écrite pour chaque échantillon de voix. Téléchargement le plus lourd." }, { JP, "動き出せば総合的に最速ですが、開始は最も遅く、音声サンプルごとに書き起こしが必要です。ダウンロードは最大。" } },
@@ -253,9 +251,6 @@ public static class Loc
         ["Downloading voices..."] = new() { { DE, "Stimmen werden heruntergeladen..." }, { FR, "Téléchargement des voix..." }, { JP, "ボイスをダウンロード中..." } },
         ["Voices — {0} ({1}/{2})"] = new() { { DE, "Stimmen — {0} ({1}/{2})" }, { FR, "Voix — {0} ({1}/{2})" }, { JP, "ボイス — {0}（{1}/{2}）" } },
         ["Failed: {0}"] = new() { { DE, "Fehlgeschlagen: {0}" }, { FR, "Échec : {0}" }, { JP, "失敗：{0}" } },
-        ["Preparing installer..."] = new() { { DE, "Installer wird vorbereitet..." }, { FR, "Préparation de l'installateur..." }, { JP, "インストーラーを準備中..." } },
-        ["Installing AllTalk (downloads + setup, may take 10+ minutes)..."] = new() { { DE, "AllTalk wird installiert (Downloads + Einrichtung, kann über 10 Minuten dauern)..." }, { FR, "Installation d'AllTalk (téléchargements + configuration, peut prendre plus de 10 minutes)..." }, { JP, "AllTalkをインストール中（ダウンロードとセットアップ、10分以上かかる場合があります）..." } },
-        ["Finalizing..."] = new() { { DE, "Wird abgeschlossen..." }, { FR, "Finalisation..." }, { JP, "仕上げ中..." } },
         ["Updating the EchokrauTTS wrapper (voices and models are kept)..."] = new() { { DE, "EchokrauTTS-Wrapper wird aktualisiert (Stimmen und Modelle bleiben erhalten)..." }, { FR, "Mise à jour du wrapper EchokrauTTS (les voix et les modèles sont conservés)..." }, { JP, "EchokrauTTSラッパーを更新中（ボイスとモデルは保持されます）..." } },
         ["Test-installing EchokrauTTS from a local zip..."] = new() { { DE, "EchokrauTTS wird testweise aus einem lokalen Zip installiert..." }, { FR, "Installation de test d'EchokrauTTS depuis un zip local..." }, { JP, "ローカルのzipからEchokrauTTSをテストインストール中..." } },
         ["Installing EchokrauTTS (downloads model + deps, may take a while)..."] = new() { { DE, "EchokrauTTS wird installiert (lädt Modell + Abhängigkeiten, kann eine Weile dauern)..." }, { FR, "Installation d'EchokrauTTS (télécharge le modèle et les dépendances, cela peut prendre un moment)..." }, { JP, "EchokrauTTSをインストール中（モデルと依存関係をダウンロード、時間がかかる場合があります）..." } },
@@ -290,10 +285,8 @@ public static class Loc
         ["Needs an NVIDIA graphics card and about 4 GB of free VRAM next to the game. No streaming: speech starts once the whole line is done; the steps option trades speed for quality (8 fast, 16 recommended, 32 slowest), measured first audio about 1 / 2 / 4 s on a high-end card while the game keeps the GPU busy."] = new() { { DE, "Braucht eine NVIDIA-Grafikkarte und rund 4 GB freien Grafikspeicher neben dem Spiel. Kein Streaming: Die Sprache beginnt erst, wenn die ganze Zeile fertig ist; die Schritte-Option tauscht Tempo gegen Qualität (8 schnell, 16 empfohlen, 32 am langsamsten), gemessen rund 1 / 2 / 4 s bis zum ersten Ton auf einer High-End-Karte, während das Spiel die Grafikkarte auslastet." }, { FR, "Nécessite une carte graphique NVIDIA et environ 4 Go de mémoire vidéo libre à côté du jeu. Pas de streaming : la parole commence une fois la réplique entière générée ; l'option des étapes échange la vitesse contre la qualité (8 rapide, 16 recommandé, 32 le plus lent), premier son mesuré à environ 1 / 2 / 4 s sur une carte haut de gamme pendant que le jeu occupe la carte graphique." }, { JP, "NVIDIAグラフィックカードと、ゲームとは別に約4GBの空きVRAMが必要。ストリーミングなし：セリフ全体の生成後に発話が始まります。ステップ数で速度と品質を調整できます（8 高速、16 推奨、32 最も遅い）。ゲームがGPUを使用中のハイエンドカードで、最初の音声まで約1 / 2 / 4秒（実測）。" } },
         ["Close match to the reference voice at a smaller size than Qwen 1.7B. Needs an NVIDIA graphics card (AMD with ROCm is experimental) and about 4 GB of free VRAM next to the game; keeps the GPU busy while it speaks."] = new() { { DE, "Nah an der Referenzstimme, kleiner als Qwen 1.7B. Braucht eine NVIDIA-Grafikkarte (AMD mit ROCm experimentell) und rund 4 GB freien Grafikspeicher neben dem Spiel; hält die Grafikkarte beim Sprechen voll beschäftigt." }, { FR, "Proche de la voix de référence, en plus petit que Qwen 1.7B. Nécessite une carte graphique NVIDIA (AMD avec ROCm expérimental) et environ 4 Go de mémoire vidéo libre à côté du jeu ; occupe pleinement la carte graphique pendant la parole." }, { JP, "Qwen 1.7Bより小さいサイズで参照音声に近い声。NVIDIAグラフィックカード（ROCm対応AMDは実験的）と、ゲームとは別に約4GBの空きVRAMが必要。発話中はGPUをほぼ占有します。" } },
         ["Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)"] = new() { { DE, "Schnellere XTTS-Generierung mit FP16 (NVIDIA-GPU nötig, ~1,3-1,8x)" }, { FR, "Génération XTTS plus rapide avec FP16 (GPU NVIDIA requis, ~1,3-1,8x)" }, { JP, "FP16でXTTS生成を高速化（NVIDIA GPU必須、約1.3～1.8倍）" } },
-        ["Is Windows 11"] = new() { { DE, "Windows 11" }, { FR, "Windows 11" }, { JP, "Windows 11" } },
         ["Local install path (no spaces or dashes)"] = new() { { DE, "Lokaler Installationspfad (keine Leerzeichen oder Bindestriche)" }, { FR, "Chemin d'installation local (sans espaces ni tirets)" }, { JP, "ローカルインストールパス（スペースやダッシュなし）" } },
         ["Custom model URL (zip with one root folder)"] = new() { { DE, "Benutzerdefinierte Modell-URL (ZIP mit einem Stammordner)" }, { FR, "URL du modèle personnalisé (zip avec un dossier racine)" }, { JP, "カスタムモデルURL（ルートフォルダ1つのzip）" } },
-        ["Custom voices URL (zip with \"voices\" folder)"] = new() { { DE, "Benutzerdefinierte Stimmen-URL (ZIP mit \"voices\"-Ordner)" }, { FR, "URL des voix personnalisées (zip avec dossier \"voices\")" }, { JP, "カスタムボイスURL（「voices」フォルダ付きzip）" } },
         ["Custom voices URL (zip of sample files)"] = new() { { DE, "Benutzerdefinierte Stimmen-URL (ZIP mit Sample-Dateien)" }, { FR, "URL des voix personnalisées (zip de fichiers d'échantillons)" }, { JP, "カスタムボイスURL（サンプルファイルのzip）" } },
         ["Install only custom data"] = new() { { DE, "Nur benutzerdefinierte Daten installieren" }, { FR, "Installer uniquement les données personnalisées" }, { JP, "カスタムデータのみインストール" } },
         ["Install"] = new() { { DE, "Installieren" }, { FR, "Installer" }, { JP, "インストール" } },
@@ -559,6 +552,7 @@ public static class Loc
         ["Install status"] = new() { { DE, "Installationsstatus" }, { FR, "État d'installation" }, { JP, "インストール状況" } },
         ["Installed"] = new() { { DE, "Installiert" }, { FR, "Installé" }, { JP, "インストール済み" } },
         ["Not installed yet"] = new() { { DE, "Noch nicht installiert" }, { FR, "Pas encore installé" }, { JP, "未インストール" } },
+        ["AllTalk can no longer be installed. Use EchokrauTTS, or connect to your own AllTalk server in Remote mode."] = new() { { DE, "AllTalk kann nicht mehr installiert werden. Nutze EchokrauTTS oder verbinde dich im Remote-Modus mit deinem eigenen AllTalk-Server." }, { FR, "AllTalk ne peut plus être installé. Utilisez EchokrauTTS ou connectez-vous à votre propre serveur AllTalk en mode distant." }, { JP, "AllTalkはインストールできなくなりました。EchokrauTTSを使用するか、リモートモードでご自身のAllTalkサーバーに接続してください。" } },
         ["Server URL"] = new() { { DE, "Server-URL" }, { FR, "URL du serveur" }, { JP, "サーバーURL" } },
         ["Connection"] = new() { { DE, "Verbindung" }, { FR, "Connexion" }, { JP, "接続" } },
         ["Connection successful"] = new() { { DE, "Verbindung erfolgreich" }, { FR, "Connexion réussie" }, { JP, "接続成功" } },
@@ -732,8 +726,6 @@ public static class Loc
         ["Player choice"] = new() { { DE, "Spielerauswahl" }, { FR, "Choix du joueur" }, { JP, "選択肢" } },
 
         // ── Collapsible toggle prefixes ───────────────────────────────────
-        ["[+] Advanced Options"] = new() { { DE, "[+] Erweiterte Optionen" }, { FR, "[+] Options avancées" }, { JP, "[+] 詳細オプション" } },
-        ["[-] Advanced Options"] = new() { { DE, "[-] Erweiterte Optionen" }, { FR, "[-] Options avancées" }, { JP, "[-] 詳細オプション" } },
 
         // ── Misc ──────────────────────────────────────────────────────────
         ["Configuration"] = new() { { DE, "Konfiguration" }, { FR, "Configuration" }, { JP, "設定" } },

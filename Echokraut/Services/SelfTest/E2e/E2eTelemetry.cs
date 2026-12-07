@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -25,12 +26,35 @@ public sealed class E2eTelemetry
 
     public List<E2eEngineTelemetry> Engines { get; set; } = new();
 
+    /// <summary>Frame rate over the same dialog per engine (parts <c>fps:&lt;engine&gt;</c>, <c>fps:compare</c>).</summary>
+    public List<E2eFpsTelemetry> Fps { get; set; } = new();
+
     /// <summary>The ops that froze the game (a frame above <see cref="FreezeLimitMs"/>).</summary>
     public IEnumerable<E2eOpTelemetry> Freezes() => Ops.Where(o => o.Frames.MaxMs > FreezeLimitMs);
 }
 
 /// <summary>One blocking operation, e.g. <c>install</c>, <c>stop</c>, <c>switch:xtts</c>, <c>start:xtts</c>.</summary>
 public sealed record E2eOpTelemetry(string Op, long DurationMs, E2eFrameStats Frames);
+
+/// <summary>Frames while the game idled and while the fixed dialog was generated and played, with one engine.</summary>
+public sealed class E2eFpsTelemetry
+{
+    public string Engine { get; set; } = "";
+    public E2eFrameStats? Idle { get; set; }
+    public E2eFrameStats? Dialog { get; set; }
+    public E2eGpuStats? Gpu { get; set; }
+
+    /// <summary>e.g. <c>idle 120 fps; dialog mean 98 / min 41 / 1% low 55 fps; GPU 63 % avg</c>.</summary>
+    public string Summary()
+    {
+        var inv = CultureInfo.InvariantCulture;
+        var dialog = Dialog is { Frames: > 0 } d
+            ? string.Create(inv, $"dialog mean {d.MeanFps:0} / min {d.MinFps:0} / 1% low {d.OnePercentLowFps:0} fps")
+            : "dialog no frames";
+        var gpu = Gpu == null ? "no GPU samples" : string.Create(inv, $"GPU {Gpu.GpuUtilMean:0} % avg");
+        return string.Create(inv, $"idle {Idle?.MeanFps ?? 0:0} fps; {dialog}; {gpu}");
+    }
+}
 
 /// <summary>Per engine of the loop (R1 lazy install / cuda, R2 FPS + VRAM, R5 underruns).</summary>
 public sealed class E2eEngineTelemetry

@@ -53,6 +53,10 @@ public sealed partial class EngineStage : E2eStage
     private readonly Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? _gameVoice;
     private readonly Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? _generateWithVoice;
     private readonly Func<int, Task<IReadOnlyList<LogMessage>>>? _eventLog;
+    private readonly E2ePocketLanguagePart? _pocketLanguage;
+    private readonly E2eLatencyPart? _latency;
+    private readonly E2eFpsPart? _fps;
+    private readonly Func<string?>? _testVoice;
 
     /// <param name="gameVoice">B6: the game-voice part per passed engine (<see cref="GameVoiceStage.RunOnEngineAsync"/>),
     /// run only when the stage <c>game-voice</c> belongs to the run; null = none.</param>
@@ -61,8 +65,14 @@ public sealed partial class EngineStage : E2eStage
         TimeSpan? readyWait = null, TimeSpan? voicesWait = null, E2eTelemetryProbes? probes = null,
         Func<E2eContext, string, CancellationToken, Task<SelfTestResult>>? gameVoice = null,
         Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? generateWithVoice = null,
-        Func<int, Task<IReadOnlyList<LogMessage>>>? eventLog = null)
+        Func<int, Task<IReadOnlyList<LogMessage>>>? eventLog = null,
+        E2ePocketLanguagePart? pocketLanguage = null, E2eLatencyPart? latency = null, E2eFpsPart? fps = null,
+        Func<string?>? testVoice = null)
     {
+        _pocketLanguage = pocketLanguage;
+        _latency = latency;
+        _fps = fps;
+        _testVoice = testVoice;
         _generateWithVoice = generateWithVoice;
         _eventLog = eventLog;
         _probes = probes;
@@ -87,7 +97,8 @@ public sealed partial class EngineStage : E2eStage
     // Every engine of decision D1, the switch back after the loop, the option restarts (B3) and the transcript part (R2b).
     public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 3
         + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count)
-        + (_generateWithVoice == null ? TimeSpan.Zero : NoTranscriptTimeout + _readyWait);
+        + (_generateWithVoice == null ? TimeSpan.Zero : NoTranscriptTimeout + _readyWait)
+        + ExtrasTimeout;
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
 
@@ -138,6 +149,8 @@ public sealed partial class EngineStage : E2eStage
             if (result.Outcome == SelfTestOutcome.Pass
                 && await RunOptionsAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } option)
                 outcomes.Add((option.Id, option.Result.Outcome));
+            if (result.Outcome == SelfTestOutcome.Pass)
+                outcomes.AddRange(await RunExtrasAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false));
             if (result.Outcome == SelfTestOutcome.Pass
                 && await RunNoTranscriptAsync(ctx, requested.Trim().ToLowerInvariant(), ct).ConfigureAwait(false) is { } refusal)
                 outcomes.Add(refusal);
@@ -147,6 +160,7 @@ public sealed partial class EngineStage : E2eStage
         }
 
         SkipOmniVoiceStepsWithoutEngine(ctx, outcomes);
+        if (CompareFps(ctx) is { } compare) outcomes.Add(compare);
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
         CheckInstallerLog(ctx, outcomes);
 

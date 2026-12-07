@@ -75,6 +75,8 @@ Echokraut/
   Enums/                 — Shared enumerations
   Helper/Functional/     — Stateless pure utilities (no DI)
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
+    DialogVoiceDropdown  — Talk-toolbar voice dropdown: rebuild key + options/selection (E2E checks it too)
+    AlltalkLocalRows     — which AllTalk Local rows show (no install rows; start/stop only for an existing install)
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
     GameSheetText        — sheet SeString → text with player/gender placeholders (harvest + continuation)
     SentenceContinuation — box ends mid-sentence → rest from the next sheet row (+ index)
@@ -95,7 +97,7 @@ Echokraut/
   Resources/             — RemoteUrls.json, embedded assets
   Backends/              — ITTSBackend clients: AllTalk + EchokrauTTS HTTP clients
 Echokraut.Tests/         — xUnit + Moq tests
-EchokrautLocalInstaller/ — Standalone local installer for AllTalk + EchokrauTTS (separate project, ELI-* tags)
+EchokrautLocalInstaller/ — Standalone local installer for EchokrauTTS (+ start of an existing AllTalk; separate project, ELI-* tags)
                            Linux: runs inside Wine, starts the wrapper natively via launch_linux.sh
                            → see EchokrautLocalInstaller/CLAUDE.md
 EchokrautLocalInstaller.Tests/ — xUnit tests for the installer

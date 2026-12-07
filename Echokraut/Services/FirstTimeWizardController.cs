@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 
@@ -48,7 +49,7 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
             if (_batchMode.IsActive) return false;
             return _config.ActiveInstanceType switch
             {
-                AlltalkInstanceType.Local => IsEk ? _config.EchokrauTts.LocalInstall : _config.Alltalk.LocalInstall,
+                AlltalkInstanceType.Local => IsEk ? _config.EchokrauTts.LocalInstall : HasAllTalkInstall(),
                 AlltalkInstanceType.Remote => RemoteTestSucceeded
                                               && string.Equals(RemoteTestUrlSnapshot, ActiveBaseUrl, StringComparison.Ordinal),
                 _ => true,
@@ -92,7 +93,7 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
     public Task StartInstall(bool testWrapper = false)
     {
         var ek = IsEk;
-        // Stop (HTTP + kill) and Install both block: never on the framework thread.
+        // Stop (HTTP + kill), Install and Start all block: never on the framework thread.
         return Task.Run(() =>
         {
             if (ek)
@@ -102,14 +103,15 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
                 if (testWrapper) _echokrauTts.InstallTestWrapper();
                 else _echokrauTts.Install();
             }
-            else
+            else if (HasAllTalkInstall() && !_alltalk.InstanceRunning && !_alltalk.InstanceStarting)
             {
-                if (_alltalk.InstanceRunning || _alltalk.InstanceStarting)
-                    _alltalk.StopInstance(BackendEvent);
-                _alltalk.Install();
+                _alltalk.StartInstance();
             }
         });
     }
+
+    private bool HasAllTalkInstall() =>
+        AlltalkLocalRows.HasInstall(_config, TtsInstallDetection.IsAllTalkInstalled(_config.TtsInstallRoot));
 
     public async Task<WizardConnectionResult> TestConnectionAsync()
     {

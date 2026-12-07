@@ -160,6 +160,47 @@ public static class E2eInstallerLog
         lines.Any(l => l.Contains($"tts request done: job={generationJob} ", StringComparison.Ordinal));
 
     /// <summary>
+    /// The wrapper's own <c>first=&lt;x&gt;s</c> of the one <c>tts request done</c> line in <paramref name="linesSinceMark"/>
+    /// (a <c>no_cache</c> request writes no <c>tts cache</c> line, so the job cannot be mapped; the mark isolates it).
+    /// <c>Failure</c> says why there is no value: <c>first=n/a</c>, no done line or more than one.
+    /// </summary>
+    public static (double? Seconds, string? Failure) FirstAudioSeconds(IEnumerable<string> linesSinceMark)
+    {
+        var done = linesSinceMark.Where(l => l.Contains("tts request done: job=", StringComparison.Ordinal)).ToList();
+        if (done.Count == 0) return (null, "no tts request done line since the mark");
+        if (done.Count > 1) return (null, $"{done.Count} tts request done lines since the mark, expected exactly one");
+        var line = done[0];
+        var at = line.IndexOf(" first=", StringComparison.Ordinal);
+        if (at < 0) return (null, "the tts request done line has no first= field");
+        var token = new string(line[(at + 7)..].TakeWhile(c => !char.IsWhiteSpace(c) && c != '"').ToArray());
+        if (token.EndsWith('s') && double.TryParse(token[..^1], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+            return (seconds, null);
+        return (null, token == "n/a" ? "the wrapper logged first=n/a (no first audio measured)" : $"unreadable first={token}");
+    }
+
+    /// <summary>Every NDJSON <c>key</c> field the installer relayed (events only, as <see cref="Ndjson"/> counts them).</summary>
+    public static IReadOnlySet<string> NdjsonKeys(IEnumerable<string> lines)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var line in lines)
+        {
+            var brace = line.IndexOf('{');
+            if (brace < 0 || !line.TrimEnd().EndsWith('}')) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(line[brace..]);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("event", out _)
+                    && root.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String)
+                    keys.Add(key.GetString()!);
+            }
+            catch (JsonException) { /* a non-JSON line with braces */ }
+        }
+        return keys;
+    }
+
+    /// <summary>
     /// The generation a client joined: <c>tts cache shared: job=&lt;client&gt; generation=&lt;id&gt;</c> (the wrapper logs
     /// it for <c>hit</c> and <c>shared</c>); null when the line is not there (yet).
     /// </summary>

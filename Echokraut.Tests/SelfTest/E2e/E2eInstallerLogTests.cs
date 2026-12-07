@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Echokraut.Services.SelfTest.E2e;
 using Xunit;
 
@@ -124,5 +125,64 @@ public class E2eInstallerLogTests
         Assert.True(E2eInstallerLog.TtsDone([Done1], "aa-1"));
         Assert.False(E2eInstallerLog.TtsDone([Done1], "aa"));
         Assert.False(E2eInstallerLog.TtsDone([Start1], "aa-1"));
+    }
+
+    private const string DoneFirst = "[2026-12-07 10:00:03.000] {\"event\": \"log\", \"level\": \"info\", \"message\": \"tts request done: job=aa-1 generated=2.00s audio=4.00s rtf=0.50 first=0.31s parts=9\"}";
+    private const string DoneNoFirst = "[2026-12-07 10:00:03.000] {\"event\": \"log\", \"level\": \"info\", \"message\": \"tts request done: job=aa-2 generated=2.00s audio=4.00s rtf=0.50 first=n/a parts=9\"}";
+
+    [Fact]
+    public void FirstAudioSeconds_ParsesTheSingleDoneLine()
+    {
+        var (seconds, failure) = E2eInstallerLog.FirstAudioSeconds([Start1, DoneFirst]);
+        Assert.Equal(0.31, seconds);
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public void FirstAudioSeconds_NotAvailable_FailsWithReason()
+    {
+        var (seconds, failure) = E2eInstallerLog.FirstAudioSeconds([DoneNoFirst]);
+        Assert.Null(seconds);
+        Assert.Equal("the wrapper logged first=n/a (no first audio measured)", failure);
+    }
+
+    [Fact]
+    public void FirstAudioSeconds_NoDoneLine_Fails()
+    {
+        var (seconds, failure) = E2eInstallerLog.FirstAudioSeconds([Start1]);
+        Assert.Null(seconds);
+        Assert.Equal("no tts request done line since the mark", failure);
+    }
+
+    [Fact]
+    public void FirstAudioSeconds_TwoDoneLines_Fail()
+    {
+        var (seconds, failure) = E2eInstallerLog.FirstAudioSeconds([DoneFirst, Done1]);
+        Assert.Null(seconds);
+        Assert.Equal("2 tts request done lines since the mark, expected exactly one", failure);
+    }
+
+    [Fact]
+    public void NdjsonKeys_CollectsEveryKeyField_OfNdjsonEventsOnly()
+    {
+        var other = "[x] {\"event\":\"progress\",\"key\":\"step.other\"}";
+        var noKey = "[x] {\"event\":\"log\",\"message\":\"m\"}";
+        var notEvent = "[x] {\"key\":\"ignored\"}";
+        var keys = E2eInstallerLog.NdjsonKeys([Keyed, other, Keyed, noKey, notEvent, "plain line"]);
+        Assert.Equal(new[] { "step.deps_installed", "step.other" }, keys.OrderBy(k => k));
+    }
+
+    [Theory]
+    [InlineData("{\"event\":\"warning\",\"key\":\"pocket.layers_fallback\"}", "pocket.layers_fallback")]
+    [InlineData("[10:00] {\"event\":\"progress\",\"key\":\"step.deps\"}", "step.deps")]
+    [InlineData("[10:00] {\"event\":\"progress\",\"message\":\"no key\"}", "")]
+    [InlineData("[10:00] {\"key\":\"no.event\"}", "")]
+    [InlineData("[10:00] {not json}", "")]
+    [InlineData("Mode: echokrautts | language=fr", "")]
+    public void NdjsonKeys_ReadsTheKeyOfEveryEventOnly(string line, string expected)
+    {
+        var keys = E2eInstallerLog.NdjsonKeys([line]);
+
+        Assert.Equal(expected.Length == 0 ? [] : new[] { expected }, keys.ToArray());
     }
 }

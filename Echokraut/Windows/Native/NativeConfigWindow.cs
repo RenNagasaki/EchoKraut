@@ -219,16 +219,13 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // contentNodes[0].IsVisible — OnUpdate also writes IsVisible to hide whole sections in
     // off-modes, so the IsVisible bit is no longer a reliable expanded-state proxy. Without
     // explicit tracking, switching None→Local left the Local toggle reading "[-]" while its
-    // content was force-hidden, with the post-advanced (Install/Start-Stop) row visible and
+    // content was force-hidden, with the post-advanced (Start-Stop) row visible and
     // the section essentials missing — clicking the toggle then "did nothing visually" since
     // the arrow was already "[-]".
     private TextButtonNode? _localSectionToggle;
     private NodeBase[]? _localSectionContent;
     private bool _localExpanded = true;             // built with startCollapsed=false
-    private TextButtonNode? _localAdvancedToggle;
-    private NodeBase[]? _localAdvancedContent;
-    private bool _localAdvancedExpanded;            // built with startCollapsed=true
-    private NodeBase[]? _localPostAdvancedContent;
+    private string? _prevAtLocalRowsKey;
     private TextButtonNode? _remoteSectionToggle;
     private NodeBase[]? _remoteSectionContent;
     private bool _remoteExpanded = true;            // built with startCollapsed=false
@@ -748,7 +745,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var isLocal   = instanceType == AlltalkInstanceType.Local;
         var isRemote  = instanceType == AlltalkInstanceType.Remote;
         var isNone    = instanceType == AlltalkInstanceType.None;
-        var installing = isEk ? _echokrauTtsInstance.Installing : _alltalkInstance.Installing;
+        var installing = isEk && _echokrauTtsInstance.Installing;
         // Batch lock — harvest / voice pack download / (future) import / export. While any
         // such operation is in flight, every backend-affecting widget (mode switcher, install
         // controls, backend dropdown, reload buttons, etc.) is dimmed so the run isn't
@@ -836,14 +833,14 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Local section: toggle button + content. Content visibility = section shown × expanded.
         // Single-source-of-truth for expanded state lives in _localExpanded (mirrored by toggle text).
         SetVisible(_localSectionToggle, showLocal);
-        if (_localSectionContent != null)
-            foreach (var n in _localSectionContent) SetVisible(n, showLocal && _localExpanded);
-        SetVisible(_localAdvancedToggle, showLocal);
-        if (_localAdvancedContent != null)
-            foreach (var n in _localAdvancedContent) SetVisible(n, showLocal && _localAdvancedExpanded);
-        if (_localPostAdvancedContent != null)
-            foreach (var n in _localPostAdvancedContent) SetVisible(n, showLocal);
+        var atRows = showLocal && _atLocalNodes != null ? _atLocalNodes.Rows(_config) : null;
+        if (_localSectionContent != null && _atLocalNodes != null)
+            foreach (var n in _localSectionContent)
+                SetVisible(n, atRows != null && _localExpanded && _atLocalNodes.IsShownFor(n, atRows, _config));
         if (showLocal) _atLocalNodes?.Update(_config, _alltalkInstance, batchActive);
+        var atRowsKey = atRows == null || !_localExpanded ? null : string.Join(",", atRows);
+        var atRowsChanged = atRowsKey != _prevAtLocalRowsKey;
+        _prevAtLocalRowsKey = atRowsKey;
 
         // Remote section: toggle button + content
         SetVisible(_remoteSectionToggle, showRemote);
@@ -871,7 +868,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var ekLayoutChanged = UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
 
         // Recalculate backend panel layout when visibility changes
-        if (ekLayoutChanged || showLocal != _prevShowLocal || showRemote != _prevShowRemote
+        if (ekLayoutChanged || atRowsChanged || showLocal != _prevShowLocal || showRemote != _prevShowRemote
             || showNone != _prevShowNone || showEkLocal != _prevShowEkLocal || showEkRemote != _prevShowEkRemote)
         {
             _prevShowLocal = showLocal;
@@ -1464,16 +1461,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         list.AddNode(_backendDropDown);
         list.AddNode(_modeSwitcherRow);
 
-        _localSectionContent = _atLocalNodes.EssentialNodes;
+        _localSectionContent = _atLocalNodes.AllNodes;
         _localSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("Local instance"), w,
             _localSectionContent, () => _localExpanded, v => _localExpanded = v);
-
-        _localAdvancedContent = _atLocalNodes.AdvancedNodes;
-        _localAdvancedToggle = CreateTrackedCollapsibleSection(list, Loc.S("Advanced options"), w,
-            _localAdvancedContent, () => _localAdvancedExpanded, v => _localAdvancedExpanded = v);
-
-        _localPostAdvancedContent = _atLocalNodes.PostAdvancedNodes;
-        foreach (var n in _localPostAdvancedContent) list.AddNode(n);
 
         _remoteSectionContent = _atRemoteNodes.AllNodes;
         _remoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("Remote connection"), w,

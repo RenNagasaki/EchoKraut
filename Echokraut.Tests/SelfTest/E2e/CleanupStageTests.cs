@@ -10,7 +10,9 @@ using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.Checks;
 using Echokraut.Services.SelfTest.E2e;
+using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echokraut.Enums;
 using Moq;
 using Xunit;
 
@@ -59,6 +61,90 @@ public sealed class CleanupStageTests : IDisposable
     private Task<SelfTestResult> Run(IE2eGameSound? sound = null) =>
         new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, sound)
             .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    // -- plan 2026-12-07: stub AllTalk, language override, dropdown voice copy --
+
+    private Task<SelfTestResult> RunWithEngines(Mock<IAlltalkInstanceService> allTalk, Mock<IEchokrauTtsInstanceService> engine,
+        Func<Task>? reloadVoices = null) =>
+        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, null, null, null,
+                allTalk.Object, engine.Object, reloadVoices)
+            .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    [Fact]
+    public async Task StubAllTalkLeftByACrash_IsStopped_Removed_AndItsOptionsPutBack()
+    {
+        Assert.Null(E2eAllTalkStub.Write(_root, 7851, Path.Combine(_root, "py")));
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.GetDirectoryName(E2eAllTalkStub.ReadyFile(_root))!).FullName, "Ready.txt"), " ");
+        _state.CreatedIds.Add(E2eAllTalkStub.CreatedId);
+        _state.Marks[AllTalkSwitchScenario.OriginalMark] = "{\"InstanceType\":\"None\",\"LocalInstall\":false}";
+        _config.Alltalk.InstanceType = AlltalkInstanceType.Local;
+        _config.Alltalk.LocalInstall = true;
+        var allTalk = new Mock<IAlltalkInstanceService>();
+        allTalk.SetupGet(a => a.InstanceRunning).Returns(true);
+
+        var r = await RunWithEngines(allTalk, new Mock<IEchokrauTtsInstanceService>());
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        allTalk.Verify(a => a.StopInstance(It.IsAny<EKEventId>()), Times.Once);
+        Assert.False(Directory.Exists(E2eAllTalkStub.Folder(_root)));
+        Assert.False(File.Exists(E2eAllTalkStub.ReadyFile(_root)));
+        Assert.Empty(_state.CreatedIds);
+        Assert.Equal((AlltalkInstanceType.None, false), (_config.Alltalk.InstanceType, _config.Alltalk.LocalInstall));
+        Assert.False(_state.Marks.ContainsKey(AllTalkSwitchScenario.OriginalMark));
+    }
+
+    [Fact]
+    public async Task AllTalkFolderWithoutMarker_IsKept_AndStaysListed()
+    {
+        var folder = Directory.CreateDirectory(E2eAllTalkStub.Folder(_root)).FullName;
+        File.WriteAllText(Path.Combine(folder, "script.py"), "real");
+        _state.CreatedIds.Add(E2eAllTalkStub.CreatedId);
+
+        var r = await RunWithEngines(new Mock<IAlltalkInstanceService>(), new Mock<IEchokrauTtsInstanceService>());
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.True(File.Exists(Path.Combine(folder, "script.py")));
+        Assert.Contains(E2eAllTalkStub.CreatedId, _state.CreatedIds);
+    }
+
+    [Fact]
+    public async Task LanguageOverride_IsAlwaysCleared()
+    {
+        var engine = new Mock<IEchokrauTtsInstanceService>();
+
+        await RunWithEngines(new Mock<IAlltalkInstanceService>(), engine);
+
+        engine.Verify(e => e.SetClientLanguageOverride(null), Times.Once);
+    }
+
+    [Fact]
+    public async Task DropdownVoiceCopy_IsDeleted_ThenVoicesReloaded()
+    {
+        var copy = Path.Combine(_root, "Female_Hyur_" + DialogVoiceDropdownScenario.CopyPrefix + "run1.wav");
+        File.WriteAllText(copy, "wav");
+        _state.CreatedIds.Add(CleanupStage.WavPrefix + copy);
+        var reloads = 0;
+
+        await RunWithEngines(new Mock<IAlltalkInstanceService>(), new Mock<IEchokrauTtsInstanceService>(),
+            () => { reloads++; Assert.False(File.Exists(copy)); return Task.CompletedTask; });
+
+        Assert.Equal(1, reloads);
+    }
+
+    [Fact]
+    public async Task OtherWav_DoesNotReloadVoices()
+    {
+        var wav = Path.Combine(_root, "local-save.wav");
+        File.WriteAllText(wav, "wav");
+        _state.CreatedIds.Add(CleanupStage.WavPrefix + wav);
+        var reloads = 0;
+
+        await RunWithEngines(new Mock<IAlltalkInstanceService>(), new Mock<IEchokrauTtsInstanceService>(),
+            () => { reloads++; return Task.CompletedTask; });
+
+        Assert.Equal(0, reloads);
+        Assert.False(File.Exists(wav));
+    }
 
     // ── game-voice character edits left by a crashed game-voice stage ──
 

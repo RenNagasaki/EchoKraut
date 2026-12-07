@@ -179,6 +179,92 @@ public class EchokrauTtsInstanceServiceTests
         Assert.Equal(Loc.S(EchokrauTtsInstanceService.DownloadUrlNotConfigured), service.LaunchFailure);
     }
 
+    // -- Client language override (E2E part options:pocket-language) --
+
+    [Fact]
+    public void LanguageOverride_JudgesTheBlockAgainstTheOverride_AndClearingRestoresTheClient()
+    {
+        var service = LanguageService(ClientLanguage.German, "pocket");
+
+        service.SetClientLanguageOverride("ja");
+        Assert.Equal("ja", service.ClientLanguageCode);
+        Assert.True(service.ConfiguredEngineBlockedByLanguage);
+
+        service.SetClientLanguageOverride("fr");
+        Assert.Equal("fr", service.ClientLanguageCode);
+        Assert.False(service.ConfiguredEngineBlockedByLanguage);
+
+        service.SetClientLanguageOverride(null);
+        Assert.Equal("de", service.ClientLanguageCode);
+        Assert.False(service.ConfiguredEngineBlockedByLanguage);
+    }
+
+    [Fact]
+    public void LanguageOverride_Ja_RefusesTheStartWithTheJaReason()
+    {
+        var service = LanguageService(ClientLanguage.German, "pocket");
+        service.SetClientLanguageOverride("ja");
+
+        service.StartInstance();
+
+        Assert.Equal(string.Format(Loc.S(EchokrauTtsInstanceService.LanguageBlockedFormat), "Pocket TTS", "ja"), service.LaunchFailure);
+    }
+
+    [Fact]
+    public void LanguageOverride_FrOnAJapaneseClient_PassesTheGuard()
+    {
+        var service = LanguageService(ClientLanguage.Japanese, "pocket");
+        service.SetClientLanguageOverride("fr");
+
+        service.Install();
+
+        Assert.False(service.ConfiguredEngineBlockedByLanguage);
+        Assert.Equal(Loc.S(EchokrauTtsInstanceService.DownloadUrlNotConfigured), service.LaunchFailure);
+    }
+
+    [Fact]
+    public async Task ServeArguments_WithALanguageOverride_CarryItInSlot5()
+    {
+        using var h = new ReadyHarness();
+        h.Service.SetClientLanguageOverride("fr");
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal("fr", Assert.Single(h.Starts)[5]);
+    }
+
+    [Fact]
+    public async Task CustomDataArguments_WithALanguageOverride_CarryItInSlot7()
+    {
+        using var h = new ReadyHarness(configure: c =>
+        {
+            c.EchokrauTts.AutoStartLocalInstance = true;
+            c.EchokrauTts.CustomVoicesUrl = "https://example.org/voices.zip";
+        });
+        h.Service.SetClientLanguageOverride("fr");
+
+        h.Service.InstallCustomData(new EKEventId(0, TextSource.Backend));
+        await h.WaitReadyAndProbed();
+
+        var args = Assert.Single(h.Starts);
+        Assert.Equal("installcustomdataek", args[0]);
+        Assert.Equal("fr", args[7]);
+    }
+
+    [Fact]
+    public async Task ServeArguments_OverrideCleared_CarryTheClientLanguageAgain()
+    {
+        using var h = new ReadyHarness();
+        h.Service.SetClientLanguageOverride("fr");
+        h.Service.SetClientLanguageOverride(null);
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+
+        Assert.Equal("de", Assert.Single(h.Starts)[5]);
+    }
+
     [Fact]
     public void InstallStatusTexts_AreTranslated()
         => LocAssert.Translated([.. EchokrauTtsInstanceService.StatusKeys, .. InstallStatusText.Keys, .. AlltalkInstanceService.StatusKeys]);

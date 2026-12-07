@@ -213,6 +213,12 @@ IMPROVEMENTS
   The token list of a game voice character shows only tokens nobody has yet;
   tick "Show all tokens" to see and correct assigned ones too.
 
+[Backend] New AllTalk installs are no longer offered
+  The AllTalk download is gone; EchokrauTTS replaces it. An existing local
+  AllTalk install keeps working (start / stop), and you can still connect to
+  your own AllTalk server in Remote mode. Without a local install, the Backend
+  tab and the first-time setup point you to EchokrauTTS or Remote mode.
+
 ==============================================================================
 BUG FIXES
 ==============================================================================

@@ -72,7 +72,6 @@ public class RemoteUrlsReachabilityTests : IDisposable
     {
         var allUrls = new List<string>
         {
-            _data.AlltalkUrl,
             _data.InstallerUrl,
             _data.MsBuildToolsUrl,
             _data.NpcRacesUrl,

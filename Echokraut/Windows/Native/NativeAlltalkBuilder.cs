@@ -1,10 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using Echokraut.Localization;
 using Echokraut.Services;
@@ -19,83 +21,70 @@ namespace Echokraut.Windows.Native;
 
 /// <summary>
 /// Shared builder for Alltalk instance UI sections used by both NativeConfigWindow and NativeFirstTimeWindow.
-/// Ensures the install process, local instance controls, and remote instance controls are always identical.
+/// Ensures the local instance controls (path, start/stop of an existing install) and remote instance controls are always identical.
 /// </summary>
 public static class NativeAlltalkBuilder
 {
-    /// <summary>All nodes created for a local instance section.</summary>
+    /// <summary>All nodes created for a local instance section. Rows come from <see cref="AlltalkLocalRows"/>:
+    /// no install rows (new AllTalk installs are no longer offered), start/stop only for an existing install.</summary>
     public class LocalInstanceNodes
     {
         public TextInputNode InstallPathInput = null!;
         public TextNode ValidationLabel = null!;
-        public CheckboxNode CpuModeCheck = null!;
-        public CheckboxNode IsWindows11Check = null!;
-        public TextInputNode CustomModelUrlInput = null!;
-        public TextInputNode CustomVoicesUrlInput = null!;
-        public TextButtonNode InstallCustomDataButton = null!;
-        public HorizontalListNode InstallCustomDataRow = null!;
+        public TextNode NoInstallHintLabel = null!;
         public CheckboxNode AutoStartCheck = null!;
-        public TextButtonNode InstallButton = null!;
-        public HorizontalListNode InstallRow = null!;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
         public HorizontalListNode StartStopRow = null!;
 
+        private string? _detectedRoot;
+        private long _detectedAt;
+        private bool _detected;
+
         /// <summary>All nodes in display order, for adding to a list or collapsible section.</summary>
-        public NodeBase[] AllNodes => [
-            InstallPathInput, ValidationLabel, CpuModeCheck, IsWindows11Check,
-            CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow,
-            InstallRow, AutoStartCheck, StartStopRow,
-        ];
+        public NodeBase[] AllNodes => [InstallPathInput, ValidationLabel, NoInstallHintLabel, AutoStartCheck, StartStopRow];
 
-        /// <summary>Essential nodes visible by default (install path + validation + CPU mode, then install button + start/stop after advanced).</summary>
-        public NodeBase[] EssentialNodes => [InstallPathInput, ValidationLabel, CpuModeCheck];
+        /// <summary>The rows to show now; the install folder is looked up at most once a second.</summary>
+        public IReadOnlyList<AlltalkLocalRow> Rows(Configuration config)
+        {
+            var now = Environment.TickCount64;
+            if (_detectedRoot != config.TtsInstallRoot || now - _detectedAt >= 1000)
+            {
+                _detectedRoot = config.TtsInstallRoot;
+                _detectedAt = now;
+                _detected = TtsInstallDetection.IsAllTalkInstalled(config.TtsInstallRoot);
+            }
+            return AlltalkLocalRows.For(config, _detected);
+        }
 
-        /// <summary>Nodes that come after the advanced section. <see cref="AutoStartCheck"/>
-        /// sits directly above <see cref="StartStopRow"/> so the start-related controls
-        /// cluster together — auto-starting on plugin load is conceptually the same
-        /// decision as clicking Start manually, and burying it under the collapsible
-        /// "Advanced" section made it hard to discover.</summary>
-        public NodeBase[] PostAdvancedNodes => [InstallRow, AutoStartCheck, StartStopRow];
-
-        /// <summary>Advanced nodes hidden by default under a collapsible section.</summary>
-        public NodeBase[] AdvancedNodes => [
-            IsWindows11Check, CustomModelUrlInput, CustomVoicesUrlInput,
-            InstallCustomDataRow,
-        ];
+        /// <summary>Whether <paramref name="node"/> belongs to one of <paramref name="rows"/>. The validation
+        /// label rides with the path row and shows only while the path is invalid.</summary>
+        public bool IsShownFor(NodeBase node, IReadOnlyList<AlltalkLocalRow> rows, Configuration config)
+        {
+            if (node == InstallPathInput) return rows.Contains(AlltalkLocalRow.InstallPath);
+            if (node == ValidationLabel)
+                return rows.Contains(AlltalkLocalRow.InstallPath) && !ValidateInstallPath(config.TtsInstallRoot).isValid;
+            if (node == NoInstallHintLabel) return rows.Contains(AlltalkLocalRow.NoInstallHint);
+            if (node == AutoStartCheck) return rows.Contains(AlltalkLocalRow.AutoStart);
+            if (node == StartStopRow) return rows.Contains(AlltalkLocalRow.StartStop);
+            return false;
+        }
 
         /// <summary>Updates button labels, dimming, and validation each frame.
-        /// <paramref name="batchActive"/> locks every backend-affecting button while a
-        /// long-running operation (harvest / voice pack download / future import-export)
-        /// is in flight — switching install mode mid-batch would race on the file paths
-        /// the running op is using.</summary>
+        /// <paramref name="batchActive"/> locks Start while a long-running operation (harvest /
+        /// voice pack download / import-export) is in flight.</summary>
         public void Update(Configuration config, IAlltalkInstanceService alltalkInstance, bool batchActive = false)
         {
             var (pathValid, validationMsg) = ValidateInstallPath(config.TtsInstallRoot);
 
-            // Validation label — visible only when path is invalid
-            ValidationLabel.IsVisible = !pathValid;
-            if (!pathValid)
+            if (!pathValid && ValidationLabel.String != validationMsg)
                 ValidationLabel.String = validationMsg;
 
-            // Install button
-            InstallButton.String = alltalkInstance.Installing
-                ? Loc.S("Installing...")
-                : config.Alltalk.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install");
-            Dim(InstallButton, pathValid && !alltalkInstance.Installing && !batchActive);
-
-            // Install custom data — only when installed, not installing, and path valid
-            Dim(InstallCustomDataButton, pathValid && config.Alltalk.LocalInstall && !alltalkInstance.Installing && !batchActive);
-
-            // Start/Stop. Start is also blocked while an install is in progress — clicking
-            // it mid-install would race against the installer touching alltalkFolder and the
-            // post-install voice-extract step writing into voices/.
             StartButton.String = alltalkInstance.InstanceStarting ? Loc.S("Starting...")
                 : alltalkInstance.InstanceRunning ? Loc.S("Running") : Loc.S("Start");
             Dim(StartButton, pathValid
                 && !alltalkInstance.InstanceRunning
                 && !alltalkInstance.InstanceStarting
-                && !alltalkInstance.Installing
                 && !batchActive);
             // Stop button stays available during a batch — that's the canonical "stop the
             // running op" affordance. (The stop button on this row stops the AllTalk
@@ -118,9 +107,8 @@ public static class NativeAlltalkBuilder
 
     /// <summary>Creates the local instance UI nodes. Order matches the ImGui version.</summary>
     /// <param name="setInstallRoot">The wizard passes its controller's action; null = write the config directly (Backend tab).</param>
-    /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
     public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config, IAlltalkInstanceService alltalkInstance,
-        Action<string>? setInstallRoot = null, Action? startInstall = null)
+        Action<string>? setInstallRoot = null)
     {
         var nodes = new LocalInstanceNodes();
 
@@ -139,7 +127,7 @@ public static class NativeAlltalkBuilder
             config.TtsInstallRoot,
             setInstallRoot ?? (v => { config.TtsInstallRoot = v; config.Save(); }));
 
-        // Validation label — shown when path is empty
+        // Validation label - shown while the path is invalid (IsShownFor)
         nodes.ValidationLabel = new TextNode
         {
             Size = new Vector2(width, 18),
@@ -147,34 +135,17 @@ public static class NativeAlltalkBuilder
             FontType = FontType.Axis,
             FontSize = 12,
             TextColor = new Vector4(1f, 0.3f, 0.3f, 1f),
-            IsVisible = string.IsNullOrWhiteSpace(config.TtsInstallRoot),
         };
 
-        // CPU mode
-        nodes.CpuModeCheck = Check(Loc.S("CPU mode (no GPU required, slower)"), width, config.Alltalk.CpuMode,
-            v => { config.Alltalk.CpuMode = v; config.Save(); });
-
-        // Is Windows 11
-        nodes.IsWindows11Check = Check(Loc.S("Is Windows 11"), width, config.Alltalk.IsWindows11,
-            v => { config.Alltalk.IsWindows11 = v; config.Save(); });
-
-        // Custom model URL
-        nodes.CustomModelUrlInput = Input(Loc.S("Custom model URL (zip with one root folder)"), width, 256,
-            config.Alltalk.CustomModelUrl,
-            v => { config.Alltalk.CustomModelUrl = v; config.Save(); });
-
-        // Custom voices URL
-        nodes.CustomVoicesUrlInput = Input(Loc.S("Custom voices URL (zip with \"voices\" folder)"), width, 256,
-            config.Alltalk.CustomVoicesUrl,
-            v => { config.Alltalk.CustomVoicesUrl = v; config.Save(); });
-
-        // Install only custom data
-        // Install/Stop run blocking I/O (shutdown POST + process kill / long install work); run off
-        // the UI thread so the game doesn't freeze. State surfaces via the per-frame Update().
-        nodes.InstallCustomDataButton = Button(Loc.S("Install only custom data"), 170, () =>
-            Task.Run(() => alltalkInstance.InstallCustomData(new EKEventId(0, TextSource.Backend), false)));
-        nodes.InstallCustomDataRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
-        nodes.InstallCustomDataRow.AddNode(nodes.InstallCustomDataButton);
+        nodes.NoInstallHintLabel = new TextNode
+        {
+            Size = new Vector2(width, 36),
+            String = Loc.S(AlltalkLocalRows.NoInstallHint),
+            FontType = FontType.Axis,
+            FontSize = 12,
+            TextColor = new Vector4(1f, 0.75f, 0.3f, 1f),
+        };
+        nodes.NoInstallHintLabel.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
 
         // Auto-start
         nodes.AutoStartCheck = Check(Loc.S("Auto-start local instance on plugin load"), width,
@@ -186,22 +157,6 @@ public static class NativeAlltalkBuilder
                 if (v && config.Alltalk.LocalInstall && !alltalkInstance.InstanceRunning && !alltalkInstance.InstanceStarting)
                     alltalkInstance.StartInstance();
             });
-
-        // Install/Reinstall — size to fit longest dynamic label
-        nodes.InstallButton = Button(config.Alltalk.LocalInstall ? Loc.S("Reinstall") : Loc.S("Install"), 100,
-            startInstall ?? (() =>
-            Task.Run(() =>
-            {
-                if (alltalkInstance.InstanceRunning || alltalkInstance.InstanceStarting)
-                    alltalkInstance.StopInstance(new EKEventId(0, TextSource.Backend));
-                alltalkInstance.Install();
-            })));
-        var installMaxW = new[] { Loc.S("Install"), Loc.S("Reinstall"), Loc.S("Installing...") }
-            .Max(s => nodes.InstallButton.LabelNode.GetTextDrawSize(s).X) + 36;
-        if (installMaxW > nodes.InstallButton.Width)
-            nodes.InstallButton.Size = new Vector2(installMaxW, 24);
-        nodes.InstallRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
-        nodes.InstallRow.AddNode(nodes.InstallButton);
 
         // Start/Stop row — size Start to fit longest dynamic label
         nodes.StartButton = Button(Loc.S("Start"), 80, () => Task.Run(() => alltalkInstance.StartInstance()));
@@ -265,7 +220,7 @@ public static class NativeAlltalkBuilder
         // sub-folder, then runs a sub-process whose working dir is that folder. Writing
         // to a drive root requires admin on Windows; without it File.WriteAllBytes throws
         // UnauthorizedAccessException, which on the Task-Run thread isn't observed by the
-        // outer catch and the UI sticks at "Preparing installer..." forever. Force a
+        // outer catch and the UI sticks at its first install status forever. Force a
         // subfolder so we get fail-fast validation here instead of a silent hang.
         var trimmed = path.TrimEnd('\\', '/').Trim();
         var parent = System.IO.Path.GetDirectoryName(trimmed);

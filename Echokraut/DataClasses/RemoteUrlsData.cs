@@ -9,9 +9,6 @@ public class RemoteUrlsData
     [JsonPropertyName("version")]
     public int Version { get; set; }
 
-    [JsonPropertyName("alltalkUrl")]
-    public string AlltalkUrl { get; set; } = string.Empty;
-
     [JsonPropertyName("installerUrl")]
     public string InstallerUrl { get; set; } = string.Empty;
 

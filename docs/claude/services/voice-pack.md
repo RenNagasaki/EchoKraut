@@ -12,9 +12,9 @@
   - `outputRootOverride == null` → `<LocalSaveLocation>/<outputSubfolder>` (default `Voices`),
     **existing files are kept**.
   - `outputRootOverride != null` → `<root>/<subfolder>`, **target is wiped first** (fresh-install
-    semantics, same as the old extractor). Used by both install flows:
-    `AlltalkInstanceService.Install` → `alltalk_tts/voices`, `EchokrauTtsInstanceService.DownloadVoicePack`
-    → `echokrautts/samples`. Both skip the download when the engine's `CustomVoicesUrl` is set.
+    semantics, same as the old extractor). Used by the install flow
+    `EchokrauTtsInstanceService.DownloadVoicePack`
+    → `echokrautts/samples` (the AllTalk install flow is gone since 0.20.0.0). It skips the download when the engine's `CustomVoicesUrl` is set.
   - Empty `VoicePackUrl` = pack not published yet → warn + no-op (never fails an install).
   - Zip-slip guarded: entries resolving outside the target folder are skipped with a warning.
 - **UI**: `NativeGameDataToolsWindow` "Voice Pack" section (button + shared progress bar).

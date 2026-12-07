@@ -110,8 +110,8 @@ public interface IEchokrauTtsInstanceService
     /// <summary>
     /// Install ONLY the user-supplied custom data (a model zip into
     /// <c>echokrautts/models/echokraut_custom</c> and/or a voice-samples zip into
-    /// <c>echokrautts/samples</c>), without a full reinstall. Mirrors
-    /// <see cref="IAlltalkInstanceService.InstallCustomData"/>. Runs off the UI thread. When a local
+    /// <c>echokrautts/samples</c>), without a full reinstall.
+    /// Runs off the UI thread. When a local
     /// instance is running (or <paramref name="installProcess"/> is false and auto-start is on) the
     /// wrapper is restarted afterwards so it reloads with the custom model.
     /// </summary>
@@ -128,6 +128,13 @@ public interface IEchokrauTtsInstanceService
     /// <summary>The wrapper's <c>--language</c> for this client (<c>de</c>/<c>en</c>/<c>fr</c>/<c>ja</c>):
     /// what the engine dropdown and the start guard judge <see cref="TtsEngineInfo.Languages"/> against.</summary>
     string ClientLanguageCode { get; }
+
+    /// <summary>
+    /// E2E only (part <c>options:pocket-language</c>): while set, <see cref="ClientLanguageCode"/> returns
+    /// <paramref name="code"/> instead of the client's language, so the start guard and the wrapper's
+    /// <c>--language</c> follow it; null restores the client language. In memory only, a reload clears it.
+    /// </summary>
+    void SetClientLanguageOverride(string? code);
 
     /// <summary>True when the configured engine has no model for <see cref="ClientLanguageCode"/>:
     /// starting it would only end in the wrapper's refusal, so Start/Install do nothing and the Start
