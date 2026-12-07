@@ -202,23 +202,43 @@ public sealed partial class E2eScenariosTests
 
     // ── narrator ────────────────────────────────────────────────────────────────────────────────
 
-    private readonly NpcMapData _narratorRow = new(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None) { Name = "" };
+    private readonly NpcMapData _narratorRow = new(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None)
+    {
+        Name = "", Language = ClientLanguage.English,
+    };
+    private readonly List<NpcMapData> _mappedNpcs = [];
+    private int _nextClipId = 40;
 
-    /// <summary>Like EnsureFittingVoice: a nameless line gets the current narrator (pick, else the flagged default),
-    /// without either it keeps its voice; <paramref name="withoutNarrator"/> replaces that last rule.</summary>
+    /// <summary>Like the pipeline: an AddonTalk line without a name uses the one persisted narrator row, which
+    /// EnsureFittingVoice points at the current narrator (pick, else the flagged default) and otherwise leaves on
+    /// its voice (<paramref name="withoutNarrator"/> replaces that rule). Any other source maps to no character list,
+    /// so every line is a fresh row that PickVoice gives the narrator or, without one, a random voice (the last).
+    /// Every AddonTalk line logs a clip row.</summary>
     private void NarratesLikeThePipeline(bool honoursPick = true, Func<string?>? withoutNarrator = null)
     {
         VoicesLikeTheService();
+        _npcData.SetupGet(n => n.MappedNpcs).Returns(() => _mappedNpcs);
         _processor.Setup(p => p.ProcessSelfTestSpeechAsync(It.IsAny<EKEventId>(), "", It.IsAny<string>()))
             .Returns((EKEventId e, string _, string t) =>
             {
-                _narratorRow.voice = NarratorVoicePolicy.Resolve(_voices, honoursPick ? _config.NarratorVoice : null)?.BackendVoice
-                                     ?? (withoutNarrator != null ? withoutNarrator() : _narratorRow.voice);
-                return Task.FromResult(new SelfTestSpeech(Enqueue(e.TextSource, t, _narratorRow), _narratorRow));
+                var narrator = NarratorVoicePolicy.Resolve(_voices, honoursPick ? _config.NarratorVoice : null)?.BackendVoice;
+                if (e.TextSource != TextSource.AddonTalk)
+                {
+                    var fresh = new NpcMapData(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None)
+                    {
+                        Name = "", voice = narrator ?? _voices[^1].BackendVoice,
+                    };
+                    return Task.FromResult(new SelfTestSpeech(Enqueue(e.TextSource, t, fresh), fresh));
+                }
+                if (!_mappedNpcs.Contains(_narratorRow)) _mappedNpcs.Add(_narratorRow);
+                _narratorRow.voice = narrator ?? (withoutNarrator != null ? withoutNarrator() : _narratorRow.voice);
+                return Task.FromResult(new SelfTestSpeech(Enqueue(e.TextSource, t, _narratorRow, ++_nextClipId), _narratorRow));
             });
+        _npcData.Setup(n => n.SaveCharacter(It.IsAny<NpcMapData>()));
+        _npcData.Setup(n => n.RemoveCharacter(It.IsAny<NpcMapData>())).Callback((NpcMapData row) => _mappedNpcs.Remove(row));
     }
 
-    private NarratorScenario Narrator() => new(_config, _npcData.Object, _playback.Object, Speaker(), null, null);
+    private NarratorScenario Narrator() => new(_config, _npcData.Object, _db.Object, _playback.Object, Speaker(), null, null);
 
     [Fact]
     public async Task Narrator_PickUnpickDisable_Passes_AndPutsEverythingBack()
@@ -280,6 +300,49 @@ public sealed partial class E2eScenariosTests
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("unpicked: narrator line uses 'Male_All_NPC002.wav' instead of 'Male_All_NPC001.wav'", r.Detail);
         Assert.Equal("", _config.NarratorVoice);
+    }
+
+    [Fact]
+    public async Task Narrator_ExistingNarratorRow_GetsItsVoiceBack_AndTheTestClipsAreDeleted()
+    {
+        NarratesLikeThePipeline();
+        _voices = [Voice("Male_All_NPC001.wav"), Voice("Male_All_NPC002.wav")];
+        _narratorRow.voice = "Male_All_NPC002.wav";
+        _mappedNpcs.Add(_narratorRow);
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("Male_All_NPC002.wav", _narratorRow.voice);
+        Assert.Equal([_narratorRow], _mappedNpcs);
+        foreach (var clip in Enumerable.Range(41, 4)) _db.Verify(d => d.DeleteVoiceClip(clip), Times.Once);
+        Assert.Empty(_state.CreatedIds);
+        Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith(NarratorScenario.PhaseMark)));
+    }
+
+    [Fact]
+    public async Task Narrator_NoNarratorRowBefore_RemovesTheRowItCreated()
+    {
+        NarratesLikeThePipeline();
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Empty(_mappedNpcs);
+        Assert.Empty(_state.CreatedIds);
+    }
+
+    [Fact]
+    public async Task Narrator_AfterTheReload_RestoresTheRowVoiceRecordedBeforeIt()
+    {
+        NarratesLikeThePipeline();
+        _state.Marks[NarratorScenario.PhaseMark] = NarratorScenario.Picked;
+        _state.Marks[NarratorScenario.PickMark] = "Male_All_NPC001.wav";
+        _state.Marks[NarratorScenario.OriginalMark] = "";
+        _state.Marks[NarratorScenario.RowMark] = NarratorScenario.RowVoicePrefix + "Male_All_NPC002.wav";
+        _config.NarratorVoice = "Male_All_NPC001.wav";
+        _narratorRow.voice = "Male_All_NPC001.wav";
+        _mappedNpcs.Add(_narratorRow);
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("Male_All_NPC002.wav", _narratorRow.voice);
+        Assert.False(_state.Marks.ContainsKey(NarratorScenario.RowMark));
     }
 
     // ── chat-channels ───────────────────────────────────────────────────────────────────────────

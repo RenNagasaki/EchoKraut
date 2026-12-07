@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Services.SelfTest.Checks;
+using Echokraut.Services.SelfTest.E2e.Stages;
 using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 
@@ -24,21 +25,26 @@ public sealed class NarratorScenario : E2eScenario
     public const string OriginalMark = "narrator-original";
     public const string PickMark = "narrator-pick";
     public const string ReloadMark = "narrator-reload";
+    public const string RowMark = "narrator-row";
+    internal const string RowVoicePrefix = "voice:";
+    internal const string RowAbsent = "absent";
     internal const string Picked = "picked";
     internal static readonly TimeSpan EngineReadyWait = TimeSpan.FromMinutes(10);
 
     private readonly Configuration _config;
     private readonly INpcDataService _npcData;
+    private readonly IDatabaseService _db;
     private readonly IAudioPlaybackService _playback;
     private readonly E2eSelfTestSpeaker _speaker;
     private readonly E2eSelfReload? _reload;
     private readonly E2eEngineWait? _engineWait;
 
-    public NarratorScenario(Configuration config, INpcDataService npcData, IAudioPlaybackService playback,
+    public NarratorScenario(Configuration config, INpcDataService npcData, IDatabaseService db, IAudioPlaybackService playback,
         E2eSelfTestSpeaker speaker, E2eSelfReload? reload, E2eEngineWait? engineWait)
     {
         _config = config;
         _npcData = npcData;
+        _db = db;
         _playback = playback;
         _speaker = speaker;
         _reload = reload;
@@ -68,9 +74,10 @@ public sealed class NarratorScenario : E2eScenario
                 if (Candidate(voices) is not { } pick) return SelfTestResult.Skip("No second voice to pick as narrator.");
                 marks[OriginalMark] = _config.NarratorVoice;
                 marks[PickMark] = pick.BackendVoice;
+                marks[RowMark] = NarratorRow() is { } row ? RowVoicePrefix + row.voice : RowAbsent;
                 SetPick(pick.BackendVoice);
                 ctx.Save();
-                await StepAsync("picked", pick.BackendVoice, pick.BackendVoice, problems).ConfigureAwait(false);
+                await StepAsync(ctx, "picked", pick.BackendVoice, pick.BackendVoice, problems).ConfigureAwait(false);
                 if (problems.Count > 0) return Finish(ctx, problems);
                 if (_reload == null) return await AfterRestartAsync(ctx, pick.BackendVoice, "no reload wired", problems, ct).ConfigureAwait(false);
 
@@ -102,13 +109,13 @@ public sealed class NarratorScenario : E2eScenario
         CancellationToken ct)
     {
         var flagged = _npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsDefault)?.BackendVoice;
-        await StepAsync(restart, picked, picked, problems).ConfigureAwait(false);
+        await StepAsync(ctx, restart, picked, picked, problems).ConfigureAwait(false);
         // Without a flagged Narrator.wav (voice pack 1.1.0) the nameless row keeps its last voice (decision 2026-12-05).
         var fallbackLine = flagged ?? picked;
 
         ct.ThrowIfCancellationRequested();
         SetPick(string.Empty);
-        await StepAsync("unpicked", fallbackLine, flagged, problems).ConfigureAwait(false);
+        await StepAsync(ctx, "unpicked", fallbackLine, flagged, problems).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
         SetPick(picked);
@@ -118,7 +125,7 @@ public sealed class NarratorScenario : E2eScenario
         {
             voice.IsEnabled = false;
             _npcData.SaveVoice(voice);
-            await StepAsync("picked but switched off", fallbackLine, flagged, problems).ConfigureAwait(false);
+            await StepAsync(ctx, "picked but switched off", fallbackLine, flagged, problems).ConfigureAwait(false);
         }
         if (problems.Count > 0) return Finish(ctx, problems);
         return Finish(ctx, problems, flagged == null
@@ -127,18 +134,35 @@ public sealed class NarratorScenario : E2eScenario
     }
 
     /// <summary>One line without a speaker: the policy must resolve <paramref name="expectedPolicy"/> and the queued
-    /// line must use <paramref name="expected"/>.</summary>
-    private async Task StepAsync(string step, string expected, string? expectedPolicy, List<string> problems)
+    /// line must use <paramref name="expected"/>. The clip row the line logged is deleted again.</summary>
+    private async Task StepAsync(E2eContext ctx, string step, string expected, string? expectedPolicy, List<string> problems)
     {
         var policy = NarratorVoicePolicy.Resolve(_npcData.GetEchokrautVoices(), _config.NarratorVoice)?.BackendVoice;
         if (!string.Equals(policy, expectedPolicy, StringComparison.OrdinalIgnoreCase))
             problems.Add($"{step}: policy resolves '{policy ?? "nothing"}' instead of '{expectedPolicy ?? "nothing"}'");
-        var speech = await _speaker.SendAsync(TextSource.VoiceTest, _speaker.TestText, speakerName: string.Empty).ConfigureAwait(false);
-        _playback.ClearQueue(TextSource.VoiceTest);
+        // AddonTalk, not VoiceTest: VoiceTest maps to no character list, so every line would be a new row with a random voice.
+        var speech = await _speaker.SendAsync(TextSource.AddonTalk, _speaker.TestText, speakerName: string.Empty).ConfigureAwait(false);
+        _playback.ClearQueue(TextSource.AddonTalk);
+        if (speech.Queued is { VoiceClipId: > 0, LoadedLocally: false } logged) DeleteClip(ctx, logged.VoiceClipId);
         if (speech.Queued is not { } message) problems.Add($"{step}: narrator line not queued ({speech.WhyNotQueued()})");
         else if (!string.Equals(message.Speaker?.voice, expected, StringComparison.OrdinalIgnoreCase))
             problems.Add($"{step}: narrator line uses '{message.Speaker?.voice}' instead of '{expected}'");
     }
+
+    /// <summary>Listed in CreatedIds first, so the cleanup stage still deletes it if the delete fails.</summary>
+    private void DeleteClip(E2eContext ctx, int clipId)
+    {
+        var id = CleanupStage.ClipPrefix + clipId;
+        if (!ctx.State.CreatedIds.Contains(id)) ctx.State.CreatedIds.Add(id);
+        ctx.Save();
+        _db.DeleteVoiceClip(clipId);
+        ctx.State.CreatedIds.Remove(id);
+        ctx.Save();
+    }
+
+    /// <summary>The persisted character row nameless lines of the client language use.</summary>
+    private NpcMapData? NarratorRow() =>
+        _npcData.MappedNpcs.FirstOrDefault(n => string.IsNullOrEmpty(n.Name) && n.Language == _speaker.Language);
 
     private void SetPick(string key)
     {
@@ -152,7 +176,8 @@ public sealed class NarratorScenario : E2eScenario
         return problems.Count == 0 ? SelfTestResult.Pass(passDetail ?? "ok.") : SelfTestResult.Fail(string.Join("; ", problems) + ".");
     }
 
-    /// <summary>Original pick back, the picked voice enabled again, marks gone.</summary>
+    /// <summary>Original pick back, the picked voice enabled again, the narrator row as it was (voice back, or removed
+    /// when the scenario created it), marks gone.</summary>
     private void Restore(E2eContext ctx)
     {
         var marks = ctx.State.Marks;
@@ -163,6 +188,16 @@ public sealed class NarratorScenario : E2eScenario
             _npcData.SaveVoice(voice);
         }
         if (marks.TryGetValue(OriginalMark, out var original)) SetPick(original);
+        if (marks.TryGetValue(RowMark, out var rowBefore) && NarratorRow() is { } row)
+        {
+            if (rowBefore == RowAbsent) _npcData.RemoveCharacter(row);
+            else if (rowBefore.StartsWith(RowVoicePrefix, StringComparison.Ordinal))
+            {
+                row.voice = rowBefore[RowVoicePrefix.Length..];
+                _npcData.SaveCharacter(row);
+            }
+        }
+        marks.Remove(RowMark);
         marks.Remove(PhaseMark);
         marks.Remove(OriginalMark);
         marks.Remove(PickMark);

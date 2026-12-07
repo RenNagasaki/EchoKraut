@@ -299,7 +299,7 @@ public static class E2eCatalog
             new ReloadVoicesScenario(config, backend, npcData),
             new DialogVoiceDropdownScenario(config, backend, npcData, playback, speaker),
             // Reloads the plugin in the middle: the stage restarts and keeps the parts above.
-            new NarratorScenario(config, npcData, playback, speaker, reload, engineWait),
+            new NarratorScenario(config, npcData, db, playback, speaker, reload, engineWait),
             new ChatFcScenario(config, chat, queue, playback, speaker),
             new ChatChannelsScenario(config, chat, playback, speaker),
             new LocalSaveScenario(config, chat, queue, playback, speaker),
