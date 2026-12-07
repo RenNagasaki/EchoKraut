@@ -264,6 +264,12 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
   `engines.json` at tag 0.0.3.1 identical to 0.0.3.0. `RemoteUrls.json` push `11f22a5`: pipeline 2537 green incl. mirror-to-github,
   tests 2249/0/8 + installer 50/0/0 (first run had 1 timeout in `StopRightAfterTheInstallerStarted_KillsIt_AndSweeps`, green on retry);
   raw GitHub `main` names 0.0.3.1, checked 2026-12-05. Not run: in-game update 0.0.3.0 -> 0.0.3.1)
+- [ ] Wrapper 0.0.3.2 (patch: rocm_win F5/XTTS import, rocm_conv=native + AOTriton defaults, Pocket in .venv-cpu on
+  rocm_win; no CLI change the installer must pass, engines.json unchanged), then `RemoteUrls.json` push
+  (`echokrauTtsVersion`/`echokrauTtsUrl` 0.0.3.2, installer unchanged ELI-1.3.5.0)
+  (2026-12-07 pre-tag: full verify green on echokrautts `9073112`; NVIDIA update 0.0.3.1 -> 0.0.3.2 on the RTX 5090, xtts +
+  pocket `--keep`: deps/models present, Pocket stays in .venv; AMD tester run 3 (RX 9060 XT) fresh install, all engines OK;
+  `EchokrauTTS.zip` sha256 `552224a9…0315`, reproducible. Not run: rocm_win update with an existing Pocket install, in-game update)
 
 ---
 
