@@ -1,6 +1,7 @@
-[![Discord](https://img.shields.io/badge/Join-Discord-blue)](https://discord.gg/5gesjDfDBr)
+<p align="center"><img src="site/images/icon.png" width="96" height="96" alt=""></p>
+<h1 align="center">Echokraut - Echoed with TTS</h1>
 
-# Echokraut - Echoed with TTS
+<p align="center"><a href="https://discord.gg/5gesjDfDBr"><img src="https://img.shields.io/badge/Join-Discord-blue" alt="Discord"></a></p>
 
 Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines and battle calls, auto-advance, and immersive 3D chat.
 
