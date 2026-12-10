@@ -20,6 +20,11 @@ internal static class TestPaths
     /// </summary>
     public static string EnginesJsonPath { get; } = ResolveRepoFile("Echokraut/Resources/Engines.json");
 
+    /// <summary>
+    /// Path to the source plugin manifest <c>Echokraut/Echokraut.json</c> that ships inside latest.zip.
+    /// </summary>
+    public static string PluginManifestPath { get; } = ResolveRepoFile("Echokraut/Echokraut.json");
+
     private static string ResolveRepoFile(string relative)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

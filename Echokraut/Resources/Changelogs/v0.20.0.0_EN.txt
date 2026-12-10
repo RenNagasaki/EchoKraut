@@ -335,3 +335,7 @@ BUG FIXES
 [Commands] /echokraut opens the Voice Clip Manager
   /echokraut was not registered, so only /ek opened the Voice Clip Manager.
   Both commands now open it (during the first-time setup both open the setup).
+
+[Installer] "Receive plugin testing versions" works again
+  The option was greyed out in the Dalamud plugin installer because the
+  plugin's manifest did not name its repository.

@@ -42,7 +42,8 @@
       Dalamud.NET.Sdk auto-includes DalamudPackager (Sdk.props line ~75) and
       the packager is what:
         - reads Echokraut.json,
-        - injects AssemblyVersion (from <Version>) + DalamudApiLevel + RepoUrl,
+        - injects AssemblyVersion (from <Version>) + DalamudApiLevel (RepoUrl must be
+          in Echokraut.json itself, Dalamud matches it against the pluginmaster entry),
         - writes the enriched manifest into bin/.../Echokraut.json,
         - assembles the distributed Echokraut.zip.
       Removing it leaves the source manifest unmodified and Dalamud's installer
@@ -125,7 +126,7 @@
     Do NOT add an explicit <Content Include="Echokraut.json"> with
     CopyToOutputDirectory here. The Dalamud.NET.Sdk handles the plugin manifest
     itself: it reads Echokraut.json, injects AssemblyVersion (from <Version>) +
-    DalamudApiLevel + RepoUrl, and writes the enriched manifest into the build
+    DalamudApiLevel, and writes the enriched manifest into the build
     output and into the distributed Echokraut.zip. An explicit Content Include
     short-circuits that pipeline — the source JSON gets copied through as-is and
     Dalamud's installer rejects the install with "Distributed plugin version does
