@@ -170,10 +170,16 @@ release-build:
 
 # Shell helpers for the pluginmaster clone, shared by github-release and pluginmaster-promote.
 # pm_publish runs an edit command, commits and pushes; a rejected push clones again and redoes it once.
+# The push skips CI: a pipeline started by the token's bot cannot read the pluginmaster's includes,
+# so pm_trigger starts it through a trigger token, which runs as the token's owner.
 .pluginmaster-git:
   script:
     - |
       pm_clone() {
+        if [ -z "$PLUGINMASTER_TRIGGER_TOKEN" ]; then
+          echo "ERROR: PLUGINMASTER_TRIGGER_TOKEN is not set; the pluginmaster mirror could not be started."
+          exit 1
+        fi
         rm -rf pm
         git clone -q --depth 1 --branch master "${CI_SERVER_PROTOCOL}://oauth2:${MYDALAMUDPLUGINS_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${PLUGINMASTER_PROJECT}.git" pm
         git -C pm config user.name "Echokraut CI"
@@ -184,12 +190,23 @@ release-build:
           echo "pluginmaster unchanged, nothing to push"
           return 0
         fi
-        git -C pm add -A && git -C pm commit -q -m "$1" && git -C pm push -q origin HEAD:master
+        git -C pm add -A && git -C pm commit -q -m "$1" && git -C pm push -q -o ci.skip origin HEAD:master && pm_pushed=1
+      }
+      pm_trigger() {
+        pm_id="$(printf '%s' "$PLUGINMASTER_PROJECT" | sed 's#/#%2F#g')"
+        if curl -sSf -o /dev/null -X POST --form "token=${PLUGINMASTER_TRIGGER_TOKEN}" --form ref=master \
+            "${CI_API_V4_URL}/projects/${pm_id}/trigger/pipeline"; then
+          echo "pluginmaster pipeline started (mirror to GitHub)"
+        else
+          echo "ERROR: pushed, but the pluginmaster pipeline did not start; run it by hand on master."
+          return 1
+        fi
       }
       pm_publish() {
         pm_msg="$1"
         shift
         pm_rc=0
+        pm_pushed=0
         "$@" || pm_rc=$?
         if ! pm_commit_push "$pm_msg"; then
           echo "pluginmaster push rejected; cloning again and retrying once"
@@ -198,6 +215,7 @@ release-build:
           "$@" || pm_rc=$?
           pm_commit_push "$pm_msg"
         fi
+        if [ "$pm_pushed" = 1 ]; then pm_trigger || return 1; fi
         return "$pm_rc"
       }
 
