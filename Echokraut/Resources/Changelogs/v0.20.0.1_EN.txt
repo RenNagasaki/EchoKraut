@@ -1,0 +1,19 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.1
+================================================================================
+
+
+==============================================================================
+MAJOR NEW FEATURES
+==============================================================================
+
+[Backend] Remove EchokrauTTS engines you no longer use
+  Settings -> Backend -> EchokrauTTS (Local) -> "Engines and disk space..."
+  lists every engine of your local EchokrauTTS with the space removing it
+  frees. Remove deletes one engine you are not using; the active engine stays.
+  Switching back to a removed engine installs it again on the next start.
+
+  - Needs a newer EchokrauTTS; with the current one the window says so and
+    changes nothing.
+  - Files Windows still holds open are deleted after "Restart EchokrauTTS".

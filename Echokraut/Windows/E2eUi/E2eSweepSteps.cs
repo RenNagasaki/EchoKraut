@@ -31,9 +31,9 @@ internal interface IE2eVerbatimTexts
 internal sealed class E2eSweepSteps
 {
     private readonly List<(string Name, Action Run)> _steps = [];
-    private readonly List<(string Name, Action Run)> _actions = [];
+    private readonly List<(string Name, Func<bool> Run)> _actions = [];
     private readonly List<(Func<OwnedWindowControl> Control, Func<string, bool> Run)> _controls = [];
-    private readonly List<(string Prefix, Action<string> Run)> _commands = [];
+    private readonly List<(string Prefix, Func<string, bool> Run)> _commands = [];
 
     public const string PickPrefix = "pick:";
     public const string SlidePrefix = "slide:";
@@ -60,6 +60,13 @@ internal sealed class E2eSweepSteps
     /// (<c>wrapper-mixed</c>, plan › B8).
     /// </summary>
     public E2eSweepSteps Action(string name, Action? run)
+    {
+        if (run != null) _actions.Add((name, () => { run(); return true; }));
+        return this;
+    }
+
+    /// <summary>Like <see cref="Action(string, System.Action?)"/>, but the click may refuse: false makes <see cref="Run"/> report the step as not run.</summary>
+    public E2eSweepSteps GuardedAction(string name, Func<bool>? run)
     {
         if (run != null) _actions.Add((name, run));
         return this;
@@ -153,6 +160,13 @@ internal sealed class E2eSweepSteps
     /// </summary>
     public E2eSweepSteps Command(string prefix, Action<string>? run)
     {
+        if (run != null) _commands.Add((prefix, arg => { run(arg); return true; }));
+        return this;
+    }
+
+    /// <summary>Like <see cref="Command(string, Action{string}?)"/>, but an argument the window does not know is refused (false).</summary>
+    public E2eSweepSteps GuardedCommand(string prefix, Func<string, bool>? run)
+    {
         if (run != null) _commands.Add((prefix, run));
         return this;
     }
@@ -179,21 +193,19 @@ internal sealed class E2eSweepSteps
         return this;
     }
 
-    /// <summary>Runs the step; false when the window has no step of that name.</summary>
+    /// <summary>Runs the step; false when the window has no step of that name or a guarded one refused.</summary>
     public bool Run(string name)
     {
-        foreach (var (n, run) in _steps.Concat(_actions))
+        foreach (var (n, run) in _steps)
         {
             if (!string.Equals(n, name, StringComparison.Ordinal)) continue;
             run();
             return true;
         }
+        foreach (var (n, run) in _actions)
+            if (string.Equals(n, name, StringComparison.Ordinal)) return run();
         foreach (var (prefix, run) in _commands)
-        {
-            if (!name.StartsWith(prefix + ":", StringComparison.Ordinal)) continue;
-            run(name[(prefix.Length + 1)..]);
-            return true;
-        }
+            if (name.StartsWith(prefix + ":", StringComparison.Ordinal)) return run(name[(prefix.Length + 1)..]);
         return RunControl(name);
     }
 

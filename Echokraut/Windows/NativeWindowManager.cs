@@ -25,6 +25,7 @@ public class NativeWindowManager : IWindowManager
     private readonly NativeTextViewWindow _textViewWindow;
     private readonly NativeGameVoiceCharactersWindow _gameVoiceCharactersWindow;
     private readonly NativeGameVoiceCharacterDetailWindow _gameVoiceCharacterDetailWindow;
+    private readonly NativeEngineStorageWindow _engineStorageWindow;
     private readonly IFramework _framework;
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
@@ -98,6 +99,17 @@ public class NativeWindowManager : IWindowManager
             RespectCloseAll = false,
         };
 
+        _engineStorageWindow = new NativeEngineStorageWindow(
+            services.GetService<IEchokrauTtsEngineStorageService>(),
+            services.GetService<IEchokrauTtsInstanceService>(),
+            services.GetService<ILogService>())
+        {
+            InternalName = OwnedWindowIds.EngineStorage,
+            Title = Loc.S(EngineStorageView.WindowTitle),
+            Size = new Vector2(760, 560),
+            RespectCloseAll = false,
+        };
+
         _configWindow = new NativeConfigWindow(
             config,
             services.GetService<IAudioPlaybackService>(),
@@ -121,7 +133,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IGameVoiceReferenceService>(),
             services.GetService<IVoiceClipManagerService>(),
             showFullText,
-            ToggleGameVoiceCharacters)
+            ToggleGameVoiceCharacters,
+            OpenEngineStorage)
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Configuration"),
@@ -305,6 +318,7 @@ public class NativeWindowManager : IWindowManager
         yield return _gameDataToolsWindow;
         yield return _changelogWindow;
         yield return _gameVoiceCharactersWindow;
+        yield return _engineStorageWindow;
     }
 
     private void OnFrameworkUpdate(IFramework framework) => _ownedWindows.ReportAlive(AnyAlive());
@@ -343,6 +357,8 @@ public class NativeWindowManager : IWindowManager
         yield return _gameVoiceCharactersWindow;
         yield return _gameVoiceCharacterDetailWindow;
         yield return _gameVoiceCharactersWindow.ConfirmWindow;
+        yield return _engineStorageWindow;
+        yield return _engineStorageWindow.ConfirmWindow;
     }
 
     private static unsafe bool IsInsideWindow(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? window, Vector2 pos)
@@ -386,6 +402,12 @@ public class NativeWindowManager : IWindowManager
     }
     public void ToggleChangelog() => _changelogWindow.Toggle();
     public void ToggleGameVoiceCharacters() => _gameVoiceCharactersWindow.Toggle();
+
+    /// <summary>The Backend tab button: opens (never closes) the engine storage window. Framework thread (click handler).</summary>
+    private void OpenEngineStorage()
+    {
+        if (!_engineStorageWindow.IsOpen) _engineStorageWindow.Open();
+    }
 
     /// <summary>Opens the detail of one game-voice character (list rows, NPC edit). Framework thread (click handlers).</summary>
     private void OpenGameVoiceCharacter(string characterId) => _gameVoiceCharacterDetailWindow.ShowCharacter(characterId);
@@ -436,6 +458,7 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_textViewWindow);
         SafeDispose(_gameVoiceCharactersWindow);
         SafeDispose(_gameVoiceCharacterDetailWindow);
+        SafeDispose(_engineStorageWindow);
     }
 
     private static void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)

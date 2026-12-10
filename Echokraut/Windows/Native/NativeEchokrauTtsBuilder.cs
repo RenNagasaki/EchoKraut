@@ -1,3 +1,4 @@
+using Dalamud.Game;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -101,6 +102,9 @@ public static class NativeEchokrauTtsBuilder
         private bool? _prevUpdateButtonShown;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
+        /// <summary>"Engines and disk space..." next to Start/Stop; Backend tab only (null in the wizard).</summary>
+        public TextButtonNode? EngineStorageButton;
+        private bool? _prevEngineStorageButtonShown;
         public HorizontalListNode StartStopRow = null!;
 
         // GPU-only checkboxes (fp16, Qwen options) are included only when CUDA is available —
@@ -145,6 +149,9 @@ public static class NativeEchokrauTtsBuilder
 
         internal static string ComposeLayoutKey(string engine, bool statusShown, bool versionShown) =>
             $"{engine}|{statusShown}|{versionShown}";
+
+        /// <summary>The wrapper's engines live in the local install; without one there is nothing to list or remove.</summary>
+        internal static bool EngineStorageButtonShown(Configuration config) => config.EchokrauTts.LocalInstall;
 
         /// <summary>Nothing to update without a local install, so the version line and the update button go with it.</summary>
         internal static bool VersionRowShown(Configuration config) => config.EchokrauTts.LocalInstall;
@@ -193,6 +200,18 @@ public static class NativeEchokrauTtsBuilder
                 && !instance.InstanceRunning && !instance.InstanceStarting
                 && !instance.Installing && !batchActive);
             Dim(StopButton, (instance.InstanceRunning || instance.InstanceStarting) && !instance.InstanceStopping);
+            UpdateEngineStorageButton(config);
+        }
+
+        /// <summary>Same re-flow discipline as the test-install button: re-flow the row only on a flip.</summary>
+        private void UpdateEngineStorageButton(Configuration config)
+        {
+            if (EngineStorageButton == null) return;
+            var show = EngineStorageButtonShown(config);
+            if (_prevEngineStorageButtonShown == show) return;
+            EngineStorageButton.IsVisible = show;
+            StartStopRow.UpdateLayout();
+            _prevEngineStorageButtonShown = show;
         }
 
         /// <summary>
@@ -390,9 +409,11 @@ public static class NativeEchokrauTtsBuilder
     /// </param>
     /// <param name="setInstallRoot">The wizard passes its controller's action; null = write the config directly (Backend tab).</param>
     /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
+    /// <param name="openEngineStorage">Backend tab: opens the engine storage window; null (wizard) = no button at all.</param>
     public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
         IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true,
-        Action<string>? setInstallRoot = null, Action? startInstall = null, bool showLaunchFailure = true)
+        Action<string>? setInstallRoot = null, Action? startInstall = null, bool showLaunchFailure = true,
+        Action? openEngineStorage = null)
     {
         var nodes = new LocalInstanceNodes
         {
@@ -643,9 +664,38 @@ public static class NativeEchokrauTtsBuilder
         nodes.StartStopRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.StartStopRow.AddNode(nodes.StartButton);
         nodes.StartStopRow.AddNode(nodes.StopButton);
+        if (openEngineStorage != null)
+        {
+            nodes.EngineStorageButton = BuildEngineStorageButton(config, openEngineStorage);
+            nodes.StartStopRow.AddNode(nodes.EngineStorageButton);
+        }
 
         return nodes;
     }
+
+    /// <summary>
+    /// Starts hidden; <see cref="LocalInstanceNodes.Update"/> shows it with a local install. Sized to its longest
+    /// translation so a language switch never cuts it.
+    /// </summary>
+    private static TextButtonNode BuildEngineStorageButton(Configuration config, Action openEngineStorage)
+    {
+        // Hidden nodes get no clicks, but the E2E action calls the handler directly.
+        var button = Button(Loc.S(EngineStorageView.OpenButton), 120, () =>
+        {
+            if (LocalInstanceNodes.EngineStorageButtonShown(config)) openEngineStorage();
+        });
+        button.IsVisible = false;
+        var maxW = AllLanguages(EngineStorageView.OpenButton)
+            .Max(s => button.LabelNode.GetTextDrawSize(s).X) + 36;
+        if (maxW > button.Width)
+            button.Size = new Vector2(maxW, 24);
+        return button;
+    }
+
+    internal static IEnumerable<string> AllLanguages(string key) =>
+        new[] { ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese }
+            .Select(lang => Loc.Translation(key, lang) ?? key)
+            .Prepend(key);
 
     /// <summary>
     /// OmniVoice diffusion steps (8/16/32) with the status line under it. A pick persists and restarts a

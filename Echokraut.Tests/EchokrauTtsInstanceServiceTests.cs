@@ -380,8 +380,14 @@ public class EchokrauTtsInstanceServiceTests
 
     private sealed class OkHandler : HttpMessageHandler
     {
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        {
+            Interlocked.Increment(ref _calls);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
     }
 
     private static (EchokrauTtsInstanceService Service, FakeWrapperProcess Process, Mock<ILogService> Log)
@@ -489,14 +495,17 @@ public class EchokrauTtsInstanceServiceTests
         public readonly Mock<ILogService> Log = new();
         public readonly FakeTimeProvider Time = new();
         public readonly HealthHandler Handler;
+        /// <summary>Receives every /shutdown.</summary>
+        public readonly OkHandler Shutdowns = new();
         public readonly EchokrauTtsInstanceService Service;
         public readonly List<List<string>> Starts = [];
         public readonly List<RunningProcess> Processes = [];
         private readonly SemaphoreSlim _ready = new(0);
         private readonly SemaphoreSlim _started = new(0);
 
+        /// <param name="becomesReady">False: the wrapper never writes its ready file and stays "Starting...".</param>
         public ReadyHarness(Func<int, HttpResponseMessage>? health = null, string installer = "ELI-1.3.4.0",
-            Action<Configuration>? configure = null)
+            Action<Configuration>? configure = null, bool becomesReady = true)
         {
             Config = new Configuration
             {
@@ -529,11 +538,11 @@ public class EchokrauTtsInstanceServiceTests
                         Starts.Add([.. info.ArgumentList]);
                         Processes.Add(process);
                     }
-                    File.WriteAllText(readyFile, "");
+                    if (becomesReady) File.WriteAllText(readyFile, "");
                     _started.Release();
                     return process;
                 },
-                shutdownClient: new HttpClient(new OkHandler()), healthClient: new HttpClient(Handler), timeProvider: Time);
+                shutdownClient: new HttpClient(Shutdowns), healthClient: new HttpClient(Handler), timeProvider: Time);
             Service.OnInstanceReady += () => _ready.Release();
         }
 
@@ -794,5 +803,78 @@ public class EchokrauTtsInstanceServiceTests
         h.Service.StopInstance(new EKEventId(0, TextSource.Backend));
 
         Assert.Null(h.Service.ActiveOmniVoiceSteps);
+    }
+
+    // --- Local API base URL and the restart behind "Restart EchokrauTTS" (engine uninstall) ---
+
+    [Fact]
+    public async Task LocalApiBaseUrl_IsLoopback_OnTheLaunchedPort_NotTheCurrentBaseUrl()
+    {
+        using var h = new ReadyHarness(configure: c => c.EchokrauTts.BaseUrl = "http://192.0.2.10:9100");
+        Assert.Equal("http://127.0.0.1:9100/", h.Service.LocalApiBaseUrl);
+
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+        h.Config.EchokrauTts.BaseUrl = "http://192.0.2.10:9200";
+
+        Assert.Equal("http://127.0.0.1:9100/", h.Service.LocalApiBaseUrl);
+    }
+
+    [Fact]
+    public async Task RestartInstance_Running_ShutsDownOnce_AndStartsAgain()
+    {
+        using var h = new ReadyHarness();
+        h.Service.StartInstance();
+        await h.WaitReadyAndProbed();
+        await h.WaitStarted(1);
+
+        Assert.True(await h.Service.RestartInstanceAsync());
+        await h.WaitStarted(1);
+
+        Assert.Equal(2, h.Starts.Count);
+        Assert.Equal(1, h.Shutdowns.Calls);
+        Assert.True(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task RestartInstance_Stopped_StartsWithoutAShutdown()
+    {
+        using var h = new ReadyHarness();
+
+        Assert.True(await h.Service.RestartInstanceAsync());
+        await h.WaitStarted(1);
+
+        Assert.Single(h.Starts);
+        Assert.Equal(0, h.Shutdowns.Calls);
+    }
+
+    [Fact]
+    public async Task RestartInstance_WhileStarting_IsRefused_AndStartsNothing()
+    {
+        using var h = new ReadyHarness(becomesReady: false);
+        h.Service.StartInstance();
+        await h.WaitStarted(1);
+        Assert.True(h.Service.InstanceStarting);
+
+        Assert.False(await h.Service.RestartInstanceAsync());
+
+        Assert.Single(h.Starts);
+        Assert.Equal(0, h.Shutdowns.Calls);
+        Assert.False(h.Processes[0].HasExited);
+    }
+
+    [Fact]
+    public async Task RestartInstance_WhileInstalling_IsRefused_AndStartsNothing()
+    {
+        using var h = new ReadyHarness(becomesReady: false);
+        h.Urls.EchokrauTtsUrl = "https://example.org/EchokrauTTS.zip";
+        h.Service.Install();
+        await h.WaitStarted(1);
+        Assert.True(h.Service.Installing);
+
+        Assert.False(await h.Service.RestartInstanceAsync());
+
+        Assert.Single(h.Starts);
+        Assert.Equal(0, h.Shutdowns.Calls);
     }
 }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -928,5 +930,228 @@ public class EngineStageTests : IDisposable
 
         Assert.Null(_state.ResultOf(EngineStage.NoTranscriptPart));
         Assert.Empty(_generations);
+    }
+
+    // ── part engine-uninstall (plan 2026-12-07-engine-uninstall) ─────────────────────────────────
+
+    /// <summary>The local wrapper's engine routes: rows, the active engine from the config, uninstall POSTs.</summary>
+    private sealed class UninstallWrapper : HttpMessageHandler
+    {
+        private readonly Func<string> _active;
+        private readonly List<string> _posts = [];
+        public readonly List<EchokrauTtsEngineRow> Rows = [];
+        public bool Features = true;
+        public bool Managed = true;
+
+        public UninstallWrapper(Func<string> active) => _active = active;
+
+        public string Active => _active();
+        public IReadOnlyList<string> Posts { get { lock (_posts) return _posts.ToList(); } }
+
+        public EchokrauTtsEngineRow Row(string id, long modelBytes, long venvBytes, bool installed = true)
+        {
+            var row = new EchokrauTtsEngineRow { id = id, installed = installed, model_bytes = modelBytes, venv_bytes = venvBytes, removable = true };
+            Rows.Add(row);
+            return row;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            lock (_posts)
+            {
+                if (path == "/health")
+                    return Json(HttpStatusCode.OK, new { backend = Active, features = Features ? new[] { "engines" } : Array.Empty<string>() });
+                if (path == "/engines")
+                {
+                    foreach (var r in Rows) r.active = r.id == Active;
+                    return Json(HttpStatusCode.OK, new EchokrauTtsEnginesResponse { managed = Managed, active = Active, engines = Rows });
+                }
+                var id = Uri.UnescapeDataString(path.Split('/')[2]);
+                _posts.Add(id);
+                if (id == Active)
+                    return Json(HttpStatusCode.Conflict, new { detail = new { reason = "active_engine", message = "in use" } });
+                var row = Rows.Single(r => r.id == id);
+                var freed = row.model_bytes + row.venv_bytes;
+                row.installed = false;
+                row.model_bytes = row.venv_bytes = 0;
+                return Json(HttpStatusCode.OK, new EchokrauTtsUninstallResult
+                {
+                    engine = id, status = "ok", freed_bytes = freed, markers = [$"engine-{id}.done", $"model-{id}-de.done"],
+                });
+            }
+        }
+
+        private static Task<HttpResponseMessage> Json(HttpStatusCode status, object body) =>
+            Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"),
+            });
+    }
+
+    /// <summary>
+    /// Real storage service on <see cref="UninstallWrapper"/>, the windows as the real ones answer the E2E steps:
+    /// the Backend tab button opens the storage window and refreshes, Remove opens the popup, confirm uninstalls.
+    /// </summary>
+    private (E2eEngineUninstallPart Part, UninstallWrapper Wrapper, FakeWindows Windows) UninstallRig()
+    {
+        _config.TtsInstallRoot = _root;
+        _config.EchokrauTts.InstanceType = Echokraut.Enums.AlltalkInstanceType.Local;
+        _engine.SetupGet(e => e.LocalApiBaseUrl).Returns("http://127.0.0.1:7851/");
+        var wrapper = new UninstallWrapper(() => _config.EchokrauTts.TtsBackendArg);
+        var storage = new EchokrauTtsEngineStorageService(_config, _engine.Object,
+            new Mock<Echotools.Logging.Services.ILogService>().Object, new HttpClient(wrapper));
+        var windows = new FakeWindows();
+        var window = windows[OwnedWindowIds.EngineStorage];
+        var popup = windows[OwnedWindowIds.EngineStorageConfirm];
+        windows[OwnedWindowIds.Config].Steps[E2eBackendTab.TabStep] = () => { };
+        window.Controls = () => (storage.Inventory?.engines ?? []).Select(r => new OwnedWindowControl(
+            OwnedWindowActions.EngineRowControl(r.id), OwnedWindowControlKind.Button, [], null, 0, 0, r.removable && !r.active ? 1 : 0)).ToList();
+        string? asked = null;
+        windows[OwnedWindowIds.Config].Steps[OwnedWindowActions.EngineStorageOpen] = () =>
+        {
+            window.Open = true;
+            foreach (var row in wrapper.Rows)
+                window.Steps[OwnedWindowActions.EngineRemove(row.id)] = () =>
+                {
+                    if (!row.removable || row.active) return;
+                    asked = row.id;
+                    popup.Open = true;
+                };
+            _ = Task.Run(storage.RefreshAsync);
+        };
+        window.Steps[OwnedWindowActions.EngineConfirm] = () =>
+        {
+            if (!popup.Open) return;
+            popup.Open = false;
+            var id = asked!;
+            _ = Task.Run(() => storage.UninstallAsync(id));
+        };
+        var ui = new E2eUiDriver(windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero,
+            TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(5));
+        var part = new E2eEngineUninstallPart(storage, _config, ui,
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse { backend = wrapper.Active }),
+            loadWait: TimeSpan.FromSeconds(5), uninstallWait: TimeSpan.FromSeconds(5), poll: TimeSpan.FromMilliseconds(1));
+        return (part, wrapper, windows);
+    }
+
+    private EngineStage UninstallStage(E2eEngineUninstallPart part, Func<SelfTestResult>? generation = null) =>
+        new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
+            new FakeCheck("generation", _ => Task.FromResult(generation?.Invoke()
+                ?? _generation.GetValueOrDefault(_config.EchokrauTts.TtsBackendArg, SelfTestResult.Pass("ok")))),
+            FakeCheck.Returning("pipeline", SelfTestResult.Pass("played")),
+            () => _free, readyWait: TimeSpan.FromMilliseconds(200), voicesWait: TimeSpan.FromMilliseconds(30), uninstall: part);
+
+    [Fact]
+    public async Task Uninstall_AfterTheSwitchBack_RemovesTheSmallestPassedEngine_AndTheActiveOneIsRefused()
+    {
+        var (part, wrapper, windows) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 1_000);
+        wrapper.Row("f5", 500, 0);
+        wrapper.Row("moss", 10, 0);
+        Request("xtts", "f5");
+
+        var r = await UninstallStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        var report = _state.ResultOf(E2eEngineUninstallPart.PartId)!;
+        Assert.Equal("xtts: freed 3000 bytes.", report.Detail);
+        Assert.Equal(SelfTestOutcome.Pass, report.Outcome);
+        // xtts went; moss is smaller but did not pass in this run; f5 is active after the loop and was refused.
+        Assert.Equal(new[] { "xtts", "f5" }, wrapper.Posts);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(EngineStage.PartId("f5"), EngineStage.LastPassed(_state));
+        Assert.False(windows[OwnedWindowIds.EngineStorage].Open);
+        Assert.False(windows[OwnedWindowIds.EngineStorageConfirm].Open);
+    }
+
+    [Fact]
+    public async Task Uninstall_AlreadyStoredByAnEarlierLoad_SendsNoSecondRequest()
+    {
+        var (part, wrapper, _) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 0);
+        wrapper.Row("f5", 500, 0);
+        Request("xtts", "f5");
+        _state.StageResults.Add(new E2eStageReport(E2eEngineUninstallPart.PartId, SelfTestOutcome.Pass, "earlier", 1));
+
+        await UninstallStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Empty(wrapper.Posts);
+        Assert.Equal("earlier", Assert.Single(_state.StageResults, s => s.Id == E2eEngineUninstallPart.PartId).Detail);
+    }
+
+    [Fact]
+    public async Task Uninstall_SwitchBackFailed_IsSkipped_WithoutARequest()
+    {
+        var (part, wrapper, _) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 0);
+        wrapper.Row("f5", 500, 0);
+        Request("xtts", "f5");
+
+        var r = await UninstallStage(part, () =>
+        {
+            if (_config.EchokrauTts.TtsBackendArg != "f5") return SelfTestResult.Pass("ok");
+            _failing.Add("xtts");
+            return SelfTestResult.Fail("no audio");
+        }).RunAsync(Ctx(), CancellationToken.None);
+
+        var report = _state.ResultOf(E2eEngineUninstallPart.PartId)!;
+        Assert.Equal(SelfTestOutcome.Skipped, report.Outcome);
+        Assert.Contains("switch back to xtts failed", report.Detail);
+        Assert.Empty(wrapper.Posts);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Uninstall_WrapperWithoutTheEnginesFeature_IsSkipped_NeverPassed()
+    {
+        var (part, wrapper, _) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 0);
+        wrapper.Features = false;
+        Request("xtts", "f5");
+
+        await UninstallStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        var report = _state.ResultOf(E2eEngineUninstallPart.PartId)!;
+        Assert.Equal(SelfTestOutcome.Skipped, report.Outcome);
+        Assert.Contains("no engines feature", report.Detail);
+        Assert.Empty(wrapper.Posts);
+    }
+
+    [Fact]
+    public async Task Uninstall_UnmanagedWrapper_IsSkipped()
+    {
+        var (part, wrapper, _) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 0);
+        wrapper.Managed = false;
+        Request("xtts", "f5");
+
+        await UninstallStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        var report = _state.ResultOf(E2eEngineUninstallPart.PartId)!;
+        Assert.Equal(SelfTestOutcome.Skipped, report.Outcome);
+        Assert.Contains("managed: false", report.Detail);
+        Assert.Empty(wrapper.Posts);
+    }
+
+    [Fact]
+    public async Task Uninstall_InstallRootIsNotTheRunsRoot_IsSkipped_WithoutARequest()
+    {
+        var (part, wrapper, _) = UninstallRig();
+        wrapper.Row("xtts", 2_000, 0);
+        _config.TtsInstallRoot = @"C:\LocalTTS";
+        Request("xtts", "f5");
+
+        await UninstallStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Skipped, _state.ResultOf(E2eEngineUninstallPart.PartId)!.Outcome);
+        Assert.Empty(wrapper.Posts);
+    }
+
+    [Fact]
+    public void Uninstall_PartId_IsNoEnginePart_AndItsTimeIsInTheStageTimeout()
+    {
+        Assert.False(E2eEngineUninstallPart.PartId.StartsWith(EngineStage.PartPrefix, StringComparison.Ordinal));
+        var (part, _, _) = UninstallRig();
+        Assert.Equal(part.Timeout, UninstallStage(part).Timeout - Stage().Timeout);
     }
 }

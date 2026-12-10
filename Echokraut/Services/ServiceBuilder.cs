@@ -201,6 +201,11 @@ public static class ServiceBuilder
                 System.Environment.ProcessId),
             installerPipe: new InstallerPipe()));
 
+        container.RegisterFactory<IEchokrauTtsEngineStorageService>(c => new EchokrauTtsEngineStorageService(
+            configuration,
+            c.GetService<IEchokrauTtsInstanceService>(),
+            c.GetService<ILogService>()));
+
         container.RegisterFactory<IBackendService>(c => new BackendService(
             c.GetService<IVoiceMessageQueue>(),
             c.GetService<ILogService>(),

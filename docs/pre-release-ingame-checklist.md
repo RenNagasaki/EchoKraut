@@ -36,6 +36,32 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
+## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall)
+
+> Block for the release after 0.20.0.0; the 0.20.0.0 block below stays as it is. Platforms as in that
+> block (**W** / **L** / **M**). Test install only (separate E2E root or a throwaway install), never the
+> developer's own wrapper. ⚠ Needs a wrapper with the `engines` feature (echokrautts `6173895`, not in
+> any wrapper release yet: 0.0.3.2 is the newest tag). Until that wrapper is released every user gets
+> the "needs a newer EchokrauTTS" hint; set `EngineStorageMinWrapperVersion` once it is tagged.
+> **E2E** = covered by part `engine-uninstall` (stage `engine`) or the `ui` stage; first green run
+> `20261209-004950` (plan branch 066af20, 32 pass / 0 fail / 4 skipped, freed pocket 1.56 GB).
+
+### U1. Engines and disk space (W, in game, test install)
+- [ ] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Backend tab in all 4 languages (`ui:backend-reopen`, `ui:lang`)
+- [ ] **W** **E2E** Remove a non-active installed engine: row becomes "not installed", `freed_bytes` > 0, disk space grows, the active engine row is unchanged
+- [ ] **W** The active engine cannot be removed and its row says why (unit tests `EngineStorageViewTests`; in game once by eye)
+- [ ] **W** Partial with a locked file (hold a file of the engine open, e.g. in an editor): the window lists the `left` reasons and offers "Restart EchokrauTTS"; after the restart the trash is gone, or the window says another program holds the files
+- [ ] **W** Switching to the removed engine installs it again on the next start and it speaks
+- [ ] **W** Remote mode shows no "Engines and disk space..." button
+
+### U2. Mixed states
+- [ ] **W** **E2E (skip path)** New plugin + released wrapper 0.0.3.2 (no `engines` feature): the window shows the "newer EchokrauTTS" hint, only `/health` is called (`EngineStageTests`: `Unsupported` -> Skip; in game once by eye)
+- [ ] **W** Old plugin 0.20.0.0 + new wrapper with `engines`: nothing changes (the endpoints are unused)
+
+### U3. Other platforms
+- [ ] **L** Linux/Wine: the list loads and one non-active engine is removed; paths in `left`/`blocked_by` are shown as returned (POSIX)
+- [ ] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree
+
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
 > **Extended 2026-12-03 (user decision: OmniVoice ships with plugin 0.19.3.3):** wrapper 0.0.3.0 (engine

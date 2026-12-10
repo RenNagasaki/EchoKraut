@@ -430,12 +430,35 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         var eventId = new EKEventId(0, TextSource.Backend);
         _log.Info(nameof(RestartLocalIfRunning), $"EchokrauTTS local: {reason}", eventId);
         if (InstanceRunning || InstanceStarting)
-        {
-            _log.Info(nameof(RestartLocalIfRunning), "Restarting local instance to apply change", eventId);
-            StopInstance(eventId);
-            StartInstance();
-        }
+            Restart("Restarting local instance to apply change");
     }
+
+    public Task<bool> RestartInstanceAsync()
+    {
+        if (Installing || InstanceStarting || InstanceStopping)
+        {
+            _log.Info(nameof(RestartInstanceAsync), "EchokrauTTS restart refused: install, start or stop in progress",
+                new EKEventId(0, TextSource.Backend));
+            return Task.FromResult(false);
+        }
+        // Also starts a stopped wrapper: the bootstrap empties the uninstall trash at start.
+        return Task.Run(() =>
+        {
+            Restart("Restarting EchokrauTTS on request");
+            return true;
+        });
+    }
+
+    private void Restart(string reason)
+    {
+        var eventId = new EKEventId(0, TextSource.Backend);
+        _log.Info(nameof(Restart), reason, eventId);
+        if (InstanceRunning || InstanceStarting)
+            StopInstance(eventId);
+        StartInstance();
+    }
+
+    public string LocalApiBaseUrl => LocalShutdownUrl(_launchedPort ?? Port(), string.Empty);
 
     private string EnsureInstaller(EKEventId eventId)
     {

@@ -253,6 +253,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private readonly Action<string, string> _showFullText;
     // Opens the game-voice characters window (button next to the game-voice toggle).
     private readonly Action _openGameVoiceCharacters;
+    // Opens the engine storage window (button next to Start/Stop of the EchokrauTTS local section).
+    private readonly Action _openEngineStorage;
 
     private bool _collisionListStale;
 
@@ -279,7 +281,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IGameVoiceReferenceService gameVoice,
         IVoiceClipManagerService voiceClipManager,
         Action<string, string> showFullText,
-        Action openGameVoiceCharacters)
+        Action openGameVoiceCharacters,
+        Action openEngineStorage)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -304,6 +307,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _voiceClipManager = voiceClipManager;
         _showFullText = showFullText;
         _openGameVoiceCharacters = openGameVoiceCharacters;
+        _openEngineStorage = openEngineStorage;
 
         _backend.VoicesMapped += OnVoicesMapped;
         _log.LogUpdated += OnLogUpdated;
@@ -1474,7 +1478,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _noneSectionContent, () => _noneExpanded, v => _noneExpanded = v);
 
         // EchokrauTTS engine sections (parallel to AllTalk; shown when EchokrauTTS is selected).
-        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled);
+        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled,
+            openEngineStorage: _openEngineStorage);
         _ekRemoteNodes = NativeEchokrauTtsBuilder.BuildRemoteInstance(w, _config);
         _ekRemoteNodes.TestConnectionButton.OnClick = () => TestConnection();
 

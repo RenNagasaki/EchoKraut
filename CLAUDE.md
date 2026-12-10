@@ -66,6 +66,7 @@ Echokraut/
     DialogHarvestService — Batch dialog harvester
     VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (see below)
     AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json)
+    EchokrauTtsEngineStorageService — local engine list + uninstall (docs/claude/services/engine-uninstall.md)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
     Native/              — FFXIV-native ATK windows
     Native/NativeVoiceClipManagerWindow — Voice clip tree view

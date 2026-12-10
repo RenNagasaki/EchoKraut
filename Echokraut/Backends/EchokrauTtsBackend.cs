@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 using Echokraut.Services;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Services;
@@ -206,12 +207,7 @@ namespace Echokraut.Backend
             return JsonSerializer.Serialize(body);
         }
 
-        private void AddAuth(HttpRequestMessage req)
-        {
-            var key = _config.EchokrauTts.ApiKey;
-            if (!string.IsNullOrWhiteSpace(key))
-                req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
-        }
+        private void AddAuth(HttpRequestMessage req) => EchokrauTtsAuth.Apply(req, _config.EchokrauTts.ApiKey);
 
         public List<string>? GetAvailableVoices(EKEventId eventId)
         {

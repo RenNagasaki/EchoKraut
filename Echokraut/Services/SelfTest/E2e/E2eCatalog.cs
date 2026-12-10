@@ -88,7 +88,7 @@ public static class E2eCatalog
         };
     }
 
-    /// <summary>The engine loop with its option, refusal, game-voice and measuring parts (plan 2026-12-07).</summary>
+    /// <summary>The engine loop with its option, refusal, game-voice and measuring parts and the engine uninstall (plan 2026-12-07).</summary>
     private static EngineStage Engine(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
         E2eFrameMonitor frames, Func<System.Threading.CancellationToken, Task<EchokrauTtsHealthResponse?>> health,
         GameVoiceStage gameVoice, Func<string, SelfTestCheck?> check, IGameConfig gameConfig)
@@ -110,7 +110,9 @@ public static class E2eCatalog
             latency: new E2eLatencyPart(new EchokrauTtsWrapperHttp(config), wrapperLog),
             fps: new E2eFpsPart(probes, wrapperLog, dialog.SpeakAsync,
                 backgroundFpsLimited: () => gameConfig.TryGet(SystemConfigOption.FPSInActive, out uint v) ? v != 0 : null),
-            testVoice: () => Checks.LiveGeneration.PickTestVoice(npcData)?.BackendVoice);
+            testVoice: () => Checks.LiveGeneration.PickTestVoice(npcData)?.BackendVoice,
+            uninstall: new E2eEngineUninstallPart(c.GetService<IEchokrauTtsEngineStorageService>(), config,
+                new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), health));
     }
 
     /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>

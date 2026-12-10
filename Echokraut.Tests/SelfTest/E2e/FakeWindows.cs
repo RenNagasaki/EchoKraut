@@ -68,7 +68,8 @@ internal sealed class FakeWindows
     {
         foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.VoiceClipManager,
                      OwnedWindowIds.VoiceClipDetail, OwnedWindowIds.GameDataTools, OwnedWindowIds.Changelog, OwnedWindowIds.TextView,
-                     OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail })
+                     OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail,
+                     OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm })
             Windows[id] = new Window();
         Service.ProbeRequested += Handle;
     }

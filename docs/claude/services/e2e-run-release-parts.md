@@ -54,3 +54,23 @@ passed (after its option part), once per run (`ctx.State.ResultOf` guards reload
   `alltalk-switch-original` (`RestoreAllTalkOptions`, also from `CleanupStage`), `BackendSelection` via
   `touchedOptions`, created id `dir:alltalk-stub` (`CleanupStage` stops AllTalk, removes the stub only with the
   marker and the stale `Ready.txt`). VRAM is not judged (the stub uses no GPU).
+
+**Engine uninstall** (plan 2026-12-07-engine-uninstall, `EngineStage.Uninstall.cs`, budget `E2eEngineUninstallPart.Timeout`
+in `EngineStage.Timeout`):
+- `engine-uninstall` (`E2eEngineUninstallPart`, judgements in `E2eEngineUninstallChecks`): after the switch back to the
+  last passed engine, once per run (a stored result is never repeated after a reload, so a second engine is never removed).
+  Id without the `engine:` prefix on purpose (`IsPassedEngine` would count it as an engine). Skips: switch back failed,
+  no engine passed, not the E2E config on the run's install root with EchokrauTTS Local, wrapper without the `engines`
+  feature (`Unsupported`) or `managed: false` (never Pass), no candidate. Candidate = an engine passed in this run whose
+  `GET /engines` row is installed, not active, removable and has bytes; the smallest. Driven through the UI like a user:
+  Backend tab `action:engine-storage-open`, the row control `engine:<id>` enabled, `action:engine-remove:<id>`, popup
+  `EKEngineStorageConfirm` open, `action:engine-confirm`, then a deadline wait on `IEchokrauTtsEngineStorageService` (not
+  busy, a new result or refusal). Pass: status `ok` (or `partial` with only `trash_pending`, noted), `freed_bytes > 0`,
+  `engine-<id>.done` among `markers`, reloaded row not installed and without removable bytes, active row unchanged; then
+  (judged first, the call overwrites `LastResult`) `UninstallAsync(<active>)` through the service must be refused with
+  `active_engine`, and `/health` answers with the same `backend`. Detail: engine id + freed bytes.
+- Cost: every run reinstalls all engines anyway (`first-time` empties the root); only with `--keep-models` the removed
+  engine's models are downloaded again by the next run. Until the wrapper release with the uninstall route is tagged, run
+  it with `start.sh --test-wrapper` and a zip that contains echokrautts 6173895 (`tools/e2e/push-test-wrapper.sh`), plus
+  at least two engines (`--engines`), one of them small. No request field of its own.
+- Stage `ui` sweeps `EKEngineStorage` too (`UiStage.SweptWindows`; only step `refresh`), so text fit and `loc` cover it.

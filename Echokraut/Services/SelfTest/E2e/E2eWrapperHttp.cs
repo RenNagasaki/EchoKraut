@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.Backend;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
@@ -90,9 +91,7 @@ public sealed class EchokrauTtsWrapperHttp : IE2eWrapperHttp
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
         var req = new HttpRequestMessage(method, Url(path));
-        var key = _config.EchokrauTts.ApiKey;
-        if (!string.IsNullOrWhiteSpace(key))
-            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + key);
+        EchokrauTtsAuth.Apply(req, _config.EchokrauTts.ApiKey);
         return req;
     }
 

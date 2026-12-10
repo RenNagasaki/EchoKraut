@@ -293,6 +293,8 @@ public sealed partial class UiStage : E2eStage
         }
         var install = Loc.S(_config.EchokrauTts.LocalInstall ? "Reinstall" : "Install");
         if (!state.Shows(install)) yield return $"local section missing ('{install}' not shown)";
+        // The start/stop row is the last node of the section, where KamiToolKit once hid the last controls.
+        foreach (var problem in StartStopRowProblems(state)) yield return problem;
         (EngineOptionGroup Group, string Label)[] options =
         [
             (EngineOptionGroup.Pocket, Loc.S("Pocket TTS: model size")),
@@ -307,6 +309,18 @@ public sealed partial class UiStage : E2eStage
             if (shown && !applies) yield return $"'{label}' shown for engine {engineId}";
             if (!shown && applies && group is EngineOptionGroup.Pocket or EngineOptionGroup.OmniVoice) yield return $"'{label}' missing for engine {engineId}";
         }
+    }
+
+    private IEnumerable<string> StartStopRowProblems(OwnedWindowState state)
+    {
+        string[] startLabels = [Loc.S("Start"), Loc.S("Starting..."), Loc.S("Running")];
+        if (!startLabels.Any(state.Shows)) yield return $"start button not shown (none of '{string.Join("', '", startLabels)}')";
+        var stop = Loc.S("Stop");
+        if (!state.Shows(stop)) yield return $"stop button '{stop}' not shown";
+        var storage = Loc.S("Engines and disk space...");
+        var storageShown = state.Shows(storage);
+        if (_config.EchokrauTts.LocalInstall && !storageShown) yield return $"engine storage button '{storage}' not shown";
+        if (!_config.EchokrauTts.LocalInstall && storageShown) yield return $"engine storage button '{storage}' shown without a local install";
     }
 
     private string ModeLabel() => _config.EchokrauTts.InstanceType.ToString();

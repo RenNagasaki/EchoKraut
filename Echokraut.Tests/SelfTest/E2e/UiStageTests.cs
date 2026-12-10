@@ -225,10 +225,13 @@ public class UiStageTests
         config.Steps["section:ek-local:toggle"] = () => { _ekLocalExpanded = !_ekLocalExpanded; Render(); };
     }
 
+    private static string[] StartStopRow() =>
+        [Echokraut.Localization.Loc.S("Running"), Echokraut.Localization.Loc.S("Stop"), Echokraut.Localization.Loc.S("Engines and disk space...")];
+
     [Fact]
     public async Task BackendReopen_SameLabels_Pass_AndFoldsTheSectionBack()
     {
-        BackendTab(_ => ["Reinstall", "Start", "Engine"]);
+        BackendTab(_ => ["Reinstall", "Start", "Engine", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
@@ -240,8 +243,8 @@ public class UiStageTests
     public async Task BackendReopen_SectionLostAfterReopen_AndForeignEngineOption_Fail()
     {
         BackendTab(n => n == 1
-            ? ["Reinstall", "Start"]
-            : ["Reinstall", "Pocket TTS: model size"]);
+            ? ["Reinstall", "Start", .. StartStopRow()]
+            : ["Reinstall", "Pocket TTS: model size", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
@@ -254,7 +257,7 @@ public class UiStageTests
     public async Task BackendReopen_OmniVoiceStepsMissingForEngineOmniVoice_Fails()
     {
         _config.EchokrauTts.TtsEngine = "omnivoice";
-        BackendTab(_ => ["Reinstall", "Start"]);
+        BackendTab(_ => ["Reinstall", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
@@ -265,7 +268,7 @@ public class UiStageTests
     [Fact]
     public async Task BackendReopen_OmniVoiceStepsShownForAnotherEngine_Fails()
     {
-        BackendTab(_ => ["Reinstall", "Start", "OmniVoice: diffusion steps"]);
+        BackendTab(_ => ["Reinstall", "OmniVoice: diffusion steps", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
@@ -277,7 +280,7 @@ public class UiStageTests
     public async Task BackendReopen_OmniVoiceStepsShownForEngineOmniVoice_Pass()
     {
         _config.EchokrauTts.TtsEngine = "omnivoice";
-        BackendTab(_ => ["Reinstall", "Start", "OmniVoice: diffusion steps"]);
+        BackendTab(_ => ["Reinstall", "OmniVoice: diffusion steps", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
@@ -297,11 +300,60 @@ public class UiStageTests
     [Fact]
     public async Task BackendReopen_RemoteSectionInLocalMode_Fails()
     {
-        BackendTab(_ => ["Reinstall", "[+] EchokrauTTS remote connection"]);
+        BackendTab(_ => ["Reinstall", "[+] EchokrauTTS remote connection", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
         Assert.Contains("remote section 'EchokrauTTS remote connection' shown in Local mode", r.Detail);
+    }
+
+    [Fact]
+    public async Task BackendReopen_StartStopRowHiddenOnBothOpenings_Fails()
+    {
+        BackendTab(_ => ["Reinstall", "Engine"]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("start button not shown (none of 'Start', 'Starting...', 'Running')", r.Detail);
+        Assert.Contains("stop button 'Stop' not shown", r.Detail);
+        Assert.Contains("engine storage button 'Engines and disk space...' not shown", r.Detail);
+    }
+
+    [Theory]
+    [InlineData("Start")]
+    [InlineData("Starting...")]
+    [InlineData("Running")]
+    public async Task BackendReopen_EachStartButtonState_Pass(string startLabel)
+    {
+        BackendTab(_ => ["Reinstall", startLabel, "Stop", "Engines and disk space..."]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task BackendReopen_StorageButtonShownWithoutLocalInstall_Fails()
+    {
+        _config.EchokrauTts.LocalInstall = false;
+        BackendTab(_ => ["Install", "Start", "Stop", "Engines and disk space..."]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("engine storage button 'Engines and disk space...' shown without a local install", r.Detail);
+    }
+
+    [Fact]
+    public async Task BackendReopen_NoLocalInstallWithoutStorageButton_Pass()
+    {
+        _config.EchokrauTts.LocalInstall = false;
+        BackendTab(_ => ["Install", "Start", "Stop"]);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
     }
 
     // ── wizard ─────────────────────────────────────────────────────────────
@@ -404,13 +456,14 @@ public class UiStageTests
         list.Steps["detail:characters:open-first"] = () => detail.Open = true;
         var tokens = detail.List("tokens", 40, 10);
         detail.Steps["tab:tokens"] = () => { };
+        _windows[OwnedWindowIds.EngineStorage].Steps["refresh"] = () => { };
         var state = OnlyPart("sweep");
 
         var sweep = await RunPart("sweep", state);
 
         Assert.Equal(SelfTestOutcome.Pass, sweep.Outcome);
-        // 3 windows with one step each, list end/start + open-first, detail end/start + tab; then both closed.
-        Assert.StartsWith("9 steps over 4 windows + details", sweep.Detail);
+        // 4 windows with one step each, list end/start + open-first, detail end/start + tab; then both closed.
+        Assert.StartsWith("10 steps over 5 windows + details", sweep.Detail);
         Assert.Equal((0, 0), (characters.First, tokens.First));
         Assert.False(list.Open);
         Assert.False(detail.Open);
@@ -576,6 +629,7 @@ public class UiStageTests
             rows.Add(Echokraut.Localization.Loc.S("Reinstall"));
             if (_stepsOpen) rows.AddRange(options.Take(_shownOptions).Select(o => o.Label));
             if (_engineOpen) rows.AddRange(engines.Select(o => o.Label));
+            rows.AddRange(StartStopRow());
         }
         return rows.Select((text, i) => _tweak(text, new OwnedWindowText(text, 400, 120, false, 10, 100 + i * 24, 20, 20))).ToList();
     }
@@ -1345,6 +1399,7 @@ public class UiStageTests
         _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
         _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
         _windows[OwnedWindowIds.GameVoiceCharacters].Steps["list:characters:end"] = () => { };
+        _windows[OwnedWindowIds.EngineStorage].Steps["refresh"] = () => { };
         _language = ClientLanguage.German;
         var state = OnlyPart("sweep");
         state.StageResults.RemoveAll(r => r.Id == UiStage.PartId("loc"));

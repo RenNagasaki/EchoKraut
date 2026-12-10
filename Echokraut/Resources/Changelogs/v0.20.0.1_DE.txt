@@ -1,0 +1,21 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.1
+================================================================================
+
+
+==============================================================================
+GROSSE NEUERUNGEN
+==============================================================================
+
+[Backend] Nicht mehr genutzte EchokrauTTS-Engines entfernen
+  Einstellungen -> Backend -> EchokrauTTS (Lokal) -> "Engines und Speicherplatz ..."
+  listet jede Engine deines lokalen EchokrauTTS mit dem Platz, den ihr Entfernen
+  freigibt. Entfernen loescht eine Engine, die du gerade nicht nutzt; die aktive
+  Engine bleibt. Wechselst du spaeter zurueck, wird sie beim naechsten Start neu
+  installiert.
+
+  - Braucht ein neueres EchokrauTTS; mit dem aktuellen sagt das Fenster das und
+    aendert nichts.
+  - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
+    geloescht.

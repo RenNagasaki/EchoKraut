@@ -199,6 +199,14 @@ public class EchokrauTtsBackendTests
     public void ParseHealth_OtherEngine_LeavesStepsNull()
         => Assert.Null(EchokrauTtsBackend.ParseHealth("{\"status\":\"ok\",\"backend\":\"xtts\"}")!.omnivoice_steps);
 
+    [Fact]
+    public void ParseHealth_ReadsTheFeatures()
+        => Assert.Equal(["engines"], EchokrauTtsBackend.ParseHealth("{\"status\":\"ok\",\"features\":[\"engines\"]}")!.features);
+
+    [Fact]
+    public void ParseHealth_OlderWrapper_HasNoFeatures()
+        => Assert.Null(EchokrauTtsBackend.ParseHealth("{\"status\":\"ok\",\"backend\":\"xtts\"}")!.features);
+
     [Theory]
     [InlineData("")]
     [InlineData("<html>bad gateway</html>")]

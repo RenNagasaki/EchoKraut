@@ -11,6 +11,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | Queue system: cancellation, epochs, pruning, in-flight abort | `Echokraut/Services/Queue/CLAUDE.md` |
 | EchokrauTTS backend client: streaming, prebuffer, underrun/crackle, diagnostics | `docs/claude/services/echokrautts-streaming.md` |
 | EchokrauTTS local install, installer, wrapper update, test install, custom data, voice pack per language, engine catalog, deploy coupling | `docs/claude/services/echokrautts-install.md` |
+| Engine uninstall: `IEchokrauTtsEngineStorageService` (local-only `GET /engines` + uninstall, states, timeouts, never-sum rule) | `docs/claude/services/engine-uninstall.md` |
 | Dialog lifecycle, addon event helpers, player-name placeholders, orphan WAV adoption, live generation logging, mapped-NPC caches, dialogue state | `docs/claude/services/dialog-pipeline.md` |
 | Lip sync: target choice, audio-driven timing, holding back the game's own lips (Talk, BattleTalk, bubbles) | `docs/claude/services/lip-sync.md` |
 | Sentence continuation across Talk boxes (rows the game splits over boxes, row pairs, ellipsis rule) | `docs/claude/services/sentence-continuation.md` |

@@ -14,7 +14,8 @@ public sealed partial class UiStage
 {
     /// <summary>The windows the sweep and the clamp open themselves (the changelog has its own part).</summary>
     private static readonly string[] SweptWindows =
-        [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters];
+        [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters,
+            OwnedWindowIds.EngineStorage];
 
     /// <summary>A list window whose first row (a sweep step) opens a detail window: the detail's steps are swept too.</summary>
     private static readonly IReadOnlyDictionary<string, string> DetailWindows = new Dictionary<string, string>

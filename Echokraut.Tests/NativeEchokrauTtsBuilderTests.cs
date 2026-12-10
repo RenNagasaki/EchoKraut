@@ -53,6 +53,16 @@ public class NativeEchokrauTtsBuilderTests
         Assert.Equal(expected, NativeEchokrauTtsBuilder.LocalInstanceNodes.VersionRowShown(config));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void EngineStorageButtonShown_OnlyWithALocalInstall(bool localInstall, bool expected)
+    {
+        var config = new Configuration();
+        config.EchokrauTts.LocalInstall = localInstall;
+        Assert.Equal(expected, NativeEchokrauTtsBuilder.LocalInstanceNodes.EngineStorageButtonShown(config));
+    }
+
     [Fact]
     public void LayoutKey_ChangesWithTheEngine()
         => Assert.NotEqual(

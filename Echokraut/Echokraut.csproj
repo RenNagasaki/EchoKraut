@@ -111,6 +111,8 @@
     <EmbeddedResource Include="Resources\Changelogs\v0.19.3.2_DE.txt" />
     <EmbeddedResource Include="Resources\Changelogs\v0.20.0.0_EN.txt" />
     <EmbeddedResource Include="Resources\Changelogs\v0.20.0.0_DE.txt" />
+    <EmbeddedResource Include="Resources\Changelogs\v0.20.0.1_EN.txt" />
+    <EmbeddedResource Include="Resources\Changelogs\v0.20.0.1_DE.txt" />
   </ItemGroup>
 
   <ItemGroup>

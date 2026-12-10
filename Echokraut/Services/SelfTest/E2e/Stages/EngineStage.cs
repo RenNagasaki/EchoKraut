@@ -57,6 +57,7 @@ public sealed partial class EngineStage : E2eStage
     private readonly E2eLatencyPart? _latency;
     private readonly E2eFpsPart? _fps;
     private readonly Func<string?>? _testVoice;
+    private readonly E2eEngineUninstallPart? _uninstall;
 
     /// <param name="gameVoice">B6: the game-voice part per passed engine (<see cref="GameVoiceStage.RunOnEngineAsync"/>),
     /// run only when the stage <c>game-voice</c> belongs to the run; null = none.</param>
@@ -67,8 +68,9 @@ public sealed partial class EngineStage : E2eStage
         Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? generateWithVoice = null,
         Func<int, Task<IReadOnlyList<LogMessage>>>? eventLog = null,
         E2ePocketLanguagePart? pocketLanguage = null, E2eLatencyPart? latency = null, E2eFpsPart? fps = null,
-        Func<string?>? testVoice = null)
+        Func<string?>? testVoice = null, E2eEngineUninstallPart? uninstall = null)
     {
+        _uninstall = uninstall;
         _pocketLanguage = pocketLanguage;
         _latency = latency;
         _fps = fps;
@@ -94,11 +96,12 @@ public sealed partial class EngineStage : E2eStage
     internal TimeSpan PerEngine => _readyWait + _voicesWait
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
-    // Every engine of decision D1, the switch back after the loop, the option restarts (B3) and the transcript part (R2b).
+    // Every engine of decision D1, the switch back after the loop, the option restarts (B3), the transcript part (R2b)
+    // and the engine uninstall after the switch back.
     public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 3
         + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count)
         + (_generateWithVoice == null ? TimeSpan.Zero : NoTranscriptTimeout + _readyWait)
-        + ExtrasTimeout;
+        + ExtrasTimeout + UninstallTimeout;
 
     public static string PartId(string engineId) => PartPrefix + engineId.Trim().ToLowerInvariant();
 
@@ -162,6 +165,7 @@ public sealed partial class EngineStage : E2eStage
         SkipOmniVoiceStepsWithoutEngine(ctx, outcomes);
         if (CompareFps(ctx) is { } compare) outcomes.Add(compare);
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
+        if (await RunUninstallAsync(ctx, back, ct).ConfigureAwait(false) is { } uninstall) outcomes.Add(uninstall);
         CheckInstallerLog(ctx, outcomes);
 
         var (summary, failed, _) = SummarizeParts(outcomes);

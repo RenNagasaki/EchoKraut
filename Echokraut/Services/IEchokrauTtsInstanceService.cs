@@ -71,6 +71,20 @@ public interface IEchokrauTtsInstanceService
     void StopInstance(EKEventId eventId);
 
     /// <summary>
+    /// Stops a running or starting local wrapper and starts it again; starts a stopped one (its bootstrap
+    /// empties the uninstall trash at start). False, and nothing happens, while an install, start or stop
+    /// is in progress. The blocking stop/start runs off the caller's thread; true once the start is issued,
+    /// readiness arrives through <see cref="OnInstanceReady"/>.
+    /// </summary>
+    Task<bool> RestartInstanceAsync();
+
+    /// <summary>
+    /// <c>http://127.0.0.1:&lt;port&gt;/</c> of the local wrapper: the port this plugin launched it with,
+    /// else the configured one. Never <c>BaseUrl</c>'s host, which may name a remote server.
+    /// </summary>
+    string LocalApiBaseUrl { get; }
+
+    /// <summary>
     /// Update ONLY the wrapper code to the release behind <c>RemoteUrlsData.EchokrauTtsUrl</c>,
     /// keeping the expensive user data: the installer's <c>updateechokrautts</c> mode extracts the
     /// zip over <c>echokrautts\</c> but skips every entry under <c>samples\</c> and <c>models\</c>,

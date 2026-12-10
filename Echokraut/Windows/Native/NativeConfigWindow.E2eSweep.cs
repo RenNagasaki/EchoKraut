@@ -83,14 +83,17 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     }
 
     /// <summary>
-    /// Clicks with a side effect, for the stage <c>wrapper-mixed</c> only (never swept): the wrapper button (check, then
-    /// update) and a pick per engine entry through the dropdown's own handler (the guard that refuses an engine the
+    /// Clicks with a side effect, never swept: the wrapper button (check, then update; stage <c>wrapper-mixed</c>), the
+    /// engine storage button (part <c>engine-uninstall</c>) and a pick per engine entry through the dropdown's own handler (the guard that refuses an engine the
     /// installed wrapper cannot run).
     /// </summary>
     private void AddWrapperActions(E2eSweepSteps steps)
     {
         if (_ekLocalNodes is not { } nodes) return;
         steps.Action(Services.OwnedWindowActions.WrapperUpdate, nodes.UpdateButton?.OnClick);
+        // The button's own handler, so the E2E run goes the path of the click.
+        steps.Action(Services.OwnedWindowActions.EngineStorageOpen, nodes.EngineStorageButton?.OnClick);
+        steps.Button(EngineStorageButtonControl, nodes.EngineStorageButton);
         var pick = nodes.EngineDropDown?.OnOptionSelected;
         if (pick == null) return;
         foreach (var option in nodes.EngineOptions)
@@ -101,6 +104,9 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     }
 
     internal const string GameVoiceToggleStep = "section:game-voice:toggle";
+
+    /// <summary>Probe <c>Controls</c>: the "Engines and disk space..." button (enabled state; visible text in the snapshot).</summary>
+    internal const string EngineStorageButtonControl = "engine-storage";
 
     internal static string SettingsTabId(int index) => index switch
     {

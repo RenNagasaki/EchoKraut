@@ -74,6 +74,9 @@ public sealed unsafe class NativeConfirmWindow : NativeAddon
         AddNode(row);
     }
 
+    /// <summary>The confirm button's click (E2E): the same deferred path, so the callback runs in <c>OnUpdate</c>.</summary>
+    internal void RequestConfirm() => _pending ??= Confirm;
+
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         var action = _pending;

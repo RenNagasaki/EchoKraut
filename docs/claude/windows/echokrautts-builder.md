@@ -43,3 +43,13 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
   the applied value): visibility and re-flow switch on the same frame. The pick runs `SetOmniVoiceSteps` in
   `Task.Run` (restart blocks on `/shutdown`), is refused while starting/stopping, and a collapsed dropdown
   re-syncs to `OmniVoiceStepsEffective` once no pick task is pending.
+
+## Engines and disk space button (`NativeEchokrauTtsBuilder`, 2026-12-07)
+- `LocalInstanceNodes.EngineStorageButton` sits in `StartStopRow` after Start/Stop, sized to the longest
+  EN/DE/FR/JP label. Created only when `BuildLocalInstance` gets `openEngineStorage` (Backend tab via the
+  `NativeConfigWindow` ctor callback `NativeWindowManager.OpenEngineStorage`; the wizard passes null).
+- Visibility `EngineStorageButtonShown(config) => LocalInstall`, applied with the flip discipline of the
+  test-install button (`StartStopRow.UpdateLayout()` only on a change). The click re-checks the predicate.
+- The callback opens, never toggles: a second click (or the E2E step `action:engine-storage-open`) must not
+  close the window. `StartStopRow` is the last node of `AllNodes`; after the KamiToolKit "last controls
+  vanish" bug, check in game that Start, Stop and this button stay visible after any change here.

@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Echokraut.Services;
+using Echokraut.Windows.E2eUi;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -108,5 +110,85 @@ public class OwnedWindowsProbeTests
 
         Assert.True(ProbeGeometry.Text("t", 10, 100, 200, 20, 80, 14, false, 1f, clip).InClip);
         Assert.False(ProbeGeometry.Text("t", 10, 100, 200, 20, 80, 14, false, 1.5f, clip).InClip);
+    }
+
+    private sealed class FakeEngineStorageWindow
+    {
+        public readonly List<string> Removed = [];
+        public int Confirms;
+        public int Refreshes;
+        public int Restarts;
+        public bool ConfirmOpen;
+        public bool RestartOffered;
+
+        public E2eSweepSteps Steps(params string[] rowIds) => EngineStorageE2eSteps.Add(new E2eSweepSteps(), rowIds,
+            id => Removed.Add(id),
+            () => { if (!ConfirmOpen) return false; Confirms++; return true; },
+            () => Refreshes++,
+            () => { if (!RestartOffered) return false; Restarts++; return true; });
+    }
+
+    [Fact]
+    public void EngineRemove_ReachesTheRowWithThatEngineId()
+    {
+        var window = new FakeEngineStorageWindow();
+
+        var ran = window.Steps("xtts", "qwen_1_7b").Run(OwnedWindowActions.EngineRemove("qwen_1_7b"));
+
+        Assert.True(ran);
+        Assert.Equal(["qwen_1_7b"], window.Removed);
+    }
+
+    [Theory]
+    [InlineData("qwen")]      // prefix of a row id
+    [InlineData("QWEN_1_7B")] // ids are case-sensitive
+    [InlineData("")]
+    public void EngineRemove_UnknownId_IsRefusedAndRemovesNothing(string id)
+    {
+        var window = new FakeEngineStorageWindow();
+
+        var ran = window.Steps("xtts", "qwen_1_7b").Run(OwnedWindowActions.EngineRemove(id));
+
+        Assert.False(ran);
+        Assert.Empty(window.Removed);
+    }
+
+    [Fact]
+    public void EngineConfirm_ReachesTheOpenPopup_AndIsRefusedWithoutOne()
+    {
+        var window = new FakeEngineStorageWindow();
+        var steps = window.Steps("xtts");
+
+        Assert.False(steps.Run(OwnedWindowActions.EngineConfirm));
+        window.ConfirmOpen = true;
+        Assert.True(steps.Run(OwnedWindowActions.EngineConfirm));
+        Assert.Equal(1, window.Confirms);
+    }
+
+    [Fact]
+    public void EngineRestart_IsRefusedWhileNotOffered()
+    {
+        var window = new FakeEngineStorageWindow();
+        var steps = window.Steps("xtts");
+
+        Assert.False(steps.Run(OwnedWindowActions.EngineRestart));
+        window.RestartOffered = true;
+        Assert.True(steps.Run(OwnedWindowActions.EngineRestart));
+        Assert.Equal(1, window.Restarts);
+    }
+
+    [Fact]
+    public void EngineRefresh_IsTheOnlySweepStep_TheClicksWithSideEffectsAreNotListed()
+    {
+        var window = new FakeEngineStorageWindow();
+        var steps = window.Steps("xtts");
+
+        Assert.Equal([EngineStorageE2eSteps.RefreshStep], steps.Names);
+        Assert.True(steps.Run(EngineStorageE2eSteps.RefreshStep));
+        Assert.True(steps.Run(OwnedWindowActions.EngineRefresh));
+        Assert.Equal(2, window.Refreshes);
+        Assert.Empty(window.Removed);
+        Assert.Equal(0, window.Confirms);
+        Assert.Equal(0, window.Restarts);
     }
 }

@@ -22,6 +22,10 @@ public static class OwnedWindowIds
     public const string GameVoiceCharacters = "EKGameVoiceCharacters";
     /// <summary>One game-voice character, opened only from the list window or the NPC edit window.</summary>
     public const string GameVoiceCharacterDetail = "EKGameVoiceCharacterDetail";
+    /// <summary>Engines and disk space of the local EchokrauTTS (top level: Backend tab button).</summary>
+    public const string EngineStorage = "EKEngineStorage";
+    /// <summary>"Remove engine?" popup, opened only from a row of the engine storage window.</summary>
+    public const string EngineStorageConfirm = "EKEngineStorageConfirm";
 }
 
 /// <summary>
@@ -66,6 +70,31 @@ public static class OwnedWindowActions
 
     /// <summary>"Edit Character": the game-voice button (opens, creates or shows the conflicting game-voice character).</summary>
     public const string NpcEditGameVoice = "action:npc-edit-game-voice";
+
+    /// <summary>Config window, Backend tab: the "Engines and disk space..." button (opens the engine storage window).</summary>
+    public const string EngineStorageOpen = "action:engine-storage-open";
+
+    /// <summary>
+    /// Engine storage window: the Remove button of the row with that engine id (opens the confirm popup when the row is
+    /// removable, like the click). An id without a row is refused.
+    /// </summary>
+    public const string EngineRemovePrefix = "action:engine-remove";
+    public static string EngineRemove(string engineId) => $"{EngineRemovePrefix}:{engineId}";
+
+    /// <summary>Engine storage window: the confirm button of its open "Remove engine?" popup; refused when none is open.</summary>
+    public const string EngineConfirm = "action:engine-confirm";
+
+    /// <summary>Engine storage window: Refresh (also the side-effect-free sweep step <c>refresh</c>).</summary>
+    public const string EngineRefresh = "action:engine-refresh";
+
+    /// <summary>Engine storage window: "Restart EchokrauTTS"; refused while it is not offered or an uninstall runs.</summary>
+    public const string EngineRestart = "action:engine-restart";
+
+    /// <summary>
+    /// Engine storage window, probe <c>Controls</c>: the Remove button of one engine row (<c>Value</c> 1 = removable,
+    /// 0 = dimmed; <c>Selected</c> = the button label).
+    /// </summary>
+    public static string EngineRowControl(string engineId) => $"engine:{engineId}";
 }
 
 /// <summary>What a probe asks the window manager to do (plan <c>docs/plans/ingame-e2e.md</c> › B5).</summary>
