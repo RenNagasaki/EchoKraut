@@ -68,6 +68,15 @@ into actionable follow-ups.
 
 ---
 
+## 4. Wrapper console takes the foreground on every engine start
+
+When the installer starts the EchokrauTTS wrapper (engine start, switch, option restart), its console
+window takes the foreground and FFXIV drops to its background FPS limit; the player loses focus.
+Seen in E2E run 20261207-095006 (idle 17 fps). Fix in the installer/wrapper launch (start minimised or
+without stealing focus); needs an ELI release. Own session.
+
+---
+
 ---
 
 ## See also
