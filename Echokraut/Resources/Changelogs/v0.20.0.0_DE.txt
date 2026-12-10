@@ -36,7 +36,8 @@ GROSSE NEUERUNGEN
     mehrere Namen (Yda / Lyse, Zenos / Zenos yae Galvus), NPC-IDs und
     Stimm-Tokens -, damit alle mit derselben Spielstimme sprechen. Tarnnamen wie
     "???" lassen sich an eine Quest oder einen Story-Patch binden. Eine gepflegte
-    Liste kommt mit dem Plugin; ueber "Spielstimmen-Figuren..." (Spielstimmen-
+    Liste kommt mit dem Plugin und wird online aktuell gehalten, ohne
+    Plugin-Update; ueber "Spielstimmen-Figuren..." (Spielstimmen-
     Einstellungen) legst du eigene Aenderungen darueber, siehst, woher jeder
     Eintrag kommt, und setzt bei Bedarf auf die Basis zurueck.
   - "Charakter bearbeiten" in der Sprachaufnahmen-Verwaltung zeigt, mit welcher

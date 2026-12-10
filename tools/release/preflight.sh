@@ -82,9 +82,7 @@ check_urls() { # <file> <label> <fail|warn>
   iv="$(jq -r '.installerVersion' "$file")"; tv="$(jq -r '.echokrauTtsVersion' "$file")"
   case "$(jq -r '.installerUrl' "$file")" in */"$iv"/*) pass "$label installerUrl matches $iv" ;; *) $level "$label installerUrl does not contain $iv" ;; esac
   case "$(jq -r '.echokrauTtsUrl' "$file")" in */"$tv"/*) pass "$label echokrauTtsUrl matches $tv" ;; *) $level "$label echokrauTtsUrl does not contain $tv" ;; esac
-  for key in gameVoiceAliasesUrl gameVoiceActorSplitsUrl; do
-    jq -e "has(\"$key\")" "$file" >/dev/null || warn "$label has no $key (R6: add after the plugin release)"
-  done
+  jq -e 'has("gameVoiceCharactersUrl")' "$file" >/dev/null || warn "$label has no gameVoiceCharactersUrl (expected on live until the release push)"
   jq -r '.. | strings | select(test("^https?://"))' "$file" | sed "s/{version}/$tv/" | sort -u > "$TMP/urls"
   local bad=0 base known
   base="$(jq -r '.echolinesUrl // empty' "$file")"   # an API base: any answer below 500 means it is up

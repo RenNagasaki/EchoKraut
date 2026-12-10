@@ -36,7 +36,8 @@ MAJOR NEW FEATURES
     several names (Yda / Lyse, Zenos / Zenos yae Galvus), NPC ids and voice
     tokens - so all of them speak with the same game voice. Disguise names like
     "???" can be tied to a quest or a story patch. A curated list ships with the
-    plugin; "Game voice characters..." (game voice settings) lets you add your
+    plugin and is kept up to date online, without a plugin update;
+    "Game voice characters..." (game voice settings) lets you add your
     own changes on top, show where each entry comes from and reset to the base.
   - "Edit Character" in the Voice Clip Manager shows which game voice character
     an NPC speaks with and opens it (or creates one).
