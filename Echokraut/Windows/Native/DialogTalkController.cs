@@ -465,7 +465,6 @@ public sealed unsafe class DialogTalkController : IDisposable
         var inDialog      = _audioPlayback.InDialog;
         var notVoiced     = !_dialogState.IsVoiced;
         var isMuted       = IsMuted();
-        var hasSpeakerObj = msg?.SpeakerObj != null;
         var speaker       = msg?.Speaker;
         var hasSpeaker    = speaker != null;
 
@@ -490,8 +489,8 @@ public sealed unsafe class DialogTalkController : IDisposable
         }
 
         // Mute checkbox — alpha + checked state cached separately.
-        var muteEnabled = hasSpeakerObj && inDialog && notVoiced;
-        var muteChecked = hasSpeakerObj && isMuted;
+        var muteEnabled = DialogMuteControl.IsEnabled(msg, inDialog, _dialogState.IsVoiced);
+        var muteChecked = isMuted;
         if (_lastMuteChecked != muteChecked)
         {
             _muteCheckbox!.IsChecked = muteChecked;
@@ -668,8 +667,7 @@ public sealed unsafe class DialogTalkController : IDisposable
     private bool IsMuted()
         // Per-instance mute (CharacterInstance.IsMuted, keyed by ENpcBase ID).
         // Distinct from Edit NPC's "Enabled" toggle, which disables the whole character context.
-        => _dialogState.CurrentVoiceMessage?.SpeakerObj != null
-           && _npcData.IsDialogueMuted(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+        => DialogMuteControl.IsChecked(_dialogState.CurrentVoiceMessage, _npcData.IsDialogueMuted);
 
     private void OnDropDownOpened()
     {
@@ -699,11 +697,12 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private void OnMuteClick(bool isChecked)
     {
-        if (_dialogState.CurrentVoiceMessage?.SpeakerObj == null) return;
+        var speakerKey = DialogMuteControl.SpeakerKey(_dialogState.CurrentVoiceMessage);
+        if (speakerKey == 0) return;
 
         if (isChecked)
         {
-            _npcData.MuteDialogue(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+            _npcData.MuteDialogue(speakerKey);
             if (_audioPlayback.IsPlaying)
             {
                 _lipSync.TryStopLipSync(_dialogState.CurrentVoiceMessage);
@@ -712,7 +711,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         }
         else
         {
-            _npcData.UnmuteDialogue(_dialogState.CurrentVoiceMessage.SpeakerObj.BaseId);
+            _npcData.UnmuteDialogue(speakerKey);
             _recreateInference();
         }
     }

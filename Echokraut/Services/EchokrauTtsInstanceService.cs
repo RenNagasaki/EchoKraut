@@ -1169,6 +1169,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     {
         try
         {
+            // Also when nothing is tracked: a launch task can run before Launch has stored it,
+            // and it must still see this stop.
+            Interlocked.Increment(ref _stopGeneration);
             if (_instanceThread == null && _instanceProcess == null)
             {
                 SweepIfOwned(StopSweepBudget, eventId);
@@ -1176,7 +1179,6 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
             }
 
             _log.Info(nameof(StopInstance), "Stopping EchokrauTTS instance", eventId);
-            Interlocked.Increment(ref _stopGeneration);
             InstanceStopping = true;
 
             // Best-effort graceful shutdown so the Python server tears down cleanly + frees the port.

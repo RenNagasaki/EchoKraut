@@ -80,9 +80,9 @@ namespace Echokraut.DataClasses
         /// </summary>
         public int CharacterId { get; set; }
 
-        /// <summary>ENpcBase id of the speaker captured when the clip was logged (0 = none). A
-        /// plain value on purpose: the generation loop must not read <see cref="SpeakerObj"/>,
-        /// whose game object may be gone by then.</summary>
+        /// <summary>ENpcBase id of the speaker, set when the message is built (0 = none). A
+        /// plain value on purpose: the generation loop and the Talk toolbar's Mute must not read
+        /// <see cref="SpeakerObj"/>, which the queue clears once the line is done.</summary>
         public uint NpcBaseId { get; set; }
 
         /// <summary>

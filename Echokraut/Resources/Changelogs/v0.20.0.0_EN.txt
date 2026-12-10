@@ -224,6 +224,10 @@ IMPROVEMENTS
 BUG FIXES
 ==============================================================================
 
+[UI] Mute in the dialogue bar can be undone right away
+  After ticking "Mute" - and once a line had finished playing - the box was
+  greyed out and could not be used until the next dialogue started.
+
 [Audio] No more game crash on 3D voice lines
   With 3D audio on, a voiced chat line (and other 3D lines) could close the
   game right away.

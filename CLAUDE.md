@@ -76,6 +76,7 @@ Echokraut/
   Helper/Functional/     — Stateless pure utilities (no DI)
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
     DialogVoiceDropdown  — Talk-toolbar voice dropdown: rebuild key + options/selection (E2E checks it too)
+    DialogMuteControl    — Talk-toolbar Mute state, keyed by VoiceMessage.NpcBaseId (never SpeakerObj)
     AlltalkLocalRows     — which AllTalk Local rows show (no install rows; start/stop only for an existing install)
     LuminaColumnProbe    — merge helper for the harvest's raw-column Excel probing
     GameSheetText        — sheet SeString → text with player/gender placeholders (harvest + continuation)

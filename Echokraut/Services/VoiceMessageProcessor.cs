@@ -213,6 +213,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             var voiceMessage = new VoiceMessage
             {
                 SpeakerObj = speaker,
+                NpcBaseId = speaker?.BaseId ?? 0,
                 SpeakerFollowObj = is3d && speaker != null ? speaker : _gameObjects.LocalPlayer,
                 Source = source,
                 Speaker = npcData,

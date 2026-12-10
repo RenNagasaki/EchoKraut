@@ -247,6 +247,10 @@ VERBESSERUNGEN
 FEHLERBEHEBUNGEN
 ==============================================================================
 
+[UI] Stumm in der Dialogleiste laesst sich sofort wieder aufheben
+  Nach dem Haken bei "Stumm" - und sobald eine Zeile fertig gesprochen war -
+  war das Feld ausgegraut und erst im naechsten Dialog wieder nutzbar.
+
 [Audio] Kein Spielabsturz mehr bei 3D-Sprachzeilen
   Mit eingeschaltetem 3D-Audio konnte eine vorgelesene Chatzeile (und andere
   3D-Zeilen) das Spiel sofort beenden.

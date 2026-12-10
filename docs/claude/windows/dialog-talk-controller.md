@@ -46,3 +46,10 @@ it **skips dialogue lines**:
   demand by their parent window, so the manager cannot hold a reference of its own — they are reached
   through `NativeConfigWindow.VoiceConfigWindow` / `NativeVoiceClipManagerWindow.NpcEditWindow`. A new
   `NativeAddon` that is not yielded there is a dialogue-skipping bug waiting to be reported.
+
+## Mute checkbox keys on `NpcBaseId`, never on `SpeakerObj` (fixed 2026-12-10)
+- `VoiceMessageQueue.ReleaseGameReferences` sets `SpeakerObj = null` once an entry is terminal. Ticking Mute
+  stops the line, so the toolbar lost its speaker in the same frame: the box went greyed out and dead until the
+  next dialogue (the same happened after every line that finished playing). Measured with temporary logging.
+- The toolbar reads `DialogMuteControl` (`Helper/Functional/`), keyed by `VoiceMessage.NpcBaseId`, which
+  `VoiceMessageProcessor` sets when it builds the message. Never read `SpeakerObj` for toolbar state.
