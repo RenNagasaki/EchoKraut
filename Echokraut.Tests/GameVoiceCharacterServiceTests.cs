@@ -38,10 +38,13 @@ public sealed class GameVoiceCharacterServiceTests : IDisposable
 
     private string EditsPath => Path.Combine(_dir, GameVoiceCharacterService.EditsFile);
 
-    private GameVoiceCharacterService Create(string? remoteJson = null)
+    private GameVoiceCharacterService Create(string? remoteJson = null) =>
+        Create(remoteJson == null ? null : Task.FromResult(remoteJson));
+
+    private GameVoiceCharacterService Create(Task<string>? remoteFetch)
     {
-        Func<string, CancellationToken, Task<string>>? fetch = remoteJson == null ? null : (_, _) => Task.FromResult(remoteJson);
-        var svc = new GameVoiceCharacterService(_log.Object, _dir, remoteJson == null ? null : "https://example.org/chars.json", fetch, _time);
+        Func<string, CancellationToken, Task<string>>? fetch = remoteFetch == null ? null : (_, _) => remoteFetch;
+        var svc = new GameVoiceCharacterService(_log.Object, _dir, remoteFetch == null ? null : "https://example.org/chars.json", fetch, _time);
         _created.Add(svc);
         return svc;
     }
@@ -74,10 +77,12 @@ public sealed class GameVoiceCharacterServiceTests : IDisposable
     [Fact]
     public async Task Remote_ReplacesTheEmbeddedBase_AndRaisesChanged()
     {
-        var svc = Create(RemoteJson(1, "Lyse (remote)"));
+        var remote = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var svc = Create(remote.Task);
         var raised = 0;
         svc.Changed += () => raised++;
 
+        remote.SetResult(RemoteJson(1, "Lyse (remote)"));
         await svc.RemoteLoad;
 
         Assert.Equal("Lyse (remote)", svc.Current.Find("lyse")!.DisplayName);
