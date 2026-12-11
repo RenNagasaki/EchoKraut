@@ -91,6 +91,7 @@ public sealed partial class GameVoiceStage : E2eStage
     private readonly IBackendService? _backend;
     private readonly IReadOnlyList<string> _seeds;
     private readonly IReadOnlyList<ClientLanguage> _seedLanguages;
+    private readonly Func<Action, Task> _onFramework;
 
     /// <param name="lookup">Resolution, tokens and npc rows of the game-voice characters (the reference service in the plugin).</param>
     /// <param name="story">Story context of the disguise part's line (quest or patch).</param>
@@ -99,14 +100,21 @@ public sealed partial class GameVoiceStage : E2eStage
     /// <param name="watchRoots">Folders the file watch covers; null = install root, <c>pluginConfigs</c>, <c>%TEMP%</c>.</param>
     /// <param name="seeds">Characters the seeds part lists; null = <see cref="DefaultSeeds"/>.</param>
     /// <param name="seedLanguages">Languages the seeds part lists; null = <see cref="AllSeedLanguages"/>.</param>
+    /// <param name="onFramework">Runs a config change on the framework thread (developer mode); null = inline.</param>
     public GameVoiceStage(Configuration config, IGameVoiceReferenceService gameVoice, IGameVoiceCharacterService characters,
         IGameVoiceCharacterLookup lookup, IStoryProgressService story, E2eGameVoiceGeneration lines,
         Func<CancellationToken, Task<EchokrauTtsHealthResponse?>> health, Func<string?> embeddedCharacters, string? pluginConfigDir,
         TimeSpan? rankWait = null, TimeSpan? poll = null, Func<E2eRequest, IEnumerable<(string Label, string? Path)>>? watchRoots = null,
         E2eUiDriver? ui = null, E2eSelfReload? reload = null, E2eEngineWait? engineWait = null,
         INpcDataService? npcData = null, IBackendService? backend = null, TimeSpan? resolveWait = null,
-        IReadOnlyList<string>? seeds = null, IReadOnlyList<ClientLanguage>? seedLanguages = null)
+        IReadOnlyList<string>? seeds = null, IReadOnlyList<ClientLanguage>? seedLanguages = null,
+        Func<Action, Task>? onFramework = null)
     {
+        _onFramework = onFramework ?? (a =>
+        {
+            a();
+            return Task.CompletedTask;
+        });
         _seeds = seeds ?? DefaultSeeds;
         _seedLanguages = seedLanguages ?? AllSeedLanguages;
         _ui = ui;
@@ -179,10 +187,10 @@ public sealed partial class GameVoiceStage : E2eStage
             await RunEditPartAsync(ctx, outcomes, TokenPart, needEdits, (x, c) => TokenAsync(x, npcs[1], c), ct).ConfigureAwait(false);
             await RunEditPartAsync(ctx, outcomes, DisguisePart, blocker ?? noEdits, DisguiseAsync, ct).ConfigureAwait(false);
             await RunEditPartAsync(ctx, outcomes, AssignWindowPart, WindowBlocker(needEdits),
-                (x, c) => AssignWindowAsync(x, npcs[1], c), ct).ConfigureAwait(false);
+                WithDeveloperMode((x, c) => AssignWindowAsync(x, npcs[1], c)), ct).ConfigureAwait(false);
             await RunEditPartAsync(ctx, outcomes, NpcEditPart, WindowBlocker(needEdits),
-                (x, c) => NpcEditAsync(x, npcs[0], c), ct).ConfigureAwait(false);
-            await RunEditPartAsync(ctx, outcomes, AutomaticListPart, WindowBlocker(blocker ?? noEdits), AutomaticListAsync, ct)
+                WithDeveloperMode((x, c) => NpcEditAsync(x, npcs[0], c)), ct).ConfigureAwait(false);
+            await RunEditPartAsync(ctx, outcomes, AutomaticListPart, WindowBlocker(blocker ?? noEdits), WithDeveloperMode(AutomaticListAsync), ct)
                 .ConfigureAwait(false);
             // Last: it reloads the plugin; the restarted stage checks first (top) and keeps the parts above.
             await RunPartAsync(ctx, outcomes, AfterReloadPart, WindowBlocker(blocker) ?? (_reload == null ? "no self-reload wired" : null),
@@ -211,6 +219,24 @@ public sealed partial class GameVoiceStage : E2eStage
                 PutBackEdits(ctx, keepSnapshot: true);
             }
         }, ct);
+
+    /// <summary>
+    /// <paramref name="part"/> with developer mode on (Game Data Tools, the game-voice windows and the NPC Edit game-voice
+    /// button are dev-only), put back after it; per part, so a part resumed after a reload sets it again.
+    /// </summary>
+    private Func<E2eContext, CancellationToken, Task<SelfTestResult>> WithDeveloperMode(
+        Func<E2eContext, CancellationToken, Task<SelfTestResult>> part) => async (ctx, ct) =>
+    {
+        await UiStage.SetDeveloperModeAsync(ctx, _config, _onFramework, true).ConfigureAwait(false);
+        try
+        {
+            return await part(ctx, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await UiStage.RestoreDeveloperModeAsync(ctx, _config, _onFramework).ConfigureAwait(false);
+        }
+    };
 
     /// <summary>Writes the snapshot back and reloads the service; <paramref name="keepSnapshot"/> keeps it for the next part.</summary>
     private void PutBackEdits(E2eContext ctx, bool keepSnapshot)

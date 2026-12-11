@@ -75,6 +75,8 @@ public static class NativeEchokrauTtsBuilder
         public TextInputNode CustomVoicesUrlInput = null!;
         public TextButtonNode InstallCustomDataButton = null!;
         public HorizontalListNode InstallCustomDataRow = null!;
+        /// <summary>Replaces the custom-data nodes while developer mode is off and a custom URL is stored.</summary>
+        public TextNode CustomDataHintLabel = null!;
         public TextButtonNode InstallButton = null!;
         public TextButtonNode UpdateButton = null!;
         // Developer-only, and normally absent: see TestWrapperInstall. Lives in the install row so
@@ -111,7 +113,7 @@ public static class NativeEchokrauTtsBuilder
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
         // layout slots in the collapsible section.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, InstallRow, VersionLabel, StartStopRow];
+            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, CustomDataHintLabel, InstallRow, VersionLabel, StartStopRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -132,6 +134,9 @@ public static class NativeEchokrauTtsBuilder
         public bool IsShownFor(NodeBase node, Configuration config)
         {
             if (node == VersionLabel) return VersionRowShown(config);
+            if (node == CustomModelUrlInput || node == CustomVoicesUrlInput || node == InstallCustomDataRow)
+                return CustomDataShown(config);
+            if (node == CustomDataHintLabel) return CustomDataHintShown(config);
             var applies = EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
             if (node != OmniVoiceStatusLabel) return applies;
             var statusShown = _omniVoiceStatusShown.BeginFrame();
@@ -144,11 +149,27 @@ public static class NativeEchokrauTtsBuilder
             var engine = config.EchokrauTts.TtsBackendArg;
             return ComposeLayoutKey(engine,
                 _omniVoiceStatusShown.Applied && EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine),
-                VersionRowShown(config));
+                VersionRowShown(config),
+                DeveloperModeView.ShowsDevControls(config),
+                CustomDataHintShown(config));
         }
 
-        internal static string ComposeLayoutKey(string engine, bool statusShown, bool versionShown) =>
-            $"{engine}|{statusShown}|{versionShown}";
+        internal static string ComposeLayoutKey(string engine, bool statusShown, bool versionShown,
+                                                bool devMode, bool customHintShown) =>
+            $"{engine}|{statusShown}|{versionShown}|{devMode}|{customHintShown}";
+
+        /// <summary>Custom model/voices URL and "Install only custom data" are developer tooling.</summary>
+        internal static bool CustomDataShown(Configuration config) => DeveloperModeView.ShowsDevControls(config);
+
+        /// <summary>The local test zip install is developer tooling on top of the zip being present.</summary>
+        internal static bool TestInstallShown(bool available, Configuration config) =>
+            available && DeveloperModeView.ShowsDevControls(config);
+
+        /// <summary>With the custom-data nodes hidden, a stored custom URL still changes installs, so say so.</summary>
+        internal static bool CustomDataHintShown(Configuration config) =>
+            !CustomDataShown(config)
+            && (!string.IsNullOrWhiteSpace(config.EchokrauTts.CustomModelUrl)
+                || !string.IsNullOrWhiteSpace(config.EchokrauTts.CustomVoicesUrl));
 
         /// <summary>The wrapper's engines live in the local install; without one there is nothing to list or remove.</summary>
         internal static bool EngineStorageButtonShown(Configuration config) => config.EchokrauTts.LocalInstall;
@@ -184,7 +205,7 @@ public static class NativeEchokrauTtsBuilder
 
             UpdateVersionRow(config, instance, pathValid && !instance.Installing && !batchActive);
 
-            UpdateTestInstallButton(instance, pathValid && !instance.Installing && !batchActive);
+            UpdateTestInstallButton(config, instance, pathValid && !instance.Installing && !batchActive);
 
             // Install-custom-data only makes sense once a local install exists, and never mid-install.
             Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
@@ -299,9 +320,9 @@ public static class NativeEchokrauTtsBuilder
         /// is recalculated, so the row is re-flowed on the flip rather than every frame — and the
         /// version label is resized in the same step, since the button takes its space.
         /// </summary>
-        private void UpdateTestInstallButton(IEchokrauTtsInstanceService instance, bool enabled)
+        private void UpdateTestInstallButton(Configuration config, IEchokrauTtsInstanceService instance, bool enabled)
         {
-            var show = instance.TestInstallAvailable;
+            var show = TestInstallShown(instance.TestInstallAvailable, config);
             if (_prevTestButtonShown != show)
             {
                 TestInstallButton.IsVisible = show;
@@ -621,9 +642,13 @@ public static class NativeEchokrauTtsBuilder
         // Install-only-custom-data does blocking download/extract I/O and restarts the wrapper, so run
         // it off the UI thread (same freeze-avoidance as Install/Stop). Progress surfaces via Update().
         nodes.InstallCustomDataButton = Button(Loc.S("Install only custom data"), 170, () =>
-            Task.Run(() => instance.InstallCustomData(new EKEventId(0, TextSource.Backend), false)));
+        {
+            if (!LocalInstanceNodes.CustomDataShown(config)) return;
+            Task.Run(() => instance.InstallCustomData(new EKEventId(0, TextSource.Backend), false));
+        });
         nodes.InstallCustomDataRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.InstallCustomDataRow.AddNode(nodes.InstallCustomDataButton);
+        nodes.CustomDataHintLabel = Label(Loc.S(DeveloperModeView.CustomDataHint), width);
 
         // Stop/Install do blocking I/O (graceful-shutdown HTTP POST with a timeout + process kill),
         // so run them off the UI thread — otherwise the game freezes for up to a few seconds. The
@@ -641,7 +666,7 @@ public static class NativeEchokrauTtsBuilder
         if (installMaxW > nodes.InstallButton.Width)
             nodes.InstallButton.Size = new Vector2(installMaxW, 24);
 
-        BuildTestInstallButton(nodes, instance);
+        BuildTestInstallButton(nodes, config, instance);
         BuildUpdateControls(nodes, instance, width);
 
         nodes.InstallRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
@@ -750,7 +775,8 @@ public static class NativeEchokrauTtsBuilder
     /// <see cref="IEchokrauTtsInstanceService.TestInstallAvailable"/> holds, so on every other
     /// machine this is an invisible, never-flowed node.
     /// </summary>
-    private static void BuildTestInstallButton(LocalInstanceNodes nodes, IEchokrauTtsInstanceService instance)
+    private static void BuildTestInstallButton(LocalInstanceNodes nodes, Configuration config,
+                                               IEchokrauTtsInstanceService instance)
     {
         // Same off-thread treatment as Install: this stops the instance, unpacks a zip and kicks off
         // the bootstrap, all of it blocking.
@@ -759,7 +785,7 @@ public static class NativeEchokrauTtsBuilder
             {
                 // Dim() only lowers alpha — ATK still delivers the click, so the dead states are
                 // rejected here as well.
-                if (instance.Installing || !instance.TestInstallAvailable) return;
+                if (instance.Installing || !LocalInstanceNodes.TestInstallShown(instance.TestInstallAvailable, config)) return;
                 if (instance.InstanceRunning || instance.InstanceStarting)
                     instance.StopInstance(new EKEventId(0, TextSource.Backend));
                 instance.InstallTestWrapper();

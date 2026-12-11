@@ -2,6 +2,8 @@
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using System;
@@ -50,7 +52,7 @@ public class CommandService : ICommandService
         _commandManager.AddHandler("/echokraut", new CommandInfo(OnCommand) { HelpMessage = "Opens the Voice Clip Manager (same as /ek)" });
         _commandManager.AddHandler("/ekconfig", new CommandInfo(OnCommand) { HelpMessage = "Opens the configuration window" });
         _commandManager.AddHandler("/ekfirst", new CommandInfo(OnCommand) { HelpMessage = "Opens the first-time setup window" });
-        _commandManager.AddHandler("/ekdata", new CommandInfo(OnCommand) { HelpMessage = "Opens the Game Data Tools window" });
+        _commandManager.AddHandler("/ekdata", new CommandInfo(OnCommand) { HelpMessage = "Opens the Game Data Tools window (developer mode)" });
         _commandManager.AddHandler("/ektest", new CommandInfo(OnCommand) { HelpMessage = "Runs the self-test and writes a report (\"/ektest all\" includes the interactive steps)" });
 
         CommandKeys = _commandManager.Commands.Keys.ToList().FindAll(p => p.StartsWith("/ek") || p == "/echokraut");
@@ -161,6 +163,8 @@ public class CommandService : ICommandService
         // own None-mode guard (refuses to open if there's no live backend).
         if (_config.FirstTime)
             ToggleFirstTimeRequested?.Invoke();
+        else if (!_config.DeveloperMode)
+            PrintText("", Loc.S(DeveloperModeView.GameDataToolsChatLine));
         else
             ToggleGameDataToolsRequested?.Invoke();
     }

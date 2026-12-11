@@ -86,7 +86,7 @@ public class GameVoiceConsentTests
             "Rank the current NPC when a conversation starts",
             "Building game-voice index...", "Deleting clips made with game voices...",
             "Deleted {0} clip(s) made with game voices.",
-            "Index build failed, see log.",
+            "Index build failed, details in the Dalamud log (/xllog).",
         };
         keys.AddRange(GameVoiceConsent.Paragraphs);
         keys.AddRange(Enum.GetValues<GameVoiceAvailability>().Select(GameVoiceConsent.AvailabilityText));

@@ -28,3 +28,25 @@ VERBESSERUNGEN
 [Installation] Deutlich kleinerer Download
   Der Plugin-Download ist von etwa 20 MB auf etwa 6 MB geschrumpft. Updates bei
   langsamer Verbindung laufen nicht mehr in Dalamuds 100-Sekunden-Grenze.
+
+[Einstellungen] Entwicklermodus haelt Werkzeuge fuer Maintainer aus dem Weg
+  Einstellungen -> Allgemein -> "Entwicklermodus" (standardmaessig aus). Ohne
+  ihn bleiben der Protokoll-Tab, die Spieldaten-Werkzeuge (/ekdata), der Editor
+  fuer Spielstimmen-Charaktere und einige Maintainer-Optionen (eigene
+  Engine-Daten, Alias-Varianten, Whisper-Pruefung, Remote-Zuordnungen neu
+  laden) verborgen. Schalte ihn ein, wenn ein Maintainer dich um Logs oder
+  Tests bittet.
+
+[Stimmen] Stimmenpaket und Audiopakete dort, wo du sie brauchst
+  - Der Download des Stimmenpakets sitzt jetzt im Stimmen-Tab ("[+] Stimmenpaket").
+    Liegen im Zielordner schon Stimmen, fragt Echokraut vor dem Ersetzen nach,
+    und die Stimmenliste aktualisiert sich nach dem Download.
+  - Export und Import von Audiopaketen liegen jetzt unter Einstellungen ->
+    Speicher -> "Audiopaket" und funktionieren auch im Modus "Nur Audiodateien".
+
+[Einstellungen] Fehler verweisen auf das Dalamud-Log
+  Fehlgeschlagene Stimmenpaket-Downloads, Paket-Jobs und NPC-Aenderungen
+  sagen jetzt "Details im Dalamud-Log (/xllog)".
+
+[Spieldaten-Werkzeuge] Spielernamen-Bereinigung entfernt
+  Das einmalige Bereinigungswerkzeug fuer Spielernamen in der Datenbank ist weg.

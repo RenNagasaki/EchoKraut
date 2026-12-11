@@ -211,6 +211,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
     {
         if (_logsTabBar == null) return;
         _logsTabBar.Clear();
+        _collisionListStale = true;
 
         for (var i = 0; i < LogTabs.Length; i++)
         {

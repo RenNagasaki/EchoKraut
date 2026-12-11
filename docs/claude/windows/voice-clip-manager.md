@@ -10,6 +10,7 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - **Header color:** the internal KTK header defaults to journal-brown (`GetColor(1)`); `RecolorTreeHeaders` recolors to `LabelColor` via reflection on the private `TreeListNode.HeaderNodes`, after each Options set. Fail-soft. Caveat: a bare window resize (no rebuild) leaves headers brown until the next rebuild.
 - Uses `IVoiceClipManagerService` for business logic. **Quest-type dropdown** at top is a tree pre-filter only. Language tracks `IClientState.ClientLanguage`.
 - Harvest is **not** triggered here — run it from `NativeGameDataToolsWindow`. VCM is a viewer/editor over persisted data; GDT is the data-pipeline window.
+- **GDT gear only in developer mode** (`ShowGameDataToolsButton`, checked per frame): without it the gear is hidden and the backend status label moves left into its slot (`_collisionListStale`); enabled = developer mode AND live generation.
 - **The detail window shows the STORED text, placeholders included** — it must not substitute the
   local player's name into `-PlayerFirstName-` & co. The row is player-independent, and the
   substitution silently no-ops while the player-name cache is cold, so the same row used to read

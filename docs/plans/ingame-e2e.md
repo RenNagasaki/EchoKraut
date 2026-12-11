@@ -570,6 +570,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 1 reload logged in | a | E2E reloads |
 | 1 changelog popup once after a bump | b · B5 | as R2 |
 | 1 commands `/ek`, toggle, `/ekfirst`, alias | b · B5 | `ProcessCommand` each, assert window/state |
+| 1 developer mode off: no Logs tab, dev-only windows refused, `/ekdata` opens nothing, dev controls hidden, mode flips without reload | b | `ui:dev-off` (2026-12-11, plan `2026-12-11-ui-developer-mode`): config tabs + `ConfigDevControls`, General scrolled to its end shows the checkbox in the clip, EK local builder (no custom data / Install Test, hint per `CustomDataHintShown`), probe `Open` refused, NPC Edit without the game-voice button, VCM gear shift, `EKEngineStorage` still opens; then on/off/on. Other parts switch the mode per part (`docs/claude/services/e2e-run-ui.md` › Developer mode) |
 | 1 unload → DB deletable | a | as ⚡ |
 | 2 engine selector, default highlight | a + b · B5 | `FirstTimeWizardControllerTests`; highlight = node state |
 | 2 mode buttons, Next gate | a | `FirstTimeWizardControllerTests` |

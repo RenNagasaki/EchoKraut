@@ -43,10 +43,10 @@ public sealed unsafe partial class NativeConfigWindow
             _vsUnifiedFilter = v;
             _vsVoicesNeedRebuild = true;
         });
-        // Below the collapsible "Game voice reference" toggle (NativeConfigWindow.GameVoice).
-        _vsUnifiedSearch.Position = _topContentPos + new Vector2(0, GvToggleHeight);
+        // Below the toggle row ("Game voice reference", "Voice pack").
+        _vsUnifiedSearch.Position = _topContentPos + new Vector2(0, VoicesToggleRowHeight);
 
-        var headerY = _topContentPos.Y + GvToggleHeight + 30;
+        var headerY = _topContentPos.Y + VoicesToggleRowHeight + 30;
         var listY = headerY + 20 + 4 + 2;
         var listH = _topContentPos.Y + _topContentSize.Y - listY;
 
@@ -94,10 +94,12 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void ShowVoiceSelectionSection(bool visible)
     {
-        // Expanded, the game-voice panel takes the place of the voice list.
+        // Expanded, the game-voice or voice-pack panel takes the place of the voice list.
         SetVisible(_gvToggle, visible);
+        SetVisible(_vpToggle, visible);
         SetVisible(_gvPanel, visible && _gvExpanded);
-        if (visible && _gvExpanded)
+        SetVisible(_vpPanel, visible && _vpExpanded);
+        if (visible && (_gvExpanded || _vpExpanded))
         {
             SetVisible(_vsUnifiedSearch, false);
             SetVoiceListVisible(false);

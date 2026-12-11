@@ -1,6 +1,7 @@
 ## Audio packages (`IAudioPackageService`, `*.ekpack`)
 Hand a big batch of generated audio to another user so their install attributes every file to the
-right character, language and voice. UI: Game Data Tools → "Import / Export".
+right character, language and voice. UI: Config → Settings → Storage → "Audio package" (`NativeConfigWindow.AudioPackage.cs`; every mode, no
+developer mode; default path `PackagePaths.DefaultPackagePath`).
 
 - **A package is a plain zip**: `manifest.json` at the root, the WAVs under `audio/<speaker>/<file>.wav`.
   Nothing is written *into* the audio files — no RIFF `LIST`/`INFO` tags, no custom chunk. That was
@@ -178,7 +179,7 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   Hydaelyn 6.0 0.36, worst false 0.28 → threshold 0.32; **Qwen x-vector does not separate** (0.41 vs
   0.39) → uncalibrated threshold 0.6. Details: `docs/research/game-voice-actor-splits-de.md`.
 - **Maintenance:** window "Game voice characters" (`docs/claude/windows/game-voice-characters.md`) and
-  Game Data Tools › "Assign game voices" (load the report; per token `Assign(name)` = add it to the
+  Game Data Tools (developer mode) › "Assign game voices" (load the report; per token `Assign(name)` = add it to the
   character with that unique name / display name, else create an own one; "no game voice" =
   `IgnoreToken`; generic names refused). "Export for the repo" → `harvest/game_voice_characters_for_repo.json`
   (`CharacterRepoExportFile`, merged set in base format, `u-` stripped unless the id exists) to copy

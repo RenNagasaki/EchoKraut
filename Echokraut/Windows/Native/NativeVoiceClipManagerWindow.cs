@@ -122,6 +122,12 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     // Game-Data-Tools icon button "enabled" snapshot — gates NodeFlags toggles on
     // transitions only (CLAUDE.md: AddNodeFlags every frame can crash the game).
     private bool? _gameDataBtnEnabledState;
+    private bool? _gameDataBtnShown;
+    private const float BottomRowHeight = 28f;
+    private const float BottomIconSize = 28f;
+    private const float BottomIconGap = 4f;
+    private Vector2 _bottomRowOrigin;
+    private float _bottomRowWidth;
 
     public NativeVoiceClipManagerWindow(
         IDatabaseService db,
@@ -197,6 +203,8 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _pendingQuestTypeSelection = -1;
         _statusForceRecompute = true;
         _firstFrame = true;
+        // New nodes start enabled and visible: the cached states must not skip the first transition.
+        _gameDataBtnEnabledState = null;
         var pos = ContentStartPosition;
         var size = ContentSize;
         _contentWidth = size.X;
@@ -314,9 +322,9 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         };
         AddNode(_filterInput);
 
-        const float bottomRowH = 28f;
-        const float settingsBtnSize = 28f;
-        const float settingsBtnGap = 4f;
+        const float bottomRowH = BottomRowHeight;
+        const float settingsBtnSize = BottomIconSize;
+        const float settingsBtnGap = BottomIconGap;
         var treeTop = filterY + filterH + 2;
         _treePos = new Vector2(pos.X, treeTop);
         _treeSize = new Vector2(size.X, pos.Y + size.Y - treeTop - bottomRowH - 4);
@@ -341,7 +349,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             _settingsButton.ShowTooltip, _settingsButton.HideTooltip);
         AddNode(_settingsButton);
 
-        // Game Data Tools button — opens the bulk-data window (harvest + voice pack).
+        // Game Data Tools button — opens the bulk-data window (developer mode only).
         // Same DynamicIconButtonNode pattern as the settings button; sits one slot to its right.
         // Icon UV (168, 84) on Character.tex matches CircleButtonIcon.GearCogWithChatBubble — a gear
         // wedded to a speech bubble, fitting for "data + dialog tooling".
@@ -362,12 +370,11 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             _gameDataToolsButton.ShowTooltip, _gameDataToolsButton.HideTooltip);
         AddNode(_gameDataToolsButton);
 
-        // Backend reachability indicator — to the right of both icon buttons, on the bottom row.
-        var backendStatusX = 2 * (settingsBtnSize + settingsBtnGap);
+        // Backend reachability indicator — to the right of the icon buttons, on the bottom row.
+        _bottomRowOrigin = new Vector2(pos.X, pagY);
+        _bottomRowWidth = size.X;
         _backendStatusLabel = new TextNode
         {
-            Position = new Vector2(pos.X + backendStatusX, pagY + 5),
-            Size = new Vector2(size.X - backendStatusX, bottomRowH - 10),
             String = "",
             FontType = FontType.Axis,
             FontSize = 12,
@@ -375,6 +382,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             TextColor = LabelColor,
         };
         AddNode(_backendStatusLabel);
+        ShowGameDataToolsButton(DeveloperModeView.ShowsDevControls(_config));
 
         for (var i = 0; i < 2; i++)
         {
@@ -424,11 +432,15 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         // is where this button's click actually arrives. The hover handlers wired on ImageNode bail
         // on IsEnabled (see OnSetup); the disable transition itself force-clears any stuck hover
         // state so the dimmed button never lingers brightened or showing a tooltip.
-        if (_gameDataToolsButton != null && _gameDataBtnEnabledState != liveGen)
+        var devMode = DeveloperModeView.ShowsDevControls(_config);
+        if (_gameDataBtnShown != devMode)
+            ShowGameDataToolsButton(devMode);
+        var gameDataEnabled = devMode && liveGen;
+        if (_gameDataToolsButton != null && _gameDataBtnEnabledState != gameDataEnabled)
         {
-            _gameDataBtnEnabledState = liveGen;
-            _gameDataToolsButton.ApplyEnabled(liveGen);
-            if (!liveGen)
+            _gameDataBtnEnabledState = gameDataEnabled;
+            _gameDataToolsButton.ApplyEnabled(gameDataEnabled);
+            if (!gameDataEnabled)
             {
                 _gameDataToolsButton.ImageNode.MultiplyColor = new System.Numerics.Vector3(1f, 1f, 1f);
                 _gameDataToolsButton.HideTooltip();
@@ -748,6 +760,20 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
             bar.OnScrollChanged?.Invoke((int)bar.ScrollPosition);
             window._collisionListStale = true;
         }
+    }
+
+    /// <summary>
+    /// The Game Data Tools gear exists only in developer mode; the backend status label takes its slot.
+    /// </summary>
+    private void ShowGameDataToolsButton(bool shown)
+    {
+        if (_gameDataToolsButton == null || _backendStatusLabel == null) return;
+        _gameDataBtnShown = shown;
+        _gameDataToolsButton.IsVisible = shown;
+        var statusX = (shown ? 2 : 1) * (BottomIconSize + BottomIconGap);
+        _backendStatusLabel.Position = new Vector2(_bottomRowOrigin.X + statusX, _bottomRowOrigin.Y + 5);
+        _backendStatusLabel.Size = new Vector2(_bottomRowWidth - statusX, BottomRowHeight - 10);
+        _collisionListStale = true;
     }
 
     // Bulk "Generate All Unsaved" — fully disabled in None mode (no backend to call), so the click

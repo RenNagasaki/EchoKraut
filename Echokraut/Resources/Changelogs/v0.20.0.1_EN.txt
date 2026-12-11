@@ -26,3 +26,24 @@ IMPROVEMENTS
 [Install] Much smaller download
   The plugin download shrank from about 20 MB to about 6 MB. Updates on slow
   connections no longer run into Dalamud's 100-second download limit.
+
+[Settings] Developer mode keeps maintainer tools out of the way
+  Settings -> General -> "Developer mode" (off by default). Without it the
+  Logs tab, Game Data Tools (/ekdata), the game voice character editor and a
+  few maintainer options (custom engine data, alias variants, Whisper
+  checks, reload remote mappings) stay hidden. Turn it on when a maintainer
+  asks you for logs or tests.
+
+[Voices] Voice pack and audio packages moved to where you use them
+  - The voice pack download now sits in the Voices tab ("[+] Voice pack").
+    When the target folder already holds voices, Echokraut asks before it
+    replaces them, and the voice list refreshes after the download.
+  - Export and import of audio packages moved to Settings -> Storage ->
+    "Audio package" and now also work in "Audio Files Only" mode.
+
+[Settings] Failures point to the Dalamud log
+  Failed voice pack downloads, package jobs and NPC edits now say
+  "details in the Dalamud log (/xllog)".
+
+[Game Data Tools] Player Name Cleanup removed
+  The one-off cleanup tool for player names in the database is gone.

@@ -134,6 +134,11 @@ public class Configuration : IPluginConfiguration
     public List<uint> MutedNpcDialogues { get; set; } = new List<uint>();
     public List<EchokrautVoice> EchokrautVoices { get; set; } = new List<EchokrautVoice>();
     public bool FirstTime { get; set; } = true;
+    /// <summary>
+    /// Shows the maintainer tooling (Game Data Tools, game-voice characters, Logs tab, custom engine
+    /// data); <see cref="Helper.Functional.DeveloperModeView"/> holds the rule. Off for every player.
+    /// </summary>
+    public bool DeveloperMode { get; set; } = false;
     public bool Enabled { get; set; } = true;
     public float GlobalVolume { get; set; } = 1.0f;
     public bool VoiceDialogue { get; set; } = true;

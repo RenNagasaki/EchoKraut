@@ -39,7 +39,8 @@ public static class E2eCatalog
             c.GetService<IGameVoiceCharacterLookup>(), c.GetService<IStoryProgressService>(),
             gameVoiceLines, health, EmbeddedCharacters, pluginInterface.GetPluginConfigDirectory(),
             ui: new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), reload: reload,
-            engineWait: new E2eEngineWait(gvEngine, gvBackend, gvNpcData), npcData: gvNpcData, backend: gvBackend);
+            engineWait: new E2eEngineWait(gvEngine, gvBackend, gvNpcData), npcData: gvNpcData, backend: gvBackend,
+            onFramework: a => framework.RunOnFrameworkThread(a));
         return new List<E2eStage>
         {
             new PreconditionsStage(new E2eGameProbe(framework, clientState, condition, gameGui, gameObjects),

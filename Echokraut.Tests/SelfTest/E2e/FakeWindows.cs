@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Echokraut.Helper.Functional;
 using Echokraut.Services;
 
 namespace Echokraut.Tests.SelfTest.E2e;
@@ -26,6 +27,10 @@ internal sealed class FakeWindows
         public readonly Dictionary<string, FakeList> Lists = new();
         /// <summary>Runs when the probe opens the window (a reopened window starts without its search, like the real one).</summary>
         public Action? OnOpen;
+        /// <summary>Whether the window offers a step now (listed and runnable); unset = every step in <see cref="Steps"/>.</summary>
+        public Func<string, bool>? Offers;
+
+        internal bool HasStep(string step) => Steps.ContainsKey(step) && Offers?.Invoke(step) != false;
 
         /// <summary>
         /// A recycled list: offered as a <see cref="OwnedWindowControlKind.List"/> control, with the steps
@@ -64,12 +69,18 @@ internal sealed class FakeWindows
     public readonly OwnedWindowsService Service = new();
     public readonly Vector2 Screen = new(1920, 1080);
 
+    /// <summary>
+    /// The mode the window manager reads, when set: like <c>NativeWindowManager</c> the probe refuses to open a dev-only
+    /// window without it and closes open ones (the real manager does that every frame).
+    /// </summary>
+    public Func<bool>? DeveloperMode;
+
     public FakeWindows()
     {
         foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.VoiceClipManager,
                      OwnedWindowIds.VoiceClipDetail, OwnedWindowIds.GameDataTools, OwnedWindowIds.Changelog, OwnedWindowIds.TextView,
                      OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail,
-                     OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm })
+                     OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm, OwnedWindowIds.NpcEdit })
             Windows[id] = new Window();
         Service.ProbeRequested += Handle;
     }
@@ -103,6 +114,10 @@ internal sealed class FakeWindows
     private void Handle(OwnedWindowsProbe p)
     {
         p.Handled = true;
+        var dev = DeveloperMode?.Invoke() ?? true;
+        if (!dev)
+            foreach (var (id, window) in Windows)
+                if (DeveloperModeView.IsDevOnlyWindow(id)) window.Open = false;
         if (p.Kind == OwnedWindowProbeKind.Snapshot)
         {
             p.Windows = Windows.Select(kv => new OwnedWindowState(kv.Key, kv.Value.Open, kv.Value.Open, kv.Value.Position,
@@ -113,6 +128,11 @@ internal sealed class FakeWindows
         switch (p.Kind)
         {
             case OwnedWindowProbeKind.Open:
+                if (!DeveloperModeView.CanOpen(p.WindowId, dev))
+                {
+                    p.Error = $"{p.WindowId} needs developer mode";
+                    break;
+                }
                 w.Open = true;
                 w.OnOpen?.Invoke();
                 break;
@@ -122,10 +142,10 @@ internal sealed class FakeWindows
                     ? Vector2.Clamp(p.Position, -w.Size / 2, Screen - w.Size / 2)
                     : p.Position;
                 break;
-            case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Steps.Keys.ToList(); break;
+            case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Steps.Keys.Where(w.HasStep).ToList(); break;
             case OwnedWindowProbeKind.Controls: p.Controls = w.AllControls(); break;
             case OwnedWindowProbeKind.RunStep:
-                if (w.Steps.TryGetValue(p.Step!, out var run)) run();
+                if (w.HasStep(p.Step!)) w.Steps[p.Step!]();
                 else p.Error = $"no step {p.Step}";
                 break;
         }

@@ -25,7 +25,7 @@ namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>Stage <c>ui</c> against a simulated set of own windows (the window manager's side of the probes).</summary>
 [Collection(LocOverrideCollection.Name)]
-public class UiStageTests
+public class UiStageTests : IDisposable
 {
     // As Plugin.PluginVersion spells it (with "v"); the changelog resources and entries name it "v0.19.3.3" too.
     private const string Version = "v0.19.3.3";
@@ -58,6 +58,8 @@ public class UiStageTests
             ChangelogServiceTests.Asm(
                 ("Echokraut.Resources.Changelogs.v0.19.3.2_EN.txt", "old"),
                 ("Echokraut.Resources.Changelogs.v0.19.3.3_EN.txt", "new")));
+        // Like the real window manager: every part that opens a dev-only window has to turn the mode on first.
+        _windows.DeveloperMode = () => _config.DeveloperMode;
     }
 
     private Task<bool> Process(string command)
@@ -71,6 +73,8 @@ public class UiStageTests
             "/ekdata" => OwnedWindowIds.GameDataTools,
             _ => null,
         };
+        // As CommandService: without developer mode /ekdata only prints a chat line.
+        if (window == OwnedWindowIds.GameDataTools && !_config.DeveloperMode) window = null;
         if (window != null) _windows[window].Open = !_windows[window].Open;
         switch (command)
         {
@@ -96,7 +100,7 @@ public class UiStageTests
             () => new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc), (_, _) => _touched = true,
             TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
             _windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.FromMilliseconds(50)),
-        null, a => { a(); return Task.CompletedTask; }, () => _language, Version,
+        null, a => { a(); _afterFramework?.Invoke(); return Task.CompletedTask; }, () => _language, Version,
         poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30),
         remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
         backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
@@ -120,7 +124,7 @@ public class UiStageTests
     }
 
     private static readonly string[] AllParts =
-        ["commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search"];
+        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search", "panel-ends", "voice-pack", "audio-package"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -175,6 +179,7 @@ public class UiStageTests
         Assert.Equal(before, (_config.Enabled, _config.VoiceChat));
         Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
         Assert.Equal(2, _commandsRun.Count(c => c == "/ekfirst"));
+        Assert.False(_config.DeveloperMode);
     }
 
     [Fact]
@@ -1412,5 +1417,548 @@ public class UiStageTests
         // The popup's own label was read (English key in a German client); its body is data and never counts.
         Assert.Contains("'Full text' (translation", loc.Detail);
         Assert.DoesNotContain("'Done'", loc.Detail);
+    }
+    // -- part dev-off --
+
+    private const string NpcName = "Thancred";
+    private bool _configGameVoiceExpanded;
+    private bool _configResetDataExpanded;
+    private Action? _afterFramework;
+
+    /// <summary>
+    /// The windows as the real ones follow developer mode: Logs tab, dev controls per tab, the builder's custom-data
+    /// controls, the VCM status label one slot further right while the gear shows, NPC Edit's game-voice button and action.
+    /// The parameters break one of them: a Logs tab rule, a (tab, label) shown in both modes, a fixed gear slot, the NPC Edit button.
+    /// </summary>
+    private void DevModeWindows(Func<bool>? logsOffered = null, (string Tab, string Label)? alwaysShown = null,
+        bool gearFollows = true, bool npcEditButtonAlways = false, bool configGearAlways = false)
+    {
+        bool Dev() => _config.DeveloperMode;
+        var tab = "";
+        var config = _windows[OwnedWindowIds.Config];
+        foreach (var step in new[] { "tab:settings/general", "tab:settings/storage", "tab:settings/backend", "tab:voices", "tab:logs" })
+        {
+            var name = step;
+            config.Steps[step] = () => tab = name;
+        }
+        config.Steps[NativeConfigWindow.GameVoiceToggleStep] = () => _configGameVoiceExpanded = !_configGameVoiceExpanded;
+        config.Steps[NativeConfigWindow.ResetDataToggleStep] = () => _configResetDataExpanded = !_configResetDataExpanded;
+        config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
+        config.OnOpen = () => tab = "tab:settings/general";
+        config.Steps[NativeConfigWindow.GameDataToolsGearStep] = () => _windows[OwnedWindowIds.GameDataTools].Open = true;
+        config.Offers = step => step switch
+        {
+            "tab:logs" => (logsOffered ?? Dev)(),
+            NativeConfigWindow.GameDataToolsGearStep => Dev() || configGearAlways,
+            _ => true,
+        };
+        config.Items = () =>
+        {
+            var texts = new List<string>();
+            foreach (var (t, label) in UiStage.ConfigDevControls)
+                if (t == tab && (Dev() || alwaysShown == (t, label))) texts.Add(label);
+            switch (tab)
+            {
+                case "tab:settings/general":
+                    texts.Add($"{(_configResetDataExpanded ? "[-]" : "[+]")} Reset Data");
+                    if (!_configResetDataExpanded) texts.Remove("Reload remote mappings");
+                    texts.Add("Developer mode");
+                    break;
+                case "tab:voices":
+                    texts.Add($"{(_configGameVoiceExpanded ? "[-]" : "[+]")} Game voice reference");
+                    if (!_configGameVoiceExpanded) texts.RemoveAll(l => l.StartsWith("Check the best", StringComparison.Ordinal) || l.StartsWith("Also detect", StringComparison.Ordinal));
+                    break;
+                case "tab:settings/backend":
+                    texts.Add($"{(_ekLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance");
+                    if (_ekLocalExpanded)
+                    {
+                        texts.AddRange(["Reinstall", .. StartStopRow()]);
+                        if (Dev() || alwaysShown?.Tab == "builder") texts.Add("Install only custom data");
+                    }
+                    break;
+            }
+            return texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList();
+        };
+
+        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
+        vcm.Items = () => [new OwnedWindowText("Backend: online", 200, 60, false, vcm.Position.X + (gearFollows && Dev() ? 64 : 32), 400)];
+        var edit = _windows[OwnedWindowIds.NpcEdit];
+        vcm.Steps[OwnedWindowActions.EditCharacter(NpcName)] = () => edit.Open = true;
+        edit.Items = () =>
+        [
+            new OwnedWindowText("Race", 100, 50, false, 0, 0),
+            .. Dev() || npcEditButtonAlways ? [new OwnedWindowText("Create game voice character", 300, 50, false, 0, 40)] : Array.Empty<OwnedWindowText>(),
+            new OwnedWindowText("Save", 100, 50, false, 0, 80),
+        ];
+        edit.Steps[OwnedWindowActions.NpcEditGameVoice] = () => _windows[OwnedWindowIds.GameVoiceCharacterDetail].Open = true;
+        edit.Offers = step => step != OwnedWindowActions.NpcEditGameVoice || Dev();
+        _headers = [$"{NpcName}  |  Male  |  Hyur"];
+    }
+
+    private E2eState DevOffState() => OnlyPart("dev-off");
+
+    [Fact]
+    public async Task DevOff_WindowsFollowTheMode_Pass_ModeBackAndNothingOpen()
+    {
+        DevModeWindows();
+        var state = DevOffState();
+
+        var r = await RunPart("dev-off", state);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.False(_config.DeveloperMode);
+        Assert.DoesNotContain(nameof(Configuration.DeveloperMode), state.TouchedOptions.Keys);
+        Assert.Contains("/ekdata", _commandsRun);
+        Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
+        Assert.False(_ekLocalExpanded);
+        Assert.False(_configGameVoiceExpanded);
+    }
+
+    // -- parts panel-ends, voice-pack, audio-package --
+
+    private string _panelTab = "";
+    private bool _pkgExpanded;
+    private bool _vpExpanded;
+    private bool _storageAtEnd;
+    private bool _voicesPanelAtEnd;
+    private bool _vpDone;
+    private string _pkgOutput = "No package operation run yet.";
+
+    /// <summary>
+    /// The config window as <see cref="DevModeWindows"/> draws it plus Storage's audio package section and the Voices-tab
+    /// panels: each panel's last text is inside the clip only while the panel is scrolled to its end, and never for
+    /// <paramref name="cutOff"/> (a panel that dropped its last control).
+    /// </summary>
+    private FakeWindows.Window PackageWindows(string? cutOff = null)
+    {
+        DevModeWindows();
+        var config = _windows[OwnedWindowIds.Config];
+        foreach (var step in new[] { "tab:settings/general", "tab:settings/storage", "tab:settings/backend", "tab:voices", "tab:logs" })
+        {
+            var inner = config.Steps[step];
+            var name = step;
+            config.Steps[step] = () => { inner(); _panelTab = name; };
+        }
+        var open = config.OnOpen;
+        config.OnOpen = () => { open?.Invoke(); _panelTab = "tab:settings/general"; };
+        config.Steps[NativeConfigWindow.ImportExportToggleStep] = () => _pkgExpanded = !_pkgExpanded;
+        config.Steps[NativeConfigWindow.VoicePackToggleStep] = () => _vpExpanded = !_vpExpanded;
+        config.Steps[NativeConfigWindow.ScrollStorageEndStep] = () => _storageAtEnd = true;
+        config.Steps[NativeConfigWindow.ScrollStorageStartStep] = () => _storageAtEnd = false;
+        config.Steps[NativeConfigWindow.ScrollVoicesPanelEndStep] = () => _voicesPanelAtEnd = true;
+        config.Steps[NativeConfigWindow.ScrollVoicesPanelStartStep] = () => _voicesPanelAtEnd = false;
+        config.Steps[NativeConfigWindow.ScrollEndStep] = () => { };
+        config.Steps[NativeConfigWindow.ScrollStartStep] = () => { };
+        var items = config.Items!;
+        config.Items = () =>
+        {
+            var texts = items();
+            var y = texts.Count;
+            switch (_panelTab)
+            {
+                case "tab:settings/storage":
+                    texts.Add(new OwnedWindowText($"{(_pkgExpanded ? "[-]" : "[+]")} Audio package", 300, 50, false, 0, y++));
+                    if (_pkgExpanded)
+                        foreach (var line in _pkgOutput.Split('\n'))
+                            texts.Add(new OwnedWindowText(line, 300, 50, false, 0, y++, InClip: _storageAtEnd && cutOff != "Storage"));
+                    break;
+                case "tab:voices":
+                    texts.Add(new OwnedWindowText($"{(_vpExpanded ? "[-]" : "[+]")} Voice pack", 300, 50, false, 0, y++));
+                    if (_vpExpanded && _vpDone) texts.Add(new OwnedWindowText("Done", 300, 50, false, 0, y++));
+                    if (_vpExpanded || _configGameVoiceExpanded)
+                        texts.Add(new OwnedWindowText("Idle", 300, 50, false, 0, y++, InClip: _voicesPanelAtEnd && cutOff != "Voices"));
+                    break;
+            }
+            return texts;
+        };
+        return config;
+    }
+
+    [Fact]
+    public async Task PanelEnds_LastControlsVisibleAtTheEnd_Pass_AndFoldsBack()
+    {
+        PackageWindows();
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("Storage, Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
+        Assert.False(_pkgExpanded);
+        Assert.False(_vpExpanded);
+        Assert.False(_configGameVoiceExpanded);
+        Assert.False(_storageAtEnd);
+    }
+
+    [Theory]
+    [InlineData("Storage", "Storage scrolled to its end cuts its last control 'No package operation run yet.' off")]
+    [InlineData("Voices", "Voice pack scrolled to its end cuts its last control 'Idle' off")]
+    public async Task PanelEnds_LastControlCutOff_FailsNamingThePanel(string cutOff, string expected)
+    {
+        PackageWindows(cutOff);
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains(expected, r.Detail);
+    }
+
+    /// <summary>
+    /// A local engine whose voice folder holds one sample; Download asks (unless <paramref name="asks"/> is false), the
+    /// confirm replaces the folder with <paramref name="packVoices"/> samples, and the voice list then lists
+    /// <paramref name="listed"/> voices (default: all of them).
+    /// </summary>
+    private string VoicePackSetup(bool asks = true, int packVoices = 3, int? listed = null)
+    {
+        PackageWindows();
+        var root = Path.Combine(Path.GetTempPath(), "ek-vp-" + Guid.NewGuid().ToString("N"));
+        _cleanup.Add(root);
+        _config.TtsInstallRoot = root;
+        var folder = VoicePackTarget.For(_config).EngineFolder!;
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Old.wav"), "old");
+        _voiceList = Voices(1);
+
+        _windows.Windows[NativeConfigWindow.VoicePackConfirmId] = new FakeWindows.Window();
+        var confirm = _windows[NativeConfigWindow.VoicePackConfirmId];
+        confirm.Texts = ["Replace the voices?", $"Replaces the voices in {folder}."];
+        var config = _windows[OwnedWindowIds.Config];
+        config.Steps[NativeConfigWindow.VoicePackDownloadStep] = () => confirm.Open = asks;
+        config.Steps[NativeConfigWindow.VoicePackConfirmStep] = () =>
+        {
+            if (!confirm.Open) return;
+            confirm.Open = false;
+            Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+            for (var i = 0; i < packVoices; i++)
+            {
+                File.WriteAllText(Path.Combine(folder, $"Voice{i}.wav"), "wav");
+                File.WriteAllText(Path.Combine(folder, $"Voice{i}.txt"), "text");
+            }
+            foreach (var required in E2eVoicePackFiles.Required) File.WriteAllText(Path.Combine(folder, required), "x");
+            _voiceList = Voices(listed ?? packVoices);
+            _vpDone = true;
+        };
+        return folder;
+    }
+
+    private readonly List<string> _cleanup = [];
+
+    public void Dispose()
+    {
+        foreach (var dir in _cleanup.Where(Directory.Exists)) Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public async Task VoicePack_AsksCancelKeepsFolderConfirmReplaces_Pass()
+    {
+        var folder = VoicePackSetup();
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains($"Download asked first ('Replaces the voices in {folder}.')", r.Detail);
+        Assert.Contains("the voice list lists all 3", r.Detail);
+        Assert.False(File.Exists(Path.Combine(folder, "Old.wav")));
+        Assert.False(_windows[NativeConfigWindow.VoicePackConfirmId].Open);
+        Assert.False(_vpExpanded);
+    }
+
+    [Fact]
+    public async Task VoicePack_DownloadDoesNotAsk_Fails()
+    {
+        var folder = VoicePackSetup(asks: false);
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("did not ask 'Replace the voices?'", r.Detail);
+        Assert.True(File.Exists(Path.Combine(folder, "Old.wav")));
+    }
+
+    [Fact]
+    public async Task VoicePack_VoiceListMissesSamples_Fails()
+    {
+        VoicePackSetup(packVoices: 3, listed: 2);
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("the voice list lists 2 voice(s), the folder holds 3 sample(s)", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePack_RemoteEngine_Skipped()
+    {
+        PackageWindows();
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+    }
+
+    /// <summary>Export writes the typed path and reports; Import reports <paramref name="importFailed"/> failed clips.</summary>
+    private (List<AlltalkInstanceType> Modes, Func<string?> Package) AudioPackageSetup(bool exportUsable = true, int importFailed = 0)
+    {
+        var config = PackageWindows();
+        string? typed = null;
+        var modes = new List<AlltalkInstanceType>();
+        var package = Path.Combine(Path.GetTempPath(), $"ek-e2e-{E2eStateStoreTests.State().Id}.ekpack");
+        config.Steps[Echokraut.Windows.E2eUi.E2eSweepSteps.TypeStep(NativeConfigWindow.PackagePathField, package)] = () => typed = package;
+        config.Controls = () =>
+        [
+            new OwnedWindowControl(NativeConfigWindow.PackageExportControl, OwnedWindowControlKind.Button, [], "Export Package", 0, 1, exportUsable ? 1 : 0),
+            new OwnedWindowControl(NativeConfigWindow.PackageImportControl, OwnedWindowControlKind.Button, [], "Import Package", 0, 1, 1),
+        ];
+        config.Steps[NativeConfigWindow.PackageExportStep] = () =>
+        {
+            modes.Add(_config.EchokrauTts.InstanceType);
+            if (typed == null) return;
+            File.WriteAllText(typed, "pack");
+            _pkgOutput = $"Package written: {typed}\nFiles: 2";
+        };
+        config.Steps[NativeConfigWindow.PackageImportStep] = () =>
+            _pkgOutput = $"Package imported\nClips: 2 · Already present: 2 · Failed: {importFailed}";
+        return (modes, () => typed);
+    }
+
+    [Fact]
+    public async Task AudioPackage_ExportAndImportInAudioFilesOnly_Pass_ModeBackAndPackageGone()
+    {
+        var (modes, typed) = AudioPackageSetup();
+
+        var r = await RunPart("audio-package");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal([AlltalkInstanceType.None], modes);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+        Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
+        Assert.False(File.Exists(typed()));
+        Assert.False(_windows[OwnedWindowIds.Config].Open);
+    }
+
+    [Fact]
+    public async Task AudioPackage_ExportDimmedInAudioFilesOnly_Fails()
+    {
+        AudioPackageSetup(exportUsable: false);
+
+        var r = await RunPart("audio-package");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains($"'{NativeConfigWindow.PackageExportControl}' is not usable in Audio Files Only mode", r.Detail);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+    }
+
+    [Fact]
+    public async Task AudioPackage_ImportReportsFailures_Fails()
+    {
+        AudioPackageSetup(importFailed: 1);
+
+        var r = await RunPart("audio-package");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("Import reports failed clips", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_ConfigGearWithoutTheMode_Fails()
+    {
+        DevModeWindows(configGearAlways: true);
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("without developer mode the config window's Game Data Tools gear is shown", r.Detail);
+        Assert.DoesNotContain("with developer mode the config window's Game Data Tools gear", r.Detail);
+        Assert.False(_windows[OwnedWindowIds.GameDataTools].Open);
+    }
+
+    [Fact]
+    public async Task DevOff_SwitchClosesTheOpenConfigWindow_FailsNamingTheSwitch()
+    {
+        DevModeWindows();
+        var config = _windows[OwnedWindowIds.Config];
+        var lastMode = _config.DeveloperMode;
+        _afterFramework = () =>
+        {
+            if (_config.DeveloperMode != lastMode) config.Open = false;
+            lastMode = _config.DeveloperMode;
+        };
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("switching developer mode off closed the config window", r.Detail);
+        Assert.Contains("switching developer mode on closed the config window", r.Detail);
+        Assert.False(_config.DeveloperMode);
+    }
+
+    [Fact]
+    public async Task DevOff_DevWindowsOpenWithoutTheMode_FailsNamingEach()
+    {
+        DevModeWindows();
+        _windows.DeveloperMode = null;
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        foreach (var id in new[] { OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail })
+            Assert.Contains($"without developer mode opening {id} answered 'opened' instead of '{id} needs developer mode'", r.Detail);
+        Assert.Contains($"{OwnedWindowIds.GameVoiceCharacters} stayed open after switching developer mode off", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_EkDataOpensGameDataToolsWithoutTheMode_Fails()
+    {
+        DevModeWindows();
+        Task<bool> Leaky(string command)
+        {
+            if (command != "/ekdata") return Process(command);
+            _commandsRun.Add(command);
+            _windows[OwnedWindowIds.GameDataTools].Open = true;
+            return Task.FromResult(true);
+        }
+        _windows.DeveloperMode = null;
+
+        var r = await RunPart("dev-off", process: Leaky);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains($"/ekdata without developer mode opened {OwnedWindowIds.GameDataTools}", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_LogsTabWithoutTheMode_Fails()
+    {
+        DevModeWindows(logsOffered: () => true);
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("without developer mode the Logs tab is offered.", r.Detail);
+    }
+
+    [Theory]
+    [InlineData("tab:settings/general", "Reload remote mappings")]
+    [InlineData("tab:settings/storage", "Auto-generate shareable alias variants for player-name dialog")]
+    [InlineData("tab:voices", "Game voice characters...")]
+    [InlineData("tab:voices", "Check the best clips with Whisper (slower, better)")]
+    public async Task DevOff_ConfigDevControlWithoutTheMode_Fails(string tab, string label)
+    {
+        DevModeWindows(alwaysShown: (tab, label));
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal($"without developer mode {tab} shows '{label}'.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_BuilderCustomDataWithoutTheMode_Fails()
+    {
+        DevModeWindows(alwaysShown: ("builder", ""));
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("without developer mode the EchokrauTTS local section shows 'Install only custom data'.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_CustomDataSet_HintMissingWithoutTheMode_Fails()
+    {
+        _config.EchokrauTts.CustomModelUrl = "https://example.org/model.zip";
+        DevModeWindows();
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("without developer mode the custom-data hint is missing.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_GearSlotDoesNotFollowTheMode_Fails()
+    {
+        DevModeWindows(gearFollows: false);
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("VCM status label at 32 px without and 32 px with developer mode: the Game Data Tools gear does not follow the mode.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_NpcEditShowsTheGameVoiceButton_FailsWithoutPressingIt()
+    {
+        DevModeWindows(npcEditButtonAlways: true);
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("without developer mode Edit Character shows the game-voice button 'Create game voice character'.", r.Detail);
+        Assert.False(_windows[OwnedWindowIds.GameVoiceCharacterDetail].Open);
+    }
+
+    [Fact]
+    public async Task DevOff_NoMappedNpc_PassesAndNamesTheSkippedCheck()
+    {
+        DevModeWindows();
+        _headers = [];
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("(NPC Edit not checked: no mapped NPC in the client language).", r.Detail);
+    }
+
+    [Fact]
+    public void GearShiftProblem_OneSlotFurtherRight_IsNone_ElseNamed()
+    {
+        Assert.Null(UiStage.GearShiftProblem(32, 64));
+        Assert.Equal("VCM status label at 32 px without and 40 px with developer mode: the Game Data Tools gear does not follow the mode",
+            UiStage.GearShiftProblem(32, 40));
+        Assert.Equal("VCM status label not seen, the Game Data Tools gear cannot be judged", UiStage.GearShiftProblem(null, 64));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "without developer mode tab:settings/general scrolled to its end cuts 'Developer mode' off")]
+    public void DevControlProblems_GeneralCheckboxMustBeInsideTheScrolledPanel(bool inClip, string? expected)
+    {
+        var state = new OwnedWindowState(OwnedWindowIds.Config, true, true, Vector2.Zero, new Vector2(800, 600), new Vector2(1920, 1080),
+            [new OwnedWindowText(Echokraut.Localization.Loc.S(DeveloperModeView.CheckboxLabel), 200, 120, false, 10, 580, InClip: inClip)]);
+
+        var problems = UiStage.DevControlProblems(state, UiStage.SettingsGeneralTab, dev: false).ToList();
+
+        Assert.Equal(expected == null ? [] : [expected], problems);
+    }
+
+    // -- part controls: the config window's package-language pick --
+
+    [Fact]
+    public async Task Controls_ConfigPick_StorageTabAndAudioPackageFirst_GameDataToolsOpenWithTheMode()
+    {
+        var run = new List<string>();
+        var config = _windows[OwnedWindowIds.Config];
+        var expanded = false;
+        var selected = 0;
+        string[] languages = ["All", "English"];
+        config.Steps["tab:settings/storage"] = () => run.Add("tab:settings/storage");
+        config.Steps[NativeConfigWindow.ImportExportToggleStep] = () => { expanded = !expanded; run.Add("toggle"); };
+        for (var i = 0; i < languages.Length; i++)
+        {
+            var index = i;
+            config.Steps[$"pick:package-language:{i}"] = () => { selected = index; run.Add($"pick {index}"); };
+        }
+        config.Items = () => [new OwnedWindowText($"{(expanded ? "[-]" : "[+]")} Audio package", 300, 50, false, 0, 0),
+            .. expanded ? [new OwnedWindowText(languages[selected], 300, 50, false, 0, 30)] : Array.Empty<OwnedWindowText>()];
+        config.OnOpen = () => expanded = false;
+        config.Extra.Add(() => new OwnedWindowControl("package-language", OwnedWindowControlKind.Pick, languages, languages[selected], 0, 0, 0));
+
+        var r = await RunPart("controls");
+
+        Assert.Equal(["tab:settings/storage", "toggle", "pick 1", "pick 0"], run);
+        Assert.DoesNotContain("needs developer mode", r.Detail);
+        Assert.DoesNotContain("package-language", r.Detail);
+        Assert.False(_config.DeveloperMode);
     }
 }

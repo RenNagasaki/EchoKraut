@@ -64,8 +64,8 @@ Echokraut/
     LuabParser.cs        — Lua 5.1 bytecode parser for quest scripts
     LgbParser.cs         — LGB (Level Group Binary) territory file parser
     DialogHarvestService — Batch dialog harvester
-    VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (see below)
-    AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json)
+    VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (see below; UI: Voices tab)
+    AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json; UI: Settings > Storage)
     EchokrauTtsEngineStorageService — local engine list + uninstall (docs/claude/services/engine-uninstall.md)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
     Native/              — FFXIV-native ATK windows
@@ -75,7 +75,8 @@ Echokraut/
     Database/            — EF Core entities (CharacterEntity, VoiceEntity, etc.)
   Enums/                 — Shared enumerations
   Helper/Functional/     — Stateless pure utilities (no DI)
-    VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice (was duplicated in two services)
+    DeveloperModeView    — developer mode rule: dev-only windows, config top tabs (Logs), dev controls
+    VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice
     DialogVoiceDropdown  — Talk-toolbar voice dropdown: rebuild key + options/selection (E2E checks it too)
     DialogMuteControl    — Talk-toolbar Mute state, keyed by VoiceMessage.NpcBaseId (never SpeakerObj)
     AlltalkLocalRows     — which AllTalk Local rows show (no install rows; start/stop only for an existing install)
@@ -237,8 +238,8 @@ Before staging a commit, run these steps in order:
        | sort -V \
        | tail -1
      ```
-     The strict `X.Y.Z.W` regex excludes both `ELI-*` (EchokrautLocalInstaller) and any one-off marker tags (`TEST`, etc.). `\^{}` strips peeled-tag artifacts; `sort -V` does version-aware sort so `0.10.0.0` correctly sorts after `0.9.9.9`.
-   - Why GitHub and not local / GitLab tags: GitHub Releases are what users actually install from. Local tags can be created without ever pushing; GitLab tags can be in flight or out of sync. The mirror pipeline pushes GitLab → GitHub, so GitHub is the authoritative "what's been released" record.
+     The strict `X.Y.Z.W` regex excludes both `ELI-*` (EchokrautLocalInstaller) and any one-off marker tags (`TEST`, etc.). `\^{}` strips peeled tags; `sort -V` sorts `0.10.0.0` after `0.9.9.9`.
+   - Why GitHub: users install from GitHub Releases; local tags may never be pushed and GitLab tags can be in flight. The mirror pushes GitLab → GitHub, so GitHub is the authoritative release record.
    - Project version: `<Version>` element in `Echokraut/Echokraut.csproj`.
 2. **If `<Version>` ≤ latest tag**, bump it before committing.
    - Default bump is **patch** (last segment +1). Example: tag `0.19.0.0`, project `0.19.0.0` → bump to `0.19.0.1`.

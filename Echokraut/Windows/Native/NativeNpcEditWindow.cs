@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Helper.Functional.GameVoice;
 using Echokraut.Localization;
 using Echokraut.Services;
@@ -42,6 +43,11 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
     // Game-voice line: resolved off the frame thread, shown in OnUpdate.
     private TextNode? _gameVoiceLabel;
     private TextButtonNode? _gameVoiceButton;
+    private TextButtonNode? _saveButton;
+    private TextButtonNode? _cancelButton;
+    private float _gameVoiceButtonY;
+    private bool? _gameVoiceButtonShown;
+    private const float GameVoiceButtonSlot = 36f;
     private volatile GameVoiceSpeakerResolution? _resolution;
     private volatile GameVoiceNpcEditPlan? _plan;
     private volatile bool _resolveRequested = true;
@@ -296,41 +302,60 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
         _gameVoiceLabel.Position = new Vector2(pos.X, pos.Y + y);
         AddNode(_gameVoiceLabel);
         y += 38;
+        _gameVoiceButtonY = pos.Y + y;
         _gameVoiceButton = new TextButtonNode
         {
-            Position = new Vector2(pos.X, pos.Y + y),
+            Position = new Vector2(pos.X, _gameVoiceButtonY),
             Size = new Vector2(w, 28),
             String = GameVoiceCharacterListView.NpcEditButtonText(null),
             OnClick = OnGameVoiceButton,
         };
         AddNode(_gameVoiceButton);
-        y += 36;
         // A reopen builds new nodes: show the last result again.
         _resolveReady = _resolution != null;
 
-        // ── Save / Cancel ────────────────────────────────────────────
-        var saveBtn = new TextButtonNode
+        // ── Save / Cancel (y set by ShowGameVoiceButton) ─────────────
+        _saveButton = new TextButtonNode
         {
-            Position = new Vector2(pos.X, pos.Y + y),
+            Position = new Vector2(pos.X, _gameVoiceButtonY),
             Size = new Vector2(w / 2 - 4, 28),
             String = Loc.S("Save"),
         };
-        saveBtn.OnClick = SaveClicked;
-        AddNode(saveBtn);
+        _saveButton.OnClick = SaveClicked;
+        AddNode(_saveButton);
 
-        var cancelBtn = new TextButtonNode
+        _cancelButton = new TextButtonNode
         {
-            Position = new Vector2(pos.X + w / 2 + 4, pos.Y + y),
+            Position = new Vector2(pos.X + w / 2 + 4, _gameVoiceButtonY),
             Size = new Vector2(w / 2 - 4, 28),
             String = Loc.S("Cancel"),
         };
-        cancelBtn.OnClick = Close;
-        AddNode(cancelBtn);
+        _cancelButton.OnClick = Close;
+        AddNode(_cancelButton);
+        ShowGameVoiceButton(DeveloperModeView.ShowsDevControls(_config));
+    }
+
+    /// <summary>
+    /// The game-voice button opens developer-mode windows, so it exists only in developer mode; without it
+    /// Save/Cancel take its slot. The resolution line above stays in both modes.
+    /// </summary>
+    private void ShowGameVoiceButton(bool shown)
+    {
+        if (_gameVoiceButton == null || _saveButton == null || _cancelButton == null) return;
+        _gameVoiceButtonShown = shown;
+        _gameVoiceButton.IsVisible = shown;
+        var rowY = _gameVoiceButtonY + (shown ? GameVoiceButtonSlot : 0f);
+        _saveButton.Position = new Vector2(_saveButton.Position.X, rowY);
+        _cancelButton.Position = new Vector2(_cancelButton.Position.X, rowY);
     }
 
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         UpdateGameVoice();
+
+        var devMode = DeveloperModeView.ShowsDevControls(_config);
+        if (_gameVoiceButtonShown != devMode)
+            ShowGameVoiceButton(devMode);
 
         // Race / Gender / Voice are pure backend-routing config — they have nothing to do
         // with playback of pre-existing audio. Lock them in None mode (Volume + Enabled stay
@@ -384,14 +409,19 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
     /// E2E (stage <c>game-voice</c>, part <c>npc-edit</c>, plan › C3): every field waits for Save, so picks and the slider
     /// are controls; Save, Cancel and the game-voice button are actions the stage owns. Nothing here is swept.
     /// </summary>
-    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
-        .Pick("race", _raceDropDown)
-        .Pick("gender", _genderDropDown)
-        .Pick("voice", _voiceDropDown)
-        .Slide("volume", _volumeSlider)
-        .Action(OwnedWindowActions.NpcEditSave, SaveClicked)
-        .Action(OwnedWindowActions.NpcEditCancel, Close)
-        .Action(OwnedWindowActions.NpcEditGameVoice, OnGameVoiceButton);
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
+    {
+        var steps = new E2eUi.E2eSweepSteps()
+            .Pick("race", _raceDropDown)
+            .Pick("gender", _genderDropDown)
+            .Pick("voice", _voiceDropDown)
+            .Slide("volume", _volumeSlider)
+            .Action(OwnedWindowActions.NpcEditSave, SaveClicked)
+            .Action(OwnedWindowActions.NpcEditCancel, Close);
+        if (DeveloperModeView.ShowsDevControls(_config))
+            steps.Action(OwnedWindowActions.NpcEditGameVoice, OnGameVoiceButton);
+        return steps;
+    }
 
     // ── Game voice ───────────────────────────────────────────────────────────
 
@@ -460,7 +490,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
 
     private void OnGameVoiceButton()
     {
-        if (_plan is not { } plan) return;
+        if (!DeveloperModeView.ShowsDevControls(_config) || _plan is not { } plan) return;
         switch (plan.Action)
         {
             case GameVoiceNpcEditAction.Open when plan.CharacterId != null:
@@ -490,7 +520,7 @@ public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepabl
             catch (Exception ex)
             {
                 _log.Error(nameof(CreateCharacter), ex.ToString(), new EKEventId(0, TextSource.None));
-                _gameVoiceStatus = Loc.S("Failed — see logs");
+                _gameVoiceStatus = Loc.S("Failed - details in the Dalamud log (/xllog).");
             }
             finally
             {

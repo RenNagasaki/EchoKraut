@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Helper.Functional.GameVoice;
 using Echokraut.Localization;
 using Echokraut.Services;
@@ -29,8 +30,8 @@ namespace Echokraut.Windows.Native;
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
-    /// <summary>Height the collapsible toggle takes above the voice list.</summary>
-    private const float GvToggleHeight = 28f;
+    /// <summary>Height of the toggle row ("Game voice reference", "Voice pack") above the voice list.</summary>
+    private const float VoicesToggleRowHeight = 28f;
     private TextButtonNode? _gvToggle;
     private TextButtonNode? _gvCharactersButton;
     private ScrollingListNode? _gvPanel;
@@ -71,16 +72,18 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>
     /// Toggle + panel at the top of the Voices tab; the panel covers the voice list area. The game-voice characters
     /// button shares the toggle's row instead of going into the panel: one more control there made the last ones vanish.
+    /// Positions and widths of the row: <see cref="LayoutVoicesToggleRow"/>.
     /// </summary>
     private void SetupGameVoicePanel()
     {
         var w = _contentWidth;
-        _gvCharactersButton = Button(Loc.S("Game voice characters..."), 180, _openGameVoiceCharacters);
-        var toggleW = w - _gvCharactersButton.Width - 4;
-        _gvCharactersButton.Position = _topContentPos + new Vector2(toggleW + 4, 0);
-        _gvToggle = Button(GameVoiceToggleText(), toggleW, ToggleGameVoicePanel);
-        _gvToggle.Position = _topContentPos;
-        _gvPanel = Panel(_topContentPos + new Vector2(0, GvToggleHeight), _topContentSize - new Vector2(0, GvToggleHeight));
+        // Hidden nodes get no clicks, but the dev-only window must not open through a stale handler either.
+        _gvCharactersButton = Button(Loc.S("Game voice characters..."), 180, () =>
+        {
+            if (DeveloperModeView.ShowsDevControls(_config)) _openGameVoiceCharacters();
+        });
+        _gvToggle = Button(GameVoiceToggleText(), w / 2, ToggleGameVoicePanel);
+        _gvPanel = Panel(_topContentPos + new Vector2(0, VoicesToggleRowHeight), _topContentSize - new Vector2(0, VoicesToggleRowHeight));
         BuildGameVoiceSection(_gvPanel, w - ScrollbarWidth);
     }
 
@@ -90,6 +93,7 @@ public sealed unsafe partial class NativeConfigWindow
     {
         _gvExpanded = !_gvExpanded;
         if (_gvToggle != null) _gvToggle.String = GameVoiceToggleText();
+        if (_gvExpanded) CollapseVoicePackPanel();
         ShowVoiceSelectionSection(_activeTopTab == 1);
         _gvPanel?.RecalculateLayout();
     }
@@ -271,7 +275,7 @@ public sealed unsafe partial class NativeConfigWindow
                 return;
             }
             _log.Error(nameof(StartGameVoiceIndexBuild), t.Exception?.ToString() ?? "cancelled", new EKEventId(0, TextSource.None));
-            _gvResultText = Loc.S("Index build failed, see log.");
+            _gvResultText = Loc.S("Index build failed, details in the Dalamud log (/xllog).");
         }, TaskScheduler.Default);
     }
 
@@ -312,8 +316,8 @@ public sealed unsafe partial class NativeConfigWindow
     {
         if (_gvEnableCheck == null) return;
 
-        // The button shares the toggle's row, so it follows the toggle's visibility (Voices tab only).
-        SetVisible(_gvCharactersButton, _gvToggle?.IsVisible == true);
+        // The button shares the toggle's row, so it follows the toggle's visibility (Voices tab only); dev-only.
+        SetVisible(_gvCharactersButton, _gvToggle?.IsVisible == true && DeveloperModeView.ShowsDevControls(_config));
 
         var enabled = _config.GameVoiceReferenceEnabled;
         var batchActive = _batchMode.IsActive;

@@ -43,12 +43,7 @@ of them reproduces a bug that was live in 0.19.3.0:
   (`AudioFileService.RemovePlayerNameInText`). They deliberately normalise to the same on-disk
   name — that is what lets the harvested row, the live row and a restored backup share one file.
 
-`IDatabaseService.RetokenizePlayerNames(playerName, dryRun, ct)` is the one-shot cleanup for
-databases written before this (UI: Game Data Tools → "Player Name Cleanup", dry run + apply). It
-rewrites literal-name rows back to tokens and, when that makes a row identical to its harvested
-twin, moves the generation rows over and deletes the duplicate. Generation rows that would collide
-on `(voice_clip_id, player_content_id, alias_gender)` are dropped — they described the same file.
-Nothing on disk is touched. Covered by `RetokenizePlayerNamesTests` + `PlayerNameTokenizerTests`.
+The one-off player-name database cleanup tool was removed in 0.20.0.1.
 
 ## Live-path orphan WAV adoption
 - `VoiceMessageProcessor.TryLoadCachedAudio` (Step 8.5 in `ProcessSpeechAsync`) does a **two-stage cache lookup** before handing the message to the backend:

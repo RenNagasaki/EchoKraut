@@ -17,8 +17,11 @@
     → `echokrautts/samples` (the AllTalk install flow is gone since 0.20.0.0). It skips the download when the engine's `CustomVoicesUrl` is set.
   - Empty `VoicePackUrl` = pack not published yet → warn + no-op (never fails an install).
   - Zip-slip guarded: entries resolving outside the target folder are skipped with a warning.
-- **UI**: `NativeGameDataToolsWindow` "Voice Pack" section (button + shared progress bar).
-  `ResolveVoicePackTarget()` picks the ACTIVE engine's local voice folder, else `Voices/`.
+- **UI**: Voices tab "[+] Voice pack" (`NativeConfigWindow.VoicePack.cs`, own progress bar; moved out of
+  Game Data Tools, no developer mode needed). `VoicePackTarget.For(config)` picks the ACTIVE engine's local
+  voice folder (wiped), else `<LocalSaveLocation>/Voices/`; a non-empty engine folder asks first
+  (`EKVoicePackConfirm`). Success remaps the voices and rebuilds the voice list. Details:
+  `docs/claude/windows/config-window-and-wizard.md` > Developer mode.
 - **Batch gating**: `BatchOperation.VoicePackDownload` (was `VoiceExtract`) via `IBatchModeService`.
 - **On-disk contract the pack must satisfy** (unchanged from what the engines expect): 16-bit PCM
   mono WAV + a same-basename `.txt` transcript per sample. 22050 Hz (AllTalk) / 24000 Hz (XTTS

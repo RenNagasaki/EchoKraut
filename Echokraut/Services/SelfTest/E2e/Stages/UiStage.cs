@@ -14,7 +14,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 
 /// <summary>
 /// Stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): the plugin's own windows as a user sees them, through
-/// <see cref="E2eUiDriver"/> (probes on the framework thread, never game UI). Parts: commands, the alias,
+/// <see cref="E2eUiDriver"/> (probes on the framework thread, never game UI). Parts: developer mode off and back on, commands, the alias,
 /// Backend tab close + reopen, engine dropdown texts, wizard sections + "Test connection", a sweep over every
 /// window's side-effect-free steps under the frame watchdog, the screen clamp, untranslated texts in a
 /// non-English client, the same windows in the other plugin languages (text override, never the client), and the changelog popup across two self-reloads (last, it restarts the stage).
@@ -56,6 +56,8 @@ public sealed partial class UiStage : E2eStage
     private readonly TimeProvider _time;
     private readonly Func<IReadOnlyList<string>> _phoneticOriginals;
     private readonly Func<IReadOnlyList<string>> _npcHeaders;
+    private readonly TimeSpan _voicePackWait;
+    private readonly TimeSpan _packageWait;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -68,8 +70,10 @@ public sealed partial class UiStage : E2eStage
         IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
         TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
-        Func<IReadOnlyList<string>>? npcHeaders = null)
+        Func<IReadOnlyList<string>>? npcHeaders = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null)
     {
+        _voicePackWait = voicePackWait ?? TimeSpan.FromMinutes(10);
+        _packageWait = packageWait ?? TimeSpan.FromMinutes(5);
         _time = time ?? TimeProvider.System;
         _phoneticOriginals = phoneticOriginals ?? (() => []);
         _npcHeaders = npcHeaders ?? (() => []);
@@ -101,31 +105,37 @@ public sealed partial class UiStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
-    // The two OmniVoice parts: three language rounds each plus the status and no-restart waits.
-    public override TimeSpan Timeout => TimeSpan.FromMinutes(18) + 2 * _statusWait + _noRestartWindow + (_reload?.StageTimeout ?? TimeSpan.Zero);
+    // The two OmniVoice parts (three language rounds, status and no-restart waits), the voice pack and the audio package.
+    public override TimeSpan Timeout => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
+        + (_reload?.StageTimeout ?? TimeSpan.Zero);
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
-    private sealed record Part(string Id, Func<E2eContext, CancellationToken, Task<SelfTestResult>> Run);
+    /// <summary>A part; <paramref name="Dev"/> = it needs a dev-only window or the Logs tab, so developer mode is on while it runs.</summary>
+    private sealed record Part(string Id, Func<E2eContext, CancellationToken, Task<SelfTestResult>> Run, bool Dev = false);
 
     private IEnumerable<Part> Parts() =>
     [
-        new("commands", CommandsAsync),
+        new("dev-off", DevOffAsync),
+        new("commands", CommandsAsync, Dev: true),
         new("alias", (_, _) => Task.FromResult(AliasResult())),
         new("backend-reopen", BackendReopenAsync),
         new("engine-dropdown", EngineDropdownAsync),
         new("omnivoice-steps", OmniVoiceStepsAsync),
         new("omnivoice-old-installer", OmniVoiceOldInstallerAsync),
         new("wizard", WizardAsync),
-        new("gv-detail-first-tab", GvDetailFirstTabAsync),
-        new("sweep", SweepAsync),
-        new("controls", ControlsAsync),
-        new("lists", ListsAsync),
+        new("gv-detail-first-tab", GvDetailFirstTabAsync, Dev: true),
+        new("sweep", SweepAsync, Dev: true),
+        new("controls", ControlsAsync, Dev: true),
+        new("lists", ListsAsync, Dev: true),
         new("reopen-lists", ReopenListsAsync),
         new("search", SearchAsync),
-        new("clamp", ClampAsync),
+        new("clamp", ClampAsync, Dev: true),
         new("loc", (_, _) => Task.FromResult(LocResult())),
-        new("lang", LangAsync),
+        new("lang", LangAsync, Dev: true),
+        new("panel-ends", PanelEndsAsync, Dev: true),
+        new("voice-pack", VoicePackAsync),
+        new("audio-package", AudioPackageAsync),
         new("changelog", ChangelogAsync),
     ];
 
@@ -149,6 +159,8 @@ public sealed partial class UiStage : E2eStage
             SelfTestResult result;
             try
             {
+                // Per part, not per stage: a part resumed after a self-reload must find the mode it needs.
+                if (part.Dev) await DeveloperModeAsync(ctx, true, ct).ConfigureAwait(false);
                 result = await part.Run(ctx, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -158,6 +170,7 @@ public sealed partial class UiStage : E2eStage
             ct.ThrowIfCancellationRequested();
             // Whatever a part left open must not stand in the next part's way (or survive a reload).
             await CloseAllAsync(ct).ConfigureAwait(false);
+            await RestoreDeveloperModeAsync(ctx, _config, _onFramework).ConfigureAwait(false);
             ctx.ReportPart(new E2eStageReport(id, result.Outcome, result.Detail, (long)(DateTime.UtcNow - started).TotalMilliseconds));
             outcomes.Add((id, result.Outcome));
         }
@@ -169,7 +182,10 @@ public sealed partial class UiStage : E2eStage
 
     // ── commands ────────────────────────────────────────────────────────────
 
-    /// <summary>The window commands (each opens, then closes its window) and the voicing toggles (flip, flip back).</summary>
+    /// <summary>
+    /// The window commands (each opens, then closes its window; developer mode is on, so <c>/ekdata</c> opens Game Data
+    /// Tools) and the voicing toggles (flip, flip back).
+    /// </summary>
     private async Task<SelfTestResult> CommandsAsync(E2eContext ctx, CancellationToken ct)
     {
         var problems = new List<string>();

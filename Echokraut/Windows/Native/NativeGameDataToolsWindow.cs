@@ -24,8 +24,8 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Bulk data-pipeline window: quest dialog harvest, voice pack download, and (later)
-/// import/export. Lives separately from <see cref="NativeConfigWindow"/> so Settings stays
+/// Bulk data-pipeline window (developer mode): quest dialog harvest, NPC attribution repair,
+/// quest Lua debug and game-voice assignment. Lives separately from <see cref="NativeConfigWindow"/> so Settings stays
 /// focused on per-feature toggles. See <c>plans/game-data-tools-window.md</c>.
 /// </summary>
 public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSweepable
@@ -37,11 +37,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private const string StatusDone = "Done";
 
     private readonly IDialogHarvestService _dialogHarvest;
-    private readonly IVoicePackService _voicePack;
-    private readonly IAudioPackageService _audioPackage;
     private readonly INpcAttributionRepairService _repair;
-    private readonly IDatabaseService _db;
-    private readonly IGameObjectService _gameObjects;
     private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly Configuration _config;
@@ -61,7 +57,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private TextInputNode? _debugQuestIdInput;
     private TextButtonNode? _debugExportButton;
     private StringDropDownNode? _questTypeDropDown;
-    private StringDropDownNode? _packageLanguageDropDown;
 
     /// <summary>
     /// E2E stage <c>ui</c>: both dropdowns opened and closed (every button here starts a job); their picks are controls
@@ -69,11 +64,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
         .DropDown("quest-type", _questTypeDropDown)
-        .DropDown("package-language", _packageLanguageDropDown)
         .Pick("quest-type", _questTypeDropDown)
-        .Pick("package-language", _packageLanguageDropDown)
-        // Collapsed by default: a stage that picks or reads inside them expands them first (view state only).
-        .Action(ImportExportToggleStep, _importExportToggle?.OnClick)
+        // Collapsed by default: a stage that reads inside it expands it first (view state only).
         .Action(AssignToggleStep, _assignToggle?.OnClick)
         // The maintenance walk (stage game-voice, part assign-window): its own buttons, the stage owns the outcome.
         .Type("gva-name", _gvaNameInput)
@@ -81,9 +73,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         .Action(OwnedWindowActions.AssignAssign, () => GameVoiceStep(s => s.Assign(_gvaTypedName)))
         .Action(OwnedWindowActions.AssignExport, OnGameVoiceExport);
 
-    internal const string ImportExportToggleStep = "section:import-export:toggle";
     internal const string AssignToggleStep = "section:assign:toggle";
-    private TextButtonNode? _importExportToggle;
     private TextButtonNode? _assignToggle;
     private string[]? _questTypeLabels;
     // Maps dropdown index → questTypeFilter passed to RunAsync.
@@ -93,14 +83,10 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private int _selectedQuestTypeIndex;
     private int _pendingQuestTypeSelection = -1;
 
-    // ── Voice Pack section ───────────────────────────────────────────────────
-    private TextButtonNode? _voicePackButton;
-    private CancellationTokenSource? _voicePackCts;
-
-    // ── Shared progress bar (harvest + voice pack) ───────────────────────────
+    // ── Progress bar (harvest) ───────────────────────────────────────────────
     // Mirrors the StatusProgressBar pattern from NativeVoiceClipManagerWindow but lives
     // separately: VCM's bar is now reserved for generation progress only, this one drives
-    // harvest + voice-pack progress and idle status.
+    // harvest progress and idle status.
     private StatusProgressBar? _progressBar;
 
     // ── NPC Attribution Repair section ───────────────────────────────────────
@@ -114,40 +100,14 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private NpcAttributionRepairReport? _lastRepairReport;
     private CancellationTokenSource? _repairCts;
     private volatile bool _repairBusy;
+
+    /// <summary>
+    /// True while an operation of this window runs that closing it would cut off. Harvest is covered by
+    /// <see cref="IBatchModeService"/>; Lua debug export and assignment steps run synchronously in one frame.
+    /// </summary>
+    internal bool IsBusy => _repairBusy;
     private string _repairOutputText = string.Empty;
     private volatile bool _repairOutputDirty;
-
-    // ── Player Name Cleanup section ──────────────────────────────────────────
-    // Re-tokenises voice_clips rows that were written with the literal player name (live path
-    // before the tokenisation fix) and merges them into their harvested twin. Shares the repair
-    // section's busy flag / output plumbing shape but keeps its own state so both can be read
-    // side by side.
-    private TextButtonNode? _retokenizeDryRunButton;
-    private TextButtonNode? _retokenizeApplyButton;
-    private TextNode? _retokenizeOutput;
-    private CancellationTokenSource? _retokenizeCts;
-    private volatile bool _retokenizeBusy;
-    private volatile bool _retokenizePreviewHasWork;
-    private string _retokenizeOutputText = string.Empty;
-    private volatile bool _retokenizeOutputDirty;
-
-    // ── Import / Export section (audio packages, *.ekpack) ───────────────────
-    // Export writes every generated WAV plus a manifest into one zip; import reads such a
-    // package back, creating the characters / dialog lines it describes. Shares the window's
-    // progress bar and the busy/output plumbing shape of the two cleanup sections.
-    private TextInputNode? _packagePathInput;
-    private string[]? _packageLanguageLabels;
-    private int _selectedPackageLanguageIndex;
-    private int _pendingPackageLanguageSelection = -1;
-    private TextButtonNode? _packageExportButton;
-    private TextButtonNode? _packageImportButton;
-    private TextNode? _packageOutput;
-    private CancellationTokenSource? _packageCts;
-    private string _packageOutputText = string.Empty;
-    private volatile bool _packageOutputDirty;
-    private string _packageLabel = string.Empty;
-    private volatile int _packageCurrent;
-    private volatile int _packageTotal = 1;
 
     // ── Bottom row: shortcuts to other plugin windows ────────────────────────
     private DynamicIconButtonNode? _configButton;
@@ -159,9 +119,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private string _harvestLabel = string.Empty;
     private volatile int _harvestCurrent;
     private volatile int _harvestTotal = 1;
-    private string _voicePackLabel = string.Empty;
-    private volatile int _voicePackCurrent;
-    private volatile int _voicePackTotal = 1;
     /// <summary>One-shot terminal status (Done/Cancelled/Failed) shown once the active run ends.</summary>
     private string _terminalStatus = string.Empty;
     private bool _terminalStatusDirty;
@@ -169,11 +126,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
     public NativeGameDataToolsWindow(
         IDialogHarvestService dialogHarvest,
-        IVoicePackService voicePack,
-        IAudioPackageService audioPackage,
         INpcAttributionRepairService repair,
-        IDatabaseService db,
-        IGameObjectService gameObjects,
         IClientState clientState,
         ILogService log,
         Configuration config,
@@ -185,40 +138,25 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         _gameVoiceCharacters = gameVoiceCharacters;
         _toggleGameVoiceCharacters = toggleGameVoiceCharacters;
         _dialogHarvest = dialogHarvest;
-        _voicePack = voicePack;
-        _audioPackage = audioPackage;
         _repair = repair;
-        _db = db;
-        _gameObjects = gameObjects;
         _clientState = clientState;
         _log = log;
         _config = config;
         _toggleConfig = toggleConfig;
         _toggleVoiceClipManager = toggleVoiceClipManager;
 
-        _voicePack.ProgressChanged += OnVoicePackProgress;
-        _audioPackage.ProgressChanged += OnPackageProgress;
         _dialogHarvest.ProgressChanged += OnHarvestLabel;
         _dialogHarvest.ProgressCountChanged += OnHarvestCount;
     }
 
     public override void Dispose()
     {
-        try { _voicePack.ProgressChanged -= OnVoicePackProgress; } catch { }
-        // Unsubscribing a handler that is already gone must never block teardown.
-        try { _audioPackage.ProgressChanged -= OnPackageProgress; } catch (Exception) { /* ignored */ }
         try { _dialogHarvest.ProgressChanged -= OnHarvestLabel; } catch { }
         try { _dialogHarvest.ProgressCountChanged -= OnHarvestCount; } catch { }
         _harvestCts?.Cancel();
         _harvestCts?.Dispose();
-        _voicePackCts?.Cancel();
-        _voicePackCts?.Dispose();
         _repairCts?.Cancel();
         _repairCts?.Dispose();
-        _retokenizeCts?.Cancel();
-        _retokenizeCts?.Dispose();
-        _packageCts?.Cancel();
-        _packageCts?.Dispose();
         base.Dispose();
     }
 
@@ -282,20 +220,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
         list.AddNode(Separator(w));
 
-        // ── Voice Pack ───────────────────────────────────────────────────────
-        var voicePackDesc = WrappedLabel(
-            Loc.S("Download a curated set of freely-licensed reference voices (male, female and " +
-                  "child) from the internet and install them into your TTS engine's voice folder. " +
-                  "Every voice comes from a source whose license permits redistribution; the pack " +
-                  "ships the license and attribution files alongside the samples."),
-            w);
-
-        _voicePackButton = Button(Loc.S("Download Voice Pack"), 220, OnVoicePackClick);
-
-        CreateCollapsibleSection(list, Loc.S("Voice Pack"), w, false,
-            [voicePackDesc, _voicePackButton]);
-
-        list.AddNode(Separator(w));
 
         // ── NPC Attribution Repair ───────────────────────────────────────────
         var repairDesc = WrappedLabel(
@@ -329,92 +253,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
         list.AddNode(Separator(w));
 
-        // ── Player Name Cleanup ──────────────────────────────────────────────
-        var retokenizeDesc = WrappedLabel(
-            Loc.S("Dialogues stored before this version could contain your character's real name " +
-                  "instead of the -PlayerName- placeholder, which created a duplicate entry next to " +
-                  "the harvested one. This puts the placeholders back and merges the duplicates. " +
-                  "No audio file is deleted."),
-            w);
-
-        _retokenizeDryRunButton = Button(Loc.S("Dry Run"), 140, OnRetokenizeDryRunClick);
-        _retokenizeApplyButton = Button(Loc.S("Apply Cleanup"), 160, OnRetokenizeApplyClick);
-        _retokenizeApplyButton.IsEnabled = false;
-
-        var retokenizeRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
-        retokenizeRow.AddNode(_retokenizeDryRunButton);
-        retokenizeRow.AddNode(_retokenizeApplyButton);
-
-        _retokenizeOutput = new TextNode
-        {
-            Size = new Vector2(w, 100),
-            String = Loc.S("Press Dry Run to scan the database."),
-            FontType = FontType.Axis,
-            FontSize = 12,
-            TextColor = LabelColor,
-        };
-        _retokenizeOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
-
-        CreateCollapsibleSection(list, Loc.S("Player Name Cleanup"), w, true,
-            [retokenizeDesc, retokenizeRow, _retokenizeOutput]);
-
-        list.AddNode(Separator(w));
-
-        // ── Import / Export ──────────────────────────────────────────────────
-        // Audio packages (*.ekpack): a zip holding every generated WAV plus a manifest that
-        // names the character, language and voice of each file, so a receiving install can
-        // attribute them without guessing from file names.
-        var importDesc = WrappedLabel(
-            Loc.S("Pack all your generated audio into a single file you can pass on, or read such " +
-                  "a package from someone else. The package carries the NPC, language and voice of " +
-                  "every file, so the receiving installation assigns them correctly. Clips that " +
-                  "speak your own character's name are never exported — their shareable " +
-                  "\"Adventurer\" variants are."),
-            w);
-
-        _packagePathInput = Input(Loc.S("Package file"), w - 16, 260, DefaultPackagePath(), _ => { });
-
-        _packageLanguageLabels = new[]
-        {
-            Loc.S("All languages"), Loc.S("Japanese"), Loc.S("English"),
-            Loc.S("German"), Loc.S("French")
-        };
-        var packageLanguageDropDown = _packageLanguageDropDown = new StringDropDownNode
-        {
-            Size = new Vector2(180, 28),
-            MaxListOptions = 5,
-            Options = new System.Collections.Generic.List<string>(_packageLanguageLabels),
-        };
-        packageLanguageDropDown.SelectedOption = _packageLanguageLabels[0];
-        packageLanguageDropDown.LabelNode.String = _packageLanguageLabels[0];
-        packageLanguageDropDown.OnOptionSelected =
-            selected => _pendingPackageLanguageSelection = Array.IndexOf(_packageLanguageLabels, selected);
-
-        _packageExportButton = Button(Loc.S("Export Package"), 160, OnPackageExportClick);
-        _packageImportButton = Button(Loc.S("Import Package"), 160, OnPackageImportClick);
-
-        var packageRow = new HorizontalListNode { Size = new Vector2(w, 28), ItemSpacing = 6 };
-        packageRow.AddNode(_packageExportButton);
-        packageRow.AddNode(_packageImportButton);
-        packageRow.AddNode(packageLanguageDropDown);
-
-        _packageOutput = new TextNode
-        {
-            Size = new Vector2(w, 60),
-            String = Loc.S("No package operation run yet."),
-            FontType = FontType.Axis,
-            FontSize = 12,
-            TextColor = LabelColor,
-        };
-        _packageOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
-
-        _importExportToggle = CreateCollapsibleSection(list, Loc.S("Import / Export"), w, true,
-            [importDesc, _packagePathInput, packageRow, _packageOutput]);
-
-        // ── Quest Lua Debug (subgroup under Import / Export) ─────────────────
+        // ── Quest Lua Debug ──────────────────────────────────────────────────
         // Developer / power-user tool — emits the disassembled Lua script + bytecode trace
-        // for a single quest so its ACTOR→text mapping can be inspected. Lives below
-        // Import/Export as a sibling collapsible section, collapsed by default.
+        // for a single quest so its ACTOR→text mapping can be inspected. Collapsed by default.
         var luaDebugDesc = WrappedLabel(
             Loc.S("Export the disassembled Lua script and bytecode trace for a single quest. " +
                   "Used to investigate why a quest's NPC dialog isn't getting matched."),
@@ -459,7 +300,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
         AddNode(list);
 
-        // ── Progress bar (harvest + voice pack) — pinned at the very top ─────
+        // ── Progress bar (harvest) — pinned at the very top ──────────────────
         _progressBar = new StatusProgressBar
         {
             Position = new Vector2(pos.X, progressBarY),
@@ -511,39 +352,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             _pendingQuestTypeSelection = -1;
         }
 
-        if (_pendingPackageLanguageSelection >= 0)
-        {
-            _selectedPackageLanguageIndex = _pendingPackageLanguageSelection;
-            _pendingPackageLanguageSelection = -1;
-        }
-
         UpdateProgressBar();
         UpdateRepairOutput();
-        UpdateRetokenizeOutput();
-        UpdatePackageOutput();
         ClampToScreen(addon);
-    }
-
-    private void UpdatePackageOutput()
-    {
-        if (_packageOutputDirty && _packageOutput != null)
-        {
-            string text;
-            lock (_statusLock)
-            {
-                text = _packageOutputText;
-                _packageOutputDirty = false;
-            }
-            _packageOutput.String = text ?? string.Empty;
-            var measured = _packageOutput.GetTextDrawSize(false).Y;
-            if (measured > 0)
-                _packageOutput.Size = new Vector2(_packageOutput.Size.X, measured + 6);
-        }
-
-        // Both buttons drive the same service, so a run of either blocks both.
-        var idle = !_audioPackage.IsRunning;
-        if (_packageExportButton != null) Dim(_packageExportButton, idle);
-        if (_packageImportButton != null) Dim(_packageImportButton, idle);
     }
 
     private void UpdateRepairOutput()
@@ -568,28 +379,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             _repairDryRunButton.IsEnabled = !_repairBusy;
     }
 
-    private void UpdateRetokenizeOutput()
-    {
-        if (_retokenizeOutputDirty && _retokenizeOutput != null)
-        {
-            string text;
-            lock (_statusLock)
-            {
-                text = _retokenizeOutputText;
-                _retokenizeOutputDirty = false;
-            }
-            _retokenizeOutput.String = text ?? string.Empty;
-            var measured = _retokenizeOutput.GetTextDrawSize(false).Y;
-            if (measured > 0)
-                _retokenizeOutput.Size = new Vector2(_retokenizeOutput.Size.X, measured + 6);
-        }
-
-        if (_retokenizeApplyButton != null)
-            _retokenizeApplyButton.IsEnabled = !_retokenizeBusy && _retokenizePreviewHasWork;
-        if (_retokenizeDryRunButton != null)
-            _retokenizeDryRunButton.IsEnabled = !_retokenizeBusy;
-    }
-
     /// <summary>Translates the dropdown selection into the <c>questTypeFilter</c> argument
     /// of <see cref="IDialogHarvestService.RunAsync"/>.</summary>
     private int? GetQuestTypeFilter()
@@ -602,26 +391,17 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     }
 
     /// <summary>
-    /// Drive the shared progress bar from the active run state. Harvest takes priority over
-    /// extractor (they shouldn't run concurrently in practice but if both flags are set we
-    /// favour harvest since its events are more granular). Idle state shows the last terminal
+    /// Drive the progress bar from the harvest run state. Idle state shows the last terminal
     /// status (Done/Cancelled/Failed) until the next run starts.
     /// </summary>
     private void UpdateProgressBar()
     {
         if (_progressBar == null) return;
 
-        string harvestLabel, voicePackLabel, packageLabel;
-        lock (_statusLock)
-        {
-            harvestLabel = _harvestLabel;
-            voicePackLabel = _voicePackLabel;
-            packageLabel = _packageLabel;
-        }
+        string harvestLabel;
+        lock (_statusLock) harvestLabel = _harvestLabel;
 
         if (ShowRunProgress(_dialogHarvest.IsRunning, harvestLabel, _harvestCurrent, _harvestTotal)) return;
-        if (ShowRunProgress(_voicePack.IsRunning, voicePackLabel, _voicePackCurrent, _voicePackTotal)) return;
-        if (ShowRunProgress(_audioPackage.IsRunning, packageLabel, _packageCurrent, _packageTotal)) return;
 
         // Idle: surface the most recent terminal status (or default Idle text) and freeze the
         // bar at its last value so the user sees what the last run accomplished.
@@ -638,8 +418,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     }
 
     /// <summary>
-    /// Drives the bar for one run. Returns true when that run owns the bar, so the caller can stop
-    /// at the first running operation instead of repeating the same block per section.
+    /// Drives the bar for one run. Returns true when that run owns the bar.
     /// </summary>
     private bool ShowRunProgress(bool isRunning, string label, int current, int total)
     {
@@ -708,187 +487,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             _dialogHarvest.ExportQuestLuaDebug(qid);
     }
 
-    // ── Audio package (Import / Export) handlers ─────────────────────────────
-
-    /// <summary>
-    /// Default target for a new package: next to the user's audio, so the file lands somewhere
-    /// they already know. Falls back to the plain file name when no save location is configured
-    /// (export then fails with a readable message instead of writing to the game folder).
-    /// </summary>
-    private string DefaultPackagePath()
-    {
-        var name = $"echokraut-audio{AudioPackageFormat.Extension}";
-        var root = _config.LocalSaveLocation;
-        return string.IsNullOrWhiteSpace(root) ? name : System.IO.Path.Combine(root, name);
-    }
-
-    /// <summary>Dropdown index → <c>ClientLanguage</c> value (0=JP, 1=EN, 2=DE, 3=FR), 0 = all.</summary>
-    private int? GetPackageLanguageFilter()
-        => _selectedPackageLanguageIndex <= 0 ? null : _selectedPackageLanguageIndex - 1;
-
-    private void OnPackageExportClick()
-    {
-        if (_audioPackage.IsRunning) return;
-
-        var path = (_packagePathInput?.String.ToString() ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            SetPackageOutput(Loc.S("Enter a target file for the package first."));
-            return;
-        }
-
-        _packageCts?.Dispose();
-        _packageCts = new CancellationTokenSource();
-        SetPackageProgress(Loc.S("Exporting audio package"), 0, 0);
-        SetPackageOutput(Loc.S("Export running..."));
-
-        var language = GetPackageLanguageFilter();
-        _ = _audioPackage.ExportAsync(path, language, _packageCts.Token).ContinueWith(t =>
-        {
-            if (t.IsCanceled)
-            {
-                SetPackageOutput(Loc.S(StatusCancelled));
-                SetTerminalStatus(Loc.S(StatusCancelled));
-                return;
-            }
-            if (t.IsFaulted || t.Result.Error != null)
-            {
-                SetPackageOutput($"{Loc.S("Export failed")}: {t.Result?.Error ?? t.Exception?.GetBaseException().Message}");
-                SetTerminalStatus(Loc.S(StatusFailed));
-                return;
-            }
-
-            var r = t.Result;
-            SetPackageOutput(
-                $"{Loc.S("Package written")}: {r.PackagePath}\n" +
-                $"{Loc.S("Files")}: {r.Exported} · {Loc.S("Missing on disk")}: {r.SkippedMissingFile} · " +
-                $"{Loc.S("Personal clips skipped")}: {r.SkippedPersonal} · " +
-                $"{Loc.S("Size")}: {r.BytesWritten / (1024 * 1024)} MB");
-            SetTerminalStatus(Loc.S(StatusDone));
-        });
-    }
-
-    private void OnPackageImportClick()
-    {
-        if (_audioPackage.IsRunning) return;
-
-        var path = (_packagePathInput?.String.ToString() ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            SetPackageOutput(Loc.S("Enter the package file to import first."));
-            return;
-        }
-
-        _packageCts?.Dispose();
-        _packageCts = new CancellationTokenSource();
-        SetPackageProgress(Loc.S("Importing audio package"), 0, 0);
-        SetPackageOutput(Loc.S("Import running..."));
-
-        _ = _audioPackage.ImportAsync(path, _packageCts.Token).ContinueWith(t =>
-        {
-            if (t.IsCanceled)
-            {
-                SetPackageOutput(Loc.S(StatusCancelled));
-                SetTerminalStatus(Loc.S(StatusCancelled));
-                return;
-            }
-            if (t.IsFaulted || t.Result.Error != null)
-            {
-                SetPackageOutput($"{Loc.S("Import failed")}: {t.Result?.Error ?? t.Exception?.GetBaseException().Message}");
-                SetTerminalStatus(Loc.S(StatusFailed));
-                return;
-            }
-
-            var r = t.Result;
-            SetPackageOutput(
-                $"{Loc.S("Package imported")}\n" +
-                $"{Loc.S("Clips")}: {r.Imported} · {Loc.S("New characters")}: {r.CreatedCharacters} · " +
-                $"{Loc.S("New dialogues")}: {r.CreatedClips} · " +
-                $"{Loc.S("Already present")}: {r.SkippedExistingFile} · {Loc.S("Failed")}: {r.Failed}");
-            SetTerminalStatus(Loc.S(StatusDone));
-        });
-    }
-
-    private void OnPackageProgress(string label, int current, int total)
-        => SetPackageProgress(label, current, total);
-
-    private void SetPackageProgress(string label, int current, int total)
-    {
-        lock (_statusLock) _packageLabel = label;
-        _packageCurrent = current;
-        _packageTotal = total > 0 ? total : 1;
-    }
-
-    private void SetPackageOutput(string text)
-    {
-        lock (_statusLock)
-        {
-            _packageOutputText = text;
-            _packageOutputDirty = true;
-        }
-    }
-
-    // ── Voice Pack handlers ──────────────────────────────────────────────────
-
-    private void OnVoicePackClick()
-    {
-        if (_voicePack.IsRunning)
-        {
-            _voicePackCts?.Cancel();
-            if (_voicePackButton != null)
-                _voicePackButton.String = Loc.S("Download Voice Pack");
-            return;
-        }
-
-        _voicePackCts?.Dispose();
-        _voicePackCts = new CancellationTokenSource();
-
-        if (_voicePackButton != null)
-            _voicePackButton.String = Loc.S("Stop");
-        // Reset the bar at run start; live progress events take over from here.
-        SetVoicePackProgress(Loc.S("Starting..."), 0, 0);
-
-        // When the active engine runs as a Local Instance, unpack straight into its voice
-        // folder (the pack service wipes it first — see IVoicePackService for the
-        // wipe-on-override semantic). Remote / no-instance setups fall back to
-        // <LocalSaveLocation>/Voices/ which the user can copy over manually.
-        var (overrideRoot, subfolder) = ResolveVoicePackTarget();
-
-        _ = _voicePack.DownloadAsync(_voicePackCts.Token, overrideRoot, subfolder)
-            .ContinueWith(t =>
-        {
-            if (_voicePackButton != null)
-                _voicePackButton.String = Loc.S("Download Voice Pack");
-            SetTerminalStatus(t.IsFaulted ? Loc.S(StatusFailed)
-                : t.IsCanceled ? Loc.S(StatusCancelled)
-                : Loc.S(StatusDone));
-        });
-    }
-
-    /// <summary>
-    /// Picks where the downloaded pack lands: the ACTIVE engine's local voice folder when that
-    /// engine runs locally, otherwise <c>&lt;LocalSaveLocation&gt;/Voices/</c>.
-    /// </summary>
-    private (string? Root, string Subfolder) ResolveVoicePackTarget()
-    {
-        if (string.IsNullOrWhiteSpace(_config.TtsInstallRoot)
-            || _config.ActiveInstanceType != AlltalkInstanceType.Local)
-            return (null, "Voices");
-
-        return _config.BackendSelection == TTSBackends.EchokrauTTS
-            ? (TtsPaths.EchokrauTtsRoot(_config.TtsInstallRoot), TtsPaths.EchokrauTtsSamplesFolder)
-            : (TtsPaths.AllTalkRoot(_config.TtsInstallRoot), "voices");
-    }
-
-    private void OnVoicePackProgress(string label, int current, int total)
-        => SetVoicePackProgress(label, current, total);
-
-    private void SetVoicePackProgress(string label, int current, int total)
-    {
-        lock (_statusLock) _voicePackLabel = label;
-        _voicePackCurrent = current;
-        _voicePackTotal = total > 0 ? total : 1;
-    }
 
     private void OnHarvestLabel(string label)
     {
@@ -1023,89 +621,6 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         return string.Format(
             Loc.S("Repair applied. Reassigned {0} instances, moved {1} voice clips, merged-and-deleted {2} duplicate clips, deleted {3} emptied character rows. Re-open the Voice Clip Manager to see the cleaned view."),
             result.InstancesReassigned, result.VoiceClipsMoved, result.VoiceClipsMergedAndDeleted, result.CharactersDeleted);
-    }
-
-    // ── Player Name Cleanup handlers ─────────────────────────────────────────
-
-    private void OnRetokenizeDryRunClick() => RunRetokenize(dryRun: true);
-
-    private void OnRetokenizeApplyClick()
-    {
-        if (!_retokenizePreviewHasWork) return;
-        RunRetokenize(dryRun: false);
-    }
-
-    private void RunRetokenize(bool dryRun)
-    {
-        if (_retokenizeBusy) return;
-
-        var playerName = _gameObjects.LocalPlayerName;
-        if (string.IsNullOrWhiteSpace(playerName))
-        {
-            SetRetokenizeOutput(Loc.S("Your character name isn't known yet — log in and try again."));
-            return;
-        }
-
-        _retokenizeBusy = true;
-        SetRetokenizeOutput(dryRun
-            ? Loc.S("Scanning database — please wait...")
-            : Loc.S("Applying cleanup — please wait..."));
-        _retokenizeCts?.Dispose();
-        _retokenizeCts = new CancellationTokenSource();
-        var ct = _retokenizeCts.Token;
-
-        Task.Run(() =>
-        {
-            try
-            {
-                var result = _db.RetokenizePlayerNames(playerName, dryRun, ct);
-                _retokenizePreviewHasWork = dryRun && result.HasWork;
-                SetRetokenizeOutput(FormatRetokenizeResult(result, dryRun));
-            }
-            catch (OperationCanceledException)
-            {
-                SetRetokenizeOutput(Loc.S("Cleanup cancelled."));
-            }
-            catch (Exception ex)
-            {
-                SetRetokenizeOutput(string.Format(Loc.S("Cleanup failed: {0}"), ex.Message));
-            }
-            finally
-            {
-                _retokenizeBusy = false;
-            }
-        }, ct);
-    }
-
-    private void SetRetokenizeOutput(string text)
-    {
-        lock (_statusLock)
-        {
-            _retokenizeOutputText = text;
-            _retokenizeOutputDirty = true;
-        }
-    }
-
-    private static string FormatRetokenizeResult(PlayerNameRetokenizeResult result, bool dryRun)
-    {
-        if (!result.HasWork)
-        {
-            return string.Format(
-                Loc.S("Scanned {0} dialogues. Nothing to clean up — no stored dialogue contains your character's name."),
-                result.Scanned);
-        }
-
-        var samples = result.Samples.Count > 0
-            ? "\n\n" + string.Join("\n", result.Samples.Select(s => "  " + s))
-            : string.Empty;
-
-        return dryRun
-            ? string.Format(
-                Loc.S("Found {0} dialogues to restore and {1} duplicates to merge (out of {2} scanned). Press Apply Cleanup to write the changes.{3}"),
-                result.Rewritten, result.MergedAndDeleted, result.Scanned, samples)
-            : string.Format(
-                Loc.S("Cleanup applied. Restored {0} dialogues, merged {1} duplicates, moved {2} generated audio records, dropped {3} redundant ones. Re-open the Voice Clip Manager to see the cleaned view."),
-                result.Rewritten, result.MergedAndDeleted, result.GenerationsMoved, result.GenerationsDropped);
     }
 
     // ── Local node factories ─────────────────────────────────────────────────

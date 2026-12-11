@@ -1,3 +1,4 @@
+using System.Linq;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Windows.E2eUi;
@@ -16,6 +17,36 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string ScrollEndStep = "scroll:backend:end";
     public const string ScrollStartStep = "scroll:backend:start";
 
+    /// <summary>Scrolls the General tab to its end / start: the developer-mode checkbox is its last control.</summary>
+    public const string ScrollGeneralEndStep = "scroll:general:end";
+    public const string ScrollGeneralStartStep = "scroll:general:start";
+
+    /// <summary>Expands / folds the General tab's "Reset Data" section (a view state).</summary>
+    public const string ResetDataToggleStep = "section:reset-data:toggle";
+
+    /// <summary>Scroll the Storage tab / the expanded Voices-tab panel (game voice or voice pack) to its end / start.</summary>
+    public const string ScrollStorageEndStep = "scroll:storage:end";
+    public const string ScrollStorageStartStep = "scroll:storage:start";
+    public const string ScrollVoicesPanelEndStep = "scroll:voices-panel:end";
+    public const string ScrollVoicesPanelStartStep = "scroll:voices-panel:start";
+
+    /// <summary>The voice pack's Download button (asks first when the engine voice folder has files) and the popup's confirm.</summary>
+    public const string VoicePackDownloadStep = "action:voice-pack-download";
+    public const string VoicePackConfirmStep = "action:voice-pack-confirm";
+
+    /// <summary>Internal name of the voice pack's "Replace the voices?" popup (closing it = Cancel).</summary>
+    public const string VoicePackConfirmId = "EKVoicePackConfirm";
+
+    /// <summary>Settings › Storage › Audio package: the path field and the Export / Import buttons (each starts a job).</summary>
+    public const string PackagePathField = "package-path";
+    public const string PackageExportStep = "action:package-export";
+    public const string PackageImportStep = "action:package-import";
+    internal const string PackageExportControl = "package-export";
+    internal const string PackageImportControl = "package-import";
+
+    /// <summary>Clicks the Game Data Tools gear (opens the window); refused while the gear is hidden (no developer mode).</summary>
+    public const string GameDataToolsGearStep = "button:game-data-tools";
+
     /// <summary>Dropdown name of the OmniVoice diffusion steps (steps <c>dropdown:omnivoice-steps:open/close</c>).</summary>
     public const string OmniVoiceStepsDropDown = "omnivoice-steps";
 
@@ -23,8 +54,16 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     {
         var steps = new E2eSweepSteps();
         var liveGen = _config.HasLiveGeneration;
+        var tabs = DeveloperModeView.TopTabs(liveGen, DeveloperModeView.ShowsDevControls(_config));
+        bool HasTab(int index) => tabs.Any(t => t.Index == index);
 
         steps.Add("tab:settings", () => SelectTop(0, Loc.S("Settings")));
+        steps.GuardedAction(GameDataToolsGearStep, () =>
+        {
+            if (_gameDataToolsButton is not { IsVisible: true } gear) return false;
+            gear.OnClick?.Invoke();
+            return true;
+        });
         string[] settings = [Loc.S("General"), Loc.S("Dialogue"), Loc.S("Chat"), Loc.S("Storage"), Loc.S("Backend")];
         for (var i = 0; i < settings.Length; i++)
         {
@@ -45,6 +84,19 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.DropDown("backend", _backendDropDown);
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
+        var generalPanel = _settingsPanels[0];
+        if (generalPanel != null)
+        {
+            steps.Add(ScrollGeneralEndStep, () => generalPanel.ScrollPosition = int.MaxValue);
+            steps.Add(ScrollGeneralStartStep, () => generalPanel.ScrollPosition = 0);
+        }
+        steps.Add(ResetDataToggleStep, _resetDataToggle?.OnClick);
+        var storagePanel = _settingsPanels[3];
+        if (storagePanel != null)
+        {
+            steps.Add(ScrollStorageEndStep, () => storagePanel.ScrollPosition = int.MaxValue);
+            steps.Add(ScrollStorageStartStep, () => storagePanel.ScrollPosition = 0);
+        }
         var backendPanel = _settingsPanels[4];
         if (backendPanel != null) steps.Add(ScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
         steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
@@ -54,8 +106,9 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         if (backendPanel != null) steps.Add(ScrollStartStep, () => backendPanel.ScrollPosition = 0);
         steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
         AddWrapperActions(steps);
+        AddAudioPackageControls(steps);
 
-        if (liveGen)
+        if (HasTab(DeveloperModeView.VoicesTab))
         {
             steps.Add("tab:voices", () => SelectTop(1, Loc.S("Voices")));
             steps.List("voices", _vsVoiceListView);
@@ -63,9 +116,24 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
             steps.Action(GameVoiceToggleStep, ToggleGameVoicePanel);
             steps.Button("gv-build", _gvBuildButton);
+            steps.Action(VoicePackToggleStep, ToggleVoicePackPanel);
+            steps.Button(VoicePackButtonControl, _vpButton);
+            steps.Add(ScrollVoicesPanelEndStep, () => ScrollVoicesPanels(int.MaxValue));
+            steps.Add(ScrollVoicesPanelStartStep, () => ScrollVoicesPanels(0));
+            steps.Action(VoicePackDownloadStep, OnVoicePackClick);
+            steps.GuardedAction(VoicePackConfirmStep, () =>
+            {
+                if (_vpConfirmWindow is not { IsOpen: true } confirm) return false;
+                confirm.RequestConfirm();
+                return true;
+            });
+        }
+        if (HasTab(DeveloperModeView.PhoneticsTab))
+        {
             steps.Add("tab:phonetics", () => SelectTop(2, Loc.S("Phonetics")));
             AddPhoneticsSweep(steps);
         }
+        if (!HasTab(DeveloperModeView.LogsTab)) return steps;
         steps.Add("tab:logs", () => SelectTop(3, Loc.S("Logs")));
         for (var i = 0; i < LogTabs.Length; i++)
         {
@@ -104,6 +172,34 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     }
 
     internal const string GameVoiceToggleStep = "section:game-voice:toggle";
+
+    /// <summary>Expands/collapses the Voices tab's voice-pack panel (a view state).</summary>
+    internal const string VoicePackToggleStep = "section:voice-pack:toggle";
+
+    /// <summary>Probe <c>Controls</c>: the voice pack Download/Stop button (enabled state).</summary>
+    internal const string VoicePackButtonControl = "voice-pack-download";
+
+    /// <summary>Expands/collapses Settings › Storage › "Audio package", where the package-language pick lives.</summary>
+    internal const string ImportExportToggleStep = "section:import-export:toggle";
+
+    /// <summary>The Storage tab's audio package section: its toggle (view state) and the language pick (a field the
+    /// next Export reads); Export/Import only as actions, never swept: both start a job.</summary>
+    private void AddAudioPackageControls(E2eSweepSteps steps)
+    {
+        steps.Action(ImportExportToggleStep, _pkgToggle?.OnClick);
+        steps.Pick("package-language", _pkgLanguageDropDown);
+        steps.Type(PackagePathField, _pkgPathInput);
+        steps.Button(PackageExportControl, _pkgExportButton);
+        steps.Button(PackageImportControl, _pkgImportButton);
+        steps.Action(PackageExportStep, OnPackageExportClick);
+        steps.Action(PackageImportStep, OnPackageImportClick);
+    }
+
+    private void ScrollVoicesPanels(int position)
+    {
+        if (_gvPanel != null) _gvPanel.ScrollPosition = position;
+        if (_vpPanel != null) _vpPanel.ScrollPosition = position;
+    }
 
     /// <summary>Probe <c>Controls</c>: the "Engines and disk space..." button (enabled state; visible text in the snapshot).</summary>
     internal const string EngineStorageButtonControl = "engine-storage";

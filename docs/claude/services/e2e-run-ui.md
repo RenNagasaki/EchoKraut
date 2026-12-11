@@ -2,7 +2,7 @@
 
 Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts below are new. Never loads by itself.
 
-**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:commands` (`ICommandManager.ProcessCommand`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` open + close their window, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Backend tab labels = every `Loc.S(key)` shown, identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:omnivoice-steps` + `:omnivoice-old-installer` (`UiStage.OmniVoice.cs`, release test plan R2b; only EchokrauTTS Local with engine `omnivoice`, else skipped), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config, VCM (+ the detail window its first row opens) and Game Data Tools under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation; texts the probe marks `Verbatim` stay out: data a window shows as it is, reported by the window through `IE2eVerbatimTexts` (today the Logs tab rows, English by rule; run 20261205-030131 failed on the log message "Done")), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
+**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:dev-off` (below), `ui:commands` (`ICommandManager.ProcessCommand`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` open + close their window, developer mode on, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Backend tab labels = every `Loc.S(key)` shown, identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:omnivoice-steps` + `:omnivoice-old-installer` (`UiStage.OmniVoice.cs`, release test plan R2b; only EchokrauTTS Local with engine `omnivoice`, else skipped), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config, VCM (+ the detail window its first row opens) and Game Data Tools under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation; texts the probe marks `Verbatim` stay out: data a window shows as it is, reported by the window through `IE2eVerbatimTexts` (today the Logs tab rows, English by rule; run 20261205-030131 failed on the log message "Done")), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
 
 ## Controls (C1-C4, 2026-11-26)
 - Probe kind `Controls` (`IOwnedWindowsService.Probe` → `E2eSweepSteps.Controls`): `OwnedWindowControl(Name, Kind, Options,
@@ -21,9 +21,10 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   language, everything in "Edit Character" until Save). Config sliders save at once: allowed on the E2E config (user
   decision 2026-11-26) when the original is in `touchedOptions` first and comes back. Backend/engine/Pocket dropdowns and
   the per-row voice pick stay out.
-- `ui:controls`: every pick (max 8 per dropdown, then the original) — holds and shows the entry (a dropdown scrolled out of
-  its list is judged only on what it holds; GDT "Import / Export" is expanded first via
-  `NativeGameDataToolsWindow.ImportExportToggleStep`); the four config sliders to min/max/middle/original (shown value +
+- `ui:controls`: every pick in `PickWindows` = VCM, Game Data Tools (quest type) and Config (package language; Settings ›
+  Storage first, its "Audio package" section expanded via `NativeConfigWindow.ImportExportToggleStep` while it shows
+  `[+]`), max 8 per dropdown, then the original — holds and shows the entry (a dropdown scrolled out of its list is judged
+  only on what it holds); the four config sliders to min/max/middle/original (shown value +
   option); the three 3D sliders share `Voice3DAudibleRange`: moved in one, the others show it after a reopen.
 - `ui:lists`: `E2eListSeed` (120 `Echokraut Selftest NNN` NPCs, one clip each with quest types MSQ/Side/None in turn, 110
   clips on 001, 110 phonetics `EkE2ElistNNN`; every id in `CreatedIds` before the write, written **off** the framework
@@ -98,3 +99,43 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   `InstanceStarting`, never down during `noRestartWindow` (10 s), no new installer `Mode:` line; then the mismatch text in
   full in client language, French, Japanese. Put back on every path (raw steps written directly, no restart); a stage
   restarted by a reload restores from the marks first.
+
+## Developer mode (plan 2026-12-11-ui-developer-mode, T5)
+
+- The E2E config starts with `DeveloperMode` false. Parts that need a dev-only window (Game Data Tools, game-voice
+  characters + detail) or the Logs tab switch it on per part, never per stage, because parts resume after a self-reload:
+  `ui` parts `commands`, `gv-detail-first-tab`, `sweep`, `controls`, `lists`, `clamp`, `lang` (`Part(..., Dev: true)`),
+  `game-voice` parts `assign-window`, `npc-edit`, `automatic-list` (`GameVoiceStage.WithDeveloperMode`). Switched through
+  `UiStage.SetDeveloperModeAsync` (`E2eOptions.Set` on the framework thread, so `touchedOptions` has the original and
+  cleanup restores it after a crash); the stage restores it after the part (`RestoreDeveloperModeAsync`). All other parts
+  (e.g. `backend-reopen`, `wizard`) run without the mode, so `SectionProblems` incl. `StartStopRowProblems` runs in both
+  modes. `GameVoiceStage` takes `onFramework` as an optional ctor parameter (inline when null).
+- `ui:dev-off` (first part): mode off, then: config window offers no `tab:logs`; per tab the dev controls
+  (`UiStage.ConfigDevControls`: General "Reload remote mappings", Storage alias variants, Voices game-voice Whisper /
+  voice-actor checkboxes with the panel expanded, "Game voice characters...") not shown and General shows "Developer
+  mode"; Backend tab with the EK local section expanded: `SectionProblems` empty, none of `BuilderDevLabels`, the
+  custom-data hint exactly when `CustomDataHintShown`; probe `Open` of each dev-only window answers `"<id> needs developer
+  mode"` and it stays closed; `/ekdata` opens no window; "Edit Character" of the first mapped NPC (`npcHeaders`; none =
+  sub-check skipped, named in the detail) shows none of the game-voice button texts, and only then the
+  `NpcEditGameVoice` action is run and must be refused; `EKEngineStorage` still opens. Then on: the game-voice list opened,
+  mode off, it must close by itself; on again: the same surface must show the dev controls and the Logs tab.
+- The VCM Game Data Tools gear is an icon without text: judged by the backend status label next to it, which must sit at
+  least `MinGearShift` (12 px; the slot is 32 px unscaled) further right with the mode than without (`GearShiftProblem`).
+  The config window's own gear is judged through `button:game-data-tools` (`GameDataToolsGearStep`): refused while the
+  gear is hidden, with the mode it opens Game Data Tools (closed again at once).
+- General is scrolled to its end first (`scroll:general:end`, back with `scroll:general:start`): "Developer mode" must
+  be shown AND inside the panel clip (`InClip`), else "scrolled to its end cuts ... off" (`DevControlProblems`).
+
+## Moved player tools (plan 2026-12-11-ui-developer-mode, `UiStage.Packages.cs`)
+Three parts before `:changelog`, in this order (the package parts change the status texts `panel-ends` reads):
+- `:panel-ends` (developer mode on): Storage (audio package expanded), the game-voice and voice-pack panels of the
+  Voices tab and the EchokrauTTS local section, each scrolled to its end (`scroll:storage:*`, `scroll:voices-panel:*`,
+  `scroll:backend:*`): its last control ("No package operation run yet.", "Idle", "Engines and disk space...") must be
+  shown `InClip` (`PanelEndProblem`). Replaces the screenshot check of the acceptance criteria (developer choice 2026-12-11).
+- `:voice-pack` (local engine with a non-empty voice folder, else skipped): `action:voice-pack-download` must open
+  `EKVoicePackConfirm` with "Replace the voices?" and the folder; closing it (= Cancel) leaves the folder byte for byte
+  (`FolderSnapshot`) and the button not on Stop; again + `action:voice-pack-confirm` → "Done" within 10 min,
+  `E2eVoicePackFiles.Check` clean, the voice list count = the folder's `.wav` count.
+- `:audio-package`: `_wizard.ChooseMode(None)` (put back in `finally`), Storage → Audio package: both buttons usable,
+  path typed (`type:package-path=%TEMP%\ek-e2e-<run>.ekpack`), `action:package-export` → "Package written" + file,
+  `action:package-import` → "Package imported" with "Failed: 0"; the package file is deleted.

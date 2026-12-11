@@ -69,7 +69,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // to Clear() + re-add tabs in correct order on InstanceType transitions, which can only
     // happen if the tab bar reference survives OnSetup.
     private TabBarNode? _topTabBar;
-    private bool? _topTabsLiveGenSnapshot;
+    // One snapshot of everything the top tabs depend on, so a flip of either rebuilds them once.
+    private (bool LiveGen, bool Dev)? _topTabsSnapshot;
 
     // Tab-spanning shortcut buttons pinned at the bottom-left of the window. Always visible
     // regardless of which top-level tab is active (they live outside the tab content area).
@@ -248,6 +249,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private readonly IBatchModeService _batchMode;
     private readonly IGameVoiceReferenceService _gameVoice;
     private readonly IVoiceClipManagerService _voiceClipManager;
+    private readonly IVoicePackService _voicePack;
+    private readonly IAudioPackageService _audioPackage;
+    // True while a developer operation runs; the developer-mode checkbox refuses then.
+    private readonly Func<bool> _devOperationRunning;
 
     // Opens the shared full-text popup (NativeTextViewWindow); framework thread only.
     private readonly Action<string, string> _showFullText;
@@ -282,7 +287,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IVoiceClipManagerService voiceClipManager,
         Action<string, string> showFullText,
         Action openGameVoiceCharacters,
-        Action openEngineStorage)
+        Action openEngineStorage,
+        IVoicePackService voicePack,
+        IAudioPackageService audioPackage,
+        Func<bool> devOperationRunning)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -308,16 +316,25 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _showFullText = showFullText;
         _openGameVoiceCharacters = openGameVoiceCharacters;
         _openEngineStorage = openEngineStorage;
+        _voicePack = voicePack;
+        _audioPackage = audioPackage;
+        _devOperationRunning = devOperationRunning;
 
         _backend.VoicesMapped += OnVoicesMapped;
         _log.LogUpdated += OnLogUpdated;
+        _voicePack.ProgressChanged += OnVoicePackProgress;
+        _audioPackage.ProgressChanged += OnPackageProgress;
     }
 
     public override void Dispose()
     {
         _backend.VoicesMapped -= OnVoicesMapped;
         _log.LogUpdated -= OnLogUpdated;
+        _voicePack.ProgressChanged -= OnVoicePackProgress;
+        _audioPackage.ProgressChanged -= OnPackageProgress;
         DisposeGameVoice();
+        DisposeVoicePack();
+        DisposeAudioPackage();
         base.Dispose();
     }
 
@@ -346,6 +363,17 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     partial void AddPhoneticsSweep(E2eUi.E2eSweepSteps steps);
     partial void AddLogsSweep(E2eUi.E2eSweepSteps steps, int index);
+
+    /// <summary>
+    /// Re-reads the addon's collision nodes after a visibility change or a tab rebuild. A rebuilt tab bar disposes its
+    /// buttons; until this runs the game's input handling still points at them and crashes on the next focus change.
+    /// </summary>
+    private void RefreshCollisionList(AtkUnitBase* addon)
+    {
+        if (!_collisionListStale) return;
+        _collisionListStale = false;
+        addon->UpdateCollisionNodeList(false);
+    }
 
     /// <summary>
     /// Shows or hides a recycled list. <c>ListNode</c>'s root keeps <c>HasCollision</c> (mouse wheel) while hidden and
@@ -405,6 +433,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // pushed below the viewport by the now-hidden sections above it and appears to vanish.
         _prevShowLocal = _prevShowRemote = _prevShowNone = _prevShowEkLocal = _prevShowEkRemote = false;
         _prevEkLocalLayoutKey = null;
+        // The new nodes are all visible: the first OnUpdate applies the developer-mode visibility.
+        _devControlsSnapshot = null;
 
         _settingsTabsLiveGenSnapshot = _config.HasLiveGeneration;
         BuildSettingsTabs(_settingsTabsLiveGenSnapshot.Value);
@@ -426,6 +456,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // ── Voice Selection section ──────────────────────────────────────────
         SetupVoiceSelection();
         SetupGameVoicePanel();
+        SetupVoicePackPanel();
+        LayoutVoicesToggleRow(DeveloperModeView.ShowsDevControls(_config));
 
         // ── Phonetics section ────────────────────────────────────────────────
         SetupPhonetics();
@@ -436,8 +468,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // ── Top-level tabs ───────────────────────────────────────────────────
         // Initial population reflects the current InstanceType; OnUpdate re-runs this
         // whenever HasLiveGeneration flips so tabs follow mode changes live.
-        _topTabsLiveGenSnapshot = _config.HasLiveGeneration;
-        BuildTopTabs(_topTabsLiveGenSnapshot.Value);
+        _topTabsSnapshot = (_config.HasLiveGeneration, DeveloperModeView.ShowsDevControls(_config));
+        BuildTopTabs(_topTabsSnapshot.Value.LiveGen, _topTabsSnapshot.Value.Dev);
 
         // ── Add all nodes to addon ───────────────────────────────────────────
         AddNode(_topTabBar);
@@ -452,6 +484,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Voice Selection nodes
         AddVoiceSelectionNodes();
         AddGameVoiceNodes();
+        AddVoicePackNodes();
 
         // Phonetics nodes
         AddPhoneticsNodes();
@@ -483,7 +516,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             Size = new Vector2(bottomBtnSize, bottomBtnSize),
             Icon = CircleButtonIcon.GearCogWithChatBubble,
             Tooltip = Loc.S("Open Game Data Tools window"),
-            OnClick = () => OnToggleGameDataTools?.Invoke(),
+            OnClick = () =>
+            {
+                if (DeveloperModeView.ShowsDevControls(_config)) OnToggleGameDataTools?.Invoke();
+            },
         };
         // Hover gates on IsEnabled: in None-mode the button is disabled and its dimmed look is
         // owned by ATK's disabled timeline (alpha 178 + multiplier 0.5). Bailing on disabled in
@@ -501,41 +537,28 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private int _activeSettingsTab;
 
     /// <summary>
-    /// (Re)populates the top-level tab bar. Voices + Phonetics are present only when live
-    /// generation is available — None mode hides them entirely (the Voice routing they edit
-    /// only matters when there's a backend that consumes voice keys). Settings + Logs always
-    /// stay because they cover playback / cleanup / debugging that work without a backend.
-    /// Order is preserved by Clear()+AddTab — TabBarNode's AddTab always appends, so we can't
-    /// insert tabs back at their original position without a full rebuild.
+    /// (Re)populates the top-level tab bar from <see cref="DeveloperModeView.TopTabs"/>: Voices + Phonetics need live
+    /// generation, Logs needs developer mode. Order is preserved by Clear()+AddTab (AddTab always appends).
     /// </summary>
-    private void BuildTopTabs(bool liveGen)
+    private void BuildTopTabs(bool liveGen, bool dev)
     {
         if (_topTabBar == null) return;
         _topTabBar.Clear();
+        _collisionListStale = true;
 
-        _topTabBar.AddTab(Loc.S("Settings"), () => ShowTopPanel(0));
-        if (liveGen)
+        var tabs = DeveloperModeView.TopTabs(liveGen, dev);
+        foreach (var (index, labelKey) in tabs)
         {
-            _topTabBar.AddTab(Loc.S("Voices"),    () => ShowTopPanel(1));
-            _topTabBar.AddTab(Loc.S("Phonetics"), () => ShowTopPanel(2));
+            var panel = index;
+            _topTabBar.AddTab(Loc.S(labelKey), () => ShowTopPanel(panel));
         }
-        _topTabBar.AddTab(Loc.S("Logs"),     () => ShowTopPanel(3));
 
-        // Restore the previously-active panel when its tab still exists; otherwise snap to
-        // Settings. SelectTab updates the radio-button visual state but does NOT fire the
-        // OnClick callback, so panel visibility has to be applied separately via ShowTopPanel.
-        var keepActive = _activeTopTab == 0 || _activeTopTab == 3
-            || (liveGen && (_activeTopTab == 1 || _activeTopTab == 2));
-        var targetIndex = keepActive ? _activeTopTab : 0;
-        var targetLabel = targetIndex switch
-        {
-            1 => Loc.S("Voices"),
-            2 => Loc.S("Phonetics"),
-            3 => Loc.S("Logs"),
-            _ => Loc.S("Settings"),
-        };
-        _topTabBar.SelectTab(targetLabel);
-        ShowTopPanel(targetIndex);
+        // A vanished active tab snaps back to Settings. SelectTab only updates the radio visual and does not fire
+        // OnClick, so the panel visibility goes through ShowTopPanel.
+        var target = tabs.FirstOrDefault(t => t.Index == _activeTopTab);
+        if (target.LabelKey == null) target = tabs[0];
+        _topTabBar.SelectTab(Loc.S(target.LabelKey));
+        ShowTopPanel(target.Index);
     }
 
     /// <summary>
@@ -549,6 +572,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     {
         if (_settingsTabBar == null) return;
         _settingsTabBar.Clear();
+        _collisionListStale = true;
 
         _settingsTabBar.AddTab(Loc.S("General"),  () => ShowSettingsPanel(0));
         _settingsTabBar.AddTab(Loc.S("Dialogue"), () => ShowSettingsPanel(1));
@@ -622,12 +646,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         ScreenClampHelper.ClampToScreen(addon, Size);
-
-        if (_collisionListStale)
-        {
-            _collisionListStale = false;
-            addon->UpdateCollisionNodeList(false);
-        }
+        RefreshCollisionList(addon);
 
         // Reset delete confirmations after 5 seconds
         if (_wipeCompleted)
@@ -757,14 +776,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var batchActive = _batchMode.IsActive;
         var modeLocked = installing || batchActive;
 
-        // Top tab bar follows live-generation availability. None mode → Voices + Phonetics
-        // disappear (they only configure the routing for backend generation). Tab rebuild
-        // is gated on a transition so we don't dispose+recreate radio buttons every frame.
-        if (_topTabsLiveGenSnapshot != liveGen)
+        // Top tab bar follows live generation and developer mode. The rebuild is gated on a
+        // transition so we don't dispose+recreate radio buttons every frame.
+        var dev = DeveloperModeView.ShowsDevControls(_config);
+        if (_topTabsSnapshot != (liveGen, dev))
         {
-            _topTabsLiveGenSnapshot = liveGen;
-            BuildTopTabs(liveGen);
+            _topTabsSnapshot = (liveGen, dev);
+            BuildTopTabs(liveGen, dev);
         }
+        UpdateDeveloperMode(dev);
 
         // Settings sub-tab bar follows the same gate — Chat tab disappears in None mode.
         if (_settingsTabsLiveGenSnapshot != liveGen)
@@ -782,6 +802,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _logsTabsLiveGenSnapshot = liveGen;
             BuildLogsTabs(liveGen);
         }
+        RefreshCollisionList(addon);
 
         // Game Data Tools button: route through ATK's component-disabled state via
         // ButtonBase.IsEnabled, which calls ComponentBase->SetEnabledState. That triggers
@@ -885,6 +906,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         // Partial class updates
         UpdateGameVoice();
+        UpdateVoicePack();
+        UpdateAudioPackage();
         UpdateVoiceSelection();
         UpdatePhonetics();
         UpdateLogs();
@@ -1131,7 +1154,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             }
         });
 
-        var reloadRemoteButton = Button(Loc.S("Reload remote mappings"), 180,
+        _reloadRemoteButton = Button(Loc.S("Reload remote mappings"), 180,
             () => _jsonData.Reload(_clientState.ClientLanguage));
 
         // "Reload voices" moved here from the Backend tab — same family as the other
@@ -1160,16 +1183,16 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _clearNpcsButton!.Size    = new Vector2(btnW, 24);
         _clearPlayersButton!.Size = new Vector2(btnW, 24);
         _clearBubblesButton!.Size = new Vector2(btnW, 24);
-        reloadRemoteButton.Size   = new Vector2(btnW, 24);
+        _reloadRemoteButton.Size  = new Vector2(btnW, 24);
         _atReloadVoicesButton!.Size = new Vector2(btnW, 24);
         _wipeAllButton!.Size      = new Vector2(innerW, 28);
 
         var row1 = new HorizontalListNode { Size = new Vector2(innerW, 28), ItemSpacing = 4 };
         row1.AddNode(_clearNpcsButton);
         row1.AddNode(_clearPlayersButton);
-        var row2 = new HorizontalListNode { Size = new Vector2(innerW, 28), ItemSpacing = 4 };
-        row2.AddNode(_clearBubblesButton);
-        row2.AddNode(reloadRemoteButton);
+        _reloadRemoteRow = new HorizontalListNode { Size = new Vector2(innerW, 28), ItemSpacing = 4 };
+        _reloadRemoteRow.AddNode(_clearBubblesButton);
+        _reloadRemoteRow.AddNode(_reloadRemoteButton);
         // Reload voices sits next to the other reload-style action (remote mappings) so
         // both "refresh upstream-sourced data" buttons are paired visually.
         var row3 = new HorizontalListNode { Size = new Vector2(innerW, 28), ItemSpacing = 4 };
@@ -1188,10 +1211,12 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         CreateCollapsibleSection(list, Loc.S("In-Game Controls"), w, true,
             [_showExtraOptionsCheck]);
 
-        CreateCollapsibleSection(list, Loc.S("Reset Data"), w, true, [row1, row2, row3, _wipeAllButton]);
+        _resetDataToggle = CreateCollapsibleSection(list, Loc.S("Reset Data"), w, true, [row1, _reloadRemoteRow, row3, _wipeAllButton]);
 
         CreateCollapsibleSection(list, Loc.S("Available commands"), w, true,
             commandNodes.Where(n => n != null).Cast<NodeBase>().ToArray());
+
+        AddDeveloperModeCheckbox(list, w);
 
         // Voice Clip Manager + Game Data Tools moved to tab-spanning circle buttons at the
         // bottom-left of the window — same affordance as the other plugin windows.
@@ -1381,6 +1406,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         CreateCollapsibleSection(list, Loc.S("Google Drive"), w, false,
             [gdRequestVoiceLine, _gdUploadCheck, gdDownload,
              _gdDownloadPeriodicCheck, _gdShareLinkInput, _gdDownloadNowButton]);
+
+        BuildAudioPackageSection(list, w);
 
         return list;
     }

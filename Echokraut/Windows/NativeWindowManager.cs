@@ -31,10 +31,18 @@ public class NativeWindowManager : IWindowManager
     private readonly IChangelogService _changelog;
     private readonly IFirstTimeWizardController _wizard;
     private readonly IOwnedWindowsService _ownedWindows;
+    private readonly IBatchModeService _batchMode;
+    private readonly IAudioPackageService _audioPackages;
     private static readonly System.TimeSpan DisposeCloseWait = System.TimeSpan.FromSeconds(1);
 
     public bool IsFirstTimeOpen => _firstTimeWindow.IsOpen;
     public bool IsChangelogOpen => _changelogWindow.IsOpen;
+
+    public bool DevOperationRunning =>
+        DeveloperModeView.OperationRunning(_batchMode.IsActive, _audioPackages.IsRunning, GameDataToolsBusy);
+
+    // Only the attribution repair runs off the click handler; assignment and Lua debug finish inside it.
+    private bool GameDataToolsBusy => _gameDataToolsWindow.IsBusy;
 
     public NativeWindowManager(
         ServiceContainer services,
@@ -47,6 +55,8 @@ public class NativeWindowManager : IWindowManager
         _framework = framework;
         _config = config;
         _changelog = services.GetService<IChangelogService>();
+        _batchMode = services.GetService<IBatchModeService>();
+        _audioPackages = services.GetService<IAudioPackageService>();
         var addonTalk = services.GetService<IAddonTalkHelper>();
 
         _dialogController = new DialogTalkController(
@@ -134,7 +144,10 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IVoiceClipManagerService>(),
             showFullText,
             ToggleGameVoiceCharacters,
-            OpenEngineStorage)
+            OpenEngineStorage,
+            services.GetService<IVoicePackService>(),
+            services.GetService<IAudioPackageService>(),
+            () => DevOperationRunning)
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Configuration"),
@@ -170,7 +183,7 @@ public class NativeWindowManager : IWindowManager
             gameVoiceCharacters,
             gameVoiceLookup,
             OpenGameVoiceCharacter,
-            _gameVoiceCharactersWindow.ShowSearch)
+            ShowGameVoiceCharacterSearch)
         {
             InternalName = OwnedWindowIds.VoiceClipManager,
             Title = Loc.S("Voice Clip Manager"),
@@ -206,11 +219,7 @@ public class NativeWindowManager : IWindowManager
 
         _gameDataToolsWindow = new NativeGameDataToolsWindow(
             services.GetService<IDialogHarvestService>(),
-            services.GetService<IVoicePackService>(),
-            services.GetService<IAudioPackageService>(),
             services.GetService<INpcAttributionRepairService>(),
-            services.GetService<IDatabaseService>(),
-            services.GetService<IGameObjectService>(),
             clientState,
             services.GetService<ILogService>(),
             config,
@@ -265,8 +274,10 @@ public class NativeWindowManager : IWindowManager
             switch (probe.Kind)
             {
                 case OwnedWindowProbeKind.Open:
+                    if (!DeveloperModeView.CanOpen(probe.WindowId, _config.DeveloperMode))
+                        probe.Error = $"{probe.WindowId} needs developer mode";
                     // The detail window and the popups only make sense with the content their parent hands them.
-                    if (window == _voiceClipDetailWindow || !TopLevelWindows().Contains(window))
+                    else if (window == _voiceClipDetailWindow || !TopLevelWindows().Contains(window))
                         probe.Error = $"{probe.WindowId} opens only from its parent window";
                     else if (!window.IsOpen) window.Open();
                     break;
@@ -321,7 +332,19 @@ public class NativeWindowManager : IWindowManager
         yield return _engineStorageWindow;
     }
 
-    private void OnFrameworkUpdate(IFramework framework) => _ownedWindows.ReportAlive(AnyAlive());
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        if (!_config.DeveloperMode) CloseDevOnlyWindows();
+        _ownedWindows.ReportAlive(AnyAlive());
+    }
+
+    /// <summary>Developer mode is off: no dev-only window (nor its popup) stays open. Framework thread.</summary>
+    private void CloseDevOnlyWindows()
+    {
+        foreach (var w in OwnedWindows())
+            if (w != null && DeveloperModeView.IsDevOnlyWindow(w.InternalName)) SafeClose(w);
+        SafeClose(_gameVoiceCharactersWindow.ConfirmWindow);
+    }
 
     /// <summary>Closes every own window, popups included. Framework thread only.</summary>
     private void CloseAll()
@@ -353,6 +376,7 @@ public class NativeWindowManager : IWindowManager
         yield return _textViewWindow;
         yield return _configWindow.VoiceConfigWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
+        yield return _configWindow.VoicePackConfirmWindow;
         yield return _voiceClipManagerWindow.NpcEditWindow;
         yield return _gameVoiceCharactersWindow;
         yield return _gameVoiceCharacterDetailWindow;
@@ -398,10 +422,22 @@ public class NativeWindowManager : IWindowManager
         // exposed by Game Data Tools have nothing useful to drive. Refusing to open the
         // window is the functional twin of the dimmed buttons in NativeConfigWindow / VCM.
         if (!_config.HasLiveGeneration) return;
+        if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameDataTools, _config.DeveloperMode)) return;
         _gameDataToolsWindow.Toggle();
     }
     public void ToggleChangelog() => _changelogWindow.Toggle();
-    public void ToggleGameVoiceCharacters() => _gameVoiceCharactersWindow.Toggle();
+    public void ToggleGameVoiceCharacters()
+    {
+        if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameVoiceCharacters, _config.DeveloperMode)) return;
+        _gameVoiceCharactersWindow.Toggle();
+    }
+
+    /// <summary>The VCM/NPC edit search for a game-voice character. Framework thread (click handlers).</summary>
+    private void ShowGameVoiceCharacterSearch(string search)
+    {
+        if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameVoiceCharacters, _config.DeveloperMode)) return;
+        _gameVoiceCharactersWindow.ShowSearch(search);
+    }
 
     /// <summary>The Backend tab button: opens (never closes) the engine storage window. Framework thread (click handler).</summary>
     private void OpenEngineStorage()
@@ -410,7 +446,11 @@ public class NativeWindowManager : IWindowManager
     }
 
     /// <summary>Opens the detail of one game-voice character (list rows, NPC edit). Framework thread (click handlers).</summary>
-    private void OpenGameVoiceCharacter(string characterId) => _gameVoiceCharacterDetailWindow.ShowCharacter(characterId);
+    private void OpenGameVoiceCharacter(string characterId)
+    {
+        if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameVoiceCharacterDetail, _config.DeveloperMode)) return;
+        _gameVoiceCharacterDetailWindow.ShowCharacter(characterId);
+    }
     public void Draw() { }
 
     public void Dispose()

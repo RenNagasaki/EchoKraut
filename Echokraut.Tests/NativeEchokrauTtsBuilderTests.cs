@@ -33,15 +33,15 @@ public class NativeEchokrauTtsBuilderTests
     [Fact]
     public void LayoutKey_ChangesWhenTheStatusAppearsOrVanishes()
     {
-        Assert.Equal("omnivoice|False|True", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true));
-        Assert.Equal("omnivoice|True|True", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true));
+        Assert.Equal("omnivoice|False|True|True|False", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true, true, false));
+        Assert.Equal("omnivoice|True|True|True|False", NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true, true, false));
     }
 
     [Fact]
     public void LayoutKey_ChangesWhenTheVersionLineAppearsOrVanishes()
         => Assert.NotEqual(
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, false),
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true));
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, false, true, false),
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", true, true, true, false));
 
     [Theory]
     [InlineData(true, true)]
@@ -66,8 +66,8 @@ public class NativeEchokrauTtsBuilderTests
     [Fact]
     public void LayoutKey_ChangesWithTheEngine()
         => Assert.NotEqual(
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true),
-            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true));
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true, true, false),
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", false, true, true, false));
 
     // Frame order in both windows: IsShownFor (BeginFrame) -> Update (Stage) -> LayoutKey (Applied).
     [Fact]
@@ -77,16 +77,16 @@ public class NativeEchokrauTtsBuilderTests
 
         var visibleN = latch.BeginFrame();
         latch.Stage(true);
-        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
+        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true, true, false);
 
         var visibleN1 = latch.BeginFrame();
         latch.Stage(true);
-        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
+        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true, true, false);
 
         Assert.False(visibleN);
-        Assert.Equal("omnivoice|False|True", keyN);
+        Assert.Equal("omnivoice|False|True|True|False", keyN);
         Assert.True(visibleN1);
-        Assert.Equal("omnivoice|True|True", keyN1);
+        Assert.Equal("omnivoice|True|True|True|False", keyN1);
     }
 
     [Fact]
@@ -98,14 +98,62 @@ public class NativeEchokrauTtsBuilderTests
 
         var visibleN = latch.BeginFrame();
         latch.Stage(false);
-        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
+        var keyN = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true, true, false);
 
         var visibleN1 = latch.BeginFrame();
-        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true);
+        var keyN1 = NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("omnivoice", latch.Applied, true, true, false);
 
         Assert.True(visibleN);
-        Assert.Equal("omnivoice|True|True", keyN);
+        Assert.Equal("omnivoice|True|True|True|False", keyN);
         Assert.False(visibleN1);
-        Assert.Equal("omnivoice|False|True", keyN1);
+        Assert.Equal("omnivoice|False|True|True|False", keyN1);
     }
+
+    private static Configuration Config(bool developerMode, string modelUrl = "", string voicesUrl = "")
+    {
+        var config = new Configuration { DeveloperMode = developerMode };
+        config.EchokrauTts.CustomModelUrl = modelUrl;
+        config.EchokrauTts.CustomVoicesUrl = voicesUrl;
+        return config;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void CustomDataShown_FollowsDeveloperMode(bool developerMode, bool expected)
+        => Assert.Equal(expected, NativeEchokrauTtsBuilder.LocalInstanceNodes.CustomDataShown(Config(developerMode)));
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void TestInstallShown_NeedsTheZipAndDeveloperMode(bool available, bool developerMode, bool expected)
+        => Assert.Equal(expected,
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.TestInstallShown(available, Config(developerMode)));
+
+    [Theory]
+    [InlineData(false, "https://example.org/model.zip", "", true)]
+    [InlineData(false, "", "https://example.org/voices.zip", true)]
+    [InlineData(false, "", "", false)]
+    [InlineData(false, "   ", "", false)]
+    [InlineData(true, "https://example.org/model.zip", "https://example.org/voices.zip", false)]
+    public void CustomDataHintShown_OnlyWithDeveloperModeOffAndAStoredUrl(bool developerMode, string modelUrl,
+                                                                          string voicesUrl, bool expected)
+        => Assert.Equal(expected, NativeEchokrauTtsBuilder.LocalInstanceNodes.CustomDataHintShown(
+            Config(developerMode, modelUrl, voicesUrl)));
+
+    [Fact]
+    public void LayoutKey_ChangesWithDeveloperMode()
+    {
+        Assert.Equal("pocket|False|True|True|False",
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true, true, false));
+        Assert.Equal("pocket|False|True|False|False",
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true, false, false));
+    }
+
+    [Fact]
+    public void LayoutKey_ChangesWhenTheCustomDataHintAppears()
+        => Assert.Equal("pocket|False|True|False|True",
+            NativeEchokrauTtsBuilder.LocalInstanceNodes.ComposeLayoutKey("pocket", false, true, false, true));
 }

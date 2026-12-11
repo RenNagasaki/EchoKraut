@@ -27,6 +27,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [x] `/ekconfig` öffnet das Config-Fenster (`/ek` die Sprachclip-Verwaltung, so registriert); `/ekfirst` öffnet den First-Time-Wizard
   - E2E `20261205-143341` (`ui:commands`): alle vier Fensterbefehle öffnen + schließen ihr Fenster
   - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
+  - From 0.20.0.1 `/ekdata` opens Game Data Tools only with developer mode on; without it, it prints one chat line and opens nothing (`ui:dev-off`, `ui:commands` runs with the mode on)
 - [ ] Einen NPC ansprechen → Dialog wird vertont
 - [ ] Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
 - [ ] Config → Backend: Fenster schließen + wieder öffnen → **Backend-Sektion noch da** (beide Engines)
@@ -36,7 +37,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall)
+## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode)
 
 > Block for the release after 0.20.0.0; the 0.20.0.0 block below stays as it is. Platforms as in that
 > block (**W** / **L** / **M**). Test install only (separate E2E root or a throwaway install), never the
@@ -61,6 +62,15 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 ### U3. Other platforms
 - [ ] **L** Linux/Wine: the list loads and one non-active engine is removed; paths in `left`/`blocked_by` are shown as returned (POSIX)
 - [ ] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree
+
+### U4. Developer mode (plan 2026-12-11-ui-developer-mode)
+- [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab, probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices, General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
+- [x] **W** **E2E** Switching the mode off closes an open game voice characters window; on again brings tabs and controls back without reopening (`ui:dev-off`) (run 20261211-133936)
+- [x] **W** **E2E** All other `ui` and `game-voice` parts that need a dev window run with the mode on and put it back (`ui:commands`, `ui:sweep`, `ui:controls`, `ui:lists`, `ui:clamp`, `ui:lang`, `game-voice:assign-window`, `:npc-edit`, `:automatic-list`) (run 20261211-133936)
+- [ ] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye)
+- [ ] **W** Audio package export + import from Settings -> Storage in "Audio Files Only" mode (in game once by eye)
+- [ ] **W** Screenshots: the last controls of Settings -> General, Storage, both Voices panels and EK local are visible (KTK panels can drop their last controls)
+- [ ] **W** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
@@ -324,6 +334,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
   - E2E `20261205-143341` (`ui:commands`, `ui:alias`): vier Fensterbefehle öffnen + schließen, sieben Schalter kippen und zurück, `/echokraut` registriert
   - E2E `20261125-180742`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` öffnen + schließen ihr Fenster, die sieben `/ekt*`-Schalter kippen und zurück (`ui:commands`). **Fehler (`ui:alias`): `/echokraut` ist nicht registriert**, obwohl die Tester-Checkliste (`inst-cmd`) es verlangt
+  - From 0.20.0.1 `/ekdata` needs developer mode (Settings -> General); `ui:commands` turns it on, `ui:dev-off` checks the refusal
 - [x] Plugin-Unload → DB-Datei freigegeben/löschbar
   - wie ⚡ (`reset` in `20261205-035749` + `20261205-130537`)
 
@@ -384,9 +395,12 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] (falls genutzt) Google-Drive Up-/Download
 
 ## 8. Game Data Tools
+> From 0.20.0.1 Game Data Tools open only with developer mode (Settings -> General). The voice pack download moved to
+> Voices -> "[+] Voice pack", audio packages to Settings -> Storage -> "[+] Audio package"; Player Name Cleanup is gone.
+
 - [x] Dialog-Harvest läuft
   - E2E `20261125-223048` (`scenarios:harvest`, nur Nicht-Quest-Dialoge): 27 247 Zeilen in 143 s (DE)
-- [ ] Stimmenpaket-Download (Progress-Bar, `.txt` neben jeder `.wav`, `LICENSE.txt`/`ATTRIBUTION.csv` vorhanden)
+- [ ] Stimmenpaket-Download from the Voices tab (Progress-Bar, `.txt` neben jeder `.wav`, `LICENSE.txt`/`ATTRIBUTION.csv` vorhanden)
   - E2E `20261125-154801` (Installer ELI-1.3.2.0): 260 `.wav` mit `.txt`, `LICENSE.txt` + `ATTRIBUTION.csv` vorhanden; Progress-Bar nicht angesehen
 
 ## 9. UI-Politur / Regression

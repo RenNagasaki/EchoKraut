@@ -64,7 +64,7 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 | `/ek` | Opens the Voice Clip Manager |
 | `/ekconfig` | Opens the configuration window |
 | `/ekfirst` | Opens the first-time setup wizard |
-| `/ekdata` | Opens the Game Data Tools window |
+| `/ekdata` | Opens the Game Data Tools window (developer mode only) |
 | `/ekt` | Toggles the plugin on/off |
 | `/ekttalk` | Toggles dialogue voicing |
 | `/ektbtalk` | Toggles battle dialogue voicing |
@@ -125,14 +125,14 @@ For NPCs with multiple names (e.g. Nanamo Ul Namo / Lilira) or shared voice acto
 The configuration window (`/ekconfig`) has four main tabs:
 
 - **Settings** — Five sub-tabs:
-  - *General* — Master toggle, in-game controls, reset data
+  - *General* — Master toggle, in-game controls, reset data, developer mode
   - *Dialogue* — Dialogue/battle dialogue/bubble voicing, 3D audio options
   - *Chat* — Per-channel chat voicing toggles, 3D audio
-  - *Storage* — Local save paths, Google Drive sync
+  - *Storage* — Local save paths, Google Drive sync, audio package export/import
   - *Backend* — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
-- **Voice Selection** — Search and reassign NPC voices (unified search across gender, race, name, and voice)
+- **Voice Selection** — Search and reassign NPC voices (unified search across gender, race, name, and voice); voice pack download
 - **Phonetic Corrections** — Manage pronunciation rules
-- **Logs** — View logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend)
+- **Logs** — View logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend); shown in developer mode
 
 ## Supported TTS Engines
 

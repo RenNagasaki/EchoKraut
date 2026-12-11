@@ -32,8 +32,10 @@ public sealed partial class UiStage
         ("bubbles-3d", nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange),
     ];
 
-    /// <summary>Windows with dropdowns the controls part picks in.</summary>
-    private static readonly string[] PickWindows = [OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools];
+    /// <summary>Windows with dropdowns the controls part picks in (VCM and Game Data Tools: quest type; config: package language).</summary>
+    private static readonly string[] PickWindows = [OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.Config];
+
+    private const string AudioPackageTitle = "Audio package";
 
     /// <summary>At most this many entries per dropdown are picked (the first ones, then the original again).</summary>
     internal const int MaxPicks = 8;
@@ -59,9 +61,7 @@ public sealed partial class UiStage
     private async Task<int> PickAllAsync(string window, List<string> problems, CancellationToken ct)
     {
         if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return 0; }
-        // The package-language dropdown sits in a section that starts collapsed: its label is invisible until expanded.
-        if (window == OwnedWindowIds.GameDataTools)
-            await _ui.StepAsync(window, Windows.Native.NativeGameDataToolsWindow.ImportExportToggleStep, ct).ConfigureAwait(false);
+        if (window == OwnedWindowIds.Config && await ShowAudioPackageAsync(problems, ct).ConfigureAwait(false) is false) return 0;
         var done = 0;
         foreach (var control in (await _ui.ControlsAsync(window).ConfigureAwait(false)).Where(c => c.Kind == OwnedWindowControlKind.Pick))
         {
@@ -89,6 +89,26 @@ public sealed partial class UiStage
         }
         await _ui.CloseAsync(window, ct).ConfigureAwait(false);
         return done;
+    }
+
+    /// <summary>
+    /// Settings › Storage with its "Audio package" section expanded: the package-language dropdown sits in it and its label
+    /// is invisible while the section is collapsed (the default; a reopened window builds it collapsed again).
+    /// </summary>
+    private async Task<bool> ShowAudioPackageAsync(List<string> problems, CancellationToken ct)
+    {
+        const string window = OwnedWindowIds.Config;
+        if (await _ui.StepAsync(window, SettingsStorageTab, ct).ConfigureAwait(false) is { } tabError)
+        {
+            problems.Add($"{window} {SettingsStorageTab}: {tabError}");
+            await _ui.CloseAsync(window, ct).ConfigureAwait(false);
+            return false;
+        }
+        var state = await _ui.StateAsync(window).ConfigureAwait(false);
+        if (state != null && Header(state, CollapsedMark, AudioPackageTitle) != null
+            && await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.ImportExportToggleStep, ct).ConfigureAwait(false) is { } toggleError)
+            problems.Add($"{window} {Windows.Native.NativeConfigWindow.ImportExportToggleStep}: {toggleError}");
+        return true;
     }
 
     private async Task<int> SlideAllAsync(E2eContext ctx, List<string> problems, CancellationToken ct)

@@ -35,6 +35,8 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
   `LayoutKey(config)` (engine id plus status-line visibility, see OmniVoice below) changes. The Backend tab also re-flows the frame after the
   section is expanded: its toggle shows every node and re-flows before the engine filter runs.
 - A new engine option: add its node to `GroupOf` (and a group to `EngineOptionScope` if needed).
+- `ComposeLayoutKey(engine, statusShown, versionShown, devMode, customHintShown)` is the full key today
+  (`"{engine}|{statusShown}|{versionShown}|{devMode}|{customHintShown}"`).
 - **OmniVoice steps (2026-12-03):** caption + `StringDropDownNode` (8/16/32 via `OmniVoiceStepsText.Options`) +
   status label (`OmniVoiceStepsText.Status`, two lines, WordWrap) in `EngineOptionGroup.OmniVoice`, built always
   (no CUDA condition, like Pocket). The status label is shown only with a non-empty text, so `LayoutKey` is
@@ -53,3 +55,13 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - The callback opens, never toggles: a second click (or the E2E step `action:engine-storage-open`) must not
   close the window. `StartStopRow` is the last node of `AllNodes`; after the KamiToolKit "last controls
   vanish" bug, check in game that Start, Stop and this button stay visible after any change here.
+
+## Developer-only nodes (`NativeEchokrauTtsBuilder`, plan `2026-12-11-ui-developer-mode`)
+- Predicates on `LocalInstanceNodes`, all from `DeveloperModeView.ShowsDevControls`:
+  `CustomDataShown(config)` (custom model URL, custom voices URL, `InstallCustomDataRow`),
+  `TestInstallShown(available, config)` (test zip present AND developer mode),
+  `CustomDataHintShown(config)` (mode off AND a custom model or voices URL is stored).
+- `CustomDataHintLabel` ("Custom model/voice data is set (developer mode).") sits in `AllNodes` between
+  `InstallCustomDataRow` and `InstallRow`: a stored custom URL still changes installs while its inputs are hidden.
+- The "Install only custom data" and Install Test handlers re-check their predicate (dimming and hiding do not block
+  a stale click). Start/Stop and "Engines and disk space..." are not dev-only.

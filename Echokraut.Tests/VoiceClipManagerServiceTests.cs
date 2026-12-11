@@ -120,6 +120,28 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
         Assert.Empty(_written);
     }
 
+    // The alias checkbox is hidden without developer mode, but a stored "on" keeps generating the variants.
+    [Fact]
+    public async Task GenerateForVoiceClip_AliasesOnWithDeveloperModeOff_StillSavesBothAliasVariants()
+    {
+        _config.DeveloperMode = false;
+        _config.AutoGenerateShareableAliases = true;
+        var clip = Clip("Tataru", "Female_Lalafell.wav", $"Welcome back, {TalkTextHelper.PlaceholderFirstName}!");
+        clip.HasPlayerPlaceholder = true;
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 2 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 3 }));
+
+        var result = await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal(VoiceClipGenerationResult.Generated, result);
+        Assert.Equal(new[] { new byte[] { 1 }, new byte[] { 2 }, new byte[] { 3 } }, _written);
+        Assert.Equal(TalkTextHelper.GetPlayerAlias(Dalamud.Game.ClientLanguage.English, true),
+            _db.GetVoiceClipGeneration(clip.Id, 0, 1)?.PlayerName);
+        Assert.Equal(TalkTextHelper.GetPlayerAlias(Dalamud.Game.ClientLanguage.English, false),
+            _db.GetVoiceClipGeneration(clip.Id, 0, 2)?.PlayerName);
+    }
+
     [Fact]
     public async Task GenerateForVoiceClip_PreemptedByLiveLine_IsRetried_OnlyTheFullClipIsSaved()
     {

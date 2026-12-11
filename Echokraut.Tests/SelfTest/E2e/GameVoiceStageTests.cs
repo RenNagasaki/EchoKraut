@@ -569,6 +569,8 @@ public sealed class GameVoiceStageTests : IDisposable
             _rig.State.StageResults.Add(new E2eStageReport(id, SelfTestOutcome.Pass, "", 0));
         _ui = new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(200));
+        // Like the real window manager: the characters windows are dev-only.
+        _windows.DeveloperMode = () => _config.DeveloperMode;
 
         bool TakenOver() => _characters.Current.Characters.Any(c => c.IsActive && c.Names.Any(n => n.Value == "Thancred"));
         _lookup.Setup(l => l.GetAutomaticSpeakersAsync(ClientLanguage.English, It.IsAny<CancellationToken>()))
@@ -609,6 +611,21 @@ public sealed class GameVoiceStageTests : IDisposable
                           "token pick list 0 unassigned of 3, 'thancred' 1 with all, 0 unassigned only", Detail(GameVoiceStage.AutomaticListPart));
         AssertEditsAre(original);
         Assert.All(new[] { OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail }, id => Assert.False(_windows[id].Open));
+    }
+
+    [Fact]
+    public async Task AutomaticList_DeveloperModeOnBeforeTheWindowOpens_PutBackAfterwards()
+    {
+        var ctx = AutomaticOnly();
+        bool? modeAtOpen = null;
+        _windows[OwnedWindowIds.GameVoiceCharacters].OnOpen = () => modeAtOpen = _config.DeveloperMode;
+
+        await Stage().RunAsync(ctx, GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceStage.AutomaticListPart));
+        Assert.True(modeAtOpen);
+        Assert.False(_config.DeveloperMode);
+        Assert.DoesNotContain(nameof(Configuration.DeveloperMode), _rig.State.TouchedOptions.Keys);
     }
 
     [Fact]

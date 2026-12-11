@@ -125,16 +125,6 @@ public interface IDatabaseService : IDisposable
     /// </summary>
     VoiceClipEntity LogOrUpdateVoiceClip(VoiceClipEntity voiceClip);
 
-    /// <summary>
-    /// One-shot cleanup for rows written before the live path tokenised player names: rewrites
-    /// the literal player name back into <c>-PlayerName-</c> / <c>-PlayerFirstName-</c> /
-    /// <c>-PlayerLastName-</c> and merges each row into its harvested twin when tokenising makes
-    /// the two identical (generation rows follow, the duplicate goes). No file on disk is
-    /// touched — both spellings always hashed to the same WAV name. Pass
-    /// <paramref name="dryRun"/> to preview.
-    /// </summary>
-    PlayerNameRetokenizeResult RetokenizePlayerNames(string playerName, bool dryRun,
-        System.Threading.CancellationToken ct = default);
     /// <summary>One stable page of a language's harvested lines, ordered by id, for the bulk
     /// import. See the implementation for why the order is by id and not by time.</summary>
     List<VoiceClipEntity> GetVoiceClipsForLanguage(int language, int offset, int limit);
