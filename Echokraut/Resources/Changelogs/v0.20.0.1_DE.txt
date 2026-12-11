@@ -19,3 +19,12 @@ GROSSE NEUERUNGEN
     aendert nichts.
   - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
     geloescht.
+
+
+==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[Installation] Deutlich kleinerer Download
+  Der Plugin-Download ist von etwa 20 MB auf etwa 6 MB geschrumpft. Updates bei
+  langsamer Verbindung laufen nicht mehr in Dalamuds 100-Sekunden-Grenze.

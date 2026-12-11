@@ -52,6 +52,17 @@
     -->
   </ItemGroup>
 
+  <!--
+    The plugin only runs as win-x64 (also under Wine); the native libraries of all other
+    RIDs made up ~15 of the 20 MB release zip and slow downloads hit Dalamud's 100 s timeout.
+  -->
+  <Target Name="KeepOnlyWindowsX64Runtimes" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win'" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>

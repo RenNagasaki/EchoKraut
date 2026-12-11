@@ -17,3 +17,12 @@ MAJOR NEW FEATURES
   - Needs a newer EchokrauTTS; with the current one the window says so and
     changes nothing.
   - Files Windows still holds open are deleted after "Restart EchokrauTTS".
+
+
+==============================================================================
+IMPROVEMENTS
+==============================================================================
+
+[Install] Much smaller download
+  The plugin download shrank from about 20 MB to about 6 MB. Updates on slow
+  connections no longer run into Dalamud's 100-second download limit.
