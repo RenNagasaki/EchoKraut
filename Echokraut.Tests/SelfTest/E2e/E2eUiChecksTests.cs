@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest.E2e;
@@ -19,6 +20,15 @@ public class E2eUiChecksTests
         var found = E2eUiChecks.StaticLabels([T("Install"), T("Running: 12 s"), T("Install"), T("Start")], labels);
 
         Assert.Equal(["Install", "Start"], found);
+    }
+
+    [Fact]
+    public void BelowTabRow_DropsTheTabRowAndTheTitleAbove_KeepsEveryTextWithoutTheMark()
+    {
+        List<OwnedWindowText> texts = [T("Echokraut", 0), T("Home", 30), T("Engine", 30), T("Engine", 120), T("Start", 150)];
+
+        Assert.Equal(["Engine", "Start"], E2eUiChecks.BelowTabRow(texts, "Home").Select(t => t.Text));
+        Assert.Equal(5, E2eUiChecks.BelowTabRow(texts, "Accueil").Count);
     }
 
     [Fact]

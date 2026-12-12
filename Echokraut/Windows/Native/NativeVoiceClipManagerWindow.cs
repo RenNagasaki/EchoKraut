@@ -36,8 +36,13 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     private readonly IClientState _clientState;
     private readonly ILogService _log;
     private readonly IBackendService _backend;
-    private readonly Action _toggleConfig;
+    private readonly Action _openMainWindow;
     private readonly Action _toggleGameDataTools;
+    // The window manager owns the NPC edit popup (one construction site, listed in OwnedWindows()).
+    private readonly Action<NpcMapData, Action> _openNpcEdit;
+    private long _reachabilityKickDue;
+    private string? _backendStatusText;
+    private EngineStatusColor? _backendStatusColor;
 
     // Generation status bar (harvest progress + start/stop now lives in NativeGameDataToolsWindow)
     private StatusProgressBar? _statusBar;
@@ -107,16 +112,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     // Detail window reference
     private NativeVoiceClipDetailWindow? _detailWindow;
 
-    // NPC edit popup reference (Race/Gender override)
-    private NativeNpcEditWindow? _npcEditWindow;
-
-    /// <summary>
-    /// The character-edit popup, exposed so <c>NativeWindowManager</c> can include it in the
-    /// click hit-test that keeps NPC dialogue from advancing (see <c>WindowHitTest</c>).
-    /// It is created on demand, so the manager cannot hold a reference of its own.
-    /// </summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? NpcEditWindow => _npcEditWindow;
-
     private readonly Configuration _config;
 
     // Game-Data-Tools icon button "enabled" snapshot — gates NodeFlags toggles on
@@ -139,12 +134,9 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         ILogService log,
         IBackendService backend,
         Configuration config,
-        Action toggleConfig,
+        Action openMainWindow,
         Action toggleGameDataTools,
-        IGameVoiceCharacterService gameVoiceCharacters,
-        IGameVoiceCharacterLookup gameVoiceLookup,
-        Action<string> openGameVoiceCharacter,
-        Action<string> showGameVoiceCharacters,
+        Action<NpcMapData, Action> openNpcEdit,
         TimeProvider? timeProvider = null)
     {
         _db = db;
@@ -156,12 +148,9 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         _log = log;
         _backend = backend;
         _config = config;
-        _toggleConfig = toggleConfig;
+        _openMainWindow = openMainWindow;
         _toggleGameDataTools = toggleGameDataTools;
-        _gameVoiceCharacters = gameVoiceCharacters;
-        _gameVoiceLookup = gameVoiceLookup;
-        _openGameVoiceCharacter = openGameVoiceCharacter;
-        _showGameVoiceCharacters = showGameVoiceCharacters;
+        _openNpcEdit = openNpcEdit;
         _time = timeProvider ?? TimeProvider.System;
         _scrollViews = new[] { new TreeScrollView(this, 0), new TreeScrollView(this, 1) };
 
@@ -175,11 +164,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
 
     private readonly Action _onVoiceClipUpdated;
     private readonly Action _onVoiceClipLogged;
-    // Handed to "Edit Character" for its game-voice line and button.
-    private readonly IGameVoiceCharacterService _gameVoiceCharacters;
-    private readonly IGameVoiceCharacterLookup _gameVoiceLookup;
-    private readonly Action<string> _openGameVoiceCharacter;
-    private readonly Action<string> _showGameVoiceCharacters;
 
     protected override void OnFinalize(AtkUnitBase* addon)
     {
@@ -197,6 +181,9 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         CancelBuild();
         _searchPendingSince = null;
         _refreshPendingSince = null;
+        // The status label is a new node on every open: its write-on-change cache must start empty.
+        _backendStatusText = null;
+        _backendStatusColor = null;
         // The search field and quest-type dropdown are created empty / on "All": filter like they show.
         _filterText = "";
         _selectedQuestType = -1;
@@ -331,14 +318,14 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         var pagY = pos.Y + size.Y - bottomRowH;
 
         // Settings (gear) button — same DynamicIconButtonNode pattern as DialogTalkController.
-        // Sits at the very bottom-left, opens the config window on click.
+        // Sits at the very bottom-left, opens the main window on its Settings tab.
         _settingsButton = new DynamicIconButtonNode
         {
             Position = new Vector2(pos.X, pagY),
             Size = new Vector2(settingsBtnSize, settingsBtnSize),
             Icon = CircleButtonIcon.GearCog,
-            Tooltip = Loc.S("Open configuration window"),
-            OnClick = () => _toggleConfig(),
+            Tooltip = Loc.S("Open Echokraut settings"),
+            OnClick = () => _openMainWindow(),
         };
         // Manual hover highlight + tooltip — in NativeAddon contexts only ImageNode events
         // fire reliably (same reason DynamicIconButtonNode reroutes OnClick to ImageNode).
@@ -786,35 +773,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
     {
         if (_statusBar == null) return;
 
-        // Backend reachability label (bottom-left). In None mode there is no backend to
-        // ping — show a neutral "Audio Files Only" instead of the misleading "online" the
-        // ping returns by design (see BackendService.PingBackendAsync). Otherwise: cached
-        // for 30s so this is cheap to call repeatedly; if no cached value yet, kick off
-        // an async check.
-        if (_backendStatusLabel != null)
-        {
-            if (!_config.HasLiveGeneration)
-            {
-                _backendStatusLabel.String = Loc.S("Audio Files Only");
-                _backendStatusLabel.TextColor = new System.Numerics.Vector4(0.75f, 0.75f, 0.75f, 1f); // neutral grey
-            }
-            else
-            {
-                var reachability = _backend.CachedReachability;
-                if (reachability == null)
-                    _ = _backend.IsBackendReachableAsync();
-                _backendStatusLabel.String = reachability switch
-                {
-                    true => Loc.S("Backend: online"),
-                    false => Loc.S("Backend: offline"),
-                    _ => Loc.S("Backend: checking..."),
-                };
-                // FFXIV's color codes via UI ATK: tint via TextColor (RGBA Vector4).
-                _backendStatusLabel.TextColor = reachability == false
-                    ? new System.Numerics.Vector4(1.0f, 0.4f, 0.4f, 1f)   // red-ish for offline
-                    : new System.Numerics.Vector4(0.6f, 0.85f, 0.6f, 1f); // greenish for online/checking
-            }
-        }
+        UpdateBackendStatusLabel();
 
         // Harvest progress lives in the Game Data Tools window now; this status bar is
         // reserved for voice clip generation totals.
@@ -857,6 +816,31 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         var ts = _statusTotalSaved;
         var fraction = tc > 0 ? (float)ts / tc : 0f;
         _statusBar.SetProgress(fraction, $"{ts}/{tc}");
+    }
+
+    /// <summary>
+    /// The reachability label (bottom-left) from <see cref="EngineStatusView"/>. In None mode there is no backend to
+    /// ping, so no check is kicked (the ping answers "online" by design, see BackendService.PingBackendAsync).
+    /// </summary>
+    private void UpdateBackendStatusLabel()
+    {
+        if (_backendStatusLabel == null) return;
+        var reachability = _config.HasLiveGeneration
+            ? EngineStartStop.CachedReachability(_backend, ref _reachabilityKickDue)
+            : null;
+        var status = EngineStatusView.For(new EngineStatusInput(
+            _config.HasLiveGeneration, _config.BackendSelection, _config.ActiveInstanceType, reachability,
+            false, false, false, false, false, false, null, null));
+        if (_backendStatusText != status.StateText)
+        {
+            _backendStatusText = status.StateText;
+            _backendStatusLabel.String = status.StateText;
+        }
+        if (_backendStatusColor != status.Color)
+        {
+            _backendStatusColor = status.Color;
+            _backendStatusLabel.TextColor = EngineStatusView.Rgba(status.Color);
+        }
     }
 
     // Quest type icon IDs (FFXIV quest marker icons)
@@ -926,19 +910,7 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         return null;
     }
 
-    private void OpenNpcEdit(NpcMapData mapData)
-    {
-        // Close any existing edit popup before opening a new one.
-        _npcEditWindow?.Dispose();
-        _npcEditWindow = new NativeNpcEditWindow(mapData, _npcData, _log, _config, OnNpcEdited, _db,
-            _gameVoiceCharacters, _gameVoiceLookup, _openGameVoiceCharacter, _showGameVoiceCharacters)
-        {
-            InternalName = OwnedWindowIds.NpcEdit,
-            Title = $"{Loc.S("Edit Character")}: {mapData.Name}",
-            Size = new Vector2(420, 460),
-        };
-        _npcEditWindow.Open();
-    }
+    private void OpenNpcEdit(NpcMapData mapData) => _openNpcEdit(mapData, OnNpcEdited);
 
     private void OnNpcEdited()
     {
@@ -951,12 +923,6 @@ public sealed unsafe class NativeVoiceClipManagerWindow : NativeAddon, E2eUi.IE2
         try { _voiceClipManager.VoiceClipUpdated -= _onVoiceClipUpdated; } catch { }
         try { _db.VoiceClipLogged -= _onVoiceClipLogged; } catch { }
         CancelBuild();
-        // Close before dispose: NativeAddon.Close() is async (framework-thread queued),
-        // so calling Close()→Dispose() explicitly gives the ATK detach a chance to start
-        // before managed cleanup runs. Reduces dangling-pointer crashes on plugin unload.
-        try { if (_npcEditWindow?.IsOpen == true) _npcEditWindow.Close(); } catch { }
-        try { _npcEditWindow?.Dispose(); } catch { }
-        _npcEditWindow = null;
         base.Dispose();
     }
 }

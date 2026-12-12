@@ -112,7 +112,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     // ── Bottom row: shortcuts to other plugin windows ────────────────────────
     private DynamicIconButtonNode? _configButton;
     private DynamicIconButtonNode? _voiceClipManagerButton;
-    private readonly Action _toggleConfig;
+    private readonly Action _openMainWindow;
     private readonly Action _toggleVoiceClipManager;
 
     // Volatile snapshots written by event handlers (any thread) and drained in OnUpdate.
@@ -131,7 +131,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         ILogService log,
         Configuration config,
         IGameVoiceCharacterService gameVoiceCharacters,
-        Action toggleConfig,
+        Action openMainWindow,
         Action toggleVoiceClipManager,
         Action toggleGameVoiceCharacters)
     {
@@ -142,7 +142,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         _clientState = clientState;
         _log = log;
         _config = config;
-        _toggleConfig = toggleConfig;
+        _openMainWindow = openMainWindow;
         _toggleVoiceClipManager = toggleVoiceClipManager;
 
         _dialogHarvest.ProgressChanged += OnHarvestLabel;
@@ -319,8 +319,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             Position = new Vector2(pos.X, bottomRowY),
             Size = new Vector2(bottomBtnSize, bottomBtnSize),
             Icon = CircleButtonIcon.GearCog,
-            Tooltip = Loc.S("Open configuration window"),
-            OnClick = () => _toggleConfig(),
+            Tooltip = Loc.S("Open the Echokraut window"),
+            OnClick = () => _openMainWindow(),
         };
         WireIconButtonHover(_configButton, () => _configButton != null,
             _configButton.ShowTooltip, _configButton.HideTooltip);

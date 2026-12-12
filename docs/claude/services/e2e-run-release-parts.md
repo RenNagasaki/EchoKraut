@@ -63,7 +63,7 @@ in `EngineStage.Timeout`):
   no engine passed, not the E2E config on the run's install root with EchokrauTTS Local, wrapper without the `engines`
   feature (`Unsupported`) or `managed: false` (never Pass), no candidate. Candidate = an engine passed in this run whose
   `GET /engines` row is installed, not active, removable and has bytes; the smallest. Driven through the UI like a user:
-  Backend tab `action:engine-storage-open`, the row control `engine:<id>` enabled, `action:engine-remove:<id>`, popup
+  Engine tab `action:engine-storage-open`, the row control `engine:<id>` enabled, `action:engine-remove:<id>`, popup
   `EKEngineStorageConfirm` open, `action:engine-confirm`, then a deadline wait on `IEchokrauTtsEngineStorageService` (not
   busy, a new result or refusal). Pass: status `ok` (or `partial` with only `trash_pending`, noted), `freed_bytes > 0`,
   `engine-<id>.done` among `markers`, reloaded row not installed and without removable bytes, active row unchanged; then

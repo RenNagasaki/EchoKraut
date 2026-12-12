@@ -104,6 +104,8 @@ public static class NativeEchokrauTtsBuilder
         private bool? _prevUpdateButtonShown;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
+        /// <summary>The Start/Stop guards of the last <see cref="Update"/>; the buttons dispatch through <see cref="EngineStartStop"/> with it.</summary>
+        public EngineStatus? Status { get; private set; }
         /// <summary>"Engines and disk space..." next to Start/Stop; Backend tab only (null in the wizard).</summary>
         public TextButtonNode? EngineStorageButton;
         private bool? _prevEngineStorageButtonShown;
@@ -217,10 +219,9 @@ public static class NativeEchokrauTtsBuilder
             // Nothing to start before an install: the wrapper lives under the install root and Start
             // only launches what is there. It used to be clickable in the first-time wizard, where
             // that is the one state guaranteed to be wrong.
-            Dim(StartButton, pathValid && config.EchokrauTts.LocalInstall && !languageBlocked
-                && !instance.InstanceRunning && !instance.InstanceStarting
-                && !instance.Installing && !batchActive);
-            Dim(StopButton, (instance.InstanceRunning || instance.InstanceStarting) && !instance.InstanceStopping);
+            Status = EngineStatusView.For(EngineStartStop.EchokrauTtsInput(config, instance, batchActive));
+            Dim(StartButton, Status.StartEnabled);
+            Dim(StopButton, Status.StopEnabled);
             UpdateEngineStorageButton(config);
         }
 
@@ -472,8 +473,7 @@ public static class NativeEchokrauTtsBuilder
             {
                 config.EchokrauTts.AutoStartLocalInstance = v;
                 config.Save();
-                if (v && config.EchokrauTts.LocalInstall && !instance.InstanceRunning && !instance.InstanceStarting)
-                    instance.StartInstance();
+                if (v) EngineStartStop.Start(nodes.Status, instance);
             });
 
         // Wrapper response cache, any engine: off makes every line a fresh generation (listening
@@ -657,8 +657,7 @@ public static class NativeEchokrauTtsBuilder
             startInstall ?? (() =>
             Task.Run(() =>
             {
-                if (instance.InstanceRunning || instance.InstanceStarting)
-                    instance.StopInstance(new EKEventId(0, TextSource.Backend));
+                EngineStartStop.StopBeforeInstall(instance);
                 instance.Install();
             })));
         var installMaxW = new[] { Loc.S("Install"), Loc.S("Reinstall"), Loc.S("Installing...") }
@@ -674,18 +673,14 @@ public static class NativeEchokrauTtsBuilder
         nodes.InstallRow.AddNode(nodes.TestInstallButton);
         nodes.InstallRow.AddNode(nodes.UpdateButton);
 
-        // The guard is in the handler, not only in the dimming: a dimmed KamiToolKit node still
+        // The guard is in the dispatcher, not only in the dimming: a dimmed KamiToolKit node still
         // receives its click (same rule as the update button).
-        nodes.StartButton = Button(Loc.S("Start"), 80, () =>
-        {
-            if (!config.EchokrauTts.LocalInstall || instance.Installing) return;
-            Task.Run(() => instance.StartInstance());
-        });
+        nodes.StartButton = Button(Loc.S("Start"), 80, () => EngineStartStop.Start(nodes.Status, instance));
         var startMaxW = new[] { Loc.S("Start"), Loc.S("Starting..."), Loc.S("Running") }
             .Max(s => nodes.StartButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (startMaxW > nodes.StartButton.Width)
             nodes.StartButton.Size = new Vector2(startMaxW, 24);
-        nodes.StopButton = Button(Loc.S("Stop"), 80, () => Task.Run(() => instance.StopInstance(new EKEventId(0, TextSource.Backend))));
+        nodes.StopButton = Button(Loc.S("Stop"), 80, () => EngineStartStop.Stop(nodes.Status, instance));
         nodes.StartStopRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.StartStopRow.AddNode(nodes.StartButton);
         nodes.StartStopRow.AddNode(nodes.StopButton);
@@ -786,8 +781,7 @@ public static class NativeEchokrauTtsBuilder
                 // Dim() only lowers alpha — ATK still delivers the click, so the dead states are
                 // rejected here as well.
                 if (instance.Installing || !LocalInstanceNodes.TestInstallShown(instance.TestInstallAvailable, config)) return;
-                if (instance.InstanceRunning || instance.InstanceStarting)
-                    instance.StopInstance(new EKEventId(0, TextSource.Backend));
+                EngineStartStop.StopBeforeInstall(instance);
                 instance.InstallTestWrapper();
             }));
         nodes.TestInstallButton.IsVisible = false;
@@ -820,8 +814,7 @@ public static class NativeEchokrauTtsBuilder
                     await instance.CheckForWrapperUpdateAsync();
                     return;
                 }
-                if (instance.InstanceRunning || instance.InstanceStarting)
-                    instance.StopInstance(new EKEventId(0, TextSource.Backend));
+                EngineStartStop.StopBeforeInstall(instance);
                 instance.UpdateWrapper();
             });
         });

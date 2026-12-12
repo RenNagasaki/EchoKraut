@@ -183,20 +183,23 @@ public sealed partial class UiStage : E2eStage
     // ── commands ────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The window commands (each opens, then closes its window; developer mode is on, so <c>/ekdata</c> opens Game Data
-    /// Tools) and the voicing toggles (flip, flip back).
+    /// The window commands: <c>/ek</c> opens the main window on Home, where <c>/ekttalk</c> flips the Home Dialogue
+    /// checkbox and back; <c>/ekconfig</c> on the open window switches to the Settings overview and a second one closes it.
+    /// <c>/ekfirst</c> and <c>/ekdata</c> (developer mode is on) each open, then close their window. Then the voicing
+    /// toggles (flip, flip back).
     /// </summary>
     private async Task<SelfTestResult> CommandsAsync(E2eContext ctx, CancellationToken ct)
     {
         var problems = new List<string>();
+        await CloseAllAsync(ct).ConfigureAwait(false);
+        await MainWindowRouteAsync(problems, ct).ConfigureAwait(false);
+        await CloseAllAsync(ct).ConfigureAwait(false);
+
         (string Command, string Window)[] windows =
         [
-            ("/ek", OwnedWindowIds.VoiceClipManager),
-            ("/ekconfig", OwnedWindowIds.Config),
             ("/ekfirst", OwnedWindowIds.FirstTime),
             ("/ekdata", OwnedWindowIds.GameDataTools),
         ];
-        await CloseAllAsync(ct).ConfigureAwait(false);
         foreach (var (command, window) in windows)
         {
             if (!await _processCommand(command).ConfigureAwait(false)) { problems.Add($"{command} not handled"); continue; }
@@ -230,8 +233,68 @@ public sealed partial class UiStage : E2eStage
             if (back != before) problems.Add($"{command} twice left {back} instead of {before}");
         }
         return problems.Count == 0
-            ? SelfTestResult.Pass($"{windows.Length} window commands open + close, {toggles.Length} toggles flip and flip back.")
+            ? SelfTestResult.Pass($"/ek opens Home, /ekttalk flips its Dialogue box, /ekconfig switches to the Settings overview and closes; {windows.Length} more window commands open + close, {toggles.Length} toggles flip and flip back.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+    }
+
+    /// <summary>The main window's command route (plan 2026-12-12-ui-main-shell, scope 3) and a toggle shown on Home.</summary>
+    private async Task MainWindowRouteAsync(List<string> problems, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        if (!await _processCommand("/ek").ConfigureAwait(false)) { problems.Add("/ek not handled"); return; }
+        var home = await _ui.WaitForAsync(config, w => w.IsOpen && HomeProblem(w) == null, _ui.Wait, ct).ConfigureAwait(false);
+        if (home == null)
+        {
+            var state = await _ui.StateAsync(config).ConfigureAwait(false);
+            problems.Add(state is { IsOpen: true } ? $"/ek: {HomeProblem(state)}" : $"/ek did not open {config}");
+            return;
+        }
+        Seen(home);
+        await ToggleShownOnHomeAsync(problems, ct).ConfigureAwait(false);
+
+        if (!await _processCommand("/ekconfig").ConfigureAwait(false)) { problems.Add("/ekconfig not handled"); return; }
+        var liveGen = _config.HasLiveGeneration;
+        var overview = await _ui.WaitForAsync(config, w => !w.IsOpen || !OverviewProblems(w, _config, liveGen).Any(), _ui.Wait, ct)
+            .ConfigureAwait(false);
+        if (overview is not { IsOpen: true })
+        {
+            var state = await _ui.StateAsync(config).ConfigureAwait(false);
+            problems.Add(state is not { IsOpen: true }
+                ? "/ekconfig on the open main window closed it instead of showing the Settings overview"
+                : $"/ekconfig on Home: {OverviewProblems(state, _config, liveGen).First()}");
+            return;
+        }
+        Seen(overview);
+        await _processCommand("/ekconfig").ConfigureAwait(false);
+        if (await _ui.WaitForAsync(config, w => !w.Alive, _ui.Wait, ct).ConfigureAwait(false) == null)
+            problems.Add($"/ekconfig on the Settings overview did not close {config}");
+    }
+
+    /// <summary><c>/ekttalk</c> while Home is shown: its Dialogue checkbox follows, and follows back on the second toggle.</summary>
+    private async Task ToggleShownOnHomeAsync(List<string> problems, CancellationToken ct)
+    {
+        var original = _config.VoiceDialogue;
+        string? problem = null;
+        // Both toggles always run, so the setting is back even when the box does not follow.
+        foreach (var expected in new[] { !original, original })
+        {
+            if (!await _processCommand("/ekttalk").ConfigureAwait(false)) { problems.Add("/ekttalk not handled"); return; }
+            if (problem != null) continue;
+            var step = Windows.Native.NativeConfigWindow.HomeDialogueExpectStep(expected);
+            var result = await SettledAsync(async () => await _ui.StepAsync(OwnedWindowIds.Config, step, ct).ConfigureAwait(false) ?? "",
+                error => error.Length == 0).ConfigureAwait(false);
+            if (result is { Length: > 0 })
+                problem = $"/ekttalk set dialogue {(_config.VoiceDialogue ? "on" : "off")} but Home's Dialogue box does not show {(expected ? "on" : "off")}";
+        }
+        if (problem != null) problems.Add(problem);
+    }
+
+    /// <summary>Null when the main window shows Home (its "What is voiced" and "Last spoken line" labels), else what it shows instead.</summary>
+    internal static string? HomeProblem(OwnedWindowState state)
+    {
+        var labels = new[] { Loc.S(HomeView.WhatIsVoicedLabel), Loc.S(HomeView.LastLineLabel) };
+        var missing = labels.Where(l => !state.Shows(l)).ToList();
+        return missing.Count == 0 ? null : $"Home is not shown ('{string.Join("', '", missing)}' missing)";
     }
 
     private SelfTestResult AliasResult()
@@ -260,8 +323,10 @@ public sealed partial class UiStage : E2eStage
             if (second.Error != null) return SelfTestResult.Fail("after reopen: " + second.Error);
 
             var problems = new List<string>();
-            var before = E2eUiChecks.StaticLabels(first.State!.Texts, labels);
-            var after = E2eUiChecks.StaticLabels(second.State!.Texts, labels);
+            // The tab label "Engine" is also the engine dropdown's caption: only the panel's texts count.
+            var tabLabel = Loc.S(TabRowLabelKey);
+            var before = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(first.State!.Texts, tabLabel), labels);
+            var after = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(second.State!.Texts, tabLabel), labels);
             if (E2eUiChecks.LabelDiff(before, after) is { } diff) problems.Add("after close + reopen " + diff);
             problems.AddRange(SectionProblems(second.State));
             // How much the probe saw: zero labels means the reading went wrong, not the window.
@@ -274,6 +339,9 @@ public sealed partial class UiStage : E2eStage
             await FoldBackAsync(first.Expanded, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>A tab label that only the tab row shows while the Engine tab is active: it marks the row.</summary>
+    internal const string TabRowLabelKey = "Home";
 
     /// <summary>Config window → Backend tab (see <see cref="E2eBackendTab.OpenAsync"/>); its texts count as seen.</summary>
     private async Task<(OwnedWindowState? State, string? Error, bool Expanded)> BackendTabAsync(bool expand, CancellationToken ct)

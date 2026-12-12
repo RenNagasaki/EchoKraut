@@ -40,7 +40,7 @@ developer mode; default path `PackagePaths.DefaultPackagePath`).
 
 ## Game-voice reference (`IGameVoiceReferenceService`, phase 4 of `docs/plans/game-voice-reference.md`)
 The only path that may use game audio (root `CLAUDE.md` › hard constraint). **Off by default**
-(`Configuration.GameVoiceReferenceEnabled`); switched on only via the opt-in dialog in the Backend tab
+(`Configuration.GameVoiceReferenceEnabled`); switched on only via the opt-in dialog in the Voices tab
 (phase 5, see "Opt-in + output isolation" below and `Windows/CLAUDE.md`).
 - **Pieces:** `GameVoiceDataSource` (Lumina adapter: `cut_scene/*` rows, ENpcResident names, SCD →
   `echoscd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
@@ -169,7 +169,7 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `WithAsr` ("fast without Whisper") and `DetectVoiceChanges`. Writes
   `<save>/harvest/game_voice_unmatched_<lang>.json` (`GameVoiceUnmatchedReport`: unmatched tokens with
   clip count, 3 samples, name suggestions; ambiguous tokens; NPCs seen live without token). UI:
-  Backend tab (options, cancel, remaining time, "N speakers without a current index" via
+  Voices tab (options, cancel, remaining time, "N speakers without a current index" via
   `CountOutdatedTokensAsync`). `BatchOperation.GameVoiceIndex` via `IBatchModeService`.
 - **Voice-change detection (§11.3, suggestions only):** with `/health speaker_embedding`, up to 3 clips
   per patch of every token with ≥ 4 patches → `/speaker-embedding` → `SpeakerChangeDetector`
@@ -209,7 +209,7 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   `VoiceClipManagerService`). Excluded: `GetAudioPackageExportRows` filters GameVoice rows (no
   `.ekpack`), `AudioFileService.WriteStreamToFile` never uploads a GameVoice clip to Drive.
   Feature off: `TryLoadCachedAudio` treats a GameVoice generation as a cache miss (voice pack
-  regenerates, §5.5); the Backend tab offers `IVoiceClipManagerService.DeleteGameVoiceClips`
+  regenerates, §5.5); the Voices tab offers `IVoiceClipManagerService.DeleteGameVoiceClips`
   (files + rows). VCM detail rows are prefixed `[Game voice]` (`IsGameVoiceClip`).
   `VoiceClipManagerService.BuildVoiceMessage` sets `CharacterId`/`NpcBaseId` so VCM regenerations
   can use the reference too. Tests: `GameVoiceClipIsolationTests`, `GameVoiceConsentTests`,

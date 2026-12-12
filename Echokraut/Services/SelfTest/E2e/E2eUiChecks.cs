@@ -15,6 +15,16 @@ public static class E2eUiChecks
     public static SortedSet<string> StaticLabels(IEnumerable<OwnedWindowText> texts, ISet<string> labels)
         => new(texts.Select(t => t.Text).Where(labels.Contains), StringComparer.Ordinal);
 
+    /// <summary>
+    /// The texts below the main window's tab row, which the text <paramref name="tabLabel"/> marks (a label only the tab
+    /// row shows); every text when it is not shown.
+    /// </summary>
+    public static IReadOnlyList<OwnedWindowText> BelowTabRow(IReadOnlyList<OwnedWindowText> texts, string tabLabel)
+    {
+        var row = texts.FirstOrDefault(t => t.Text == tabLabel);
+        return row == null ? texts : texts.Where(t => t.ScreenY > row.ScreenY + ProbeGeometry.Slack).ToList();
+    }
+
     /// <summary>"lost a, b; gained c" between two label sets, null when they are equal.</summary>
     public static string? LabelDiff(ISet<string> before, ISet<string> after)
     {

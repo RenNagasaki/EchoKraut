@@ -44,32 +44,71 @@ public class CommandServiceTests
     private void Run(string command) => ((CommandInfo)_registered[command]).Handler(command, "");
 
     [Theory]
-    [InlineData("/ek")]
-    [InlineData("/echokraut")]
-    public void Command_OpensTheVoiceClipManager(string command)
+    [InlineData("/ek", MainWindowOpener.CommandMain)]
+    [InlineData("/echokraut", MainWindowOpener.CommandMain)]
+    [InlineData("/ekconfig", MainWindowOpener.CommandConfig)]
+    public void Command_AsksForTheMainWindowWithItsOpener(string command, MainWindowOpener expected)
     {
         var service = Create();
-        var opened = 0;
-        service.ToggleVoiceClipManagerRequested += () => opened++;
+        var openers = new List<MainWindowOpener>();
+        service.OpenMainRequested += openers.Add;
 
         Run(command);
 
-        Assert.Equal(1, opened);
+        Assert.Equal(new[] { expected }, openers);
     }
 
     [Fact]
-    public void Echokraut_DuringFirstTimeSetup_OpensTheWizardInstead()
+    public void OpenMainUi_DalamudMainButton_AsksForTheMainWindowAsCommandMain()
+    {
+        var service = Create();
+        var openers = new List<MainWindowOpener>();
+        service.OpenMainRequested += openers.Add;
+
+        service.OpenMainUi();
+
+        Assert.Equal(new[] { MainWindowOpener.CommandMain }, openers);
+    }
+
+    [Fact]
+    public void OpenConfigUi_DalamudSettingsButton_AsksForTheMainWindowAsCommandConfig()
+    {
+        var service = Create();
+        var openers = new List<MainWindowOpener>();
+        service.OpenMainRequested += openers.Add;
+
+        service.OpenConfigUi();
+
+        Assert.Equal(new[] { MainWindowOpener.CommandConfig }, openers);
+    }
+
+    [Theory]
+    [InlineData("/ek")]
+    [InlineData("/echokraut")]
+    [InlineData("/ekconfig")]
+    public void MainWindowCommand_DuringFirstTimeSetup_OpensTheWizardInstead(string command)
     {
         _config.FirstTime = true;
         var service = Create();
         var wizard = 0;
-        var manager = 0;
+        var main = 0;
         service.ToggleFirstTimeRequested += () => wizard++;
-        service.ToggleVoiceClipManagerRequested += () => manager++;
+        service.OpenMainRequested += _ => main++;
 
-        Run("/echokraut");
+        Run(command);
 
-        Assert.Equal((1, 0), (wizard, manager));
+        Assert.Equal((1, 0), (wizard, main));
+    }
+
+    [Theory]
+    [InlineData("/ek", "Opens the Echokraut window")]
+    [InlineData("/echokraut", "Opens the Echokraut window (same as /ek)")]
+    [InlineData("/ekconfig", "Opens the settings of the Echokraut window")]
+    public void MainWindowCommand_HelpMessage_NamesTheMainWindow(string command, string expected)
+    {
+        Create();
+
+        Assert.Equal(expected, _registered[command].HelpMessage);
     }
 
     [Fact]

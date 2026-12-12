@@ -9,6 +9,11 @@ using KamiToolKit.UI.Nodes.Layout;
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
+/// <summary>
+/// The pronunciation list (code name Phonetics): the Settings drill-down page <see cref="SettingsPageView.Pronunciation"/>
+/// below Text. Its nodes are top-level (the recycled list cannot live in a scrolling panel), placed below the page
+/// header and shown only while that page is the shown Settings page.
+/// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
     // ── Phonetics fields ─────────────────────────────────────────────────────
@@ -40,7 +45,7 @@ public sealed unsafe partial class NativeConfigWindow
     private void SetupPhonetics()
     {
         var w = _contentWidth;
-        var y = _topContentPos.Y;
+        var y = _topContentPos.Y + PageHeaderHeight + PageHeaderGap;
         var x = _topContentPos.X;
 
         // 40% each field, button auto-sized and centered in remaining space
@@ -161,9 +166,12 @@ public sealed unsafe partial class NativeConfigWindow
             _phonNeedRebuild = true;
     }
 
+    private bool PronunciationShown =>
+        _activeTopTab == DeveloperModeView.SettingsTab && _settingsPage == SettingsPageView.Pronunciation;
+
     private void UpdatePhonetics()
     {
-        if (_activeTopTab != 2) return;
+        if (!PronunciationShown) return;
 
         if (_phonNeedRebuild)
         {

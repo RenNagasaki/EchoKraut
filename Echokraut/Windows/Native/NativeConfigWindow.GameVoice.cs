@@ -94,7 +94,7 @@ public sealed unsafe partial class NativeConfigWindow
         _gvExpanded = !_gvExpanded;
         if (_gvToggle != null) _gvToggle.String = GameVoiceToggleText();
         if (_gvExpanded) CollapseVoicePackPanel();
-        ShowVoiceSelectionSection(_activeTopTab == 1);
+        ShowVoiceSelectionSection(_activeTopTab == DeveloperModeView.VoicesTab);
         _gvPanel?.RecalculateLayout();
     }
 

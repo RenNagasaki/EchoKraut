@@ -14,53 +14,108 @@ namespace Echokraut.Tests;
 public class SettingsPageViewTests
 {
     [Fact]
-    public void Sections_WithLiveGeneration_AreAllNineInOrder()
+    public void OverviewSections_CarryTheirTitleKeys_DeveloperReadsDeveloperMode()
     {
         Assert.Equal(
-            ["dialogue", "bubbles", "chat", "3d", "text", "storage", "reset", "developer", "help"],
-            Sections(true).Select(s => s.Id));
+            ["Dialogue", "NPC Bubbles", "Chat", "3D audio", "Text", "Storage and sharing", "Reset Data", "Developer mode"],
+            OverviewSections(true).Select(s => s.LabelKey));
     }
 
     [Fact]
-    public void Sections_WithoutLiveGeneration_HaveNoChat()
+    public void OverviewSections_WithLiveGeneration_HaveNoHelpAndNoPronunciation()
     {
         Assert.Equal(
-            ["dialogue", "bubbles", "3d", "text", "storage", "reset", "developer", "help"],
-            Sections(false).Select(s => s.Id));
+            ["dialogue", "bubbles", "chat", "3d", "text", "storage", "reset", "developer"],
+            OverviewSections(true).Select(s => s.Id));
     }
 
     [Fact]
-    public void Sections_CarryTheirTitleKeys()
+    public void OverviewSections_WithoutLiveGeneration_HaveNoChatAndNoHelp()
     {
         Assert.Equal(
-            ["Dialogue", "NPC Bubbles", "Chat", "3D audio", "Text", "Storage and sharing", "Reset Data", "Developer", "Help"],
-            Sections(true).Select(s => s.LabelKey));
+            ["dialogue", "bubbles", "3d", "text", "storage", "reset", "developer"],
+            OverviewSections(false).Select(s => s.Id));
     }
 
     [Theory]
-    [InlineData("dialogue", 1, true, "bubbles")]
-    [InlineData("help", 1, true, "dialogue")]
-    [InlineData("dialogue", -1, true, "help")]
+    [InlineData("text", 1, true, "storage")]
+    [InlineData("storage", -1, true, "text")]
+    [InlineData("developer", 1, true, "dialogue")]
+    [InlineData("dialogue", -1, true, "developer")]
     [InlineData("bubbles", 1, false, "3d")]
-    [InlineData("3d", -1, false, "bubbles")]
-    [InlineData("bubbles", 1, true, "chat")]
-    [InlineData("chat", 1, false, "dialogue")]
-    [InlineData("chat", -1, false, "help")]
-    [InlineData(null, 1, true, "dialogue")]
-    [InlineData(null, -1, true, "help")]
-    public void Neighbor_WrapsAndSkipsAbsentSections(string? current, int direction, bool liveGen, string expected)
+    [InlineData("pronunciation", 1, true, "dialogue")]
+    [InlineData("help", -1, true, "developer")]
+    [InlineData(null, 1, false, "dialogue")]
+    public void OverviewNeighbor_WrapsOverTheOverviewSectionsOnly(string? current, int direction, bool liveGen, string expected)
     {
-        Assert.Equal(expected, Neighbor(current, direction, liveGen));
+        Assert.Equal(expected, OverviewNeighbor(current, direction, liveGen));
+    }
+
+    [Fact]
+    public void OverviewNeighbor_FromTextNeverOpensThePronunciationList()
+    {
+        var visited = new List<string>();
+        var page = Text;
+        for (var i = 0; i < OverviewSections(true).Count; i++)
+        {
+            page = OverviewNeighbor(page, 1, liveGen: true);
+            visited.Add(page);
+        }
+
+        Assert.DoesNotContain(Pronunciation, visited);
+        Assert.Equal(Text, visited[^1]);
     }
 
     [Theory]
+    [InlineData("pronunciation", "text")]
+    [InlineData("text", null)]
+    [InlineData("dialogue", null)]
+    [InlineData(null, null)]
+    public void ParentOf_IsTheSectionOfADrillDownOnly(string? id, string? expected)
+    {
+        Assert.Equal(expected, ParentOf(id));
+    }
+
+    [Theory]
+    [InlineData("pronunciation", true)]
+    [InlineData("text", false)]
+    [InlineData(null, false)]
+    public void IsDrillDown_IsTrueOnlyForThePronunciationList(string? id, bool expected)
+    {
+        Assert.Equal(expected, IsDrillDown(id));
+    }
+
+    [Theory]
+    [InlineData("pronunciation", "text")]
+    [InlineData("text", null)]
+    [InlineData("storage", null)]
+    public void BackTarget_DrillDownGoesToItsSection_SectionPageGoesToTheOverview(string page, string? expected)
+    {
+        Assert.Equal(expected, BackTarget(page));
+    }
+
+    [Theory]
+    [InlineData("pronunciation", "Pronunciation list")]
+    [InlineData("text", "Text")]
+    [InlineData("bubbles", "NPC Bubbles")]
+    [InlineData("3d", "3D audio")]
+    [InlineData("developer", "Developer mode")]
+    public void TitleKeyOf_CoversSectionsAndDrillDowns(string id, string expected)
+    {
+        Assert.Equal(expected, TitleKeyOf(id));
+    }
+
+    [Theory]
+    [InlineData("pronunciation", true, "pronunciation")]
+    [InlineData("pronunciation", false, null)]
     [InlineData("chat", false, null)]
     [InlineData("chat", true, "chat")]
     [InlineData("text", false, "text")]
+    [InlineData("help", true, null)]
     [InlineData(null, true, null)]
-    public void PageAfterChange_DropsAPageThatIsGone(string? page, bool liveGen, string? expected)
+    public void PageAfterModeChange_KeepsThePronunciationListOnlyWithLiveGeneration(string? page, bool liveGen, string? expected)
     {
-        Assert.Equal(expected, PageAfterChange(page, liveGen));
+        Assert.Equal(expected, PageAfterModeChange(page, liveGen));
     }
 
     [Theory]
@@ -113,7 +168,7 @@ public class SettingsPageViewTests
     [InlineData("storage", @"C:\Audio, Google Drive off")]
     [InlineData("reset", "Mappings, voices, wipe")]
     [InlineData("developer", "Developer mode on")]
-    [InlineData("help", "Commands, Discord")]
+    [InlineData("help", "")]
     public void Summary_InEnglish_IsTheExactText(string id, string expected)
     {
         using (Loc.Override(ClientLanguage.English))
@@ -297,14 +352,20 @@ public class SettingsPageViewTests
     [Fact]
     public void NewTexts_AreTranslated()
     {
-        var keys = Sections(true).Select(s => s.LabelKey).Concat(ResetTargetLabelKeys).Concat(
+        var keys = OverviewSections(true).Select(s => s.LabelKey).Concat(ResetTargetLabelKeys).Concat(
         [
             "on", "off", "Back", "Previous", "Next", "Audible range", "Reset mapping", "Confirm reset!",
             "Dialogue {0}, battle {1}, auto-advance {2}", "Bubbles {0}, in cities {1}", "Chat {0}, {1} of {2} channels",
             "Dialogue {0}, chat {1}, range {2}", "Dialogue {0}, range {1}", "Remove stutters {0}, remove punctuation {1}",
-            "{0}, Google Drive {1}", "Mappings, voices, wipe", "Developer mode {0}", "Commands, Discord",
+            "{0}, Google Drive {1}", "Mappings, voices, wipe", "Developer mode {0}",
             "No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing.",
         ]);
         LocAssert.Translated(keys);
+    }
+
+    [Fact]
+    public void DrillDownTitles_AreTranslated()
+    {
+        LocAssert.Translated([TitleKeyOf(Pronunciation)]);
     }
 }

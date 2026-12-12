@@ -150,7 +150,7 @@ public partial class Plugin : IDalamudPlugin
                 .GetAwaiter().GetResult();
             _kamiToolKitInitialized = true;
         }
-        _windowManager = new NativeWindowManager(_services, _configuration, _addonLifecycle, _commandManager, _clientState, _framework);
+        _windowManager = new NativeWindowManager(_services, _configuration, _addonLifecycle, _clientState, _framework);
         WireEvents();
 
         // Same checks in Dalamud's self-test window and behind /ektest (plan docs/plans/ingame-self-test.md).
@@ -159,8 +159,8 @@ public partial class Plugin : IDalamudPlugin
 
         _framework.Update += OnFrameworkUpdate;
         _pluginInterface.UiBuilder.Draw += _windowManager.Draw;
-        _pluginInterface.UiBuilder.OpenConfigUi += _commands.ToggleConfigUi;
-        _pluginInterface.UiBuilder.OpenMainUi += _commands.ToggleVoiceClipManagerUi;
+        _pluginInterface.UiBuilder.OpenConfigUi += _commands.OpenConfigUi;
+        _pluginInterface.UiBuilder.OpenMainUi += _commands.OpenMainUi;
         _clientState.Login += OnLogin;
 
         // The plugin ctor runs off the main thread; HandleStartup opens native windows
@@ -178,9 +178,8 @@ public partial class Plugin : IDalamudPlugin
         var dialogState = _services.GetService<IDialogStateService>();
         _audioPlayback.CurrentMessageChanged += msg => dialogState.CurrentVoiceMessage = msg;
 
-        _commands.ToggleConfigRequested    += _windowManager.ToggleConfig;
+        _commands.OpenMainRequested        += _windowManager.OpenMain;
         _commands.ToggleFirstTimeRequested += _windowManager.ToggleFirstTime;
-        _commands.ToggleVoiceClipManagerRequested += _windowManager.ToggleVoiceClipManager;
         _commands.ToggleGameDataToolsRequested += _windowManager.ToggleGameDataTools;
         _commands.CancelAllRequested += _ => _audioPlayback?.ClearQueue();
         var selfTest = _services.GetService<Services.SelfTest.ISelfTestService>();
@@ -203,7 +202,7 @@ public partial class Plugin : IDalamudPlugin
             && !_windowManager.IsChangelogOpen
             && _services.GetService<IChangelogService>().HasUnseenChangelogs())
         {
-            _windowManager.ToggleChangelog();
+            _windowManager.ShowChangelogUpdate();
         }
 
         if (!_configuration.FirstTime && _clientState.IsLoggedIn
@@ -336,7 +335,7 @@ public partial class Plugin : IDalamudPlugin
                 && !_windowManager.IsChangelogOpen
                 && _services.GetService<IChangelogService>().HasUnseenChangelogs())
             {
-                _windowManager.ToggleChangelog();
+                _windowManager.ShowChangelogUpdate();
             }
 
             if (!_configuration.FirstTime
@@ -422,8 +421,8 @@ public partial class Plugin : IDalamudPlugin
         try { _e2e.Dispose(); } catch { }
         _framework.Update -= OnFrameworkUpdate;
         _pluginInterface.UiBuilder.Draw -= _windowManager.Draw;
-        _pluginInterface.UiBuilder.OpenConfigUi -= _commands.ToggleConfigUi;
-        _pluginInterface.UiBuilder.OpenMainUi -= _commands.ToggleVoiceClipManagerUi;
+        _pluginInterface.UiBuilder.OpenConfigUi -= _commands.OpenConfigUi;
+        _pluginInterface.UiBuilder.OpenMainUi -= _commands.OpenMainUi;
         _clientState.Login -= OnLogin;
         _googleDrive.StopSync();
 

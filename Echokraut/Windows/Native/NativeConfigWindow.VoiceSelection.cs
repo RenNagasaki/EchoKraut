@@ -122,7 +122,7 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void UpdateVoiceSelection()
     {
-        if (_activeTopTab != 1) return;
+        if (_activeTopTab != DeveloperModeView.VoicesTab) return;
 
         if (_vsVoicesNeedRebuild)
         { _vsVoicesNeedRebuild = false; _vsVoicesBuilt = true; StartVoicesBuild(); }

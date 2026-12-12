@@ -22,7 +22,7 @@ public static class SettingsPageView
     public const string Storage = "storage";
     public const string Reset = "reset";
     public const string Developer = "developer";
-    public const string Help = "help";
+    public const string Pronunciation = "pronunciation";
 
     public const int ChatChannelCount = 11;
     public const int MaxFolderChars = 40;
@@ -37,8 +37,12 @@ public static class SettingsPageView
         (Text, "Text"),
         (Storage, "Storage and sharing"),
         (Reset, "Reset Data"),
-        (Developer, "Developer"),
-        (Help, "Help"),
+        (Developer, "Developer mode"),
+    ];
+
+    private static readonly (string Id, string ParentId, string TitleKey)[] DrillDowns =
+    [
+        (Pronunciation, Text, "Pronunciation list"),
     ];
 
     public enum NodeKind { Always, DevOnly, LiveGenOnly }
@@ -48,19 +52,17 @@ public static class SettingsPageView
     /// <summary>Dropdown labels of the reset targets, index = <see cref="ResetTarget"/> value.</summary>
     public static readonly string[] ResetTargetLabelKeys = ["Mapped NPCs", "Mapped players", "Mapped bubbles"];
 
-    /// <summary>The sections in display order; chat only with live generation.</summary>
-    public static IReadOnlyList<(string Id, string LabelKey)> Sections(bool liveGen) =>
+    /// <summary>The overview rows (= the section pages) in display order; chat only with live generation.</summary>
+    public static IReadOnlyList<(string Id, string LabelKey)> OverviewSections(bool liveGen) =>
         AllSections.Where(s => liveGen || s.Id != Chat).ToList();
 
-    public static string LabelKeyOf(string id) => AllSections.First(s => s.Id == id).LabelKey;
-
     /// <summary>
-    /// The next (+1) or previous (-1) section, wrapping around. A page that is not present opens the first (next)
-    /// or the last (previous) section.
+    /// The next (+1) or previous (-1) overview section, wrapping around. A page that is not an overview section
+    /// (a drill-down, a hidden page) opens the first (next) or the last (previous) section.
     /// </summary>
-    public static string Neighbor(string? current, int direction, bool liveGen)
+    public static string OverviewNeighbor(string? current, int direction, bool liveGen)
     {
-        var sections = Sections(liveGen);
+        var sections = OverviewSections(liveGen);
         var index = -1;
         for (var i = 0; i < sections.Count; i++)
             if (sections[i].Id == current) index = i;
@@ -69,9 +71,28 @@ public static class SettingsPageView
         return sections[(index + step + sections.Count) % sections.Count].Id;
     }
 
-    /// <summary>The page to show after live generation changed: null (overview) when the page is gone.</summary>
-    public static string? PageAfterChange(string? page, bool liveGen) =>
-        page != null && Sections(liveGen).Any(s => s.Id == page) ? page : null;
+    /// <summary>The section a drill-down page belongs to, null for a section page or the overview.</summary>
+    public static string? ParentOf(string? id) =>
+        DrillDowns.FirstOrDefault(d => d.Id == id).ParentId;
+
+    public static bool IsDrillDown(string? id) => ParentOf(id) != null;
+
+    /// <summary>Where Back leads: a drill-down to its section, a section page to the overview (null).</summary>
+    public static string? BackTarget(string? page) => ParentOf(page);
+
+    /// <summary>The English header title key of a section or drill-down page.</summary>
+    public static string TitleKeyOf(string id) =>
+        DrillDowns.FirstOrDefault(d => d.Id == id).TitleKey ?? AllSections.First(s => s.Id == id).LabelKey;
+
+    /// <summary>
+    /// The page to show after live generation changed: null (overview) when the page is gone. The pronunciation
+    /// list needs live generation.
+    /// </summary>
+    public static string? PageAfterModeChange(string? page, bool liveGen)
+    {
+        if (page == Pronunciation) return liveGen ? page : null;
+        return page != null && OverviewSections(liveGen).Any(s => s.Id == page) ? page : null;
+    }
 
     public static bool NodeShown(NodeKind kind, bool dev, bool liveGen) => kind switch
     {
@@ -114,7 +135,6 @@ public static class SettingsPageView
             OnOff(config.GoogleDriveUpload || config.GoogleDriveDownload)),
         Reset => Loc.S("Mappings, voices, wipe"),
         Developer => Format("Developer mode {0}", OnOff(config.DeveloperMode)),
-        Help => Loc.S("Commands, Discord"),
         _ => "",
     };
 

@@ -8,8 +8,22 @@ v0.20.0.1
 MAJOR NEW FEATURES
 ==============================================================================
 
-[Backend] Remove EchokrauTTS engines you no longer use
-  Backend tab -> EchokrauTTS (Local) -> "Engines and disk space..."
+[Window] One Echokraut window with a Home page
+  /ek now opens the Echokraut window on its new Home page instead of the Voice
+  Clip Manager. The window has the tabs Home, Characters, Voices, Engine and
+  Settings (plus Developer in developer mode). /ekconfig opens the same
+  window on the Settings overview; the same command again closes it.
+
+  - Home shows the engine status with Start/Stop, playback on/off and volume,
+    what is voiced (dialogue, battle dialogue, bubbles, chat), the last spoken
+    line with "Edit this character", and links to What's new and Discord.
+  - "What's new" shows the changelog of your installed version at any time.
+  - Characters opens the Voice Clip Manager for now.
+  - The Voice Clip Manager is still reachable through the Characters tab and
+    the dialogue toolbar button.
+
+[Engine] Remove EchokrauTTS engines you no longer use
+  Engine tab -> EchokrauTTS (Local) -> "Engines and disk space..."
   lists every engine of your local EchokrauTTS with the space removing it
   frees. Remove deletes one engine you are not using; the active engine stays.
   Switching back to a removed engine installs it again on the next start.
@@ -28,8 +42,8 @@ IMPROVEMENTS
   connections no longer run into Dalamud's 100-second download limit.
 
 [Settings] Developer mode keeps maintainer tools out of the way
-  Settings -> Developer -> "Developer mode" (off by default). Without it the
-  Logs tab, Game Data Tools (/ekdata), the game voice character editor and a
+  Settings -> Developer mode -> "Developer mode" (off by default). Without it
+  the Developer tab (logs), Game Data Tools (/ekdata), the game voice character editor and a
   few maintainer options (custom engine data, alias variants, Whisper
   checks, reload remote mappings) stay hidden. Turn it on when a maintainer
   asks you for logs or tests.
@@ -44,15 +58,16 @@ IMPROVEMENTS
 [Settings] Settings as an overview with one page per section
   - The Settings tab opens on an overview: one line per section (Dialogue,
     NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data,
-    Developer, Help) with a short summary of what is on. Click a section to open its
+    Developer mode) with a short summary of what is on. Click a section to open its
     page; "Back" returns, "Previous" and "Next" step through the sections and
     wrap around.
-  - Backend is its own tab next to Settings.
+  - The engine settings have their own tab (Engine) next to Settings.
+  - The pronunciation list moved to Settings -> Text -> "Pronunciation list".
   - One "Audible range" slider for all 3D audio instead of three.
   - One "Reset mapping" with a choice (NPCs, players, bubbles) instead of
     three buttons.
   - "Audio Files Only" mode no longer repeats the folder and Google Drive
-    fields on the Backend tab; it points to Settings -> Storage and sharing.
+    fields on the Engine tab; it points to Settings -> Storage and sharing.
   - The AllTalk GitHub link is gone from the settings (the setup wizard still
     has it).
 

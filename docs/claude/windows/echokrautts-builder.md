@@ -30,9 +30,9 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 
 ## EchokrauTTS engine options follow the selected engine (`NativeEchokrauTtsBuilder`)
 - FP16 → XTTS, Qwen checkboxes → `qwen*`, Pocket captions/dropdowns → `pocket`; the mapping is
-  `Helper/Functional/EngineOptionScope`. Both callers (Backend tab, wizard) AND
+  `Helper/Functional/EngineOptionScope`. Both callers (Engine tab, wizard) AND
   `LocalInstanceNodes.IsShownFor(node, config)` into their own visibility, and re-flow when
-  `LayoutKey(config)` (engine id plus status-line visibility, see OmniVoice below) changes. The Backend tab also re-flows the frame after the
+  `LayoutKey(config)` (engine id plus status-line visibility, see OmniVoice below) changes. The Engine tab also re-flows the frame after the
   section is expanded: its toggle shows every node and re-flows before the engine filter runs.
 - A new engine option: add its node to `GroupOf` (and a group to `EngineOptionScope` if needed).
 - `ComposeLayoutKey(engine, statusShown, versionShown, devMode, customHintShown)` is the full key today
@@ -48,7 +48,7 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 
 ## Engines and disk space button (`NativeEchokrauTtsBuilder`, 2026-12-07)
 - `LocalInstanceNodes.EngineStorageButton` sits in `StartStopRow` after Start/Stop, sized to the longest
-  EN/DE/FR/JP label. Created only when `BuildLocalInstance` gets `openEngineStorage` (Backend tab via the
+  EN/DE/FR/JP label. Created only when `BuildLocalInstance` gets `openEngineStorage` (Engine tab via the
   `NativeConfigWindow` ctor callback `NativeWindowManager.OpenEngineStorage`; the wizard passes null).
 - Visibility `EngineStorageButtonShown(config) => LocalInstall`, applied with the flip discipline of the
   test-install button (`StartStopRow.UpdateLayout()` only on a change). The click re-checks the predicate.

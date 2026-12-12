@@ -58,41 +58,7 @@ public sealed class ChangelogService : IChangelogService
             return Array.Empty<ChangelogEntry>();
         }
 
-        var lang = PickLanguage(_clientState.ClientLanguage);
-        // Fallback to EN if the user's language has no entry for this version. Computed
-        // once, applied per-entry below.
-        var fallbackLang = lang == "EN" ? null : "EN";
-
-        // Group by version: prefer lang, else fallback. Resource enumeration is unordered;
-        // we sort by parsed Version so the user reads them oldest → newest in the window.
-        var byVersion = new Dictionary<Version, Dictionary<string, string>>();
-        foreach (var name in _assembly.GetManifestResourceNames())
-        {
-            var match = ResourceNamePattern.Match(name);
-            if (!match.Success) continue;
-
-            var ver = TryParseVersion(match.Groups[1].Value);
-            if (ver == null) continue;
-            if (ver <= lastSeen || ver > current) continue;
-
-            if (!byVersion.TryGetValue(ver, out var perLang))
-            {
-                perLang = new Dictionary<string, string>();
-                byVersion[ver] = perLang;
-            }
-            perLang[match.Groups[2].Value] = ReadResource(name);
-        }
-
-        var result = byVersion
-            .OrderBy(kv => kv.Key)
-            .Select(kv =>
-            {
-                var content = kv.Value.GetValueOrDefault(lang)
-                    ?? (fallbackLang != null ? kv.Value.GetValueOrDefault(fallbackLang) : null)
-                    ?? "(no localized changelog content available)";
-                return new ChangelogEntry($"v{kv.Key.ToString(4)}", content);
-            })
-            .ToList();
+        var result = LoadEntries(ver => ver > lastSeen && ver <= current);
 
         // Diagnostic: visible in /xllog when the popup looks broken (e.g. body empty).
         // Lets the user verify content actually loaded without re-instrumenting the build.
@@ -104,6 +70,51 @@ public sealed class ChangelogService : IChangelogService
                 new EKEventId(0, TextSource.None));
         }
         return result;
+    }
+
+    public IReadOnlyList<ChangelogEntry> GetChangelogsForWhatsNew()
+    {
+        var current = TryParseVersion(_currentVersion);
+        if (current == null) return Array.Empty<ChangelogEntry>();
+        var lastSeen = TryParseVersion(_config.LastSeenChangelogVersion);
+        var entries = LoadEntries(ver => ver == current || (lastSeen != null && ver > lastSeen && ver < current));
+        entries.Reverse();
+        return entries;
+    }
+
+    // Ascending by version; per version the client language, else EN.
+    private List<ChangelogEntry> LoadEntries(Func<Version, bool> include)
+    {
+        var lang = PickLanguage(_clientState.ClientLanguage);
+        var fallbackLang = lang == "EN" ? null : "EN";
+
+        var byVersion = new Dictionary<Version, Dictionary<string, string>>();
+        foreach (var name in _assembly.GetManifestResourceNames())
+        {
+            var match = ResourceNamePattern.Match(name);
+            if (!match.Success) continue;
+
+            var ver = TryParseVersion(match.Groups[1].Value);
+            if (ver == null || !include(ver)) continue;
+
+            if (!byVersion.TryGetValue(ver, out var perLang))
+            {
+                perLang = new Dictionary<string, string>();
+                byVersion[ver] = perLang;
+            }
+            perLang[match.Groups[2].Value] = ReadResource(name);
+        }
+
+        return byVersion
+            .OrderBy(kv => kv.Key)
+            .Select(kv =>
+            {
+                var content = kv.Value.GetValueOrDefault(lang)
+                    ?? (fallbackLang != null ? kv.Value.GetValueOrDefault(fallbackLang) : null)
+                    ?? "(no localized changelog content available)";
+                return new ChangelogEntry($"v{kv.Key.ToString(4)}", content);
+            })
+            .ToList();
     }
 
     public string? PreviousVersion()

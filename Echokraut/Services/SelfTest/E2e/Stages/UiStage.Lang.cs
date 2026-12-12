@@ -11,14 +11,18 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <summary>
 /// Part <c>lang</c> (plan docs/plans/ingame-e2e.md › C2): the plugin's texts in every other plugin language through
 /// <see cref="Loc.Override"/>, the game client stays as it is (user rule: never switch the client language). Per
-/// language every window is reopened, so its nodes are built in that language: Backend tab sections, the engine
-/// dropdown (entries, order, none cut off — the JA/FR labels are longer), VCM and Game Data Tools. A text still in
+/// language every window is reopened, so its nodes are built in that language: Engine tab sections, the engine
+/// dropdown (entries, order, none cut off — the JA/FR labels are longer), Home, Characters, Developer, VCM and Game Data Tools. A text still in
 /// the client language or an English fallback fails, except window titles: those are set once when the window object is
 /// built at plugin load, and a real client never changes its language while the plugin runs. A reload during the part
 /// resets the language by itself.
 /// </summary>
 public sealed partial class UiStage
 {
+    /// <summary>The main window's own tabs read after the Engine tab (the config window stays open from there).</summary>
+    internal static readonly string[] LanguageRoundTabs =
+        [Windows.Native.NativeConfigWindow.HomeTabStep, Windows.Native.NativeConfigWindow.CharactersTabStep, Windows.Native.NativeConfigWindow.DeveloperTabStep];
+
     private static readonly ClientLanguage[] PluginLanguages =
         [ClientLanguage.English, ClientLanguage.French, ClientLanguage.Japanese, ClientLanguage.German];
 
@@ -47,7 +51,7 @@ public sealed partial class UiStage
         await CloseAllAsync(ct).ConfigureAwait(false);
         if (Loc.Language != client) problems.Add($"language left at {Loc.Language} instead of {client}");
         return problems.Count == 0
-            ? SelfTestResult.Pass($"Texts per language ({string.Join(", ", done)} distinct): sections, engine dropdown, VCM, Game Data Tools all in that language.")
+            ? SelfTestResult.Pass($"Texts per language ({string.Join(", ", done)} distinct): sections, engine dropdown, Home, Characters, Developer, VCM, Game Data Tools all in that language.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
     }
 
@@ -59,7 +63,8 @@ public sealed partial class UiStage
         void Add(OwnedWindowState state)
         {
             titles.Add(state.Title);
-            texts.AddRange(state.Texts.Select(t => t.Text));
+            // Log rows on the Developer tab are data in English by rule, never labels.
+            texts.AddRange(state.Texts.Where(t => !t.Verbatim).Select(t => t.Text));
         }
 
         var tab = await _backendTab.OpenAsync(expand: true, ct).ConfigureAwait(false);
@@ -80,6 +85,13 @@ public sealed partial class UiStage
                 Add(read.Open!);
                 if (EngineDropdownJudgement(read).Problem is { } dropdown) problems.Add("engine dropdown: " + dropdown);
             }
+        }
+
+        foreach (var tabStep in LanguageRoundTabs)
+        {
+            if (await _ui.StepAsync(OwnedWindowIds.Config, tabStep, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{tabStep}: {tabError}"); continue; }
+            if (await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false) is { IsOpen: true } state) Add(state);
+            else problems.Add($"config window closed after {tabStep}");
         }
 
         foreach (var window in new[] { OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools })

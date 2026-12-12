@@ -62,9 +62,42 @@ public static class Loc
         ["Settings"] = new() { { DE, "Einstellungen" }, { FR, "Paramètres" }, { JP, "設定" } },
         ["Voice Sel."] = new() { { DE, "Stimmen" }, { FR, "Voix" }, { JP, "ボイス選択" } },
         ["Voice selection"] = new() { { DE, "Stimmenauswahl" }, { FR, "Sélection de voix" }, { JP, "ボイス選択" } },
-        ["Phonetics"] = new() { { DE, "Phonetik" }, { FR, "Phonétique" }, { JP, "音声修正" } },
         ["Phonetic corrections"] = new() { { DE, "Phonetische Korrekturen" }, { FR, "Corrections phonétiques" }, { JP, "音声修正" } },
-        ["Logs"] = new() { { DE, "Protokoll" }, { FR, "Journaux" }, { JP, "ログ" } },
+
+        // ── Main window: tabs, Home, Characters, engine status ─────────────
+        // The window title is the product name in every language.
+        ["Echokraut"] = new() { { DE, "Echokraut" }, { FR, "Echokraut" }, { JP, "Echokraut" } },
+        ["Backend: online"] = new() { { DE, "Backend: online" }, { FR, "Backend : en ligne" }, { JP, "バックエンド: オンライン" } },
+        ["Backend: offline"] = new() { { DE, "Backend: offline" }, { FR, "Backend : hors ligne" }, { JP, "バックエンド: オフライン" } },
+        ["Backend: checking..."] = new() { { DE, "Backend: wird geprüft..." }, { FR, "Backend : vérification..." }, { JP, "バックエンド: 確認中..." } },
+        ["Home"] = new() { { DE, "Startseite" }, { FR, "Accueil" }, { JP, "ホーム" } },
+        ["Characters"] = new() { { DE, "Charaktere" }, { FR, "Personnages" }, { JP, "キャラクター" } },
+        ["Local"] = new() { { DE, "Lokal" }, { FR, "Local" }, { JP, "ローカル" } },
+        ["Remote"] = new() { { DE, "Remote" }, { FR, "Distant" }, { JP, "リモート" } },
+        ["online"] = new() { { DE, "online" }, { FR, "en ligne" }, { JP, "オンライン" } },
+        ["offline"] = new() { { DE, "offline" }, { FR, "hors ligne" }, { JP, "オフライン" } },
+        ["checking..."] = new() { { DE, "wird geprüft..." }, { FR, "vérification..." }, { JP, "確認中..." } },
+        ["TTS model: {0}"] = new() { { DE, "TTS-Modell: {0}" }, { FR, "Modèle TTS : {0}" }, { JP, "TTSモデル: {0}" } },
+        ["Engine settings"] = new() { { DE, "Engine-Einstellungen" }, { FR, "Paramètres du moteur" }, { JP, "エンジン設定" } },
+        ["Playback"] = new() { { DE, "Wiedergabe" }, { FR, "Lecture" }, { JP, "再生" } },
+        ["What is voiced"] = new() { { DE, "Was vertont wird" }, { FR, "Ce qui est doublé" }, { JP, "ボイス化する対象" } },
+        ["Battle dialogue"] = new() { { DE, "Kampfdialoge" }, { FR, "Dialogues de combat" }, { JP, "バトルダイアログ" } },
+        ["Details in Settings"] = new() { { DE, "Details in den Einstellungen" }, { FR, "Détails dans les paramètres" }, { JP, "詳細は設定で" } },
+        ["Last spoken line"] = new() { { DE, "Zuletzt gesprochene Zeile" }, { FR, "Dernière réplique prononcée" }, { JP, "最後に話されたセリフ" } },
+        ["Edit this character"] = new() { { DE, "Diesen Charakter bearbeiten" }, { FR, "Modifier ce personnage" }, { JP, "このキャラクターを編集" } },
+        ["No line has been spoken yet. The last voiced line shows up here."] = new() { { DE, "Bisher wurde noch keine Zeile gesprochen. Die zuletzt vertonte Zeile erscheint hier." }, { FR, "Aucune réplique n'a encore été prononcée. La dernière réplique doublée apparaîtra ici." }, { JP, "まだセリフは再生されていません。最後にボイス化されたセリフがここに表示されます。" } },
+        ["What's new"] = new() { { DE, "Neuigkeiten" }, { FR, "Nouveautés" }, { JP, "新機能" } },
+        ["Discord"] = new() { { DE, "Discord" }, { FR, "Discord" }, { JP, "Discord" } },
+        ["Version {0}"] = new() { { DE, "Version {0}" }, { FR, "Version {0}" }, { JP, "バージョン {0}" } },
+        ["/ek opens this window - /ekt toggles voicing"] = new() { { DE, "/ek öffnet dieses Fenster - /ekt schaltet die Vertonung um" }, { FR, "/ek ouvre cette fenêtre - /ekt active ou désactive le doublage" }, { JP, "/ek でこのウィンドウを開く - /ekt でボイス化を切り替え" } },
+        ["Pronunciation list"] = new() { { DE, "Ausspracheliste" }, { FR, "Liste de prononciation" }, { JP, "発音リスト" } },
+        ["Characters and their voices are managed in the Voice Clip Manager for now."] = new() { { DE, "Charaktere und ihre Stimmen werden vorerst im Voice-Clip-Manager verwaltet." }, { FR, "Les personnages et leurs voix se gèrent pour l'instant dans le Gestionnaire de clips vocaux." }, { JP, "キャラクターとそのボイスは、当面ボイスクリップマネージャーで管理します。" } },
+        ["Use /ek in chat to open the Echokraut window."] = new()
+        {
+            { DE, "Verwenden Sie /ek im Chat, um das Echokraut-Fenster zu öffnen." },
+            { FR, "Utilisez /ek dans le chat pour ouvrir la fenêtre Echokraut." },
+            { JP, "チャットで /ek と入力するとEchokrautウィンドウを開けます。" },
+        },
 
         // ── Settings sections and Logs source tabs ─────────────────────────────────────────────
         ["General"] = new() { { DE, "Allgemein" }, { FR, "Général" }, { JP, "全般" } },
@@ -76,7 +109,6 @@ public static class Loc
         ["3D audio"] = new() { { DE, "3D-Audio" }, { FR, "Audio 3D" }, { JP, "3Dオーディオ" } },
         ["Storage and sharing"] = new() { { DE, "Speicher und Teilen" }, { FR, "Stockage et partage" }, { JP, "保存と共有" } },
         ["Developer"] = new() { { DE, "Entwickler" }, { FR, "Développeur" }, { JP, "開発者" } },
-        ["Help"] = new() { { DE, "Hilfe" }, { FR, "Aide" }, { JP, "ヘルプ" } },
         ["Previous"] = new() { { DE, "Vorherige" }, { FR, "Précédent" }, { JP, "前へ" } },
         ["Dialogue {0}, battle {1}, auto-advance {2}"] = new() { { DE, "Dialog {0}, Kampf {1}, Auto-Weiter {2}" }, { FR, "Dialogue {0}, combat {1}, avance auto {2}" }, { JP, "ダイアログ {0}、戦闘 {1}、自動送り {2}" } },
         ["Bubbles {0}, in cities {1}"] = new() { { DE, "Sprechblasen {0}, in Städten {1}" }, { FR, "Bulles {0}, en ville {1}" }, { JP, "吹き出し {0}、都市内 {1}" } },
@@ -88,7 +120,6 @@ public static class Loc
         ["No audio folder"] = new() { { DE, "Kein Audio-Ordner" }, { FR, "Aucun dossier audio" }, { JP, "音声フォルダーなし" } },
         ["Mappings, voices, wipe"] = new() { { DE, "Zuordnungen, Stimmen, Löschen" }, { FR, "Associations, voix, effacement" }, { JP, "マッピング、ボイス、全消去" } },
         ["Developer mode {0}"] = new() { { DE, "Entwicklermodus {0}" }, { FR, "Mode développeur {0}" }, { JP, "開発者モード {0}" } },
-        ["Commands, Discord"] = new() { { DE, "Befehle, Discord" }, { FR, "Commandes, Discord" }, { JP, "コマンド、Discord" } },
         ["on"] = new() { { DE, "an" }, { FR, "activé" }, { JP, "オン" } },
         ["off"] = new() { { DE, "aus" }, { FR, "désactivé" }, { JP, "オフ" } },
         ["Audible range"] = new() { { DE, "Hörweite" }, { FR, "Portée audible" }, { JP, "可聴範囲" } },
@@ -98,7 +129,7 @@ public static class Loc
         ["Reset mapping"] = new() { { DE, "Zuordnung zurücksetzen" }, { FR, "Réinitialiser l'association" }, { JP, "マッピングをリセット" } },
         ["Confirm reset!"] = new() { { DE, "Zurücksetzen bestätigen!" }, { FR, "Confirmer la réinitialisation !" }, { JP, "リセットを確認！" } },
         ["No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing."] = new() { { DE, "Keine Live-Generierung. Echokraut spielt die Audiodateien aus dem Ordner ab, der unter Einstellungen > Speicher und Teilen festgelegt ist." }, { FR, "Pas de génération en direct. Echokraut lit les fichiers audio du dossier défini dans Paramètres > Stockage et partage." }, { JP, "ライブ生成なし。Echokrautは「設定 > 保存と共有」で設定したフォルダーの音声ファイルを再生します。" } },
-        ["Game Data Tools are part of developer mode: Settings > Developer > Developer mode."] = new() { { DE, "Die Spieldaten-Werkzeuge gehören zum Entwicklermodus: Einstellungen > Entwickler > Entwicklermodus." }, { FR, "Les outils de données du jeu font partie du mode développeur : Paramètres > Développeur > Mode développeur." }, { JP, "ゲームデータツールは開発者モードの機能です：設定 > 開発者 > 開発者モード。" } },
+        ["Game Data Tools are part of developer mode: Settings > Developer mode."] = new() { { DE, "Die Spieldaten-Werkzeuge gehören zum Entwicklermodus: Einstellungen > Entwicklermodus." }, { FR, "Les outils de données du jeu font partie du mode développeur : Paramètres > Mode développeur." }, { JP, "ゲームデータツールは開発者モードの機能です：設定 > 開発者モード。" } },
 
         // ── Voice selection sub-tabs ──────────────────────────────────────
         ["NPCs"] = new() { { DE, "NPCs" }, { FR, "PNJ" }, { JP, "NPC" } },
@@ -124,7 +155,6 @@ public static class Loc
         ["Filter Options"] = new() { { DE, "Filteroptionen" }, { FR, "Options de filtre" }, { JP, "フィルターオプション" } },
         ["Advanced Filters"] = new() { { DE, "Erweiterte Filter" }, { FR, "Filtres avancés" }, { JP, "詳細フィルター" } },
         ["Install process:"] = new() { { DE, "Installation:" }, { FR, "Processus d'installation :" }, { JP, "インストール:" } },
-        ["Available commands"] = new() { { DE, "Verfügbare Befehle" }, { FR, "Commandes disponibles" }, { JP, "利用可能なコマンド" } },
 
         // ── General settings ──────────────────────────────────────────────
         ["Enabled"] = new() { { DE, "Aktiviert" }, { FR, "Activé" }, { JP, "有効" } },
@@ -337,8 +367,6 @@ public static class Loc
         ["latest"] = new() { { DE, "neueste" }, { FR, "dernière" }, { JP, "最新" } },
         ["Reinstall (removes existing and installs fresh)"] = new() { { DE, "Neuinstallieren (bestehende Installation löschen und neu installieren)" }, { FR, "Réinstaller (supprime l'existant et installe à neuf)" }, { JP, "再インストール（既存を削除して新規インストール）" } },
         ["Start"] = new() { { DE, "Starten" }, { FR, "Démarrer" }, { JP, "開始" } },
-        ["Stop"] = new() { { DE, "Stoppen" }, { FR, "Arrêter" }, { JP, "停止" } },
-        ["Starting..."] = new() { { DE, "Starte..." }, { FR, "Démarrage..." }, { JP, "起動中..." } },
         ["Stopping..."] = new() { { DE, "Stoppe..." }, { FR, "Arrêt..." }, { JP, "停止中..." } },
         ["Running"] = new() { { DE, "Läuft" }, { FR, "En cours" }, { JP, "実行中" } },
         ["Test"] = new() { { DE, "Testen" }, { FR, "Tester" }, { JP, "テスト" } },
@@ -547,18 +575,6 @@ public static class Loc
             { FR, "Vous êtes prêt ! Appuyez sur le bouton ci-dessous pour commencer." },
             { JP, "準備完了！下のボタンを押してEchokrautの使用を開始してください。" },
         },
-        ["Use /ek in chat to open the full configuration window at any time."] = new()
-        {
-            { DE, "Verwenden Sie /ek im Chat, um jederzeit das Konfigurationsfenster zu öffnen." },
-            { FR, "Utilisez /ek dans le chat pour ouvrir la fenêtre de configuration à tout moment." },
-            { JP, "チャットで /ek と入力すると、いつでも設定ウィンドウを開けます。" },
-        },
-        ["Use /ek in chat to open the full configuration window."] = new()
-        {
-            { DE, "Verwenden Sie /ek im Chat, um das Konfigurationsfenster zu öffnen." },
-            { FR, "Utilisez /ek dans le chat pour ouvrir la fenêtre de configuration." },
-            { JP, "チャットで /ek と入力すると設定ウィンドウを開けます。" },
-        },
         ["You're all set!"] = new() { { DE, "Alles bereit!" }, { FR, "Vous êtes prêt !" }, { JP, "準備完了！" } },
 
         // ── First-time wizard: Step 1 header + Step 2 finish summary ──────
@@ -630,9 +646,9 @@ public static class Loc
         // ── Encounter History ────────────────────────────────────────────
         ["Voice Clip Manager"] = new() { { DE, "Sprachaufnahmen-Verwaltung" }, { FR, "Gestionnaire de clips vocaux" }, { JP, "音声クリップ管理" } },
         ["Voice Clip Detail"] = new() { { DE, "Sprachaufnahmen-Details" }, { FR, "Détails du clip vocal" }, { JP, "音声クリップ詳細" } },
-        ["Open configuration window"] = new() { { DE, "Konfigurationsfenster öffnen" }, { FR, "Ouvrir la fenêtre de configuration" }, { JP, "設定ウィンドウを開く" } },
+        ["Open Echokraut settings"] = new() { { DE, "Echokraut-Einstellungen öffnen" }, { FR, "Ouvrir les paramètres d'Echokraut" }, { JP, "Echokrautの設定を開く" } },
+        ["Open the Echokraut window"] = new() { { DE, "Echokraut-Fenster öffnen" }, { FR, "Ouvrir la fenêtre Echokraut" }, { JP, "Echokrautウィンドウを開く" } },
         ["Open Game Data Tools window"] = new() { { DE, "Game-Data-Tools-Fenster öffnen" }, { FR, "Ouvrir la fenêtre Outils de données" }, { JP, "ゲームデータツールウィンドウを開く" } },
-        ["Open Voice Clip Manager"] = new() { { DE, "Sprachaufnahmen-Verwaltung öffnen" }, { FR, "Ouvrir le gestionnaire de clips vocaux" }, { JP, "音声クリップ管理を開く" } },
         ["Edit Character"] = new() { { DE, "Charakter bearbeiten" }, { FR, "Modifier le personnage" }, { JP, "キャラクター編集" } },
         ["Generate All Unsaved"] = new() { { DE, "Alle nicht gespeicherten generieren" }, { FR, "Générer tous les non sauvegardés" }, { JP, "未保存をすべて生成" } },
         ["Delete All Saved"] = new() { { DE, "Alle gespeicherten löschen" }, { FR, "Supprimer tous les sauvegardés" }, { JP, "保存済みをすべて削除" } },
@@ -738,7 +754,6 @@ public static class Loc
         // ── Collapsible toggle prefixes ───────────────────────────────────
 
         // ── Misc ──────────────────────────────────────────────────────────
-        ["Configuration"] = new() { { DE, "Konfiguration" }, { FR, "Configuration" }, { JP, "設定" } },
         ["First Time Setup"] = new() { { DE, "Ersteinrichtung" }, { FR, "Configuration initiale" }, { JP, "初回セットアップ" } },
 
         // ── Changelog window ──────────────────────────────────────────────
@@ -1176,7 +1191,7 @@ public static class Loc
         ["Switching back to it later downloads and installs it again on the next start."] = new() { { DE, "Wechselst du später zurück, wird sie beim nächsten Start erneut heruntergeladen und installiert." }, { FR, "Si tu y reviens plus tard, il sera de nouveau téléchargé et installé au prochain démarrage." }, { JP, "後でこのエンジンに戻すと、次回起動時に再度ダウンロードしてインストールされます。" } },
         // ── Developer mode (DeveloperModeView, plan 2026-12-11-ui-developer-mode) ──
         ["Developer mode"] = new() { { DE, "Entwicklermodus" }, { FR, "Mode développeur" }, { JP, "開発者モード" } },
-        ["Shows maintainer tools: Game Data Tools, Logs, custom engine data."] = new() { { DE, "Zeigt die Werkzeuge für die Pflege: Spieldaten-Werkzeuge, Protokoll, eigene Engine-Daten." }, { FR, "Affiche les outils de maintenance : outils de données du jeu, journaux, données de moteur personnalisées." }, { JP, "メンテナンス用ツールを表示します：ゲームデータツール、ログ、カスタムエンジンデータ。" } },
+        ["Shows maintainer tools: Developer tab (logs, Game Data Tools), custom engine data."] = new() { { DE, "Zeigt die Werkzeuge für die Pflege: Reiter Entwickler (Protokoll, Spieldaten-Werkzeuge), eigene Engine-Daten." }, { FR, "Affiche les outils de maintenance : onglet Développeur (journaux, outils de données du jeu), données de moteur personnalisées." }, { JP, "メンテナンス用ツールを表示します：開発者タブ（ログ、ゲームデータツール）、カスタムエンジンデータ。" } },
         ["Failed - details in the Dalamud log (/xllog)."] = new() { { DE, "Fehlgeschlagen - Details im Dalamud-Log (/xllog)." }, { FR, "Échec - détails dans le journal Dalamud (/xllog)." }, { JP, "失敗しました - 詳細はDalamudログ（/xllog）を確認してください。" } },
         ["Index build failed, details in the Dalamud log (/xllog)."] = new() { { DE, "Indexaufbau fehlgeschlagen, Details im Dalamud-Log (/xllog)." }, { FR, "Échec de la construction de l'index, détails dans le journal Dalamud (/xllog)." }, { JP, "インデックスの作成に失敗しました。詳細はDalamudログ（/xllog）を確認してください。" } },
         ["Replaces the voices in {0}."] = new() { { DE, "Ersetzt die Stimmen in {0}." }, { FR, "Remplace les voix dans {0}." }, { JP, "{0}内のボイスを置き換えます。" } },

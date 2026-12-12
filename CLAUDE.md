@@ -43,10 +43,10 @@ macOS (Apple Silicon, set up 2026-11-08):
   hook scripts, cannot start its Node.js bridge (300 s timeout) and the whole analysis fails.
 
 ## Hook Enforcement (some CLAUDE.md rules are now deterministic gates)
-Several enforceable rules are backed by Claude Code hooks, not just prose. Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.
+Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.
 - **Global** (`~/.claude/hooks/`, registered in `~/.claude/settings.json`): `git-guard.js` (deny push / AI-attribution, ask on `git commit`), `block-submodule-edits.js` (deny edits under any `.gitmodules` path), `no-stray-docs.js` (ask on new stray `.md`).
 - **Dalamud tier** (same dir, self-scoped via the `KamiToolKit` submodule marker): `dalamud-mark-dirty.js` (PostToolUse) + `dalamud-verify-on-stop.js` (Stop → build+test gate, only when `.cs/.csproj` changed), `dalamud-log-method-warn.js` (advisory).
-- **Echokraut tier** (committed in-repo): `.claude/hooks/echokraut-commit-gate.js` (PreToolUse Bash → deny `git commit` unless a changelog file is staged, EN/DE in sync, and `<Version>` > latest GitHub tag; merge commits exempt). ⚠ It inspects the index *before* the command runs: `git add … && git commit` in one Bash call is denied — stage in one call, commit in the next. It also fires for commits in sibling repos (e.g. `../echokrautts`) when the session runs from here; there use `(no changelog: wrapper repo …)`. Registered in the **committed** `.claude/settings.json`; the repo's own `.gitignore` ignores `.claude/*` and re-includes `.claude/settings.json` + `.claude/hooks/` (the global `~/.gitignore_global` no longer ignores `.claude/` as of 2026-07-19 — the repo block is now self-sufficient).
+- **Echokraut tier** (committed in-repo): `.claude/hooks/echokraut-commit-gate.js` (PreToolUse Bash → deny `git commit` unless a changelog file is staged, EN/DE in sync, and `<Version>` > latest GitHub tag; merge commits exempt). ⚠ It inspects the index *before* the command runs: `git add … && git commit` in one Bash call is denied — stage in one call, commit in the next. It also fires for commits in sibling repos (e.g. `../echokrautts`) when the session runs from here; there use `(no changelog: wrapper repo …)`. Registered in the **committed** `.claude/settings.json`; the repo's own `.gitignore` ignores `.claude/*` and re-includes `.claude/settings.json` + `.claude/hooks/`.
 - **Dalamud log hook** (committed in-repo): `.claude/hooks/dalamud-log-method-warn.js` (PostToolUse advisory: warns when a log call passes an empty method name instead of `nameof(Method)`); self-test `dalamud-log-method-warn.test.js` runs first in `.claude/verify.js`.
 - A `type: "agent"` Stop hook runs a conservative DRY/KISS/SOLID review globally (experimental; fires a subagent at every turn-end — remove that one entry in `~/.claude/settings.json` to disable).
 
@@ -69,13 +69,17 @@ Echokraut/
     EchokrauTtsEngineStorageService — local engine list + uninstall (docs/claude/services/engine-uninstall.md)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
     Native/              — FFXIV-native ATK windows
-    Native/NativeVoiceClipManagerWindow — Voice clip tree view
-    Native/NativeVoiceClipDetailWindow  — Voice clip detail per NPC instance
+    Native/NativeConfigWindow — main window "Echokraut"; EngineStartStop — local Start/Stop
+    Native/NativeVoiceClip{Manager,Detail}Window — voice clip tree / clips per NPC
   DataClasses/           — Config, models, enums → see DataClasses/CLAUDE.md
     Database/            — EF Core entities (CharacterEntity, VoiceEntity, etc.)
   Enums/                 — Shared enumerations
   Helper/Functional/     — Stateless pure utilities (no DI)
-    DeveloperModeView    — developer mode rule: dev-only windows, config top tabs (Logs), dev controls
+    DeveloperModeView    — developer mode rule: dev-only windows, main window tabs, dev controls
+    MainWindowRoute      — main window opener → tab, open/switch/close
+    EngineStatusView     — engine status + Start/Stop guards (Home, VCM)
+    HomeView             — Home texts, last spoken line rules
+    ConfigCheckboxSync   — shared config checkbox, one write per change
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice
     DialogVoiceDropdown  — Talk-toolbar voice dropdown: rebuild key + options/selection (E2E checks it too)
     DialogMuteControl    — Talk-toolbar Mute state, keyed by VoiceMessage.NpcBaseId (never SpeakerObj)

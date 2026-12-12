@@ -75,8 +75,8 @@ one line each saying what they are for — so you can decide there without knowi
 - **Audio Files Only:** set the folder that holds your audio files (and optionally the
   Google Drive sync options).
 
-**Step 3 — Done.** Close the wizard. You can reopen the full settings anytime with
-`/ekconfig`.
+**Step 3 — Done.** Finish the wizard: the **Echokraut** window opens on its **Home** tab.
+Reopen it anytime with `/ek`, or go straight to its settings with `/ekconfig`.
 
 ---
 
@@ -160,8 +160,8 @@ Configure both in **Settings → Storage and sharing**.
 You can change engines at any time — you are not locked into the one you picked in the
 wizard.
 
-1. Open settings with `/ekconfig`.
-2. Go to the **Backend** tab.
+1. Open the Echokraut window with `/ek`.
+2. Go to the **Engine** tab.
 3. Pick the engine you want at the top: **EchokrauTTS** or **AllTalk_TTS**.
 4. Choose that engine's **instance type** (Local / Remote / Audio Files Only).
 5. Configure it:
@@ -178,9 +178,9 @@ Notes:
   configuration.
 - The first time you switch to EchokrauTTS in **Local** mode you'll need to install it
   once. After that, switching is instant.
-- If you switch to **Audio Files Only** mode, tabs that require live generation (the
-  **Voices** and **Phonetics** tabs and the **Chat** section of the settings) are hidden,
-  because there's nothing to generate.
+- If you switch to **Audio Files Only** mode, everything that requires live generation (the
+  **Voices** tab, the **Chat** section and the **Pronunciation list** of the settings) is
+  hidden, because there's nothing to generate.
 
 ---
 
@@ -202,7 +202,7 @@ time of writing there are three.
 
 ### How to switch
 
-1. Open `/ekconfig` → the **Backend** tab.
+1. Open `/ek` → the **Engine** tab.
 2. Make sure **EchokrauTTS** is the selected engine and its mode is **Local**.
 3. Find the **TTS engine** dropdown (labelled *"TTS engine (restarts local instance on
    change)"*).
@@ -247,7 +247,7 @@ not a default.
 
 Packs can be published per game language: Echokraut picks the pack matching your client
 language and falls back to the English one while none has been published for it. You can
-also point it at your own samples (Backend → *Custom voices URL*).
+also point it at your own samples (Engine → *Custom voices URL*).
 
 ### Automatic voice matching
 
@@ -256,14 +256,14 @@ race/gender-appropriate NPC voice, and finally to a narrator voice for unnamed s
 
 ### Reassigning a voice
 
-Open `/ekconfig` → the **Voices** tab. Search across gender, race, name, and voice, then
+Open `/ek` → the **Voices** tab. Search across gender, race, name, and voice, then
 reassign the voice of any NPC you've encountered. You can also do this on the fly from the
 voice selector attached to the dialogue window.
 
 ### Phonetic corrections
 
-Open `/ekconfig` → the **Phonetics** tab to add pronunciation rules for names and terms
-the engine mispronounces.
+Open `/ekconfig` → **Text** → **Pronunciation list** to add pronunciation rules for names and
+terms the engine mispronounces.
 
 ### Custom voice files (optional)
 
@@ -280,8 +280,8 @@ GENDER_RACES_NAME.wav
 
 ### Voice Clip Manager
 
-Open the Voice Clip Manager with `/ek` to browse, play, (re)generate, and delete saved
-audio clips per NPC. All NPCs (or players) of the current search and quest-type filter are
+Open the Voice Clip Manager from the **Characters** tab of the Echokraut window (`/ek`) to
+browse, play, (re)generate, and delete saved audio clips per NPC. All NPCs (or players) of the current search and quest-type filter are
 in one scrollable list; a click on a quest-type row opens its clips. In the clip window each
 row shows one line of the text; click the text to read the full line.
 
@@ -289,15 +289,30 @@ row shows one line of the text; click the text to read the full line.
 
 ## 7. Settings reference
 
-Open the configuration window with `/ekconfig`. Its top-level tabs are **Settings**,
-**Backend**, **Voices**, **Phonetics**, and (with developer mode) **Logs**. In *Audio Files
-Only* mode the **Voices** and **Phonetics** tabs (and the **Chat** section) are hidden —
-there's no live generation to configure.
+Open the **Echokraut** window with `/ek` (it opens on **Home**; `/ekconfig` opens it on
+**Settings**). Typing the command again while the window shows that tab closes it. Its
+top-level tabs are **Home**, **Characters**, **Voices**, **Engine**, **Settings**, and (with
+developer mode) **Developer**. In *Audio Files Only* mode the **Voices** tab (and the
+**Chat** section and the **Pronunciation list**) are hidden — there's no live generation to
+configure.
+
+### Home tab
+
+- The engine status (engine, Local/Remote, online/offline, model and wrapper version) with
+  **Start**/**Stop** for a local engine and **Engine settings**.
+- **Playback**: **Enabled** (master on/off switch) and the volume. **What is voiced**:
+  Dialogue, Battle dialogue, NPC Bubbles, Chat, and **Details in Settings**.
+- The **Last spoken line** (speaker, race, gender, voice and the text) with **Edit this
+  character**.
+- The version, **What's new** (the changes of this version), **Discord**, and a command hint.
+
+### Characters tab
+
+For now a pointer to the **Voice Clip Manager**, with a button that opens it.
 
 ### Settings tab
 
-The tab opens on an overview: **Enabled** (master on/off switch) and the volume at the top,
-then one line per section with a short summary of what is on, for example *Chat on, 3 of 11
+The tab opens on an overview: one line per section with a short summary of what is on, for example *Chat on, 3 of 11
 channels*. Click a section to open its page. Each page has **Back** (to the overview) and
 **Previous** / **Next**, which step through the sections and wrap around from the last to
 the first. The open page stays open when you switch to another tab and back.
@@ -327,6 +342,7 @@ the first. The open page stays open when you switch to another tab and back.
 **Text**
 - **Remove stutters** / **Remove punctuation** — clean up the text before TTS (removing
   punctuation may reduce speech hallucinations).
+- **Pronunciation list** — opens the pronunciation rules (see below); **Back** returns to Text.
 
 **Storage and sharing**
 - The **Local audio directory path**, **Search for audio locally before generating** and
@@ -348,13 +364,10 @@ the first. The open page stays open when you switch to another tab and back.
 - **Reload voices**, **Wipe database & local audio**.
 
 **Developer**
-- **Developer mode** — shows the maintainer tools (Game Data Tools, Logs, custom engine
-  data). Off by default.
+- **Developer mode** — shows the maintainer tools (the **Developer** tab with Game Data
+  Tools and the logs, custom engine data). Off by default.
 
-**Help**
-- The list of available commands and **Join discord server**.
-
-### Backend tab
+### Engine tab
 - The **engine** selector (EchokrauTTS / AllTalk_TTS) and the **mode** buttons (Local TTS /
   Remote Server / Audio Files Only).
 - Per-engine, per-mode sections: **Local instance** (install/start/stop, the XTTS/F5
@@ -371,16 +384,17 @@ off, set its **Volume**, or **Configure** it (allowed races/genders, note, "Use 
 voice"); the narrator voice is marked "(Narrator)". Per-NPC settings (voice, volume, mute)
 live in the Voice Clip Manager under **Edit Character**.
 
-### Phonetics tab
+### Pronunciation list (Settings → Text)
 
 Manage **phonetic corrections** — pronunciation fixes for names and terms the engine gets
 wrong. Each rule maps an **Original** text to a **Corrected** text: add one with the *New
 original* / *New corrected* fields and **Add**, filter the existing list (one scrollable
 list, no pages), and **Delete** any row. Corrections are applied to the text before it's handed to the TTS engine.
 
-### Logs tab
+### Developer tab
 
-A per-source log viewer (Talk, Battle Talk, Bubbles, Chat, Cutscene, Choice, Backend) for
+Only with developer mode: buttons for **Game Data Tools** and **Game voice characters**, then
+a per-source log viewer (Talk, Battle Talk, Bubbles, Chat, Cutscene, Choice, Backend) for
 seeing exactly what Echokraut did with a given line — useful when reporting an issue. The
 live-generation-only sources are hidden in Audio Files Only mode. Each entry takes one line;
 click it to read the full entry. The checkboxes above the list show or hide debug, error and
@@ -392,8 +406,8 @@ ID 0 entries and keep the list at its newest entry ("Always jump to bottom").
 
 | Command | What it does |
 |---------|--------------|
-| `/ek` | Opens the **Voice Clip Manager** |
-| `/ekconfig` | Opens the **configuration window** |
+| `/ek` | Opens the **Echokraut** window (Home) |
+| `/ekconfig` | Opens the **settings** of the Echokraut window |
 | `/ekfirst` | Opens the **first-time setup wizard** |
 | `/ekdata` | Opens the **Game Data Tools** window |
 | `/ekt` | Toggles the whole plugin on/off |

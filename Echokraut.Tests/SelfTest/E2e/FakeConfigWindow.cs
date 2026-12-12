@@ -9,26 +9,44 @@ using Echokraut.Windows.Native;
 namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>
-/// The config window as the E2E sees it after the Settings merge: top tabs, the Settings overview (titles + summaries),
-/// one page per section with Back / Previous / Next, each page's controls with its last one inside the clip only while
-/// the page is scrolled to its end, the Backend tab, the Voices panels. The fault fields break one rule each.
+/// The main window as the E2E sees it: the tab row (Home, Characters, Voices with live generation, Engine, Settings,
+/// Developer with developer mode; a vanished tab falls back to Home), Home, Characters, the Developer tab with its Game
+/// Data Tools button, the Settings overview (titles + summaries), one page per section with Back / Previous / Next, the
+/// pronunciation drill-down, each page's controls with its last one inside the clip only while the page is scrolled to its
+/// end, the Engine tab, the Voices panels and the command route. The fault fields break one rule each.
 /// Page contents are written out here (English), independent of the stage's tables.
 /// </summary>
 internal sealed class FakeConfigWindow
 {
-    public const string SettingsTab = "tab:settings";
-    public const string VoicesTab = "tab:voices";
-    public const string LogsTab = "tab:logs";
+    public const string HomeTab = NativeConfigWindow.HomeTabStep;
+    public const string CharactersTab = NativeConfigWindow.CharactersTabStep;
+    public const string VoicesTab = NativeConfigWindow.VoicesTabStep;
+    public const string EngineTab = NativeConfigWindow.EngineTabStep;
+    public const string SettingsTab = NativeConfigWindow.SettingsTabStep;
+    public const string DeveloperTab = NativeConfigWindow.DeveloperTabStep;
+    public const string HomeHint = "/ek opens this window - /ekt toggles voicing";
     public const string NoneModeLine =
         "No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing.";
+
+    private static readonly (string Step, int Index, string Label)[] Tabs =
+    [
+        (HomeTab, DeveloperModeView.HomeTab, "Home"),
+        (CharactersTab, DeveloperModeView.CharactersTab, "Characters"),
+        (VoicesTab, DeveloperModeView.VoicesTab, "Voices"),
+        (EngineTab, DeveloperModeView.BackendTab, "Engine"),
+        (SettingsTab, DeveloperModeView.SettingsTab, "Settings"),
+        (DeveloperTab, DeveloperModeView.DeveloperTab, "Developer"),
+    ];
 
     private readonly FakeWindows.Window _window;
     private readonly Configuration _config;
     private Dictionary<string, string> _summariesAtOpen = [];
+    private bool _homeDialogueAtOpen;
 
-    public string Tab = SettingsTab;
+    public string Tab = HomeTab;
     public string? Page;
     public bool AtEnd;
+    public bool HomeAtEnd;
     public bool EkLocalExpanded;
     public bool GameVoiceExpanded;
     public bool VoicePackExpanded;
@@ -37,11 +55,16 @@ internal sealed class FakeConfigWindow
     public string PackageOutput = "No package operation run yet.";
     public readonly List<string> StepsRun = [];
 
+    /// <summary>Runs when the Developer tab's Game Data Tools button takes a click.</summary>
+    public Action? OpenGameDataTools;
+
     /// <summary>A dev control shown in both modes ("builder" = the EchokrauTTS local section's custom data).</summary>
     public (string Where, string Label)? AlwaysShown;
-    public Func<bool>? LogsOffered;
-    public bool GearAlways;
-    /// <summary>The page whose last control is never inside the clip, the page that does not draw its last control.</summary>
+    public Func<bool>? DeveloperOffered;
+    /// <summary>The Game Data Tools button is a control without developer mode; it takes a click without live generation.</summary>
+    public bool GameDataToolsAlways;
+    public bool GameDataToolsWithoutLiveGen;
+    /// <summary>The page or tab panel whose last control is never inside the clip, the one that does not draw its last control.</summary>
     public string? CutOffPage;
     public string? MissingLastPage;
     public bool VoicesPanelCutOff;
@@ -51,58 +74,114 @@ internal sealed class FakeConfigWindow
     /// <summary>The chat row and page stay without live generation.</summary>
     public bool ChatAlways;
     public bool NoneLineMissing;
-    public Func<string?, int, bool, string> Neighbor = SettingsPageView.Neighbor;
+    /// <summary>A vanished tab shows an empty panel instead of Home.</summary>
+    public bool NoHomeFallback;
+    /// <summary>Home's Dialogue checkbox keeps the value it was built with.</summary>
+    public bool HomeDialogueStale;
+    public Func<string?, int, bool, string> Neighbor = SettingsPageView.OverviewNeighbor;
 
     public FakeConfigWindow(FakeWindows.Window window, Configuration config)
     {
         _window = window;
         _config = config;
-        foreach (var (id, _) in SettingsPageView.Sections(true))
+        foreach (var page in SettingsPageView.OverviewSections(true).Select(s => s.Id).Append(SettingsPageView.Pronunciation))
         {
-            var page = id;
-            Step(NativeConfigWindow.SettingsPageStep(page), () => { Tab = SettingsTab; Page = page; AtEnd = false; });
+            var id = page;
+            Step(NativeConfigWindow.SettingsPageStep(id), () => { Tab = SettingsTab; Page = id; AtEnd = false; });
         }
-        Step(SettingsTab, () => Tab = SettingsTab);
+        foreach (var (step, _, _) in Tabs)
+        {
+            var tab = step;
+            Step(tab, () => Tab = tab);
+        }
         Step(NativeConfigWindow.SettingsNextStep, () => ShowNeighbor(1));
         Step(NativeConfigWindow.SettingsPrevStep, () => ShowNeighbor(-1));
-        Step(NativeConfigWindow.SettingsBackStep, () => { Page = null; AtEnd = false; });
+        Step(NativeConfigWindow.SettingsBackStep, () => { Page = SettingsPageView.BackTarget(ShownPage()); AtEnd = false; });
         Step(NativeConfigWindow.ScrollSettingsEndStep, () => AtEnd = true);
         Step(NativeConfigWindow.ScrollSettingsStartStep, () => AtEnd = false);
-        Step(NativeConfigWindow.BackendTabStep, () => Tab = NativeConfigWindow.BackendTabStep);
+        Step(NativeConfigWindow.HomeScrollEndStep, () => HomeAtEnd = true);
+        Step(NativeConfigWindow.HomeScrollStartStep, () => HomeAtEnd = false);
         Step("section:ek-local:toggle", () => EkLocalExpanded = !EkLocalExpanded);
-        Step(NativeConfigWindow.ScrollEndStep, () => { });
-        Step(NativeConfigWindow.ScrollStartStep, () => { });
-        Step(VoicesTab, () => Tab = VoicesTab);
+        Step(NativeConfigWindow.EngineScrollEndStep, () => { });
+        Step(NativeConfigWindow.EngineScrollStartStep, () => { });
         Step(NativeConfigWindow.GameVoiceToggleStep, () => GameVoiceExpanded = !GameVoiceExpanded);
         Step(NativeConfigWindow.VoicePackToggleStep, () => VoicePackExpanded = !VoicePackExpanded);
         Step(NativeConfigWindow.ScrollVoicesPanelEndStep, () => VoicesPanelAtEnd = true);
         Step(NativeConfigWindow.ScrollVoicesPanelStartStep, () => VoicesPanelAtEnd = false);
-        Step(LogsTab, () => Tab = LogsTab);
+        Step(NativeConfigWindow.DeveloperGameDataToolsControl, () => OpenGameDataTools?.Invoke());
+        Step(NativeConfigWindow.HomeDialogueExpectStep(true), () => { });
+        Step(NativeConfigWindow.HomeDialogueExpectStep(false), () => { });
         window.OnOpen = () =>
         {
-            Tab = SettingsTab;
+            Tab = HomeTab;
             Page = null;
             AtEnd = false;
+            HomeAtEnd = false;
+            _homeDialogueAtOpen = _config.VoiceDialogue;
             _summariesAtOpen = Sections(true).ToDictionary(s => s.Id, s => SettingsPageView.Summary(s.Id, _config, LiveGen));
         };
         window.Offers = Offers;
         window.Items = Items;
+        window.Controls = () =>
+        [
+            .. window.Lists.Select(kv => kv.Value.Control(kv.Key)),
+            .. Dev || GameDataToolsAlways
+                ? [new OwnedWindowControl(NativeConfigWindow.DeveloperGameDataToolsControl, OwnedWindowControlKind.Button, [],
+                    "Game Data Tools", 0, 1, LiveGen ? 1 : 0)]
+                : Array.Empty<OwnedWindowControl>(),
+        ];
     }
 
     private bool Dev => _config.DeveloperMode;
     private bool LiveGen => _config.HasLiveGeneration;
 
+    /// <summary>What <c>/ek</c> (Home) and <c>/ekconfig</c> (Settings overview) do: open at, switch to, or close on the target.</summary>
+    public void Route(MainWindowOpener opener)
+    {
+        var target = MainWindowRoute.TargetFor(opener);
+        var shown = Tabs.First(t => t.Step == ShownTab()).Index;
+        var decision = MainWindowRoute.Decide(_window.Open, shown, target.Tab);
+        if (decision.Action == MainWindowAction.Close)
+        {
+            _window.Open = false;
+            return;
+        }
+        if (decision.Action == MainWindowAction.Open)
+        {
+            _window.Open = true;
+            _window.OnOpen?.Invoke();
+        }
+        Tab = Tabs.First(t => t.Index == target.Tab).Step;
+        if (target.ResetSettingsPage) Page = null;
+    }
+
     private void Step(string name, Action run) => _window.Steps[name] = () => { StepsRun.Add(name); run(); };
 
-    private IReadOnlyList<(string Id, string LabelKey)> Sections(bool liveGen) => SettingsPageView.Sections(liveGen || ChatAlways);
+    private IReadOnlyList<(string Id, string LabelKey)> Sections(bool liveGen) => SettingsPageView.OverviewSections(liveGen || ChatAlways);
+
+    private bool TabOffered(string tab) => tab switch
+    {
+        VoicesTab => LiveGen,
+        DeveloperTab => (DeveloperOffered ?? (() => Dev))(),
+        _ => true,
+    };
+
+    private string ShownTab() => TabOffered(Tab) || NoHomeFallback ? Tab : HomeTab;
+
+    private bool HomeDialogueShown => HomeDialogueStale ? _homeDialogueAtOpen : _config.VoiceDialogue;
 
     private bool Offers(string step)
     {
-        if (step == LogsTab) return (LogsOffered ?? (() => Dev))();
-        if (step == NativeConfigWindow.GameDataToolsGearStep) return Dev || GearAlways;
-        if (step is NativeConfigWindow.SettingsNextStep or NativeConfigWindow.SettingsPrevStep or NativeConfigWindow.SettingsBackStep)
-            return ShownPage() != null;
+        if (Tabs.Any(t => t.Step == step)) return TabOffered(step);
+        if (step == NativeConfigWindow.DeveloperGameDataToolsControl)
+            return (Dev || GameDataToolsAlways) && ShownTab() == DeveloperTab && (LiveGen || GameDataToolsWithoutLiveGen);
+        if (step == NativeConfigWindow.HomeDialogueExpectStep(true)) return ShownTab() == HomeTab && HomeDialogueShown;
+        if (step == NativeConfigWindow.HomeDialogueExpectStep(false)) return ShownTab() == HomeTab && !HomeDialogueShown;
+        if (step is NativeConfigWindow.SettingsNextStep or NativeConfigWindow.SettingsPrevStep)
+            return ShownPage() is { } page && !SettingsPageView.IsDrillDown(page);
+        if (step == NativeConfigWindow.SettingsBackStep) return ShownPage() != null;
         if (step == NativeConfigWindow.SettingsPageStep(SettingsPageView.Chat)) return LiveGen || ChatAlways;
+        if (step == NativeConfigWindow.PronunciationPageStep) return LiveGen;
         return true;
     }
 
@@ -114,18 +193,53 @@ internal sealed class FakeConfigWindow
     }
 
     /// <summary>The page shown; a page whose section is gone shows the overview (as the window does on the next frame).</summary>
-    private string? ShownPage() => Page != null && Sections(LiveGen).Any(s => s.Id == Page) ? Page : null;
+    private string? ShownPage()
+    {
+        if (Page == SettingsPageView.Pronunciation) return LiveGen ? Page : null;
+        return Page != null && Sections(LiveGen).Any(s => s.Id == Page) ? Page : null;
+    }
 
     private bool DevShown(string label) => Dev || AlwaysShown?.Label == label;
 
     private List<OwnedWindowText> Items()
     {
+        var tabRow = Tabs.Where(t => TabOffered(t.Step)).Select((t, i) => new OwnedWindowText(t.Label, 100, 50, false, i * 110, 0));
         var texts = new List<(string Text, bool InClip)>();
         void Add(string text, bool inClip = true) => texts.Add((text, inClip));
-        if (Tab == SettingsTab) AddSettings(Add);
-        else if (Tab == NativeConfigWindow.BackendTabStep) AddBackend(Add);
-        else if (Tab == VoicesTab) AddVoices(Add);
-        return texts.Select((t, i) => new OwnedWindowText(t.Text, 300, 50, false, 0, i * 20, InClip: t.InClip)).ToList();
+        switch (ShownTab())
+        {
+            case HomeTab: AddLast(Add, "home", HomeTexts(), HomeAtEnd); break;
+            case CharactersTab: AddLast(Add, "characters", ["Characters and their voices are managed in the Voice Clip Manager for now.", "Open Voice Clip Manager"], true); break;
+            case DeveloperTab: AddDeveloper(Add); break;
+            case SettingsTab: AddSettings(Add); break;
+            case EngineTab: AddBackend(Add); break;
+            case VoicesTab: AddVoices(Add); break;
+        }
+        return [.. tabRow, .. texts.Select((t, i) => new OwnedWindowText(t.Text, 300, 50, false, 0, 40 + i * 20, InClip: t.InClip))];
+    }
+
+    /// <summary>Adds a panel's controls; its last one is inside the clip only when <paramref name="atEnd"/> (and not cut off).</summary>
+    private void AddLast(Action<string, bool> add, string panel, List<string> controls, bool atEnd)
+    {
+        if (MissingLastPage == panel) controls.RemoveAt(controls.Count - 1);
+        for (var i = 0; i < controls.Count; i++)
+            add(controls[i], i < controls.Count - 1 || atEnd && CutOffPage != panel);
+    }
+
+    private List<string> HomeTexts() =>
+    [
+        "EchokrauTTS - Local - Running", "Stop", "Engine settings",
+        "Playback", "What is voiced", "Enabled", "Dialogue", "Battle dialogue", "NPC Bubbles", "Chat", "Details in Settings",
+        "Last spoken line", "No line has been spoken yet. The last voiced line shows up here.", "Edit this character",
+        "Version 0.20.0.0", "What's new", "Discord", HomeHint,
+    ];
+
+    private void AddDeveloper(Action<string, bool> add)
+    {
+        add("Game Data Tools", CutOffPage != "developer-tools");
+        add("Game voice characters", true);
+        AddLast(add, "developer-tab",
+            ["General", "Dialogue", "Show debug logs", "Show error logs", "Show ID 0 entries", "Always jump to bottom", "Clear logs"], true);
     }
 
     private void AddSettings(Action<string, bool> add)
@@ -133,7 +247,6 @@ internal sealed class FakeConfigWindow
         var page = ShownPage();
         if (page == null)
         {
-            add("Enabled", true);
             if (HeaderOnOverview) add("Back", true);
             foreach (var (id, label) in Sections(LiveGen))
             {
@@ -143,13 +256,13 @@ internal sealed class FakeConfigWindow
             return;
         }
         add("Back", true);
-        add(SettingsPageView.LabelKeyOf(page), true);
-        add("Previous", true);
-        add("Next", true);
-        var controls = PageControls(page);
-        if (MissingLastPage == page) controls.RemoveAt(controls.Count - 1);
-        for (var i = 0; i < controls.Count; i++)
-            add(controls[i], i < controls.Count - 1 || AtEnd && CutOffPage != page);
+        add(SettingsPageView.TitleKeyOf(page), true);
+        if (!SettingsPageView.IsDrillDown(page))
+        {
+            add("Previous", true);
+            add("Next", true);
+        }
+        AddLast(add, page, PageControls(page), AtEnd);
     }
 
     private List<string> PageControls(string page)
@@ -160,7 +273,7 @@ internal sealed class FakeConfigWindow
             SettingsPageView.Bubbles => ["Voice NPC bubbles", "Use camera as 3D sound source"],
             SettingsPageView.Chat => ["Voice chat", "Voice linkshells", "Voice cross-world linkshells"],
             SettingsPageView.ThreeD => ["Voice dialogue in 3D space", .. LiveGen ? ["Voice chat in 3D space"] : Array.Empty<string>(), "Audible range"],
-            SettingsPageView.Text => ["Remove stutters", "Remove punctuation (may reduce speech hallucinations)"],
+            SettingsPageView.Text => ["Remove stutters", "Remove punctuation (may reduce speech hallucinations)", .. LiveGen ? ["Pronunciation list"] : Array.Empty<string>()],
             SettingsPageView.Storage =>
             [
                 "Local audio directory path",
@@ -174,8 +287,8 @@ internal sealed class FakeConfigWindow
                 .. DevShown("Reload remote mappings") ? ["Reload remote mappings"] : Array.Empty<string>(),
                 "Wipe database & local audio",
             ],
-            SettingsPageView.Developer => ["Developer mode", "Shows maintainer tools: Game Data Tools, Logs, custom engine data."],
-            SettingsPageView.Help => ["Available commands", "Join discord server"],
+            SettingsPageView.Developer => ["Developer mode", "Shows maintainer tools: Developer tab (logs, Game Data Tools), custom engine data."],
+            SettingsPageView.Pronunciation => ["Original", "Corrected", "Add"],
             _ => [],
         };
         return list;

@@ -25,12 +25,18 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// </summary>
 public sealed partial class UiStage
 {
-    /// <summary>The config sliders, the option each one writes (value / 100) and the Settings page it sits on (null: overview).</summary>
-    private (string Name, string Option, Func<float> Get, string? Page)[] ConfigSliders =>
+    /// <summary>
+    /// The main window's sliders, the option each one writes (value / 100) and the step that shows it: global volume on
+    /// Home, the 3D range on its Settings page (left with Back).
+    /// </summary>
+    private (string Name, string Option, Func<float> Get, string ShowStep)[] ConfigSliders =>
     [
-        ("global-volume", nameof(Configuration.GlobalVolume), () => _config.GlobalVolume, null),
-        (NativeConfigWindow.ThreeDRangeControl, nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange, SettingsPageView.ThreeD),
+        (GlobalVolumeControl, nameof(Configuration.GlobalVolume), () => _config.GlobalVolume, NativeConfigWindow.HomeTabStep),
+        (NativeConfigWindow.ThreeDRangeControl, nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange, ThreeDPageStep),
     ];
+
+    internal const string GlobalVolumeControl = "global-volume";
+    private static readonly string ThreeDPageStep = NativeConfigWindow.SettingsPageStep(SettingsPageView.ThreeD);
 
     /// <summary>
     /// Windows with dropdowns the controls part picks in (VCM and Game Data Tools: quest type; config: package language
@@ -125,10 +131,10 @@ public sealed partial class UiStage
         var moves = 0;
         try
         {
-            foreach (var (name, _, get, page) in ConfigSliders)
+            foreach (var (name, _, get, showStep) in ConfigSliders)
             {
                 if (!controls.TryGetValue(name, out var slider)) { problems.Add($"slider {name} not offered"); continue; }
-                if (!await ShowSliderPageAsync(name, page, problems, ct).ConfigureAwait(false)) continue;
+                if (!await ShowSliderAsync(name, showStep, problems, ct).ConfigureAwait(false)) continue;
                 var original = slider.Value;
                 if (E2eUiChecks.SliderProblem(slider.Value, slider.Value, get()) is { } openProblem)
                     problems.Add($"{name} at open: {openProblem}");
@@ -144,7 +150,7 @@ public sealed partial class UiStage
                     if (now == null) { problems.Add($"config window lost {name} after moving it to {target}"); break; }
                     if (E2eUiChecks.SliderProblem(target, now.Value, get()) is { } problem) problems.Add($"{name} -> {target}: {problem}");
                 }
-                if (page != null) await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
+                if (IsSettingsPageStep(showStep)) await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
             }
             if (controls.TryGetValue(NativeConfigWindow.ThreeDRangeControl, out var range))
                 moves += await ThreeDRangeKeptAsync(range, problems, ct).ConfigureAwait(false);
@@ -166,10 +172,8 @@ public sealed partial class UiStage
         return moves;
     }
 
-    private async Task<bool> ShowSliderPageAsync(string name, string? page, List<string> problems, CancellationToken ct)
+    private async Task<bool> ShowSliderAsync(string name, string step, List<string> problems, CancellationToken ct)
     {
-        if (page == null) return true;
-        var step = NativeConfigWindow.SettingsPageStep(page);
         if (await _ui.StepAsync(OwnedWindowIds.Config, step, ct).ConfigureAwait(false) is not { } error) return true;
         problems.Add($"{name}: {step}: {error}");
         return false;
@@ -185,7 +189,7 @@ public sealed partial class UiStage
         const string name = NativeConfigWindow.ThreeDRangeControl;
         var current = SettingsPageView.RangePercent(_config.Voice3DAudibleRange);
         var target = OtherSliderValue(range.Min, range.Max, current);
-        if (!await ShowSliderPageAsync(name, SettingsPageView.ThreeD, problems, ct).ConfigureAwait(false)) return 0;
+        if (!await ShowSliderAsync(name, ThreeDPageStep, problems, ct).ConfigureAwait(false)) return 0;
         if (await _ui.StepAsync(config, E2eSweepSteps.SlideStep(name, target), ct).ConfigureAwait(false) is { } error)
         {
             problems.Add($"{name} -> {target}: {error}");
@@ -212,20 +216,21 @@ public sealed partial class UiStage
     // ── lists with 100+ rows ───────────────────────────────────────────────
 
     /// <summary>The Voices tab: its tab step, its list control and the least rows it must count.</summary>
-    internal const string VoicesTab = "tab:voices";
+    internal const string VoicesTab = NativeConfigWindow.VoicesTabStep;
     internal const string VoicesList = "voices";
     internal const int VoicesAtLeast = 101;
     private const string GameVoiceTitle = "Game voice reference";
 
-    internal const string PhoneticsTab = "tab:phonetics";
+    /// <summary>The pronunciation list (code name Phonetics) lives on a Settings drill-down page; its list id stays.</summary>
+    internal static readonly string PronunciationPage = NativeConfigWindow.PronunciationPageStep;
     internal const string PhoneticsList = "phonetics";
     internal const string NpcsTab = "tab:npcs";
     internal const string NpcsList = "npcs";
     internal const string ClipsList = "clips";
     internal const string OpenFirstRowStep = "tree:open-first-row";
-    internal const string GeneralLogsTab = "tab:logs/None";
-    internal const string GeneralLogsList = "logs/None";
-    internal const string LogsTextList = "logs";
+    internal static readonly string GeneralLogsTab = NativeConfigWindow.DeveloperSourceTabStep(TextSource.None);
+    internal const string GeneralLogsList = "developer/None";
+    internal const string LogsTextList = "developer";
     internal const string SearchInput = "search";
 
     /// <summary>The General log source's "always jump to bottom", off for the walk (a new line would pull the list down).</summary>
@@ -266,7 +271,7 @@ public sealed partial class UiStage
             await EnsureSeededAsync(ctx, voice).ConfigureAwait(false);
             await Walk(VoicesList, () => VoiceListWalkAsync(OwnedWindowIds.Config, VoicesTab, VoicesAtLeast, problems, ct)).ConfigureAwait(false);
             var phonetics = await OnFrameworkAsync(_phoneticOriginals).ConfigureAwait(false);
-            await Walk(PhoneticsList, () => ListWalkAsync(OwnedWindowIds.Config, PhoneticsTab, PhoneticsList, E2eListSeed.Phonetics,
+            await Walk(PhoneticsList, () => ListWalkAsync(OwnedWindowIds.Config, PronunciationPage, PhoneticsList, E2eListSeed.Phonetics,
                 Ends(phonetics), problems, ct)).ConfigureAwait(false);
             var headers = await OnFrameworkAsync(_npcHeaders).ConfigureAwait(false);
             await Walk(NpcsList, () => ListWalkAsync(OwnedWindowIds.VoiceClipManager, NpcsTab, NpcsList, E2eListSeed.Characters,
@@ -338,7 +343,7 @@ public sealed partial class UiStage
         (string Window, string? Tab, string List, int AtLeast, bool GameVoiceAbove)[] lists =
         [
             (OwnedWindowIds.Config, VoicesTab, VoicesList, VoicesAtLeast, true),
-            (OwnedWindowIds.Config, PhoneticsTab, PhoneticsList, E2eListSeed.Phonetics, false),
+            (OwnedWindowIds.Config, PronunciationPage, PhoneticsList, E2eListSeed.Phonetics, false),
             (OwnedWindowIds.VoiceClipManager, null, NpcsList, E2eListSeed.Characters, false),
         ];
         var problems = new List<string>();

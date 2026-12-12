@@ -15,8 +15,18 @@ using KamiToolKit.UI.Nodes.Layout;
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
+/// <summary>
+/// The Developer top tab (developer mode only): a tool row with Game Data Tools and the game-voice characters list,
+/// then the per-source log viewer below its sub-tab bar.
+/// </summary>
 public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
 {
+    private const float DeveloperToolRowHeight = 30f;
+
+    private HorizontalListNode? _developerToolRow;
+    private TextButtonNode? _gameDataToolsButton;
+    private TextButtonNode? _developerGvCharactersButton;
+
     // ── Logs fields ──────────────────────────────────────────────────────────
 
     // Log sub-tab sources (matches ImGui version order). LiveOnly tabs disappear in None
@@ -80,13 +90,43 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
     private string _logsFilterMessage = "";
     private string _logsFilterId      = "";
 
+    private void SetupDeveloperTools()
+    {
+        _gameDataToolsButton = Button(Loc.S("Game Data Tools"), 140, OnGameDataToolsClick);
+        _developerGvCharactersButton = Button(Loc.S("Game voice characters"), 160, _openGameVoiceCharacters);
+        _developerToolRow = new HorizontalListNode
+        {
+            Size = new Vector2(_contentWidth, DeveloperToolRowHeight - 4),
+            Position = _topContentPos,
+            ItemSpacing = 4,
+            IsVisible = false,
+        };
+        _developerToolRow.AddNode(_gameDataToolsButton);
+        _developerToolRow.AddNode(_developerGvCharactersButton);
+    }
+
+    // A stale click after developer mode went off opens nothing; the manager adds the live-generation guard.
+    private void OnGameDataToolsClick()
+    {
+        if (DeveloperModeView.ShowsDevControls(_config)) _toggleGameDataTools();
+    }
+
+    private void AddDeveloperToolNodes() => AddNode(_developerToolRow!);
+
+    private void ShowDeveloperToolRow(bool visible)
+    {
+        if (_developerToolRow == null || _developerToolRow.IsVisible == visible) return;
+        _developerToolRow.IsVisible = visible;
+        if (visible) _developerToolRow.UpdateLayout();
+    }
+
     private void SetupLogs()
     {
         var w = _contentWidth;
         var x = _innerContentPos.X;
         var y = _innerContentPos.Y;
 
-        _logsTabBar = new TabBarNode { Size = new Vector2(w, 32), Position = _topContentPos };
+        _logsTabBar = new TabBarNode { Size = new Vector2(w, 32), Position = _topContentPos + new Vector2(0, DeveloperToolRowHeight) };
 
         _logsDebugCheck = Check(Loc.S("Show debug logs"), w, false, v => UpdateActiveLogConfig(cfg => cfg.ShowDebugLog = v));
         _logsErrorCheck = Check(Loc.S("Show error logs"), w, false, v => UpdateActiveLogConfig(cfg => cfg.ShowErrorLog = v));
@@ -177,9 +217,9 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
 
     partial void AddLogsSweep(E2eSweepSteps steps, int index)
     {
-        steps.List($"logs/{LogTabs[index].Source}", _logsListViews[index]);
+        steps.List($"developer/{LogTabs[index].Source}", _logsListViews[index]);
         if (index == 0)
-            steps.Add("text:logs:open-first", OpenFirstVisibleLog);
+            steps.Add(OpenFirstLogStep, OpenFirstVisibleLog);
     }
 
     private void OpenFirstVisibleLog()
@@ -225,11 +265,11 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
         var activeStillVisible = !LogTabs[_activeLogTab].LiveOnly || liveGen;
         var targetIndex = activeStillVisible ? _activeLogTab : 0;
         _logsTabBar.SelectTab(LogTabLabel(targetIndex));
-        // Only force-show the list if we're actually on the Logs top section. Otherwise this
+        // Only force-show the list if we're actually on the Developer top tab. Otherwise this
         // rebuild (triggered by a mode flip while the user is on Settings) would re-show the
         // log list on top of whatever section is currently active, intercepting clicks.
-        // _activeLogTab is still updated so a later ShowTopPanel(3) lands on the right sub-tab.
-        if (_activeTopTab == 3)
+        // _activeLogTab is still updated so a later switch to the Developer tab lands on the right sub-tab.
+        if (_activeTopTab == DeveloperModeView.DeveloperTab)
             ShowLogPanel(targetIndex);
         else
             _activeLogTab = targetIndex;
@@ -288,7 +328,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
 
     private void UpdateLogs()
     {
-        if (_activeTopTab != 3) return;
+        if (_activeTopTab != DeveloperModeView.DeveloperTab) return;
 
         _log.UpdateMainThreadLogs();
 

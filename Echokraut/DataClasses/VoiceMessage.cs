@@ -109,6 +109,9 @@ namespace Echokraut.DataClasses
         /// </summary>
         public bool IsSelfTest { get; set; }
 
+        /// <summary>Built by the Voice Clip Manager (play/replay or regenerate), not by a live dialogue line.</summary>
+        public bool FromClipManager { get; set; }
+
         public string GetDebugInfo()
         {
             return $"SpeakerFollowObj: {SpeakerFollowObj}, SpeakerObj: {SpeakerObj}, Speaker: {Speaker}, IsLastInDialogue: {IsLastInDialogue}, LoadedLocally: {LoadedLocally}, Source: {Source}, ChatType: {ChatType}, Language: {Language}";

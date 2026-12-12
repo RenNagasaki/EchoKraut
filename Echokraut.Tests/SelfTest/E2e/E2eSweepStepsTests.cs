@@ -39,7 +39,7 @@ public class E2eSweepStepsTests
 
     // The windows register these names as literals (config Logs tab, VC detail window).
     [Theory]
-    [InlineData("logs", "text:logs:open-first")]
+    [InlineData("developer", "text:developer:open-first")]
     [InlineData("clips", "text:clips:open-first")]
     public void TextOpenFirstStep_IsTheNameTheWindowsRegister(string list, string step)
     {

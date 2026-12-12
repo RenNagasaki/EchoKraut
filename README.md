@@ -37,9 +37,9 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 ### Voice Management
 
 - **Auto voice matching** — The plugin matches NPCs by name to existing voices in your TTS engine. If no match is found, it falls back to race/gender-specific NPC voices, and finally to a narrator voice.
-- **NPC voice selection** — Change the voice of any NPC you've met via the Voice Selection tab.
+- **NPC voice selection** — Change the voice of any NPC you've met via the Voices tab.
 - **Phonetic corrections** — Add custom pronunciation rules for names and terms the TTS engine mispronounces.
-- **Voice Clip Manager** (`/ek`) — Browse every line you have collected per NPC, replay it, regenerate it or delete it.
+- **Voice Clip Manager** (Characters tab) — Browse every line you have collected per NPC, replay it, regenerate it or delete it.
 
 ### Community & Voices
 
@@ -61,8 +61,8 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 
 | Command | Description |
 |---------|-------------|
-| `/ek` | Opens the Voice Clip Manager |
-| `/ekconfig` | Opens the configuration window |
+| `/ek` | Opens the Echokraut window (Home) |
+| `/ekconfig` | Opens the settings of the Echokraut window |
 | `/ekfirst` | Opens the first-time setup wizard |
 | `/ekdata` | Opens the Game Data Tools window (developer mode only) |
 | `/ekt` | Toggles the plugin on/off |
@@ -101,7 +101,7 @@ First pick a TTS engine — **EchokrauTTS** (selected by default) or **AllTalk_T
 
 **Step 2 — Configure your chosen engine** (install progress, server URL, or file paths) and test the connection.
 
-**Step 3 — Done!** Open settings anytime with `/ekconfig`.
+**Step 3 — Done!** The Echokraut window opens on Home; open it anytime with `/ek` (settings: `/ekconfig`).
 
 ### 3. Voice file naming (optional)
 
@@ -122,26 +122,26 @@ For NPCs with multiple names (e.g. Nanamo Ul Namo / Lilira) or shared voice acto
 
 ## Settings Overview
 
-The configuration window (`/ekconfig`) has these main tabs:
+The Echokraut window (`/ek`, `/ekconfig` opens it on Settings) has these main tabs:
 
+- **Home** — Engine status with Start/Stop, master switch and volume, what is voiced, the last spoken line, What's new
+- **Characters** — Opens the Voice Clip Manager
 - **Settings** — An overview with one line and summary per section; each section opens as its own page (Back, Previous/Next with wrap-around):
   - *Dialogue* — Dialogue/battle dialogue/retainer voicing, player choices, streaming generation
   - *NPC Bubbles* — Bubble voicing, bubbles in cities, camera as 3D sound source
   - *Chat* — Per-channel chat voicing toggles, Detect Language API key
   - *3D audio* — Dialogue/chat in 3D, one audible range slider
-  - *Text* — Remove stutters/punctuation
+  - *Text* — Remove stutters/punctuation, pronunciation list (phonetic corrections)
   - *Storage and sharing* — Local audio folder, community database, Google Drive sync, audio package export/import
   - *Reset Data* — Reset mapping (NPCs/players/bubbles), reload voices, wipe
   - *Developer* — Developer mode
-  - *Help* — Commands, Discord
-- **Backend** — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
-- **Voice Selection** — Search and reassign NPC voices (unified search across gender, race, name, and voice); voice pack download
-- **Phonetic Corrections** — Manage pronunciation rules
-- **Logs** — View logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend); shown in developer mode
+- **Engine** — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
+- **Voices** — Search and reassign NPC voices (unified search across gender, race, name, and voice); voice pack download
+- **Developer** — Game Data Tools and the logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend); shown in developer mode
 
 ## Supported TTS Engines
 
-Echokraut supports two interchangeable TTS engines — switch between them anytime in the Backend tab:
+Echokraut supports two interchangeable TTS engines — switch between them anytime in the Engine tab:
 
 - **EchokrauTTS** (default) — [EchokrauTTS](https://github.com/RenNagasaki/Echokrautts), the purpose-built engine for Echokraut. Available in Local and Remote modes. A local install ships **several sub-engines** (XTTS, F5 and the CPU-friendly MOSS at the time of writing) and installs all of them, so switching is a restart, never a reinstall. **The plugin reads the list of sub-engines from the EchokrauTTS release itself**, so an engine added by a new EchokrauTTS version shows up without a plugin update — listed with the version it needs if your installed wrapper is older.
 - **AllTalk_TTS** — [AllTalk_TTS](https://github.com/erew123/alltalk_tts) (v2 beta recommended), which provides XTTS, Piper, VITS and more engines for streaming inference.

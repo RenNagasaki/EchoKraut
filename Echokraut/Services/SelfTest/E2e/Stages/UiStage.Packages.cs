@@ -23,8 +23,9 @@ public sealed partial class UiStage
     private const string VoicePackTitle = "Voice pack";
 
     /// <summary>
-    /// Part <c>panel-ends</c>: every Settings page, both Voices-tab panels and the EchokrauTTS local section, each scrolled
-    /// to its end: its last control (<see cref="SettingsPageLastControl"/>) is shown inside the panel. Runs before the
+    /// Part <c>panel-ends</c>: every Settings page (the pronunciation drill-down included), Home, Characters, Developer,
+    /// both Voices-tab panels and the EchokrauTTS local section, each scrolled to its end where it scrolls: its last
+    /// control (<see cref="SettingsPageLastControl"/>, <see cref="MainTabEnds"/>) is shown inside the panel. Runs before the
     /// package parts, which change the last texts (status lines).
     /// </summary>
     private async Task<SelfTestResult> PanelEndsAsync(E2eContext ctx, CancellationToken ct)
@@ -34,19 +35,36 @@ public sealed partial class UiStage
         var problems = new List<string>();
         var checkedPanels = new List<string>();
 
-        foreach (var (id, _) in SettingsPageView.Sections(_config.HasLiveGeneration))
+        var liveGen = _config.HasLiveGeneration;
+        var pages = SettingsPageView.OverviewSections(liveGen).Select(s => s.Id).ToList();
+        if (liveGen) pages.Add(SettingsPageView.Pronunciation);
+        foreach (var id in pages)
         {
-            var (panel, lastText) = (Loc.S(SettingsPageView.LabelKeyOf(id)), Loc.S(SettingsPageLastControl(id)));
+            var (panel, lastText) = (Loc.S(SettingsPageView.TitleKeyOf(id)), Loc.S(SettingsPageLastControl(id, liveGen)));
             if (await _ui.StepAsync(config, NativeConfigWindow.SettingsPageStep(id), ct).ConfigureAwait(false) is { } pageError)
             {
                 problems.Add($"{panel}: {pageError}");
                 continue;
             }
             await JudgePanelEndAsync(panel, NativeConfigWindow.ScrollSettingsEndStep, NativeConfigWindow.ScrollSettingsStartStep,
-                lastText, problems, ct).ConfigureAwait(false);
+                [lastText], problems, ct).ConfigureAwait(false);
             checkedPanels.Add(panel);
         }
-        await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
+        // From the pronunciation page Back leads to Text first.
+        for (var i = 0; i < (liveGen ? 2 : 1); i++)
+            await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
+
+        foreach (var (tabStep, labelKey, endStep, startStep, lastKeys) in MainTabEnds)
+        {
+            var panel = Loc.S(labelKey);
+            if (await _ui.StepAsync(config, tabStep, ct).ConfigureAwait(false) is { } tabError)
+            {
+                problems.Add($"{panel}: {tabError}");
+                continue;
+            }
+            await JudgePanelEndAsync(panel, endStep, startStep, lastKeys.Select(Loc.S).ToArray(), problems, ct).ConfigureAwait(false);
+            checkedPanels.Add(panel);
+        }
 
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
         if (steps.Contains(VoicesTab))
@@ -60,21 +78,21 @@ public sealed partial class UiStage
             {
                 var expanded = await ExpandSectionAsync(title, toggle, ct).ConfigureAwait(false);
                 await JudgePanelEndAsync(title, NativeConfigWindow.ScrollVoicesPanelEndStep, NativeConfigWindow.ScrollVoicesPanelStartStep,
-                    Loc.S("Idle"), problems, ct).ConfigureAwait(false);
+                    [Loc.S("Idle")], problems, ct).ConfigureAwait(false);
                 checkedPanels.Add(title);
                 if (expanded) await _ui.StepAsync(config, toggle, ct).ConfigureAwait(false);
             }
         }
-        else problems.Add("the config window offers no Voices tab");
+        else if (_config.HasLiveGeneration) problems.Add("the config window offers no Voices tab");
 
         if (_config.EchokrauTts.InstanceType == AlltalkInstanceType.Local && _config.BackendSelection == TTSBackends.EchokrauTTS)
         {
             var tab = await _backendTab.OpenAsync(expand: true, ct).ConfigureAwait(false);
-            if (tab.Error != null) problems.Add("Backend tab: " + tab.Error);
+            if (tab.Error != null) problems.Add("Engine tab: " + tab.Error);
             else
             {
-                await JudgePanelEndAsync("EchokrauTTS local instance", NativeConfigWindow.ScrollEndStep, NativeConfigWindow.ScrollStartStep,
-                    Loc.S("Engines and disk space..."), problems, ct).ConfigureAwait(false);
+                await JudgePanelEndAsync("EchokrauTTS local instance", NativeConfigWindow.EngineScrollEndStep, NativeConfigWindow.EngineScrollStartStep,
+                    [Loc.S("Engines and disk space...")], problems, ct).ConfigureAwait(false);
                 checkedPanels.Add("EchokrauTTS local instance");
             }
             await FoldBackAsync(tab.Expanded, ct).ConfigureAwait(false);
@@ -86,11 +104,24 @@ public sealed partial class UiStage
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
     }
 
-    private async Task JudgePanelEndAsync(string panel, string endStep, string startStep, string lastText, List<string> problems,
-        CancellationToken ct)
+    /// <summary>
+    /// The main window's tabs with their own panel: the tab step, the label key (panel name), the scroll steps (null: the
+    /// panel does not scroll) and the controls that must be visible: Home's footer hint, the Characters button, the
+    /// Developer tool row and the last control of its log options.
+    /// </summary>
+    internal static readonly (string TabStep, string LabelKey, string? EndStep, string? StartStep, string[] LastKeys)[] MainTabEnds =
+    [
+        (NativeConfigWindow.HomeTabStep, "Home", NativeConfigWindow.HomeScrollEndStep, NativeConfigWindow.HomeScrollStartStep,
+            [HomeView.CommandHint]),
+        (NativeConfigWindow.CharactersTabStep, "Characters", null, null, [HomeView.OpenVoiceClipManagerLabel]),
+        (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, ["Game Data Tools", "Clear logs"]),
+    ];
+
+    private async Task JudgePanelEndAsync(string panel, string? endStep, string? startStep, IReadOnlyList<string> lastTexts,
+        List<string> problems, CancellationToken ct)
     {
         const string config = OwnedWindowIds.Config;
-        if (await _ui.StepAsync(config, endStep, ct).ConfigureAwait(false) is { } scrollError)
+        if (endStep != null && await _ui.StepAsync(config, endStep, ct).ConfigureAwait(false) is { } scrollError)
         {
             problems.Add($"{panel}: {scrollError}");
             return;
@@ -99,28 +130,32 @@ public sealed partial class UiStage
         if (state is { IsOpen: true })
         {
             Seen(state);
-            if (PanelEndProblem(state, panel, lastText) is { } problem) problems.Add(problem);
+            foreach (var lastText in lastTexts)
+                if (PanelEndProblem(state, panel, lastText) is { } problem) problems.Add(problem);
         }
-        else problems.Add($"the config window closed after scrolling {panel}");
-        await _ui.StepAsync(config, startStep, ct).ConfigureAwait(false);
+        else problems.Add($"the config window closed after {(endStep == null ? "showing" : "scrolling")} {panel}");
+        if (startStep != null) await _ui.StepAsync(config, startStep, ct).ConfigureAwait(false);
     }
 
     /// <summary>
     /// The last control of each Settings page (Loc key): chat ends with its last channel checkbox, 3D audio with the
-    /// range row (its label is the row's text), Storage and sharing with the audio package's status line, which reads
-    /// "No package operation run yet." until a package job ran (so <c>panel-ends</c> runs before the package parts).
+    /// range row (its label is the row's text), Text with the pronunciation list button (live generation only),
+    /// Storage and sharing with the audio package's status line, which reads "No package operation run yet." until a
+    /// package job ran (so <c>panel-ends</c> runs before the package parts), the pronunciation page with its add row.
     /// </summary>
-    internal static string SettingsPageLastControl(string id) => id switch
+    internal static string SettingsPageLastControl(string id, bool liveGen) => id switch
     {
         SettingsPageView.Dialogue => "Streaming generation (play audio before full text is generated)",
         SettingsPageView.Bubbles => "Use camera as 3D sound source",
         SettingsPageView.Chat => "Voice cross-world linkshells",
         SettingsPageView.ThreeD => "Audible range",
-        SettingsPageView.Text => "Remove punctuation (may reduce speech hallucinations)",
+        SettingsPageView.Text => liveGen
+            ? SettingsPageView.TitleKeyOf(SettingsPageView.Pronunciation)
+            : "Remove punctuation (may reduce speech hallucinations)",
         SettingsPageView.Storage => "No package operation run yet.",
         SettingsPageView.Reset => "Wipe database & local audio",
         SettingsPageView.Developer => DeveloperModeView.CheckboxHint,
-        SettingsPageView.Help => "Join discord server",
+        SettingsPageView.Pronunciation => "Add",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "no Settings page"),
     };
 

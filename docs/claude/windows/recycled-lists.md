@@ -15,8 +15,8 @@ says: avoid `VerticalListNode` with more than 30 items. Echokraut no longer uses
 | List | Implementation |
 |---|---|
 | Voices tab | `ListNode<EchokrautVoice, VoiceListRowNode>` (`NativeConfigWindow.VoiceSelection.cs`) |
-| Phonetics tab | `ListNode<PhoneticCorrection, PhoneticsRowNode>` (`NativeConfigWindow.Phonetics.cs`), helper `PhoneticsListView` |
-| Logs tab | ONE `ListNode<LogMessage, LogRowNode>` for all sources (`NativeConfigWindow.Logs.cs`), helper `LogListView` |
+| Pronunciation page (Settings › Text) | `ListNode<PhoneticCorrection, PhoneticsRowNode>` (`NativeConfigWindow.Phonetics.cs`), helper `PhoneticsListView` |
+| Developer tab (logs) | ONE `ListNode<LogMessage, LogRowNode>` for all sources (`NativeConfigWindow.Logs.cs`), helper `LogListView` |
 | VC detail window | `ListNode<VoiceClipEntity, VoiceClipDetailRowNode>` (`NativeVoiceClipDetailWindow.cs`), helper `ClipRowView` |
 | Voice Clip Manager | `TreeListNode<VcRow, VoiceClipRowNode>` per tab, no pages, built off the frame thread (`voice-clip-manager.md`), helper `VcmTreeView` |
 
@@ -29,14 +29,14 @@ Variable-height content (log method + message, clip text) gets **one truncated l
   call time (`OnSetup` replaces it), `FirstVisible` by `ReferenceEquals`, `ScrollTo` clamps (`RecycledListMath`).
 - `RecycledListHover.Update(list)`: per-frame hover background for rows (see Hover).
 - `NativeConfigWindow.SetRecycledListVisible(list, visible)`: hide/show with the collision fix (see Hidden list); the
-  Voices, Phonetics and Logs lists share it and its `_collisionListStale` path.
+  Voices, pronunciation (`Phonetics*`) and log lists share it and its `_collisionListStale` path.
 - `RecycledListMath` (`ClampFirstRow`, `Capacity`), `OneLineText`, `TextViewChunks` in `Helper/Functional`.
 - `NativeTextViewWindow` (id `OwnedWindowIds.TextView`): read-only popup owned by `NativeWindowManager`, passed to the
-  config window and the VC detail window as `Action<string,string> showFullText`. `Show` is called from a row's click
+  main window and the VC detail window as `Action<string,string> showFullText`. `Show` is called from a row's click
   handler, so it never touches body nodes: closed -> `Open()` (`OnSetup` builds the body), open -> `_pendingShow`,
   applied in its `OnUpdate`. Body = one `TextNode` per `TextViewChunks.Split(text, 400)` chunk (a single MultiLine
   `TextNode` taller than ~500 px does not render). Its texts are verbatim for the E2E `loc` check.
-- Config window partials: `AddPhoneticsSweep` / `AddLogsSweep` (sweep registration lives in the tab file) and
+- Main window partials: `AddPhoneticsSweep` / `AddLogsSweep` (sweep registration lives in the page/tab file) and
   `ResetPhoneticsListState` / `ResetLogsListState` (called by `ResetListBuildState` on reopen).
 
 ## Pattern (Voices tab is the reference)

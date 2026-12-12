@@ -26,6 +26,13 @@ public class NativeWindowManager : IWindowManager
     private readonly NativeGameVoiceCharactersWindow _gameVoiceCharactersWindow;
     private readonly NativeGameVoiceCharacterDetailWindow _gameVoiceCharacterDetailWindow;
     private readonly NativeEngineStorageWindow _engineStorageWindow;
+    // The one NPC edit popup (VCM and Home open it through OpenNpcEdit); null until the first open.
+    private NativeNpcEditWindow? _npcEditWindow;
+    private readonly INpcDataService _npcData;
+    private readonly ILogService _log;
+    private readonly IDatabaseService _db;
+    private readonly IGameVoiceCharacterService _gameVoiceCharacters;
+    private readonly IGameVoiceCharacterLookup _gameVoiceLookup;
     private readonly IFramework _framework;
     private readonly Configuration _config;
     private readonly IChangelogService _changelog;
@@ -49,7 +56,6 @@ public class NativeWindowManager : IWindowManager
         ServiceContainer services,
         Configuration config,
         IAddonLifecycle addonLifecycle,
-        ICommandManager commandManager,
         IClientState clientState,
         IFramework framework)
     {
@@ -58,6 +64,9 @@ public class NativeWindowManager : IWindowManager
         _changelog = services.GetService<IChangelogService>();
         _batchMode = services.GetService<IBatchModeService>();
         _audioPackages = services.GetService<IAudioPackageService>();
+        _npcData = services.GetService<INpcDataService>();
+        _log = services.GetService<ILogService>();
+        _db = services.GetService<IDatabaseService>();
         var addonTalk = services.GetService<IAddonTalkHelper>();
 
         _dialogController = new DialogTalkController(
@@ -82,8 +91,8 @@ public class NativeWindowManager : IWindowManager
         };
         System.Action<string, string> showFullText = (title, text) => _textViewWindow.Show(title, text);
 
-        var gameVoiceCharacters = services.GetService<IGameVoiceCharacterService>();
-        var gameVoiceLookup = services.GetService<IGameVoiceCharacterLookup>();
+        var gameVoiceCharacters = _gameVoiceCharacters = services.GetService<IGameVoiceCharacterService>();
+        var gameVoiceLookup = _gameVoiceLookup = services.GetService<IGameVoiceCharacterLookup>();
         _gameVoiceCharacterDetailWindow = new NativeGameVoiceCharacterDetailWindow(
             gameVoiceCharacters,
             gameVoiceLookup,
@@ -131,8 +140,6 @@ public class NativeWindowManager : IWindowManager
             services.GetService<ITtsVoiceSyncService>(),
             services.GetService<IAudioFileService>(),
             services.GetService<IJsonDataService>(),
-            services.GetService<ICommandService>(),
-            commandManager,
             clientState,
             services.GetService<ILogService>(),
             services.GetService<INpcDataService>(),
@@ -148,10 +155,14 @@ public class NativeWindowManager : IWindowManager
             OpenEngineStorage,
             services.GetService<IVoicePackService>(),
             services.GetService<IAudioPackageService>(),
-            () => DevOperationRunning)
+            () => DevOperationRunning,
+            ToggleVoiceClipManager,
+            ToggleGameDataTools,
+            ShowWhatsNew,
+            OpenNpcEdit)
         {
             InternalName = OwnedWindowIds.Config,
-            Title = Loc.S("Configuration"),
+            Title = Loc.S("Echokraut"),
             Size = new Vector2(970, 650),
             RespectCloseAll = false,
         };
@@ -179,12 +190,9 @@ public class NativeWindowManager : IWindowManager
             services.GetService<ILogService>(),
             services.GetService<IBackendService>(),
             config,
-            ToggleConfig,
+            () => OpenMain(MainWindowOpener.VcmConfigButton),
             ToggleGameDataTools,
-            gameVoiceCharacters,
-            gameVoiceLookup,
-            OpenGameVoiceCharacter,
-            ShowGameVoiceCharacterSearch)
+            OpenNpcEdit)
         {
             InternalName = OwnedWindowIds.VoiceClipManager,
             Title = Loc.S("Voice Clip Manager"),
@@ -225,7 +233,7 @@ public class NativeWindowManager : IWindowManager
             services.GetService<ILogService>(),
             config,
             gameVoiceCharacters,
-            ToggleConfig,
+            () => OpenMain(MainWindowOpener.GameDataToolsConfigButton),
             ToggleVoiceClipManager,
             ToggleGameVoiceCharacters)
         {
@@ -235,15 +243,10 @@ public class NativeWindowManager : IWindowManager
             RespectCloseAll = false,
         };
 
-        _configWindow.OnToggleVoiceClipManager = () => _voiceClipManagerWindow.Toggle();
-        // Route through ToggleGameDataTools so the None-mode guard catches every call site
-        // (the config-window button + the VC Manager button + the public method itself).
-        _configWindow.OnToggleGameDataTools = ToggleGameDataTools;
-
         // Suppress Talk advance when clicking inside our native windows.
         // EVERY owned window has to be listed: a window missing here lets its clicks reach the
-        // Talk addon, which advances the dialogue underneath. The two popups are created on
-        // demand by their parent window, so they are reached through the parent's accessor.
+        // Talk addon, which advances the dialogue underneath. Popups created on demand by their
+        // parent window are reached through the parent's accessor.
         _dialogController.SetWindowHitTest(pos => OwnedWindows().Any(w => IsInsideWindow(w, pos)));
 
         // Lifetime for the E2E self-reload: close on request, report every frame whether a native
@@ -282,6 +285,7 @@ public class NativeWindowManager : IWindowManager
                     // The detail window and the popups only make sense with the content their parent hands them.
                     else if (window == _voiceClipDetailWindow || !TopLevelWindows().Contains(window))
                         probe.Error = $"{probe.WindowId} opens only from its parent window";
+                    else if (!window.IsOpen && window == _configWindow) OpenConfigAt(MainWindowRoute.TargetFor(MainWindowOpener.Probe));
                     else if (!window.IsOpen) window.Open();
                     break;
                 case OwnedWindowProbeKind.Close:
@@ -393,7 +397,7 @@ public class NativeWindowManager : IWindowManager
         yield return _configWindow.VoiceConfigWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
         yield return _configWindow.VoicePackConfirmWindow;
-        yield return _voiceClipManagerWindow.NpcEditWindow;
+        yield return _npcEditWindow;
         yield return _gameVoiceCharactersWindow;
         yield return _gameVoiceCharacterDetailWindow;
         yield return _gameVoiceCharactersWindow.ConfirmWindow;
@@ -417,7 +421,20 @@ public class NativeWindowManager : IWindowManager
         return WindowHitTest.Contains(pos, origin, extent);
     }
 
-    public void ToggleConfig() => _configWindow.Toggle();
+    /// <summary>
+    /// The command rule for the opener's target tab: closed opens, open on another tab switches, open on it closes.
+    /// Closing goes through <see cref="SafeClose"/> for the focus guard. Framework thread (commands, click handlers).
+    /// </summary>
+    public void OpenMain(MainWindowOpener opener)
+    {
+        var target = MainWindowRoute.TargetFor(opener);
+        var decision = MainWindowRoute.Decide(_configWindow.IsOpen, _configWindow.ActiveTopTab, target.Tab);
+        if (decision.Action == MainWindowAction.Close) SafeClose(_configWindow);
+        else OpenConfigAt(target with { Tab = decision.Tab });
+    }
+
+    private void OpenConfigAt(MainWindowTarget target) => _configWindow.OpenAt(target.Tab, target.ResetSettingsPage);
+
     public void ToggleFirstTime() => _firstTimeWindow.Toggle();
 
     private void OnWizardCompleted()
@@ -429,7 +446,7 @@ public class NativeWindowManager : IWindowManager
         // stored marker.
         _changelog.MarkAllSeen();
         _firstTimeWindow.Close();
-        _configWindow.Toggle();
+        OpenMain(MainWindowOpener.WizardCompleted);
     }
     public void ToggleVoiceClipManager() => _voiceClipManagerWindow.Toggle();
     public void ToggleGameDataTools()
@@ -441,7 +458,28 @@ public class NativeWindowManager : IWindowManager
         if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameDataTools, _config.DeveloperMode)) return;
         _gameDataToolsWindow.Toggle();
     }
-    public void ToggleChangelog() => _changelogWindow.Toggle();
+    public void ShowChangelogUpdate() => _changelogWindow.ShowUpdate();
+
+    private void ShowWhatsNew() => _changelogWindow.ShowWhatsNew();
+
+    public void OpenNpcEdit(NpcMapData npc, System.Action onEdited)
+    {
+        var previous = _npcEditWindow;
+        if (previous != null)
+        {
+            // ClearFor while the field still points at it: the guard's own-addon check at PreHide/PreFinalize.
+            SafeClose(previous);
+            SafeDispose(previous);
+        }
+        _npcEditWindow = new NativeNpcEditWindow(npc, _npcData, _log, _config, onEdited, _db,
+            _gameVoiceCharacters, _gameVoiceLookup, OpenGameVoiceCharacter, ShowGameVoiceCharacterSearch)
+        {
+            InternalName = OwnedWindowIds.NpcEdit,
+            Title = $"{Loc.S("Edit Character")}: {npc.Name}",
+            Size = new Vector2(420, 460),
+        };
+        _npcEditWindow.Open();
+    }
     public void ToggleGameVoiceCharacters()
     {
         if (!DeveloperModeView.CanOpen(OwnedWindowIds.GameVoiceCharacters, _config.DeveloperMode)) return;
@@ -517,6 +555,8 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_gameVoiceCharactersWindow);
         SafeDispose(_gameVoiceCharacterDetailWindow);
         SafeDispose(_engineStorageWindow);
+        SafeDispose(_npcEditWindow);
+        _npcEditWindow = null;
     }
 
     private unsafe void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)

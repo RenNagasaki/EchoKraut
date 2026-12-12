@@ -36,6 +36,8 @@ public static class NativeAlltalkBuilder
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
         public HorizontalListNode StartStopRow = null!;
+        /// <summary>The Start/Stop guards of the last <see cref="Update"/>; the buttons dispatch through <see cref="EngineStartStop"/> with it.</summary>
+        public EngineStatus? Status { get; private set; }
 
         private string? _detectedRoot;
         private long _detectedAt;
@@ -45,7 +47,12 @@ public static class NativeAlltalkBuilder
         public NodeBase[] AllNodes => [InstallPathInput, ValidationLabel, NoInstallHintLabel, AutoStartCheck, StartStopRow];
 
         /// <summary>The rows to show now; the install folder is looked up at most once a second.</summary>
-        public IReadOnlyList<AlltalkLocalRow> Rows(Configuration config)
+        public IReadOnlyList<AlltalkLocalRow> Rows(Configuration config) => AlltalkLocalRows.For(config, Detected(config));
+
+        /// <summary>A usable local install (<see cref="AlltalkLocalRows.HasInstall"/>), same throttled folder check as <see cref="Rows"/>.</summary>
+        public bool HasInstall(Configuration config) => AlltalkLocalRows.HasInstall(config, Detected(config));
+
+        private bool Detected(Configuration config)
         {
             var now = Environment.TickCount64;
             if (_detectedRoot != config.TtsInstallRoot || now - _detectedAt >= 1000)
@@ -54,7 +61,7 @@ public static class NativeAlltalkBuilder
                 _detectedAt = now;
                 _detected = TtsInstallDetection.IsAllTalkInstalled(config.TtsInstallRoot);
             }
-            return AlltalkLocalRows.For(config, _detected);
+            return _detected;
         }
 
         /// <summary>Whether <paramref name="node"/> belongs to one of <paramref name="rows"/>. The validation
@@ -82,16 +89,11 @@ public static class NativeAlltalkBuilder
 
             StartButton.String = alltalkInstance.InstanceStarting ? Loc.S("Starting...")
                 : alltalkInstance.InstanceRunning ? Loc.S("Running") : Loc.S("Start");
-            Dim(StartButton, pathValid
-                && !alltalkInstance.InstanceRunning
-                && !alltalkInstance.InstanceStarting
-                && !batchActive);
-            // Stop button stays available during a batch — that's the canonical "stop the
-            // running op" affordance. (The stop button on this row stops the AllTalk
-            // instance, not the batch op, but it's still operationally fine to allow:
-            // batches don't depend on AllTalk being up — harvest works on game data only,
-            // the voice pack download writes into the same voice folder.)
-            Dim(StopButton, (alltalkInstance.InstanceRunning || alltalkInstance.InstanceStarting) && !alltalkInstance.InstanceStopping);
+            // Stop stays available during a batch (EngineStatusView): batches do not depend on AllTalk
+            // being up, harvest works on game data only.
+            Status = EngineStatusView.For(EngineStartStop.AlltalkInput(config, alltalkInstance, HasInstall(config), batchActive));
+            Dim(StartButton, Status.StartEnabled);
+            Dim(StopButton, Status.StopEnabled);
         }
     }
 
@@ -154,17 +156,16 @@ public static class NativeAlltalkBuilder
             {
                 config.Alltalk.AutoStartLocalInstance = v;
                 config.Save();
-                if (v && config.Alltalk.LocalInstall && !alltalkInstance.InstanceRunning && !alltalkInstance.InstanceStarting)
-                    alltalkInstance.StartInstance();
+                if (v) EngineStartStop.Start(nodes.Status, alltalkInstance);
             });
 
         // Start/Stop row — size Start to fit longest dynamic label
-        nodes.StartButton = Button(Loc.S("Start"), 80, () => Task.Run(() => alltalkInstance.StartInstance()));
+        nodes.StartButton = Button(Loc.S("Start"), 80, () => EngineStartStop.Start(nodes.Status, alltalkInstance));
         var startMaxW = new[] { Loc.S("Start"), Loc.S("Starting..."), Loc.S("Running") }
             .Max(s => nodes.StartButton.LabelNode.GetTextDrawSize(s).X) + 36;
         if (startMaxW > nodes.StartButton.Width)
             nodes.StartButton.Size = new Vector2(startMaxW, 24);
-        nodes.StopButton = Button(Loc.S("Stop"), 80, () => Task.Run(() => alltalkInstance.StopInstance(new EKEventId(0, TextSource.Backend))));
+        nodes.StopButton = Button(Loc.S("Stop"), 80, () => EngineStartStop.Stop(nodes.Status, alltalkInstance));
         nodes.StartStopRow = new HorizontalListNode { Size = new Vector2(width, 26), ItemSpacing = 4 };
         nodes.StartStopRow.AddNode(nodes.StartButton);
         nodes.StartStopRow.AddNode(nodes.StopButton);

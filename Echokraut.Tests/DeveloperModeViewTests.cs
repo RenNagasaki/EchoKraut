@@ -9,15 +9,30 @@ namespace Echokraut.Tests;
 public class DeveloperModeViewTests
 {
     [Theory]
-    [InlineData(false, false, "0:Settings|4:Backend")]
-    [InlineData(false, true, "0:Settings|4:Backend|3:Logs")]
-    [InlineData(true, false, "0:Settings|4:Backend|1:Voices|2:Phonetics")]
-    [InlineData(true, true, "0:Settings|4:Backend|1:Voices|2:Phonetics|3:Logs")]
-    public void TopTabs_FollowLiveGenerationAndDeveloperMode(bool liveGen, bool dev, string expected)
+    [InlineData(false, false, "5:Home|6:Characters|4:Engine|0:Settings")]
+    [InlineData(false, true, "5:Home|6:Characters|4:Engine|0:Settings|3:Developer")]
+    [InlineData(true, false, "5:Home|6:Characters|1:Voices|4:Engine|0:Settings")]
+    [InlineData(true, true, "5:Home|6:Characters|1:Voices|4:Engine|0:Settings|3:Developer")]
+    public void MainTabs_FollowLiveGenerationAndDeveloperMode(bool liveGen, bool dev, string expected)
     {
-        var tabs = DeveloperModeView.TopTabs(liveGen, dev);
+        var tabs = DeveloperModeView.MainTabs(liveGen, dev);
 
         Assert.Equal(expected, string.Join("|", tabs.Select(t => $"{t.Index}:{t.LabelKey}")));
+    }
+
+    [Fact]
+    public void MainTabIndices_AreDistinctPanels()
+    {
+        int[] indices = [DeveloperModeView.HomeTab, DeveloperModeView.CharactersTab, DeveloperModeView.VoicesTab,
+            DeveloperModeView.BackendTab, DeveloperModeView.SettingsTab, DeveloperModeView.DeveloperTab];
+        Assert.Equal(new[] { 5, 6, 1, 4, 0, 3 }, indices);
+        Assert.Equal(DeveloperModeView.HomeTab, DeveloperModeView.DefaultTab);
+    }
+
+    [Fact]
+    public void MainTabLabels_AreTranslated()
+    {
+        LocAssert.Translated(DeveloperModeView.MainTabs(liveGen: true, developerMode: true).Select(t => t.LabelKey));
     }
 
     [Theory]
@@ -64,10 +79,17 @@ public class DeveloperModeViewTests
     }
 
     [Fact]
-    public void GameDataToolsChatLine_PointsToTheDeveloperPage()
+    public void GameDataToolsChatLine_PointsToTheDeveloperModePage()
     {
-        Assert.Equal("Game Data Tools are part of developer mode: Settings > Developer > Developer mode.",
+        Assert.Equal("Game Data Tools are part of developer mode: Settings > Developer mode.",
             DeveloperModeView.GameDataToolsChatLine);
+        Assert.Equal(SettingsPageView.TitleKeyOf(SettingsPageView.Developer), DeveloperModeView.CheckboxLabel);
+    }
+
+    [Fact]
+    public void CheckboxHint_NamesTheDeveloperTab()
+    {
+        Assert.Equal("Shows maintainer tools: Developer tab (logs, Game Data Tools), custom engine data.", DeveloperModeView.CheckboxHint);
     }
 
     [Fact]

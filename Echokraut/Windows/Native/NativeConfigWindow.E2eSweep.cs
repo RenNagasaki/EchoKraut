@@ -1,25 +1,65 @@
 using System.Linq;
 using Echokraut.Helper.Functional;
-using Echokraut.Localization;
 using Echokraut.Windows.E2eUi;
+using Echotools.Logging.Enums;
+using KamiToolKit.UI.Nodes.ComponentNode;
 
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// The config window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
-/// every tab (what a tab click does: radio visual + the tab's own callback), every Settings page and its
-/// Back/previous/next, the dropdowns opened and closed
-/// without a pick, end/start of the recycled lists (Voices, Phonetics, one per log source) and the first log entry's
-/// full text. No step changes a setting; the sliders are controls (plan › C1), which only the stage's controls part moves.
+/// The main window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
+/// every tab (what a tab click does: radio visual + the tab's own callback), Home's two tab-switching buttons, every
+/// Settings page (the pronunciation drill-down included) and its Back/previous/next, the dropdowns opened and closed
+/// without a pick, end/start of the Home panel and of the recycled lists (Voices, pronunciation, one per log source)
+/// and the first log entry's full text. No step changes a setting; sliders and buttons are controls (plan › C1), which
+/// only the stage's parts use.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 {
-    /// <summary>Scrolls the Backend tab to its end / start (a view state, like the section toggle).</summary>
-    public const string ScrollEndStep = "scroll:backend:end";
-    public const string ScrollStartStep = "scroll:backend:start";
+    /// <summary>Scrolls the Engine tab (Backend panel) to its end / start (a view state, like the section toggle).</summary>
+    public const string EngineScrollEndStep = "scroll:engine:end";
+    public const string EngineScrollStartStep = "scroll:engine:start";
 
-    /// <summary>Selects the Backend top tab.</summary>
-    public const string BackendTabStep = "tab:backend";
+    /// <summary>Selects the Engine top tab (the Backend panel).</summary>
+    public const string EngineTabStep = "tab:engine";
+
+    public const string HomeTabStep = "tab:home";
+    public const string CharactersTabStep = "tab:characters";
+    public const string VoicesTabStep = "tab:voices";
+    public const string SettingsTabStep = "tab:settings";
+    public const string DeveloperTabStep = "tab:developer";
+
+    /// <summary>Selects the Developer tab and one log source's sub-tab.</summary>
+    public static string DeveloperSourceTabStep(TextSource source) => $"{DeveloperTabStep}/{source}";
+
+    /// <summary>The Home panel scrolled to its end / start.</summary>
+    public static readonly string HomeScrollEndStep = E2eSweepSteps.ListEndStep("home");
+    public static readonly string HomeScrollStartStep = E2eSweepSteps.ListStartStep("home");
+
+    /// <summary>Home's "Engine settings" and "Details in Settings": they only switch tabs.</summary>
+    public const string HomeEngineSettingsStep = "button:home:engine-settings";
+    public const string HomeSettingsDetailsStep = "button:home:settings-details";
+
+    /// <summary>Opens the first visible log entry of the Developer tab in the full-text popup.</summary>
+    public static readonly string OpenFirstLogStep = E2eSweepSteps.TextOpenFirstStep("developer");
+
+    /// <summary>
+    /// Buttons: a Button control each (enabled state) and a guarded action of the same name that clicks it, refused
+    /// while the button is not shown or disabled. Never swept: each opens a window or starts/stops the engine.
+    /// </summary>
+    public const string HomeStartStopControl = "button:home:start-stop";
+    public const string HomeEditCharacterControl = "button:home:edit-character";
+    public const string CharactersOpenVcmControl = "button:characters:open-vcm";
+    public const string DeveloperGameDataToolsControl = "button:developer:game-data-tools";
+    public const string DeveloperGvCharactersControl = "button:developer:gv-characters";
+
+    /// <summary>
+    /// <c>expect:home:dialogue:on|off</c>: runs nothing, accepted only while Home is shown and its Dialogue checkbox
+    /// shows that value (the probe has no checkbox control; a toggle command must flip the shown box).
+    /// </summary>
+    public const string HomeDialogueExpectPrefix = "expect:home:dialogue";
+    public static string HomeDialogueExpectStep(bool on) => $"{HomeDialogueExpectPrefix}:{(on ? "on" : "off")}";
+
     public const string NoneModeHint =
         "No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing.";
 
@@ -27,10 +67,14 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string ScrollSettingsEndStep = "scroll:settings:end";
     public const string ScrollSettingsStartStep = "scroll:settings:start";
 
-    /// <summary>Opens a Settings section page (ids of <see cref="SettingsPageView.Sections"/>).</summary>
+    /// <summary>Opens a Settings page (ids of <see cref="SettingsPageView.OverviewSections"/> and the drill-downs).</summary>
     public static string SettingsPageStep(string id) => $"page:settings/{id}";
 
-    /// <summary>Next / previous / Back of the shown page; refused on the overview.</summary>
+    /// <summary>The pronunciation list (drill-down of Text, live generation only).</summary>
+    public static readonly string PronunciationPageStep = SettingsPageStep(SettingsPageView.Pronunciation);
+
+    /// <summary>Next / previous of a section page (refused on the overview and on a drill-down) and Back of any page
+    /// (refused on the overview).</summary>
     public const string SettingsNextStep = "page:settings/next";
     public const string SettingsPrevStep = "page:settings/prev";
     public const string SettingsBackStep = "page:settings/back";
@@ -57,9 +101,6 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     internal const string PackageExportControl = "package-export";
     internal const string PackageImportControl = "package-import";
 
-    /// <summary>Clicks the Game Data Tools gear (opens the window); refused while the gear is hidden (no developer mode).</summary>
-    public const string GameDataToolsGearStep = "button:game-data-tools";
-
     /// <summary>Dropdown name of the OmniVoice diffusion steps (steps <c>dropdown:omnivoice-steps:open/close</c>).</summary>
     public const string OmniVoiceStepsDropDown = "omnivoice-steps";
 
@@ -67,53 +108,47 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     {
         var steps = new E2eSweepSteps();
         var liveGen = _config.HasLiveGeneration;
-        var tabs = DeveloperModeView.TopTabs(liveGen, DeveloperModeView.ShowsDevControls(_config));
+        var dev = DeveloperModeView.ShowsDevControls(_config);
+        var tabs = DeveloperModeView.MainTabs(liveGen, dev);
         bool HasTab(int index) => tabs.Any(t => t.Index == index);
 
-        steps.Add("tab:settings", () => SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings")));
-        steps.GuardedAction(GameDataToolsGearStep, () =>
-        {
-            if (_gameDataToolsButton is not { IsVisible: true } gear) return false;
-            gear.OnClick?.Invoke();
-            return true;
-        });
-        foreach (var (id, _) in SettingsPageView.Sections(liveGen))
-        {
-            var page = id;
-            steps.Add(SettingsPageStep(page), () =>
-            {
-                SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings"));
-                ShowSettingsPage(page);
-            });
-        }
-        steps.GuardedAction(SettingsNextStep, () => OnShownSettingsPage(() => ShowSettingsNeighbor(1)));
-        steps.GuardedAction(SettingsPrevStep, () => OnShownSettingsPage(() => ShowSettingsNeighbor(-1)));
-        steps.GuardedAction(SettingsBackStep, () => OnShownSettingsPage(() => ShowSettingsPage(null)));
+        AddHomeSweep(steps);
+        steps.Add(CharactersTabStep, () => SelectTop(DeveloperModeView.CharactersTab));
+        AddClickableButton(steps, CharactersOpenVcmControl, _charactersOpenVcmButton, _toggleVoiceClipManager);
+
+        steps.Add(SettingsTabStep, () => SelectTop(DeveloperModeView.SettingsTab));
+        foreach (var (id, _) in SettingsPageView.OverviewSections(liveGen))
+            AddSettingsPageStep(steps, id);
+        if (liveGen) AddSettingsPageStep(steps, SettingsPageView.Pronunciation);
+        steps.GuardedAction(SettingsNextStep, () => OnShownSectionPage(() => ShowSettingsNeighbor(1)));
+        steps.GuardedAction(SettingsPrevStep, () => OnShownSectionPage(() => ShowSettingsNeighbor(-1)));
+        steps.GuardedAction(SettingsBackStep, () => OnShownSettingsPage(ShowSettingsBack));
         steps.Add(ScrollSettingsEndStep, () => ScrollShownSettingsPanel(int.MaxValue));
         steps.Add(ScrollSettingsStartStep, () => ScrollShownSettingsPanel(0));
         // Sliders save at once; the stage's controls part (plan › C1) moves them and puts the original back.
         steps.Slide("global-volume", _globalVolumeSlider)
             .Slide(ThreeDRangeControl, _threeDRangeSlider);
         steps.Pick(ResetTargetControl, _resetTargetDropDown);
+        if (liveGen) AddPhoneticsSweep(steps);
 
-        steps.Add(BackendTabStep, () => SelectTop(DeveloperModeView.BackendTab, Loc.S("Backend")));
+        steps.Add(EngineTabStep, () => SelectTop(DeveloperModeView.BackendTab));
         steps.DropDown("backend", _backendDropDown);
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
         var backendPanel = _backendPanel;
-        if (backendPanel != null) steps.Add(ScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
+        if (backendPanel != null) steps.Add(EngineScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
         steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
         // Only while the engine shows it: opening a hidden dropdown would draw its list over the panel.
         if (EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, _config.EchokrauTts.TtsBackendArg))
             steps.DropDown(OmniVoiceStepsDropDown, _ekLocalNodes?.OmniVoiceStepsDropDown);
-        if (backendPanel != null) steps.Add(ScrollStartStep, () => backendPanel.ScrollPosition = 0);
+        if (backendPanel != null) steps.Add(EngineScrollStartStep, () => backendPanel.ScrollPosition = 0);
         steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
         AddWrapperActions(steps);
         AddAudioPackageControls(steps);
 
         if (HasTab(DeveloperModeView.VoicesTab))
         {
-            steps.Add("tab:voices", () => SelectTop(DeveloperModeView.VoicesTab, Loc.S("Voices")));
+            steps.Add(VoicesTabStep, () => SelectTop(DeveloperModeView.VoicesTab));
             steps.List("voices", _vsVoiceListView);
             steps.Type("voice-search", _vsUnifiedSearch);
             // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
@@ -131,26 +166,59 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
                 return true;
             });
         }
-        if (HasTab(DeveloperModeView.PhoneticsTab))
-        {
-            steps.Add("tab:phonetics", () => SelectTop(DeveloperModeView.PhoneticsTab, Loc.S("Phonetics")));
-            AddPhoneticsSweep(steps);
-        }
-        if (!HasTab(DeveloperModeView.LogsTab)) return steps;
-        steps.Add("tab:logs", () => SelectTop(3, Loc.S("Logs")));
+        if (!HasTab(DeveloperModeView.DeveloperTab)) return steps;
+        steps.Add(DeveloperTabStep, () => SelectTop(DeveloperModeView.DeveloperTab));
+        AddClickableButton(steps, DeveloperGameDataToolsControl, _gameDataToolsButton, OnGameDataToolsClick);
+        AddClickableButton(steps, DeveloperGvCharactersControl, _developerGvCharactersButton, _openGameVoiceCharacters);
         for (var i = 0; i < LogTabs.Length; i++)
         {
             if (LogTabs[i].LiveOnly && !liveGen) continue;
             var index = i;
-            steps.Add($"tab:logs/{LogTabs[i].Source}", () =>
+            steps.Add(DeveloperSourceTabStep(LogTabs[i].Source), () =>
             {
-                SelectTop(3, Loc.S("Logs"));
+                SelectTop(DeveloperModeView.DeveloperTab);
                 _logsTabBar?.SelectTab(LogTabLabel(index));
                 ShowLogPanel(index);
             });
             AddLogsSweep(steps, i);
         }
         return steps;
+    }
+
+    private void AddHomeSweep(E2eSweepSteps steps)
+    {
+        steps.Add(HomeTabStep, () => SelectTop(DeveloperModeView.HomeTab));
+        steps.Add(HomeEngineSettingsStep, () => SelectTop(DeveloperModeView.BackendTab));
+        steps.Add(HomeSettingsDetailsStep, ShowSettingsOverview);
+        var homePanel = _homePanel;
+        if (homePanel != null)
+        {
+            steps.Add(HomeScrollEndStep, () => homePanel.ScrollPosition = int.MaxValue);
+            steps.Add(HomeScrollStartStep, () => homePanel.ScrollPosition = 0);
+        }
+        AddClickableButton(steps, HomeStartStopControl, _homeStartStopButton, OnHomeStartStopClick);
+        AddClickableButton(steps, HomeEditCharacterControl, _homeEditButton, OnHomeEditCharacterClick);
+        steps.GuardedCommand(HomeDialogueExpectPrefix, value =>
+            _activeTopTab == DeveloperModeView.HomeTab && _homeDialogueCheck != null
+            && value == (_homeDialogueCheck.IsChecked ? "on" : "off"));
+    }
+
+    private void AddSettingsPageStep(E2eSweepSteps steps, string id) =>
+        steps.Add(SettingsPageStep(id), () =>
+        {
+            SelectTop(DeveloperModeView.SettingsTab);
+            ShowSettingsPage(id);
+        });
+
+    private static void AddClickableButton(E2eSweepSteps steps, string name, TextButtonNode? button, System.Action click)
+    {
+        steps.Button(name, button);
+        steps.GuardedAction(name, () =>
+        {
+            if (button is not { IsVisible: true } || !Echotools.UI.NodeState.IsEnabled(button)) return false;
+            click();
+            return true;
+        });
     }
 
     /// <summary>
@@ -206,20 +274,18 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// <summary>Runs a page action after selecting the Settings tab; false (not run) on the overview.</summary>
     private bool OnShownSettingsPage(System.Action action)
     {
-        SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings"));
+        SelectTop(DeveloperModeView.SettingsTab);
         if (_settingsPage == null) return false;
         action();
         return true;
     }
 
+    /// <summary>Like <see cref="OnShownSettingsPage"/>, also false on a drill-down page (it has no previous/next).</summary>
+    private bool OnShownSectionPage(System.Action action) =>
+        !SettingsPageView.IsDrillDown(_settingsPage) && OnShownSettingsPage(action);
+
     private void ScrollShownSettingsPanel(int position)
     {
         if (ShownSettingsPanel() is { } panel) panel.ScrollPosition = position;
-    }
-
-    private void SelectTop(int index, string label)
-    {
-        _topTabBar?.SelectTab(label);
-        ShowTopPanel(index);
     }
 }

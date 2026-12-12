@@ -8,13 +8,13 @@ using Echokraut.Localization;
 namespace Echokraut.Services.SelfTest.E2e;
 
 /// <summary>
-/// The config window's Backend tab as the E2E stages reach it (plan › B5, B8): open the tab, expand the collapsed
+/// The main window's Engine tab (code name Backend) as the E2E stages reach it (plan › B5, B8): open the tab, expand the collapsed
 /// EchokrauTTS local section, read the engine dropdown open and closed, fold the section back. Shared by the
 /// stages <c>ui</c> and <c>wrapper-mixed</c>.
 /// </summary>
 public sealed class E2eBackendTab
 {
-    public const string TabStep = Windows.Native.NativeConfigWindow.BackendTabStep;
+    public const string TabStep = Windows.Native.NativeConfigWindow.EngineTabStep;
     public const string EkLocalToggle = "section:ek-local:toggle";
     public const string CollapsedMark = "[+]";
     public const string ExpandedMark = "[-]";
@@ -75,7 +75,7 @@ public sealed class E2eBackendTab
         var dropdown = $"dropdown:{Windows.Native.NativeConfigWindow.OmniVoiceStepsDropDown}";
         try
         {
-            if (await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.ScrollEndStep, ct).ConfigureAwait(false) is { } scrollError)
+            if (await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.EngineScrollEndStep, ct).ConfigureAwait(false) is { } scrollError)
                 return new(null, null, scrollError);
             var atEnd = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
             if (atEnd is not { IsOpen: true }) return new(null, null, "config window closed after scrolling");
@@ -89,7 +89,7 @@ public sealed class E2eBackendTab
         }
         finally
         {
-            await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.ScrollStartStep, ct).ConfigureAwait(false);
+            await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.EngineScrollStartStep, ct).ConfigureAwait(false);
             await FoldBackAsync(opened.Expanded, ct).ConfigureAwait(false);
         }
     }

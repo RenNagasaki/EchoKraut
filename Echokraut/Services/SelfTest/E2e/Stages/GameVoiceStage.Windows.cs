@@ -337,7 +337,7 @@ public sealed partial class GameVoiceStage
         if (await ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
         try
         {
-            foreach (var step in new[] { "tab:voices", Windows.Native.NativeConfigWindow.GameVoiceToggleStep })
+            foreach (var step in new[] { Windows.Native.NativeConfigWindow.VoicesTabStep, Windows.Native.NativeConfigWindow.GameVoiceToggleStep })
                 if (await ui.StepAsync(window, step, ct).ConfigureAwait(false) is { } stepError) return SelfTestResult.Fail($"{step}: {stepError}");
             var started = DateTime.UtcNow;
             OwnedWindowControl? button = null;

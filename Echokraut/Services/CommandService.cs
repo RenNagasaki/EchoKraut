@@ -22,9 +22,8 @@ public class CommandService : ICommandService
     private readonly ILogService _log;
     private readonly Configuration _config;
 
-    public event Action? ToggleConfigRequested;
+    public event Action<MainWindowOpener>? OpenMainRequested;
     public event Action? ToggleFirstTimeRequested;
-    public event Action? ToggleVoiceClipManagerRequested;
     public event Action? ToggleGameDataToolsRequested;
     public event Action<EKEventId>? CancelAllRequested;
     public event Action<bool>? SelfTestRequested;
@@ -48,9 +47,9 @@ public class CommandService : ICommandService
         _commandManager.AddHandler("/ektchat", new CommandInfo(OnCommand) { HelpMessage = "Toggles chat voicing" });
         _commandManager.AddHandler("/ektcutschoice", new CommandInfo(OnCommand) { HelpMessage = "Toggles cutscene choice voicing" });
         _commandManager.AddHandler("/ektchoice", new CommandInfo(OnCommand) { HelpMessage = "Toggles choice voicing" });
-        _commandManager.AddHandler("/ek", new CommandInfo(OnCommand) { HelpMessage = "Opens the Voice Clip Manager" });
-        _commandManager.AddHandler("/echokraut", new CommandInfo(OnCommand) { HelpMessage = "Opens the Voice Clip Manager (same as /ek)" });
-        _commandManager.AddHandler("/ekconfig", new CommandInfo(OnCommand) { HelpMessage = "Opens the configuration window" });
+        _commandManager.AddHandler("/ek", new CommandInfo(OnCommand) { HelpMessage = "Opens the Echokraut window" });
+        _commandManager.AddHandler("/echokraut", new CommandInfo(OnCommand) { HelpMessage = "Opens the Echokraut window (same as /ek)" });
+        _commandManager.AddHandler("/ekconfig", new CommandInfo(OnCommand) { HelpMessage = "Opens the settings of the Echokraut window" });
         _commandManager.AddHandler("/ekfirst", new CommandInfo(OnCommand) { HelpMessage = "Opens the first-time setup window" });
         _commandManager.AddHandler("/ekdata", new CommandInfo(OnCommand) { HelpMessage = "Opens the Game Data Tools window (developer mode)" });
         _commandManager.AddHandler("/ektest", new CommandInfo(OnCommand) { HelpMessage = "Runs the self-test and writes a report (\"/ektest all\" includes the interactive steps)" });
@@ -68,10 +67,10 @@ public class CommandService : ICommandService
         {
             case "/ek":
             case "/echokraut":
-                ToggleVoiceClipManagerUi();
+                OpenMainUi();
                 break;
             case "/ekconfig":
-                ToggleConfigUi();
+                OpenConfigUi();
                 break;
             case "/ekfirst":
                 ToggleFirstTimeUi();
@@ -135,21 +134,17 @@ public class CommandService : ICommandService
     internal static bool IsAllArgument(string? args) =>
         string.Equals(args?.Trim(), "all", StringComparison.OrdinalIgnoreCase);
 
-    public void ToggleConfigUi()
-    {
-        if (!_config.FirstTime)
-            ToggleConfigRequested?.Invoke();
-        else
-            ToggleFirstTimeRequested?.Invoke();
-    }
+    public void OpenMainUi() => RequestMain(MainWindowOpener.CommandMain);
 
-    public void ToggleVoiceClipManagerUi()
+    public void OpenConfigUi() => RequestMain(MainWindowOpener.CommandConfig);
+
+    // Block until first-time setup is done: the main window before an engine is set up is useless.
+    private void RequestMain(MainWindowOpener opener)
     {
-        // Block until first-time setup is done — opening the manager before voices exist is useless.
         if (_config.FirstTime)
             ToggleFirstTimeRequested?.Invoke();
         else
-            ToggleVoiceClipManagerRequested?.Invoke();
+            OpenMainRequested?.Invoke(opener);
     }
 
     public void ToggleFirstTimeUi() => ToggleFirstTimeRequested?.Invoke();

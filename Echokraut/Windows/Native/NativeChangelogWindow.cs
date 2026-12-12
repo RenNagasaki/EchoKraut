@@ -25,6 +25,10 @@ namespace Echokraut.Windows.Native;
 public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepable
 {
     private readonly IChangelogService _changelog;
+    private bool _whatsNewMode;
+    private ScrollingListNode? _list;
+    private TextButtonNode? _bottomButton;
+    private float _listWidth;
 
     public NativeChangelogWindow(IChangelogService changelog)
     {
@@ -34,10 +38,43 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
     /// <summary>E2E stage <c>ui</c>: the "I've read it" button (marks every entry seen, closes) — what the user does.</summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps().Add("read", MarkReadAndClose);
 
+    /// <summary>
+    /// Opens the "What's new" view: the installed version plus every unseen entry, newest first.
+    /// Its bottom button only closes; the seen marker stays untouched.
+    /// </summary>
+    public void ShowWhatsNew() => ShowMode(whatsNew: true);
+
+    /// <summary>
+    /// Opens the update popup (unseen entries, the button marks them seen). Switches an open
+    /// "What's new" view over so the update popup never skips <see cref="IChangelogService.MarkAllSeen"/>.
+    /// </summary>
+    public void ShowUpdate() => ShowMode(whatsNew: false);
+
+    private void ShowMode(bool whatsNew)
+    {
+        _whatsNewMode = whatsNew;
+        if (IsOpen) Render();
+        else Open();
+    }
+
     private void MarkReadAndClose()
     {
         _changelog.MarkAllSeen();
         Close();
+    }
+
+    private void OnBottomButton()
+    {
+        if (_whatsNewMode) Close();
+        else MarkReadAndClose();
+    }
+
+    protected override void OnHide(AtkUnitBase* addon) => _whatsNewMode = false;
+
+    protected override void OnFinalize(AtkUnitBase* addon)
+    {
+        _list = null;
+        _bottomButton = null;
     }
 
     protected override unsafe void OnSetup(AtkUnitBase* addon, System.Span<AtkValue> atkValueSpan)
@@ -50,18 +87,18 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
         // even when the user scrolls the changelog body).
         const float buttonHeight = 30f;
         const float buttonGap = 8f;
-        var closeBtn = new TextButtonNode
+        _bottomButton = new TextButtonNode
         {
             Position = new Vector2(pos.X + (size.X - 200) / 2, pos.Y + size.Y - buttonHeight),
             Size = new Vector2(200, buttonHeight),
-            String = Loc.S("I've read it"),
-            OnClick = MarkReadAndClose,
+            OnClick = OnBottomButton,
         };
-        AddNode(closeBtn);
+        AddNode(_bottomButton);
 
         // Scrolling content area for the changelog entries.
         var listSize = new Vector2(size.X, size.Y - buttonHeight - buttonGap);
-        var list = new ScrollingListNode
+        _listWidth = w;
+        _list = new ScrollingListNode
         {
             Position = pos,
             Size = listSize,
@@ -72,15 +109,26 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
             // of "stack of cards".
             ItemSpacing = 2,
         };
-        AddNode(list);
+        AddNode(_list);
+        Render();
+    }
 
-        var entries = _changelog.GetUnseenChangelogs();
+    private void Render()
+    {
+        if (_list == null || _bottomButton == null) return;
+        var list = _list;
+        var w = _listWidth;
+        _bottomButton.String = Loc.S(_whatsNewMode ? "Close" : "I've read it");
+        list.Clear();
+
+        var entries = _whatsNewMode ? _changelog.GetChangelogsForWhatsNew() : _changelog.GetUnseenChangelogs();
         if (entries.Count == 0)
         {
             // Should never happen — Plugin.HandleStartup gates the toggle on
             // HasUnseenChangelogs. Leave a fallback so the window degrades gracefully
             // if the gate is bypassed (e.g. someone wires up a manual /command later).
             list.AddNode(BuildHeader(Loc.S("No changelog available."), w));
+            list.RecalculateLayout();
             return;
         }
 
@@ -112,6 +160,7 @@ public sealed unsafe class NativeChangelogWindow : NativeAddon, E2eUi.IE2eSweepa
         // unreachable. Mirrors the pattern in NativeConfigWindow.Logs / VoiceSelection
         // / Phonetics where every list build ends with the same call.
         list.RecalculateLayout();
+        list.ScrollPosition = 0;
     }
 
     /// <summary>

@@ -268,6 +268,91 @@ public class ChangelogServiceTests
             e => Assert.Equal("v0.21.0.0", e.Version));
     }
 
+    // ── What's new (installed version + unseen, newest first) ─────────────
+
+    private ChangelogService BuildService(Configuration config, string current, FakeAssembly asm,
+        ClientLanguage lang = ClientLanguage.English)
+    {
+        _clientState.Setup(c => c.ClientLanguage).Returns(lang);
+        return new ChangelogService(_log.Object, config, _clientState.Object, current, asm);
+    }
+
+    [Fact]
+    public void GetChangelogsForWhatsNew_AfterMarkAllSeen_IsExactlyTheCurrentEntry()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "older"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_EN.txt", "installed"),
+            ("Echokraut.Resources.Changelogs.v0.21.0.0_EN.txt", "future"));
+        var config = MakeConfig("0.19.0.0");
+        var svc = BuildService(config, "0.20.0.0", asm);
+        svc.MarkAllSeen();
+
+        var entry = Assert.Single(svc.GetChangelogsForWhatsNew());
+
+        Assert.Equal("v0.20.0.0", entry.Version);
+        Assert.Equal("installed", entry.Content);
+        Assert.Equal("0.20.0.0", config.LastSeenChangelogVersion);
+    }
+
+    [Fact]
+    public void GetChangelogsForWhatsNew_WithUnseenEntries_ReturnsThemAndTheCurrentNewestFirst()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.18.0.0_EN.txt", "seen"),
+            ("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "v19"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_EN.txt", "v20 installed"),
+            ("Echokraut.Resources.Changelogs.v0.19.1.0_EN.txt", "v19.1"),
+            ("Echokraut.Resources.Changelogs.v0.21.0.0_EN.txt", "future"));
+        var config = MakeConfig("0.18.0.0");
+        var svc = BuildService(config, "0.20.0.0", asm);
+
+        var entries = svc.GetChangelogsForWhatsNew();
+
+        Assert.Equal(new[] { "v0.20.0.0", "v0.19.1.0", "v0.19.0.0" }, entries.Select(e => e.Version));
+        Assert.Equal(new[] { "v20 installed", "v19.1", "v19" }, entries.Select(e => e.Content));
+        Assert.Equal("0.18.0.0", config.LastSeenChangelogVersion);
+        Assert.Equal(3, svc.GetUnseenChangelogs().Count);
+    }
+
+    [Fact]
+    public void GetChangelogsForWhatsNew_ListsEachVersionOnce_InTheClientLanguage()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "v19 en"),
+            ("Echokraut.Resources.Changelogs.v0.19.0.0_DE.txt", "v19 de"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_EN.txt", "v20 en"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_DE.txt", "v20 de"));
+        var svc = BuildService(MakeConfig("0.18.0.0"), "0.20.0.0", asm, ClientLanguage.German);
+
+        var entries = svc.GetChangelogsForWhatsNew();
+
+        Assert.Equal(new[] { "v0.20.0.0", "v0.19.0.0" }, entries.Select(e => e.Version));
+        Assert.Equal(new[] { "v20 de", "v19 de" }, entries.Select(e => e.Content));
+    }
+
+    [Fact]
+    public void GetChangelogsForWhatsNew_UnparseableLastSeen_StillShowsTheCurrentEntry()
+    {
+        var asm = Asm(
+            ("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "v19"),
+            ("Echokraut.Resources.Changelogs.v0.20.0.0_EN.txt", "v20"));
+        var config = MakeConfig("garbage-version-string");
+        var svc = BuildService(config, "0.20.0.0", asm);
+
+        Assert.Equal("v0.20.0.0", Assert.Single(svc.GetChangelogsForWhatsNew()).Version);
+        Assert.Equal("garbage-version-string", config.LastSeenChangelogVersion);
+    }
+
+    [Fact]
+    public void GetChangelogsForWhatsNew_IsEmpty_WhenTheInstalledVersionHasNoEntryAndNothingIsUnseen()
+    {
+        var asm = Asm(("Echokraut.Resources.Changelogs.v0.19.0.0_EN.txt", "v19"));
+        var svc = BuildService(MakeConfig("0.20.0.1"), "0.20.0.1", asm);
+
+        Assert.Empty(svc.GetChangelogsForWhatsNew());
+    }
+
     // ── Section splitter (consumed by NativeChangelogWindow.SplitIntoSections) ─────
 
     [Fact]

@@ -21,6 +21,12 @@ public interface IChangelogService
     IReadOnlyList<ChangelogEntry> GetUnseenChangelogs();
 
     /// <summary>
+    /// The "What's new" view: the installed version's entry plus every unseen entry, newest first,
+    /// each version once. Does not change <c>LastSeenChangelogVersion</c>.
+    /// </summary>
+    IReadOnlyList<ChangelogEntry> GetChangelogsForWhatsNew();
+
+    /// <summary>
     /// Marks every available changelog as seen by writing the current plugin version to
     /// <see cref="Echokraut.DataClasses.Configuration.LastSeenChangelogVersion"/> and
     /// persisting the config. Idempotent.

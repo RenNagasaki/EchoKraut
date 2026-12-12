@@ -22,8 +22,8 @@ namespace Echokraut.Windows.Native;
 
 /// <summary>
 /// Popup that lets the user override an NPC's (or player's) Race, Gender, Voice, Volume, and Mute
-/// after the fact. Used from the Voice Clip Manager when auto-detected/Lodestone values are wrong
-/// or when fine-tuning per-NPC. Also shows how the game-voice reference resolves the NPC and opens or
+/// after the fact. Owned by <c>NativeWindowManager.OpenNpcEdit</c>, opened from the Voice Clip Manager and from Home's
+/// last spoken line when auto-detected/Lodestone values are wrong or when fine-tuning per-NPC. Also shows how the game-voice reference resolves the NPC and opens or
 /// creates its game-voice character (no free-text override any more).
 /// </summary>
 public sealed unsafe class NativeNpcEditWindow : NativeAddon, E2eUi.IE2eSweepable

@@ -20,9 +20,10 @@ using NodeKind = Echokraut.Helper.Functional.SettingsPageView.NodeKind;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// The Settings top tab: an overview (Enabled + volume, then one row per section with its summary) and one page per
-/// section with Back and wrapping previous/next (rules: <see cref="SettingsPageView"/>). Every page change goes
-/// through <see cref="ShowSettingsPage"/>, every condition change of a page node through
+/// The Settings top tab: an overview (one row per section with its summary) and one page per section with Back and
+/// wrapping previous/next, plus drill-down pages below a section (the pronunciation list below Text: Back returns to
+/// the section, no previous/next; rules: <see cref="SettingsPageView"/>). Every page change goes through
+/// <see cref="ShowSettingsPage"/>, every condition change of a page node through
 /// <see cref="ApplySettingsNodeConditions"/>; both mark the collision list stale and re-flow the panel once.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
@@ -36,6 +37,8 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     private ScrollingListNode? _settingsOverview;
     private HorizontalListNode? _settingsPageHeader;
     private TextNode? _settingsPageTitle;
+    private TextButtonNode? _settingsPreviousButton;
+    private TextButtonNode? _settingsNextButton;
     private readonly Dictionary<string, ScrollingListNode> _settingsPages = [];
     private readonly List<(string Page, NodeKind Kind, NodeBase Node)> _settingsNodes = [];
     private readonly Dictionary<string, TextNode> _summaryLabels = [];
@@ -45,6 +48,11 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     // null = overview. Kept while the window stays open, also while another top tab is active.
     private string? _settingsPage;
     private (bool LiveGen, bool Dev)? _settingsConditionsSnapshot;
+
+    // Checkboxes whose config bool Home and the /ekt* commands change too (SyncSharedCheckboxes).
+    private CheckboxNode? _settingsDialogueCheck;
+    private CheckboxNode? _settingsBattleCheck;
+    private CheckboxNode? _settingsBubbleCheck;
 
     private TextInputNode? _chatApiKeyInput;
     private readonly List<CheckboxNode> _chatChannelChecks = [];
@@ -80,7 +88,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
 
         var pagePos = _topContentPos + new Vector2(0, PageHeaderHeight + PageHeaderGap);
         var pageSize = _topContentSize - new Vector2(0, PageHeaderHeight + PageHeaderGap);
-        foreach (var (id, _) in SettingsPageView.Sections(true))
+        foreach (var (id, _) in SettingsPageView.OverviewSections(true))
         {
             var page = Panel(pagePos, pageSize);
             page.IsVisible = false;
@@ -95,7 +103,6 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
         BuildStoragePage(w);
         BuildResetPage(w);
         BuildDeveloperPage(w);
-        BuildHelpPage(w);
     }
 
     private void AddSettingsNodes()
@@ -119,7 +126,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
 
     /// <summary>
     /// Stores the page (null = overview) and, while the Settings tab is active, shows it: overview or header + page,
-    /// fresh summaries on the overview, the page title in the header.
+    /// fresh summaries on the overview, the page title in the header; previous/next only on a section page.
     /// </summary>
     private void ShowSettingsPage(string? id)
     {
@@ -130,18 +137,33 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
         SetVisible(_settingsPageHeader, id != null);
         foreach (var (pageId, page) in _settingsPages)
             SetVisible(page, pageId == id);
+        ShowPhoneticsSection(id == SettingsPageView.Pronunciation);
 
         if (id == null)
             RefreshSummaries();
-        else if (_settingsPageTitle != null)
-            _settingsPageTitle.String = Loc.S(SettingsPageView.LabelKeyOf(id));
+        else
+            ShowSettingsPageHeader(id);
 
         _collisionListStale = true;
         ShownSettingsPanel()?.RecalculateLayout();
     }
 
+    private void ShowSettingsPageHeader(string id)
+    {
+        if (_settingsPageTitle != null) _settingsPageTitle.String = Loc.S(SettingsPageView.TitleKeyOf(id));
+        var drillDown = SettingsPageView.IsDrillDown(id);
+        if (_settingsPreviousButton?.IsVisible != !drillDown || _settingsNextButton?.IsVisible != !drillDown)
+        {
+            SetVisible(_settingsPreviousButton, !drillDown);
+            SetVisible(_settingsNextButton, !drillDown);
+            _settingsPageHeader?.UpdateLayout();
+        }
+    }
+
     private void ShowSettingsNeighbor(int direction) =>
-        ShowSettingsPage(SettingsPageView.Neighbor(_settingsPage, direction, _config.HasLiveGeneration));
+        ShowSettingsPage(SettingsPageView.OverviewNeighbor(_settingsPage, direction, _config.HasLiveGeneration));
+
+    private void ShowSettingsBack() => ShowSettingsPage(SettingsPageView.BackTarget(_settingsPage));
 
     /// <summary>Shows each registered node when its condition holds; re-flows every panel that changed, once.</summary>
     private void ApplySettingsNodeConditions()
@@ -167,7 +189,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     {
         _summaryRefreshDue = Environment.TickCount64 + SummaryRefreshMs;
         var liveGen = _config.HasLiveGeneration;
-        var present = SettingsPageView.Sections(liveGen).Select(s => s.Id).ToHashSet();
+        var present = SettingsPageView.OverviewSections(liveGen).Select(s => s.Id).ToHashSet();
         foreach (var id in present)
         {
             if (!_summaryLabels.TryGetValue(id, out var label)) continue;
@@ -187,7 +209,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
         {
             _settingsConditionsSnapshot = (liveGen, dev);
             ApplySettingsNodeConditions();
-            ShowSettingsPage(SettingsPageView.PageAfterChange(_settingsPage, liveGen));
+            ShowSettingsPage(SettingsPageView.PageAfterModeChange(_settingsPage, liveGen));
         }
 
         if (_activeTopTab == DeveloperModeView.SettingsTab && _settingsPage == null
@@ -215,26 +237,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
         _settingsOverview = Panel(_topContentPos, _topContentSize);
         var rowW = w - ScrollbarWidth;
 
-        var enabledCheck = Check(Loc.S("Enabled"), 120, _config.Enabled,
-            v => { _config.Enabled = v; _config.Save(); });
-        _globalVolumeSlider = new SliderNode
-        {
-            Size = new Vector2(180, 20),
-            Range = 0..200,
-            Value = (int)(_config.GlobalVolume * 100),
-        };
-        _globalVolumeSlider.OnValueUpdate = v =>
-        {
-            _config.GlobalVolume = v / 100.0f;
-            _config.Save();
-        };
-        var enabledRow = new HorizontalListNode { Size = new Vector2(rowW, 26), ItemSpacing = 4 };
-        enabledRow.AddNode(enabledCheck);
-        enabledRow.AddNode(_globalVolumeSlider);
-        AddSettingsNode(OverviewKey, enabledRow);
-        AddSettingsNode(OverviewKey, Separator(rowW));
-
-        var sections = SettingsPageView.Sections(true);
+        var sections = SettingsPageView.OverviewSections(true);
         var buttons = sections
             .Select(s => { var id = s.Id; return Button(Loc.S(s.LabelKey), 140, () => ShowSettingsPage(id)); })
             .ToList();
@@ -257,9 +260,9 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     private void BuildSettingsPageHeader(float w)
     {
         const float gap = 4f;
-        var back = Button(Loc.S("Back"), 80, () => ShowSettingsPage(null));
-        var previous = Button(Loc.S("Previous"), 90, () => ShowSettingsNeighbor(-1));
-        var next = Button(Loc.S("Next"), 90, () => ShowSettingsNeighbor(1));
+        var back = Button(Loc.S("Back"), 80, ShowSettingsBack);
+        var previous = _settingsPreviousButton = Button(Loc.S("Previous"), 90, () => ShowSettingsNeighbor(-1));
+        var next = _settingsNextButton = Button(Loc.S("Next"), 90, () => ShowSettingsNeighbor(1));
         var titleW = Math.Max(40f, w - back.Width - previous.Width - next.Width - 3 * gap);
         _settingsPageTitle = HeaderLabel("", titleW);
         _settingsPageTitle.Size = new Vector2(titleW, 24);
@@ -283,10 +286,10 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     private void BuildDialoguePage(float w)
     {
         const string page = SettingsPageView.Dialogue;
-        AddSettingsNode(page, Check(Loc.S("Voice dialogue"), w, _config.VoiceDialogue,
-            v => { _config.VoiceDialogue = v; _config.Save(); }));
-        AddSettingsNode(page, Check(Loc.S("Voice battle dialogue"), w, _config.VoiceBattleDialogue,
-            v => { _config.VoiceBattleDialogue = v; _config.Save(); }));
+        _settingsDialogueCheck = Check(Loc.S("Voice dialogue"), w, _config.VoiceDialogue, SetVoiceDialogue);
+        _settingsBattleCheck = Check(Loc.S("Voice battle dialogue"), w, _config.VoiceBattleDialogue, SetVoiceBattleDialogue);
+        AddSettingsNode(page, _settingsDialogueCheck);
+        AddSettingsNode(page, _settingsBattleCheck);
         AddSettingsNode(page, Check(Loc.S("Cancel voice on text advance"), w, _config.CancelSpeechOnTextAdvance,
             v => { _config.CancelSpeechOnTextAdvance = v; _config.Save(); }));
         AddSettingsNode(page, Check(Loc.S("Auto-advance dialogue after speech completes"), w,
@@ -328,8 +331,8 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     private void BuildBubblesPage(float w)
     {
         const string page = SettingsPageView.Bubbles;
-        AddSettingsNode(page, Check(Loc.S("Voice NPC bubbles"), w, _config.VoiceBubble,
-            v => { _config.VoiceBubble = v; _config.Save(); }));
+        _settingsBubbleCheck = Check(Loc.S("Voice NPC bubbles"), w, _config.VoiceBubble, SetVoiceBubble);
+        AddSettingsNode(page, _settingsBubbleCheck);
         _voiceBubblesInCityCheck = Check(Loc.S("Voice bubbles in cities"), w, _config.VoiceBubblesInCity,
             v => { _config.VoiceBubblesInCity = v; _config.Save(); });
         _voiceSourceCamCheck = Check(Loc.S("Use camera as 3D sound source"), w, _config.VoiceSourceCam,
@@ -341,8 +344,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     private void BuildChatPage(float w)
     {
         const string page = SettingsPageView.Chat;
-        _voiceChatCheck = Check(Loc.S("Voice chat"), w, _config.VoiceChat,
-            v => { _config.VoiceChat = v; _config.Save(); });
+        _voiceChatCheck = Check(Loc.S("Voice chat"), w, _config.VoiceChat, SetVoiceChat);
         _chatApiKeyInput = Input(Loc.S("Detect Language API key (detectlanguage.com)"), w, 32,
             _config.VoiceChatLanguageAPIKey,
             v => { _config.VoiceChatLanguageAPIKey = v; _config.Save(); });
@@ -422,6 +424,8 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
             _config.RemovePunctuation,
             v => { _config.RemovePunctuation = v; _config.Save(); });
         AddSettingsNode(page, _removePunctuationCheck);
+        AddSettingsNode(page, Button(Loc.S(SettingsPageView.TitleKeyOf(SettingsPageView.Pronunciation)), 160,
+            () => ShowSettingsPage(SettingsPageView.Pronunciation)), NodeKind.LiveGenOnly);
     }
 
     private void BuildStoragePage(float w)
@@ -574,15 +578,4 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     }
 
     private void BuildDeveloperPage(float w) => AddDeveloperModeCheckbox(SettingsPageView.Developer, w);
-
-    private void BuildHelpPage(float w)
-    {
-        const string page = SettingsPageView.Help;
-        AddSettingsNode(page, Label(Loc.S("Available commands"), w));
-        foreach (var key in _commands.CommandKeys)
-            if (_commandManager.Commands.TryGetValue(key, out var cmd))
-                AddSettingsNode(page, Label($"{key}  {cmd.HelpMessage}", w));
-        AddSettingsNode(page, Separator(w));
-        AddSettingsNode(page, Button(Loc.S("Join discord server"), 160, () => CMDHelper.OpenUrl(Constants.DISCORDURL)));
-    }
 }

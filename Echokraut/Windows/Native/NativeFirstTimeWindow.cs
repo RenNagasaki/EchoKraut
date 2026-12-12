@@ -284,7 +284,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         _shareLinesHint = Lbl(
             Loc.S("Sends the dialogue line, its language and the NPC. Never your character name."), w);
 
-        _finishHelp = Lbl(Loc.S("Use /ek in chat to open the full configuration window."), w);
+        _finishHelp = Lbl(Loc.S("Use /ek in chat to open the Echokraut window."), w);
         _finishButton = Btn(Loc.S("I Understand"), 200, () => _wizard.Finish());
 
         list.AddNode(_backButton2);

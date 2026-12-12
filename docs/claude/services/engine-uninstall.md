@@ -50,12 +50,12 @@ Endpoints: `GET /engines`, `POST /engines/{id}/uninstall` with `{"confirm":"<id>
   `trash_bytes` on `OnInstanceReady`; when a restart left it unchanged the window says the files are
   in use by another program instead of offering the restart again.
 - **Known race:** the window refuses its own restart while an uninstall runs, but an engine switch or
-  option change in the Backend tab restarts the wrapper regardless. The wrapper's renames are atomic,
+  option change in the Engine tab restarts the wrapper regardless. The wrapper's renames are atomic,
   markers may already be gone; switching to that engine re-installs it on the next start.
 
 ## UI
 `NativeEngineStorageWindow` (`EKEngineStorage`, confirm popup `EKEngineStorageConfirm`), opened by
-the "Engines and disk space..." button in the Backend tab's EchokrauTTS Local section (`StartStopRow`,
+the "Engines and disk space..." button in the Engine tab's EchokrauTTS Local section (`StartStopRow`,
 shown with `LocalInstall`; not in the wizard). Details: `docs/claude/windows/echokrautts-builder.md`.
 
 ## Mixed states

@@ -10,7 +10,7 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Settings › Developer › "Developer mode" and what the config window hides without it (rule:
+/// Settings › Developer mode › "Developer mode" and what the main window hides without it (rule:
 /// <see cref="DeveloperModeView"/>). Hidden settings keep their value and keep working; only the controls go.
 /// Visibility changes run once per mode transition, each with the re-flow call of the panel that holds the control;
 /// the Settings pages' dev-only nodes go through <see cref="ApplySettingsNodeConditions"/>.
@@ -51,9 +51,6 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void ApplyDevControls(bool dev)
     {
-        if (_gameDataToolsButton != null && !dev) _gameDataToolsButton.HideTooltip();
-        SetVisible(_gameDataToolsButton, dev);
-
         LayoutVoicesToggleRow(dev);
 
         SetVisible(_gvAsrCheck, dev);

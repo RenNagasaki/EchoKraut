@@ -180,6 +180,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             // Voice Clip Manager can use the game-voice reference too (plan game-voice-reference §2.1).
             CharacterId = voiceClip.CharacterId,
             NpcBaseId = (uint)Math.Max(0, voiceClip.NpcBaseId),
+            FromClipManager = true,
         };
     }
 

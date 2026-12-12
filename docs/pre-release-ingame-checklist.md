@@ -24,7 +24,8 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## ⚡ Quick-Smoke (immer, ~5 min)
 - [ ] Plugin lädt ohne Crash / ohne „Not on main thread" (eingeloggt **und** über Login-Screen)
-- [x] `/ekconfig` öffnet das Config-Fenster (`/ek` die Sprachclip-Verwaltung, so registriert); `/ekfirst` öffnet den First-Time-Wizard
+- [ ] `/ek` öffnet das Echokraut-Fenster auf Home, `/ekconfig` auf der Settings-Übersicht (erneut = schließen); `/ekfirst` öffnet den First-Time-Wizard
+  - From the main window shell (plan 2026-12-12-ui-main-shell) `/ek` no longer opens the Voice Clip Manager; the runs below checked the old commands
   - E2E `20261205-143341` (`ui:commands`): alle vier Fensterbefehle öffnen + schließen ihr Fenster
   - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
   - From 0.20.0.1 `/ekdata` opens Game Data Tools only with developer mode on; without it, it prints one chat line and opens nothing (`ui:dev-off`, `ui:commands` runs with the mode on)
@@ -48,7 +49,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 > `20261209-004950` (plan branch 066af20, 32 pass / 0 fail / 4 skipped, freed pocket 1.56 GB).
 
 ### U1. Engines and disk space (W, in game, test install)
-- [ ] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Backend tab in all 4 languages (`ui:backend-reopen`, `ui:lang`)
+- [ ] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Engine tab in all 4 languages (`ui:backend-reopen`, `ui:lang`)
 - [ ] **W** **E2E** Remove a non-active installed engine: row becomes "not installed", `freed_bytes` > 0, disk space grows, the active engine row is unchanged
 - [ ] **W** The active engine cannot be removed and its row says why (unit tests `EngineStorageViewTests`; in game once by eye)
 - [ ] **W** Partial with a locked file (hold a file of the engine open, e.g. in an editor): the window lists the `left` reasons and offers "Restart EchokrauTTS"; after the restart the trash is gone, or the window says another program holds the files
@@ -64,7 +65,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree
 
 ### U4. Developer mode (plan 2026-12-11-ui-developer-mode)
-- [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab, probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices (tabs before the Settings overview), General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
+- [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab (now Developer tab), probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices (tabs before the Settings overview), General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
 - [x] **W** **E2E** Switching the mode off closes an open game voice characters window; on again brings tabs and controls back without reopening (`ui:dev-off`) (run 20261211-133936)
 - [x] **W** **E2E** All other `ui` and `game-voice` parts that need a dev window run with the mode on and put it back (`ui:commands`, `ui:sweep`, `ui:controls`, `ui:lists`, `ui:clamp`, `ui:lang`, `game-voice:assign-window`, `:npc-edit`, `:automatic-list`) (run 20261211-133936)
 - [ ] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye)
@@ -73,9 +74,9 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line
 
 ### U5. Settings overview and section pages (plan 2026-12-11-ui-settings-merge)
-- [ ] **W** **E2E** Overview shows every section with its summary, no page header; Help + Next -> Dialogue, Dialogue + Previous -> Help, Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks)
+- [ ] **W** **E2E** Overview shows every section with its summary, no page header; Developer mode (was Help) + Next -> Dialogue, Dialogue + Previous -> Developer mode (was Help), Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks)
 - [ ] **W** **E2E** Every Settings page shows its last control after scrolling to the end (`ui:panel-ends`)
-- [ ] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Backend tab shows the hint; a mode switch with the Backend tab active plus a focus change keeps the window working (`ui:dev-off`)
+- [ ] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Engine tab shows the hint; a mode switch with the Engine tab active plus a focus change keeps the window working (`ui:dev-off`)
 - [ ] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`)
 - [ ] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab
 - [ ] **W** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only after the first saved clip (in game once by eye)
@@ -357,7 +358,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Abschluss → Wizard kommt nicht erneut; Changelog stapelt sich nicht dahinter
   - E2E `20261125-180742`: nach `first-time` und nach beiden Reloads von `ui:changelog` kein Wizard; nach dem Wizard kein Changelog
 
-## 3. Backend-Tab (pro Engine × Modus)
+## 3. Engine-Tab (Code: Backend-Panel; pro Engine × Modus)
 - [ ] Engine-Dropdown AllTalk ↔ EchokrauTTS
 - [ ] Modus Local/Remote/None → richtige Sektion sichtbar; **überlebt Fenster-Close+Reopen** (beide Engines)
   - E2E `20261125-180742` (`ui:backend-reopen`): Local zeigt die lokale, nicht die Remote-Kopfzeile, auch nach Close + Reopen; nur EchokrauTTS Local
@@ -434,7 +435,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 
 ## ⚠ Extra aufpassen (historisch gebrochen)
 - **Native Dropdowns** nach KamiToolKit-Updates — v. a. das **Stimmen-Dropdown im Dialog-Toolbar** (mehrfacher Wechsel crashte).
-- **Backend-Sektion-Sichtbarkeit** nach Config-Fenster Close+Reopen.
+- **Engine-Tab-Sektion-Sichtbarkeit** nach Close+Reopen des Echokraut-Fensters.
 - **Plugin-Load im eingeloggten Zustand** („Not on main thread" → Load-Fehler).
 - **DB-Datei-Lock** nach Unload (musste früher Spiel-Neustart).
 - **Local-Install-Konsole**: Encoding-Mojibake + rot markierter Fortschritt.

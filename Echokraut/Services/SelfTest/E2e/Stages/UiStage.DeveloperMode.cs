@@ -14,7 +14,7 @@ using Echokraut.Windows.Native;
 namespace Echokraut.Services.SelfTest.E2e.Stages;
 
 /// <summary>
-/// Developer mode in the E2E (plan 2026-12-11-ui-developer-mode › T5). Parts that need a dev-only window or the Logs tab
+/// Developer mode in the E2E (plan 2026-12-11-ui-developer-mode › T5). Parts that need a dev-only window or the Developer tab
 /// switch the mode on through <see cref="SetDeveloperModeAsync"/> (recorded in <c>touchedOptions</c>, so cleanup puts it
 /// back after a crash) and the stage restores it after the part. Part <c>dev-off</c> checks what the mode hides and that
 /// switching it back and forth needs no reload.
@@ -78,13 +78,14 @@ public sealed partial class UiStage
     /// <summary>Least shift of the VCM status label between the two modes that counts as the gear's slot (32 px unscaled).</summary>
     internal const float MinGearShift = 12f;
 
-    internal const string LogsTabStep = "tab:logs";
+    internal const string DeveloperTabStep = NativeConfigWindow.DeveloperTabStep;
+    internal const string GameDataToolsControl = NativeConfigWindow.DeveloperGameDataToolsControl;
 
     /// <summary>The Settings page with the developer-mode checkbox (shown in both modes).</summary>
     internal static readonly string DeveloperPageStep = NativeConfigWindow.SettingsPageStep(SettingsPageView.Developer);
 
     /// <summary>
-    /// Part <c>dev-off</c>: with the mode off nothing dev-only can be reached (Logs tab, dev-only windows through the probe
+    /// Part <c>dev-off</c>: with the mode off nothing dev-only can be reached (Developer tab, dev-only windows through the probe
     /// and <c>/ekdata</c>, config and builder dev controls, the VCM gear, the NPC Edit game-voice action) while the normal
     /// windows still work; an open game-voice list closes when the mode goes off; switched on again everything is back
     /// without a reload. Then the Settings layout (<see cref="SettingsLayoutAsync"/>).
@@ -114,16 +115,17 @@ public sealed partial class UiStage
 
         var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
         return problems.Count == 0
-            ? SelfTestResult.Pass("Without developer mode: no Logs tab, dev-only windows refused, /ekdata opens nothing, no dev control, " +
-                                  $"no Game Data Tools gear in the VCM or the config window, engine storage opens; an open game-voice list closes on switching off; everything back on switching on; " +
-                                  "switching with the config window open leaves the other windows usable; Settings opens on the overview with every " +
+            ? SelfTestResult.Pass("Without developer mode: no Developer tab, dev-only windows refused, /ekdata opens nothing, no dev control, " +
+                                  $"no Game Data Tools gear in the VCM, no Game Data Tools button, engine storage opens; an open game-voice list closes on switching off; everything back on switching on; " +
+                                  "switching with the main window open leaves the other windows usable and the Developer tab falls back to Home; Settings opens on the overview with every " +
                                   $"section and its summary, previous/next wrap, Back returns, a changed setting shows after Back{note}.")
             : SelfTestResult.Fail(string.Join("; ", problems) + note + ".");
     }
 
     /// <summary>
     /// The checkbox path: the mode flips while the config window is open, which rebuilds its tab bar; another window then
-    /// takes the focus. A stale collision list in the config window crashed the game here (2026-12-11).
+    /// takes the focus. A stale collision list in the config window crashed the game here (2026-12-11). Switched off on
+    /// the Developer tab, the vanished tab falls back to Home.
     /// </summary>
     private async Task SwitchWithConfigOpenAsync(E2eContext ctx, List<string> problems, CancellationToken ct)
     {
@@ -137,9 +139,13 @@ public sealed partial class UiStage
         foreach (var on in new[] { false, true })
         {
             var mode = on ? "on" : "off";
+            var fromDeveloperTab = !on && await _ui.StepAsync(config, DeveloperTabStep, ct).ConfigureAwait(false) == null;
+            if (!on && !fromDeveloperTab) problems.Add($"{DeveloperTabStep} not offered before switching developer mode off");
             await DeveloperModeAsync(ctx, on, ct).ConfigureAwait(false);
-            if (await _ui.StateAsync(config).ConfigureAwait(false) is not { IsOpen: true })
+            if (await _ui.StateAsync(config).ConfigureAwait(false) is not { IsOpen: true } state)
                 problems.Add($"switching developer mode {mode} closed the config window");
+            else if (fromDeveloperTab && HomeProblem(state) is { } home)
+                problems.Add($"switching developer mode off on the Developer tab: {home}");
             if (await _ui.OpenAsync(other, ct).ConfigureAwait(false) is { } otherError)
                 problems.Add($"after switching developer mode {mode} with the config window open, {other}: {otherError}");
             await _ui.CloseAsync(other, ct).ConfigureAwait(false);
@@ -148,7 +154,7 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Config window (Logs tab, dev controls, the developer-mode checkbox), Backend tab (EchokrauTTS local section) and the
+    /// Main window (Developer tab and its Game Data Tools button, dev controls, the developer-mode checkbox), Backend tab (EchokrauTTS local section) and the
     /// VCM in the mode <paramref name="dev"/>; returns where the VCM status label sits relative to its window (null: not seen).
     /// </summary>
     private async Task<float?> DevSurfaceAsync(bool dev, List<string> problems, CancellationToken ct)
@@ -157,10 +163,8 @@ public sealed partial class UiStage
         const string config = OwnedWindowIds.Config;
         if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{mode}: {openError}"); return null; }
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
-        if (steps.Contains(LogsTabStep) != dev) problems.Add($"{mode} the Logs tab is {(dev ? "missing" : "offered")}");
-        var gear = await _ui.StepAsync(config, NativeConfigWindow.GameDataToolsGearStep, ct).ConfigureAwait(false) == null;
-        if (gear != dev) problems.Add($"{mode} the config window's Game Data Tools gear is {(dev ? "missing" : "shown")}");
-        if (gear) await _ui.CloseAsync(OwnedWindowIds.GameDataTools, ct).ConfigureAwait(false);
+        if (steps.Contains(DeveloperTabStep) != dev) problems.Add($"{mode} the Developer tab is {(dev ? "missing" : "offered")}");
+        await GameDataToolsButtonAsync(dev, mode, problems, ct).ConfigureAwait(false);
 
         foreach (var tab in ConfigDevControls.Select(c => c.Tab).Append(DeveloperPageStep).Distinct())
         {
@@ -199,6 +203,42 @@ public sealed partial class UiStage
         return await VcmStatusOffsetAsync(mode, problems, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The Developer tab's Game Data Tools button: a control only with developer mode; clicked (Developer tab shown) it
+    /// opens the window with live generation and is refused while it is dimmed without (the window stays closed).
+    /// </summary>
+    private async Task GameDataToolsButtonAsync(bool dev, string mode, List<string> problems, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        var button = (await _ui.ControlsAsync(config).ConfigureAwait(false))
+            .FirstOrDefault(c => c.Kind == OwnedWindowControlKind.Button && c.Name == GameDataToolsControl);
+        if ((button != null) != dev)
+        {
+            problems.Add($"{mode} the Developer tab's Game Data Tools button is {(dev ? "missing" : "offered")}");
+            return;
+        }
+        if (!dev) return;
+        var liveGen = _config.HasLiveGeneration;
+        if (await _ui.StepAsync(config, DeveloperTabStep, ct).ConfigureAwait(false) is { } tabError)
+        {
+            problems.Add($"{mode} {DeveloperTabStep}: {tabError}");
+            return;
+        }
+        var clicked = await _ui.StepAsync(config, GameDataToolsControl, ct).ConfigureAwait(false) == null;
+        var opened = await _ui.StateAsync(OwnedWindowIds.GameDataTools).ConfigureAwait(false) is { IsOpen: true };
+        if (GameDataToolsClickProblem(liveGen, clicked, opened) is { } problem) problems.Add($"{mode} {problem}");
+        if (opened) await _ui.CloseAsync(OwnedWindowIds.GameDataTools, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>With live generation the click opens Game Data Tools; without it the dimmed button refuses and nothing opens.</summary>
+    internal static string? GameDataToolsClickProblem(bool liveGen, bool clicked, bool opened)
+    {
+        if (liveGen)
+            return clicked && opened ? null : $"the Game Data Tools button {(clicked ? "did not open the window" : "refused the click")}";
+        if (clicked) return "the Game Data Tools button took a click without live generation";
+        return opened ? "Game Data Tools opened without live generation" : null;
+    }
+
     /// <summary>Expands the config window's section <paramref name="title"/> when it is collapsed; true when this call expanded it.</summary>
     private async Task<bool> ExpandSectionAsync(string title, string toggleStep, CancellationToken ct)
     {
@@ -207,7 +247,7 @@ public sealed partial class UiStage
             && await _ui.StepAsync(OwnedWindowIds.Config, toggleStep, ct).ConfigureAwait(false) == null;
     }
 
-    /// <summary>The dev controls of <paramref name="tab"/> shown exactly in developer mode; the Developer page always shows the checkbox.</summary>
+    /// <summary>The dev controls of <paramref name="tab"/> shown exactly in developer mode; the Developer mode page always shows the checkbox.</summary>
     internal static IEnumerable<string> DevControlProblems(OwnedWindowState state, string tab, bool dev)
     {
         var mode = dev ? "with developer mode" : "without developer mode";
@@ -215,8 +255,10 @@ public sealed partial class UiStage
             if (state.Shows(label) != dev) yield return $"{mode} {tab} {(dev ? "does not show" : "shows")} '{label}'";
         var checkbox = Loc.S(DeveloperModeView.CheckboxLabel);
         if (tab != DeveloperPageStep) yield break;
-        if (!state.Shows(checkbox)) yield return $"{mode} {tab} does not show '{checkbox}'";
-        else if (!state.Texts.Any(t => t.Text == checkbox && t.InClip))
+        // The page title reads the same as the checkbox, so the checkbox is the second such text.
+        var shown = state.Texts.Where(t => t.Text == checkbox).ToList();
+        if (shown.Count < 2) yield return $"{mode} {tab} does not show '{checkbox}'";
+        else if (shown.Count(t => t.InClip) < 2)
             yield return $"{mode} {tab} scrolled to its end cuts '{checkbox}' off";
     }
 

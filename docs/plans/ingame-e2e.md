@@ -503,10 +503,10 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 0 installer released + `RemoteUrls.json` | c · B1 | `gh api` release assets vs `installerUrl`/`installerVersion` |
 | ⚡ loads without crash, logged in | a | every E2E `backup`/`restore` is a reload while logged in (13/0/0 runs) |
 | ⚡ loads via the login screen | c · B9 | needs a game start; else d |
-| ⚡ `/ek`, `/ekfirst` open | b · B5 | `ICommandManager.ProcessCommand`, assert through `IOwnedWindowsService` |
+| ⚡ `/ek` (main window, Home), `/ekconfig` (Settings), `/ekfirst` open | b · B5 | `ICommandManager.ProcessCommand`, assert through `IOwnedWindowsService` |
 | ⚡ talk to an NPC → voiced | d (+a) | needs an NPC interaction (botting); the pipeline with source `AddonTalk` is covered by `scenarios:continuation`/`mute` |
 | ⚡ dialog-toolbar voice dropdown 2-3× | d | the toolbar exists only with an open Talk addon |
-| ⚡ Backend section after close + reopen | b · B5 | open config → Backend tab → node visibility → close → reopen, both engines |
+| ⚡ Engine tab (Backend panel) section after close + reopen | b · B5 | open main window → `tab:engine` → node visibility → close → reopen, both engines |
 | Last controls of the Settings pages visible (KTK drops last controls) | b | `ui:panel-ends` (2026-12-11): every Settings section page of `SettingsPageView.Sections(liveGen)` scrolled to its end, last control shown and inside the clip; Voices panels and EK local as before |
 | ⚡ unload → `echokraut.db` deletable | a | `E2eStartupReset` deletes the DB (+`-wal`/`-shm`) right after the old `Dispose`, no game restart |
 | R0 verify wrapper + plugin on the Mac | c · B1 | both `verify.js` in one preflight script |
@@ -540,7 +540,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R2 "assign game voices" + export for the repo | b · B6 | service calls (not the window): assign a token → next line `ReferenceSource == GameVoice`, no re-rank in the log; export file matches the resource format |
 | R2 "edit character" game-voice field `-` / empty | b · B6 | set the field, generate, assert reference source both ways |
 | R2 changelog popup once, version in the title | b · B5 | E2E config with `LastSeenChangelogVersion` = previous version, reload → window open once, reload → not again; window title |
-| R2b OmniVoice steps look (Backend tab + wizard, FR/JA), engine listed first | b | `ui:omnivoice-steps` (2026-12-04): scrolled to the end, group not cut/overlapping, below it inside the scroll clip, exactly 8/16/32, status = `OmniVoiceStepsText.Status` |
+| R2b OmniVoice steps look (Engine tab + wizard, FR/JA), engine listed first | b | `ui:omnivoice-steps` (2026-12-04): scrolled to the end, group not cut/overlapping, below it inside the scroll clip, exactly 8/16/32, status = `OmniVoiceStepsText.Status` |
 | R2b sample without transcript → 422 | b | `refusal:omnivoice-no-transcript` (2026-12-04): default transcribes (sidecar), ASR off in the E2E root's wrapper config → Warning `refused: 422`, no Error |
 | R2b mixed state (2): installer < ELI-1.3.4.0 | b | `ui:omnivoice-old-installer` (2026-12-04): installed + remote installer old → steps saved, no restart (four signals), mismatch text |
 
@@ -571,7 +571,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 1 reload logged in | a | E2E reloads |
 | 1 changelog popup once after a bump | b · B5 | as R2 |
 | 1 commands `/ek`, toggle, `/ekfirst`, alias | b · B5 | `ProcessCommand` each, assert window/state |
-| 1 developer mode off: no Logs tab, dev-only windows refused, `/ekdata` opens nothing, dev controls hidden, mode flips without reload | b | `ui:dev-off` (2026-12-11, plan `2026-12-11-ui-developer-mode`): config tabs + `ConfigDevControls`, General scrolled to its end shows the checkbox in the clip, EK local builder (no custom data / Install Test, hint per `CustomDataHintShown`), probe `Open` refused, NPC Edit without the game-voice button, VCM gear shift, `EKEngineStorage` still opens; then on/off/on. Other parts switch the mode per part (`docs/claude/services/e2e-run-ui.md` › Developer mode) |
+| 1 developer mode off: no Developer tab (was Logs), dev-only windows refused, `/ekdata` opens nothing, dev controls hidden, mode flips without reload | b | `ui:dev-off` (2026-12-11, plan `2026-12-11-ui-developer-mode`): config tabs + `ConfigDevControls`, General scrolled to its end shows the checkbox in the clip, EK local builder (no custom data / Install Test, hint per `CustomDataHintShown`), probe `Open` refused, NPC Edit without the game-voice button, VCM gear shift, `EKEngineStorage` still opens; then on/off/on. Other parts switch the mode per part (`docs/claude/services/e2e-run-ui.md` › Developer mode) |
 | 1 unload → DB deletable | a | as ⚡ |
 | 2 engine selector, default highlight | a + b · B5 | `FirstTimeWizardControllerTests`; highlight = node state |
 | 2 mode buttons, Next gate | a | `FirstTimeWizardControllerTests` |
@@ -601,7 +601,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 7 Google Drive | d | needs the OAuth account |
 | 8 dialog harvest | b · B7 | small harvest (limit), output file non-empty |
 | 8 voice-pack download files | a + b · B3 | `first-time` downloads; new: `LICENSE.txt`, `ATTRIBUTION.csv`, `.txt` per `.wav` |
-| 9 every dropdown, slider, tab, pagination | b · B5 | UI sweep over every own window (only own nodes, never game UI) with frame-time watchdog |
+| 9 every dropdown, slider, tab, pagination | b · B5 | UI sweep over every own window (only own nodes, never game UI) with frame-time watchdog; main window step ids since 2026-12-12: `tab:home`, `tab:characters`, `tab:engine` (was `tab:backend`, scroll `scroll:engine:*`), `tab:developer` (was `tab:logs`), `page:settings/pronunciation` (was `tab:phonetics`), `text:developer:open-first` (was `text:logs:open-first`) |
 | 9 light + dark theme | d | visual judgement |
 | 9 window clamp at the screen edge | b · B5 | move a window off-screen, assert ≥ 50 % visible |
 | 9 no freeze at any button | b · B2/B5 | watchdog during the sweep (safe buttons only; install/delete via B2/B3) |

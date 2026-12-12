@@ -32,7 +32,7 @@ https://raw.githubusercontent.com/RenNagasaki/MyDalamudPlugins/master/pluginmast
 
 2. Suche im Dalamud-Plugin-Installer nach Echokraut und installiere es.
 3. Folge dem Einrichtungsassistenten: Engine und Modus wählen, dann einrichten und testen.
-4. Öffne die Einstellungen jederzeit mit `/ekconfig` und den Voice Clip Manager mit `/ek`.
+4. Öffne das Echokraut-Fenster jederzeit mit `/ek` (seine Einstellungen mit `/ekconfig`); den Voice Clip Manager findest du im Tab Charaktere.
 
 ## requirements
 

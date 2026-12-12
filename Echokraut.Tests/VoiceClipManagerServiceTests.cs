@@ -11,6 +11,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Services;
 using Echokraut.Tests.SelfTest;
 using Echotools.Logging.DataClasses;
+using Echotools.Logging.Enums;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
@@ -31,6 +32,8 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
     private readonly Mock<IAudioFileService> _audioFiles = new();
     private readonly Mock<INpcDataService> _npcData = new();
     private readonly Mock<IGameObjectService> _gameObjects = new();
+    private readonly Mock<IAudioPlaybackService> _playback = new();
+    private readonly List<VoiceMessage> _sentToBackend = new();
     private readonly Configuration _config = new() { BackendSelection = TTSBackends.EchokrauTTS };
     private readonly List<byte[]> _written = new();
     private readonly VoiceClipManagerService _sut;
@@ -61,7 +64,7 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             });
 
         _sut = new VoiceClipManagerService(_db, _backend.Object, _audioFiles.Object,
-            new Mock<IAudioPlaybackService>().Object, _npcData.Object, _gameObjects.Object, log.Object, _config);
+            _playback.Object, _npcData.Object, _gameObjects.Object, log.Object, _config);
     }
 
     public void Dispose()
@@ -91,10 +94,54 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
         _backend.Setup(b => b.GenerateBatchVoiceAsync(It.IsAny<VoiceMessage>(), It.IsAny<CancellationToken>()))
             .Returns<VoiceMessage, CancellationToken>((m, _) =>
             {
+                _sentToBackend.Add(m);
                 var (result, audio) = queue.Dequeue();
                 if (audio != null) m.Stream = new MemoryStream(audio);
                 return Task.FromResult(result);
             });
+    }
+
+    [Fact]
+    public void PlayVoiceClip_QueuesAMessageMarkedFromClipManager()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ek-vcm-test-{Guid.NewGuid():N}.wav");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+        try
+        {
+            var clip = Clip("Thancred", "Male_Hyur.wav");
+            clip.SavePath = path;
+            VoiceMessage? queued = null;
+            _playback.Setup(p => p.AddToQueue(It.IsAny<VoiceMessage>())).Callback<VoiceMessage>(m => queued = m);
+
+            _sut.PlayVoiceClip(clip);
+
+            Assert.NotNull(queued);
+            using (queued!.Stream)
+            {
+                Assert.True(queued.FromClipManager);
+                Assert.Equal("Hello there.", queued.Text);
+                Assert.Equal(TextSource.VoiceTest, queued.Source);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_EveryMessageSentToTheBackend_IsMarkedFromClipManager()
+    {
+        _config.AutoGenerateShareableAliases = true;
+        var clip = Clip("Tataru", "Female_Lalafell.wav", $"Welcome back, {TalkTextHelper.PlaceholderFirstName}!");
+        clip.HasPlayerPlaceholder = true;
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 2 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 3 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal(new[] { true, true, true }, _sentToBackend.Select(m => m.FromClipManager));
     }
 
     [Fact]
