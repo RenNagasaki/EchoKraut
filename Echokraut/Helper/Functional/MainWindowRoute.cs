@@ -6,9 +6,11 @@ public enum MainWindowOpener
     CommandMain,
     CommandConfig,
     WizardCompleted,
-    VcmConfigButton,
     GameDataToolsConfigButton,
     Probe,
+    TalkToolbarCharacter,
+    HomeEditCharacter,
+    GameDataToolsCharacters,
 }
 
 public enum MainWindowAction { Open, Switch, Close }
@@ -21,14 +23,15 @@ public readonly record struct MainWindowTarget(int Tab, bool ResetSettingsPage);
 
 /// <summary>
 /// The command rule of the main window: closed opens at the target, open on another tab switches to it, open on
-/// the target closes it. The first-time wizard diversion is not part of it (CommandService owns that).
+/// the target closes it, unless the opener never closes (<see cref="NeverCloses"/>). The first-time wizard
+/// diversion is not part of it (CommandService owns that).
 /// </summary>
 public static class MainWindowRoute
 {
-    public static MainWindowDecision Decide(bool isOpen, int activeTab, int targetTab)
+    public static MainWindowDecision Decide(bool isOpen, int activeTab, int targetTab, bool neverClose = false)
     {
         if (!isOpen) return new MainWindowDecision(MainWindowAction.Open, targetTab);
-        return activeTab == targetTab
+        return activeTab == targetTab && !neverClose
             ? new MainWindowDecision(MainWindowAction.Close, targetTab)
             : new MainWindowDecision(MainWindowAction.Switch, targetTab);
     }
@@ -38,9 +41,15 @@ public static class MainWindowRoute
         MainWindowOpener.CommandMain => new MainWindowTarget(DeveloperModeView.HomeTab, false),
         MainWindowOpener.CommandConfig => new MainWindowTarget(DeveloperModeView.SettingsTab, true),
         MainWindowOpener.WizardCompleted => new MainWindowTarget(DeveloperModeView.HomeTab, false),
-        MainWindowOpener.VcmConfigButton => new MainWindowTarget(DeveloperModeView.SettingsTab, true),
         MainWindowOpener.GameDataToolsConfigButton => new MainWindowTarget(DeveloperModeView.HomeTab, false),
         MainWindowOpener.Probe => new MainWindowTarget(DeveloperModeView.DefaultTab, false),
+        MainWindowOpener.TalkToolbarCharacter => new MainWindowTarget(DeveloperModeView.CharactersTab, false),
+        MainWindowOpener.HomeEditCharacter => new MainWindowTarget(DeveloperModeView.CharactersTab, false),
+        MainWindowOpener.GameDataToolsCharacters => new MainWindowTarget(DeveloperModeView.CharactersTab, false),
         _ => throw new System.ArgumentOutOfRangeException(nameof(opener), opener, null),
     };
+
+    /// <summary>The character openers open or switch, never close: they show a character, not toggle the window.</summary>
+    public static bool NeverCloses(MainWindowOpener opener) => opener is MainWindowOpener.TalkToolbarCharacter
+        or MainWindowOpener.HomeEditCharacter or MainWindowOpener.GameDataToolsCharacters;
 }

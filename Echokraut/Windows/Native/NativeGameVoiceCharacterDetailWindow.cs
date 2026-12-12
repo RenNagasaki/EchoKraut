@@ -470,13 +470,13 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
             _lookupResultReady = false;
             ApplyLookups(toTop: false);
         }
-        else if (VcmTreeView.IsDue(_tokenSearchPendingSince, _time.GetUtcNow(), VcmTreeView.SearchDelay))
+        else if (DebounceView.IsDue(_tokenSearchPendingSince, _time.GetUtcNow(), DebounceView.SearchDelay))
         {
             _tokenSearchPendingSince = null;
             ApplyLookups(toTop: true);
         }
 
-        if (VcmTreeView.IsDue(_npcSearchPendingSince, _time.GetUtcNow(), VcmTreeView.SearchDelay))
+        if (DebounceView.IsDue(_npcSearchPendingSince, _time.GetUtcNow(), DebounceView.SearchDelay))
         {
             _npcSearchPendingSince = null;
             StartNpcSearch();

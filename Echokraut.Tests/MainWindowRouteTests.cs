@@ -1,3 +1,4 @@
+using System.Linq;
 using Echokraut.Helper.Functional;
 using Xunit;
 
@@ -26,13 +27,43 @@ public class MainWindowRouteTests
             MainWindowRoute.Decide(isOpen: true, activeTab: DeveloperModeView.HomeTab, targetTab: DeveloperModeView.HomeTab).Action);
     }
 
+    [Fact]
+    public void Decide_NeverCloseOnTheTarget_Switches()
+    {
+        Assert.Equal(new MainWindowDecision(MainWindowAction.Switch, DeveloperModeView.CharactersTab),
+            MainWindowRoute.Decide(isOpen: true, activeTab: DeveloperModeView.CharactersTab,
+                targetTab: DeveloperModeView.CharactersTab, neverClose: true));
+    }
+
+    [Fact]
+    public void Decide_NeverCloseOnAClosedWindowOrAnotherTab_OpensOrSwitches()
+    {
+        Assert.Equal(new MainWindowDecision(MainWindowAction.Open, DeveloperModeView.CharactersTab),
+            MainWindowRoute.Decide(isOpen: false, activeTab: DeveloperModeView.HomeTab,
+                targetTab: DeveloperModeView.CharactersTab, neverClose: true));
+        Assert.Equal(new MainWindowDecision(MainWindowAction.Switch, DeveloperModeView.CharactersTab),
+            MainWindowRoute.Decide(isOpen: true, activeTab: DeveloperModeView.HomeTab,
+                targetTab: DeveloperModeView.CharactersTab, neverClose: true));
+    }
+
+    [Fact]
+    public void NeverCloses_OnlyForTheThreeCharacterOpeners()
+    {
+        var neverClose = System.Enum.GetValues<MainWindowOpener>().Where(MainWindowRoute.NeverCloses).ToArray();
+
+        Assert.Equal(new[] { MainWindowOpener.TalkToolbarCharacter, MainWindowOpener.HomeEditCharacter,
+            MainWindowOpener.GameDataToolsCharacters }, neverClose);
+    }
+
     [Theory]
     [InlineData(MainWindowOpener.CommandMain, DeveloperModeView.HomeTab, false)]
     [InlineData(MainWindowOpener.CommandConfig, DeveloperModeView.SettingsTab, true)]
     [InlineData(MainWindowOpener.WizardCompleted, DeveloperModeView.HomeTab, false)]
-    [InlineData(MainWindowOpener.VcmConfigButton, DeveloperModeView.SettingsTab, true)]
     [InlineData(MainWindowOpener.GameDataToolsConfigButton, DeveloperModeView.HomeTab, false)]
     [InlineData(MainWindowOpener.Probe, DeveloperModeView.HomeTab, false)]
+    [InlineData(MainWindowOpener.TalkToolbarCharacter, DeveloperModeView.CharactersTab, false)]
+    [InlineData(MainWindowOpener.HomeEditCharacter, DeveloperModeView.CharactersTab, false)]
+    [InlineData(MainWindowOpener.GameDataToolsCharacters, DeveloperModeView.CharactersTab, false)]
     public void TargetFor_EachOpener_HasItsTabAndPageReset(MainWindowOpener opener, int tab, bool resetSettingsPage)
     {
         Assert.Equal(new MainWindowTarget(tab, resetSettingsPage), MainWindowRoute.TargetFor(opener));

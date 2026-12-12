@@ -443,6 +443,118 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         return removed;
     }
 
+    private const int AllClipsLimit = 100000;
+
+    public Task<IReadOnlyList<CharacterRow>> LoadCharacterRows(CharacterRowQuery query, CancellationToken ct = default)
+        => Task.Run(() => CollectCharacterRows(query, ct), ct);
+
+    public Task<IReadOnlyList<ClipGroup>> LoadClipGroups(CharacterRow row, CancellationToken ct = default)
+        => Task.Run(() => CollectClipGroups(row, ct), ct);
+
+    public Task<IReadOnlyList<VoiceClipEntity>> MissingClips(IEnumerable<CharacterRow> rows, int? questType,
+        CancellationToken ct = default)
+    {
+        var snapshot = rows.ToList();
+        return Task.Run(() => CollectClips(snapshot, questType, wantSaved: false, ct), ct);
+    }
+
+    public Task<IReadOnlyList<VoiceClipEntity>> SavedClips(CharacterRow row, CancellationToken ct = default)
+        => Task.Run(() => CollectClips(new[] { row }, null, wantSaved: true, ct), ct);
+
+    private IReadOnlyList<CharacterRow> CollectCharacterRows(CharacterRowQuery query, CancellationToken ct)
+    {
+        var mapped = query.Players ? _npcData.MappedPlayers : _npcData.MappedNpcs;
+        var withQuestType = query.QuestType is { } qt ? _db.GetCharacterIdsWithQuestType(qt) : null;
+        var voices = _npcData.GetEchokrautVoices();
+
+        var rows = new List<CharacterRow>();
+        foreach (var npc in mapped.Where(n => n.Language == query.Language))
+        {
+            ct.ThrowIfCancellationRequested();
+            var character = _db.FindCharacter(npc.Name, npc.Gender, npc.Race, (int)npc.Language);
+            if (character == null) continue;
+            if (withQuestType != null && !withQuestType.Contains(character.Id)) continue;
+
+            var clips = ClipsOf(character.Id, query.QuestType);
+            var saved = clips.Count(HasLocalAudio);
+            rows.Add(new CharacterRow(character.Id, npc.Name, npc.Gender, npc.Race, npc.Language,
+                VoiceOptionList.LabelForKey(voices, npc.voice), saved, clips.Count, query.Players));
+        }
+
+        rows.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        return rows;
+    }
+
+    private IReadOnlyList<ClipGroup> CollectClipGroups(CharacterRow row, CancellationToken ct)
+    {
+        var groups = new List<ClipGroup>();
+        foreach (var (questType, clips) in GroupClips(ClipsOf(row.CharacterId, null), row.IsPlayer))
+        {
+            var facts = new Dictionary<int, ClipFacts>();
+            foreach (var clip in clips)
+            {
+                ct.ThrowIfCancellationRequested();
+                var hasAudio = HasLocalAudio(clip);
+                facts[clip.Id] = new ClipFacts(hasAudio, hasAudio && IsGameVoiceClip(clip));
+            }
+            groups.Add(new ClipGroup(questType, clips, facts, facts.Values.Count(f => f.HasAudio)));
+        }
+        return groups;
+    }
+
+    private IReadOnlyList<VoiceClipEntity> CollectClips(IEnumerable<CharacterRow> rows, int? questType, bool wantSaved,
+        CancellationToken ct)
+    {
+        var result = new List<VoiceClipEntity>();
+        foreach (var row in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var (_, clips) in GroupClips(ClipsOf(row.CharacterId, questType), row.IsPlayer))
+            {
+                foreach (var clip in clips)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (HasLocalAudio(clip) == wantSaved)
+                        result.Add(clip);
+                }
+            }
+        }
+        return result;
+    }
+
+    private List<VoiceClipEntity> ClipsOf(int characterId, int? questType)
+    {
+        var clips = _db.GetVoiceClipsForCharacter(characterId, AllClipsLimit);
+        return questType is { } qt ? clips.FindAll(vc => vc.QuestType == qt) : clips;
+    }
+
+    private static IEnumerable<(int QuestType, List<VoiceClipEntity> Clips)> GroupClips(
+        IEnumerable<VoiceClipEntity> clips, bool isPlayer)
+    {
+        if (isPlayer)
+        {
+            var all = OrderClips(clips);
+            return all.Count == 0 ? [] : [((int)QuestType.None, all)];
+        }
+
+        return clips.GroupBy(vc => vc.QuestType)
+            .OrderBy(group => GroupRank(group.Key))
+            .Select(group => (group.Key, OrderClips(group)));
+    }
+
+    private static int GroupRank(int questType) => questType switch
+    {
+        (int)QuestType.MSQ => int.MinValue,
+        (int)QuestType.None => int.MaxValue,
+        _ => questType,
+    };
+
+    private static List<VoiceClipEntity> OrderClips(IEnumerable<VoiceClipEntity> clips)
+        => clips.OrderBy(vc => vc.TextSource)
+            .ThenBy(vc => vc.Timestamp)
+            .ThenBy(vc => vc.OriginalText)
+            .ToList();
+
     public bool DeleteAudioForVoiceClip(VoiceClipEntity voiceClip)
     {
         try

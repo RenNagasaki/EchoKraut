@@ -205,12 +205,12 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
   because it describes the file and a clip can be regenerated either way (upsert overwrites it).
   `BackendService.GenerateVoice` sets `VoiceMessage.ReferenceSource = GameVoice` only when the
   `/tts` **with** reference returned a stream (a refused reference retries as VoicePack). It flows
-  into `LogVoiceClipGeneration` (live: `AudioPlaybackService` → `LiveGenerationLogger`; VCM:
-  `VoiceClipManagerService`). Excluded: `GetAudioPackageExportRows` filters GameVoice rows (no
+  into `LogVoiceClipGeneration` (live: `AudioPlaybackService` → `LiveGenerationLogger`; Characters
+  page: `VoiceClipManagerService`). Excluded: `GetAudioPackageExportRows` filters GameVoice rows (no
   `.ekpack`), `AudioFileService.WriteStreamToFile` never uploads a GameVoice clip to Drive.
   Feature off: `TryLoadCachedAudio` treats a GameVoice generation as a cache miss (voice pack
   regenerates, §5.5); the Voices tab offers `IVoiceClipManagerService.DeleteGameVoiceClips`
-  (files + rows). VCM detail rows are prefixed `[Game voice]` (`IsGameVoiceClip`).
-  `VoiceClipManagerService.BuildVoiceMessage` sets `CharacterId`/`NpcBaseId` so VCM regenerations
-  can use the reference too. Tests: `GameVoiceClipIsolationTests`, `GameVoiceConsentTests`,
+  (files + rows). Character page clip rows are prefixed `[Game voice]` (`IsGameVoiceClip`).
+  `VoiceClipManagerService.BuildVoiceMessage` sets `CharacterId`/`NpcBaseId` so character page
+  regenerations can use the reference too. Tests: `GameVoiceClipIsolationTests`, `GameVoiceConsentTests`,
   `BackendServiceTests` (`GenerateVoice_*`).

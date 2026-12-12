@@ -17,8 +17,8 @@ says: avoid `VerticalListNode` with more than 30 items. Echokraut no longer uses
 | Voices tab | `ListNode<EchokrautVoice, VoiceListRowNode>` (`NativeConfigWindow.VoiceSelection.cs`) |
 | Pronunciation page (Settings › Text) | `ListNode<PhoneticCorrection, PhoneticsRowNode>` (`NativeConfigWindow.Phonetics.cs`), helper `PhoneticsListView` |
 | Developer tab (logs) | ONE `ListNode<LogMessage, LogRowNode>` for all sources (`NativeConfigWindow.Logs.cs`), helper `LogListView` |
-| VC detail window | `ListNode<VoiceClipEntity, VoiceClipDetailRowNode>` (`NativeVoiceClipDetailWindow.cs`), helper `ClipRowView` |
-| Voice Clip Manager | `TreeListNode<VcRow, VoiceClipRowNode>` per tab, no pages, built off the frame thread (`voice-clip-manager.md`), helper `VcmTreeView` |
+| Characters list | `ListNode<CharacterRow, CharacterListRowNode>` (`NativeConfigWindow.Characters.cs`), rows built off the frame thread (`characters-page.md`), helper `CharacterListView` |
+| Character page clips | ONE `ListNode<PageRow, CharacterClipRowNode>` (`NativeConfigWindow.CharacterPage.cs`): quest-type group header rows and clip rows in one fixed `ItemHeight`, helpers `CharacterPageView`, `ClipRowView` |
 
 Variable-height content (log method + message, clip text) gets **one truncated line per row** (`OneLineText.Of` +
 `TextFlags.Ellipsis`), **a click opens the full text** in the shared popup `NativeTextViewWindow` (developer decision
@@ -29,10 +29,11 @@ Variable-height content (log method + message, clip text) gets **one truncated l
   call time (`OnSetup` replaces it), `FirstVisible` by `ReferenceEquals`, `ScrollTo` clamps (`RecycledListMath`).
 - `RecycledListHover.Update(list)`: per-frame hover background for rows (see Hover).
 - `NativeConfigWindow.SetRecycledListVisible(list, visible)`: hide/show with the collision fix (see Hidden list); the
-  Voices, pronunciation (`Phonetics*`) and log lists share it and its `_collisionListStale` path.
+  Voices, pronunciation (`Phonetics*`), log, Characters list and character page lists share it and its
+  `_collisionListStale` path.
 - `RecycledListMath` (`ClampFirstRow`, `Capacity`), `OneLineText`, `TextViewChunks` in `Helper/Functional`.
 - `NativeTextViewWindow` (id `OwnedWindowIds.TextView`): read-only popup owned by `NativeWindowManager`, passed to the
-  main window and the VC detail window as `Action<string,string> showFullText`. `Show` is called from a row's click
+  main window (Logs, character page clips) as `Action<string,string> showFullText`. `Show` is called from a row's click
   handler, so it never touches body nodes: closed -> `Open()` (`OnSetup` builds the body), open -> `_pendingShow`,
   applied in its `OnUpdate`. Body = one `TextNode` per `TextViewChunks.Split(text, 400)` chunk (a single MultiLine
   `TextNode` taller than ~500 px does not render). Its texts are verbatim for the E2E `loc` check.
@@ -46,15 +47,16 @@ Variable-height content (log method + message, clip text) gets **one truncated l
   and the list copies its `EnableSelection` onto every row at creation. So: rows WITHOUT interactive children whose
   click means something (Logs) -> `EnableSelection = true`, `OnOptionSelected`; rows WITH `DisableInteractions()` ->
   `EnableSelection = false` (else the clickable cursor comes back on rows without events) and the click goes to a child
-  (VC detail: the text node takes a raw `MouseClick`).
+  (character page clips: the text node takes a raw `MouseClick`). The Characters list rows have no interactive children
+  and use `EnableSelection = true` (a row click opens the page).
 - **Layout inputs never via `ReferenceData`**: `ListNode.RebuildNodeList` sets `Size` (runs `OnSizeChanged`) before
   `ReferenceData`, and `Options` set never re-lays out. Measured widths go in as statics set before the list is created;
   widths derived from the row width are computed in `OnSizeChanged` (`VoiceListRowNode.VolumeWidth`, `LogRowNode.MessageWidth`).
 - **Dependencies via `NodeReferenceData`** (a context record: callbacks, narrator key, texts). `PopulateNodes` calls
   `Refresh()` on every row, so a new context shows on the next populate.
 - **Handlers read `ItemData` at click time**, never a captured item; return on null item/context.
-- **`SetNodeData` is hot**: it runs for every visible row on every wheel tick. No DB queries or disk checks there (VC
-  detail keeps a per-clip `(hasAudio, isGameVoice)` cache filled off the frame thread); values are written silently
+- **`SetNodeData` is hot**: it runs for every visible row on every wheel tick. No DB queries or disk checks there (the
+  character page keeps per-clip `ClipFacts` from `LoadClipGroups`, loaded off the frame thread); values are written silently
   (`CheckboxNode.SetValueSilent`, `SliderNode.SetValueSilent`), else scrolling fires `OnChecked`/`OnValueUpdate` and saves
   the config per row; colours are set on every call (a recycled row must not keep the previous entry's colour). Set
   `SliderNode.Range` before assigning `OnValueUpdate` (the `Range` setter re-sets `Value` and fires it).
@@ -71,9 +73,9 @@ Variable-height content (log method + message, clip text) gets **one truncated l
   `ScrollBarNode.OnScrollChanged(read-back value)`): that is the list's own handler, which repopulates and refreshes the
   addon's collision list. The `Options` setter does not refresh collision, and `NodeBase.ParentAddon` is internal to
   KamiToolKit. Do not use `ResetScroll()` for this.
-- **Data from outside the frame**: a method another window calls (VCM -> `NativeVoiceClipDetailWindow.ShowVoiceClips`)
-  may run while the target is closed and before its `OnSetup`; it only stores the data and sets a flag, `OnUpdate`
-  sets `Options`, `OnSetup` re-arms the flag.
+- **Data from outside the frame**: a method another window calls (window manager -> `NativeConfigWindow.OpenCharacterAt`)
+  may run while the target is closed and before its `OnSetup`; it only stores the data, `OnUpdate` applies it (the
+  stored target survives `OnSetup`).
 - **Hover highlight**: `DisableInteractions()` removes the row's MouseOver/MouseOut, and turning them back on gives the
   row a collision box under its controls (flicker, stolen clicks). Instead the window calls
   `RecycledListHover.Update(list)` each frame (cursor from `UIInputData.CursorInputs`, the game's `CheckCollision`, HUD
@@ -91,16 +93,10 @@ Variable-height content (log method + message, clip text) gets **one truncated l
   be built in unit tests. The E2E oracles repeat the rules on purpose (`E2eUiChecks.VoiceMatches`, explicit comparers in
   the stage): they are independent, do not merge them with the helpers.
 
-## Trees (`TreeListNode<T,TU>`, VCM)
-- The root has NO `HasCollision` (only `ListNode` adds it): hiding is `IsVisible = false` only.
-- `OnScrollUpdate` returns before its own `UpdateCollisionNodeList`: the VCM sets `_collisionListStale` after every
-  `Options` assignment, `ScrollTo` and tab switch and refreshes once in `OnUpdate`. Dragging the scrollbar keeps
-  KamiToolKit's behaviour (no refresh).
-- `OnScrollUpdate` maps a pixel offset by counting every entry of every header, collapsed or not, while `PopulateNodes`
-  skips collapsed entries: `VcmTreeView.ScrollOffset` is exact only without collapsed headers above the target.
-- The `Options` setter keeps the private `scrollPosition` and `CollapsedEntries` without a clamp: a shrinking tree must be
-  scrolled (clamped first header) or it shows nothing until the next scroll.
-- The scrollbar clamps `ScrollPosition`; pass the read-back value to `OnScrollChanged`, the shown header decides.
+## Trees (`TreeListNode<T,TU>`)
+No Echokraut list uses a tree (the character page groups are header rows of one `ListNode`). If one comes back: its root
+has no `HasCollision` (hide = `IsVisible = false`), `OnScrollUpdate` does not refresh the collision list, the pixel offset counts
+collapsed entries while `PopulateNodes` skips them, and the `Options` setter keeps the scroll position without a clamp.
 
 ## Not verifiable without the game
 Whether the mouse wheel over a slider scrolls the list or changes the volume, whether the first click after a search

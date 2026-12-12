@@ -14,9 +14,9 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
     `INpcDataService.VoicesRevision` → `IDatabaseService.VoicesRevision`, a counter bumped on every
     replacement of `DatabaseService._cachedVoices`. Needed because `GetVoices()` hands out a cache:
     a caller cannot otherwise tell a reloaded list from the one it already has.
-  - the speaker's **assigned** voice changes elsewhere — the Voice Clip Manager's Edit Character
-    popup mutates the very same `NpcMapData` instance the toolbar reads, and `ToString()` covers
-    gender/race/name only.
+  - the speaker's **assigned** voice changes elsewhere — the character page (`ICharacterEditService`)
+    writes the canonical `NpcMapData`, which can be the very instance the toolbar reads, and
+    `ToString()` covers gender/race/name only.
   So the key is `speakerKey + VoicesRevision + speaker.voice`.
 - **Preselect with `VoiceOptionList.LabelForKey(voices, speaker.voice)`, never `LabelFor(voices, speaker.Voice)`.**
   The `NpcMapData.Voice` getter resolves the key through that character's own `Voices` snapshot and
@@ -24,7 +24,12 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
   selection although the voice is right there in the list.
 - **The assigned voice is force-added to the options** when the race/gender filter would reject it
   (a voice picked before a gender correction, a narrator). Otherwise the selection reads as empty and
-  picking something else is the only way out of it. Same rule as `NativeNpcEditWindow`.
+  picking something else is the only way out of it. Same rule as the character page's voice dropdown
+  (`CharacterPageView.VoiceOptions`).
+- **The music-note button** (tooltip "Open character in Echokraut") runs the window manager's
+  `OpenCharacterForCurrentDialog`: main window, Characters tab, the page of the current speaker
+  (`CharacterTarget.Resolve` on `DialogState.CurrentVoiceMessage`); not resolvable -> the list searching
+  for the speaker's name (`docs/claude/windows/characters-page.md` > Openers).
 
 ## Clicks in our own windows must not advance the dialogue
 FFXIV's Talk addon advances on a click, and a click in one of our native windows reaches it unless we
@@ -42,9 +47,9 @@ it **skips dialogue lines**:
   `GetScaledWidth(true)`/`GetScaledHeight(true)`, with `Size * addon->Scale` as the fallback for the
   frames before it has measured itself (it reports 0 between open and first layout).
 - ⚠ **Every owned window has to be in the list, popups included.** `NativeWindowManager.OwnedWindows()`
-  is the single source of truth. `NativeVoiceConfigWindow` and `NativeNpcEditWindow` are created on
+  is the single source of truth. `NativeVoiceConfigWindow` and the confirm popups are created on
   demand by their parent window, so the manager cannot hold a reference of its own — they are reached
-  through `NativeConfigWindow.VoiceConfigWindow` / `NativeVoiceClipManagerWindow.NpcEditWindow`. A new
+  through `NativeConfigWindow.VoiceConfigWindow` / `CharactersConfirmWindow` / `GameVoiceConfirmWindow`. A new
   `NativeAddon` that is not yielded there is a dialogue-skipping bug waiting to be reported.
 
 ## Mute checkbox keys on `NpcBaseId`, never on `SpeakerObj` (fixed 2026-12-10)

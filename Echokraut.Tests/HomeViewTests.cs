@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
@@ -141,43 +140,8 @@ public class HomeViewTests
             HomeView.EngineSettingsLabel, HomeView.PlaybackLabel, HomeView.WhatIsVoicedLabel, HomeView.BattleDialogueLabel,
             HomeView.DetailsInSettingsLabel, HomeView.LastLineLabel, HomeView.EditCharacterLabel, HomeView.WhatsNewLabel,
             HomeView.DiscordLabel, HomeView.VersionFormat, HomeView.EmptyText, HomeView.CommandHint,
-            HomeView.CharactersHint, HomeView.OpenVoiceClipManagerLabel,
             "Use /ek in chat to open the Echokraut window.", "Game Data Tools", "Game voice characters",
             "Dialogue", "NPC Bubbles", "Chat", "Enabled",
         ]);
-    }
-    private static NpcMapData Mapped(string name, ObjectKind kind = ObjectKind.EventNpc,
-        ClientLanguage language = ClientLanguage.English) => new(kind) { Name = name, Language = language };
-
-    [Fact]
-    public void ResolveCharacter_FindsTheStoredNpcByNameAndLanguage()
-    {
-        var stored = Mapped("Alphinaud");
-        var npcs = new List<NpcMapData> { Mapped("Alphinaud", language: ClientLanguage.German), stored };
-
-        Assert.Same(stored, HomeView.ResolveCharacter(Line(), npcs, []));
-    }
-
-    [Fact]
-    public void ResolveCharacter_PlayerSpeaker_LooksOnlyAtMappedPlayers()
-    {
-        var line = Line("Some Player");
-        line.Speaker = Mapped("Some Player", ObjectKind.Pc);
-        var player = Mapped("Some Player", ObjectKind.Pc);
-
-        Assert.Same(player, HomeView.ResolveCharacter(line, [Mapped("Some Player")], [player]));
-        Assert.Null(HomeView.ResolveCharacter(line, [Mapped("Some Player")], []));
-    }
-
-    [Fact]
-    public void ResolveCharacter_WithoutLine_IsNull()
-    {
-        Assert.Null(HomeView.ResolveCharacter(null, [Mapped("Alphinaud")], []));
-    }
-
-    [Fact]
-    public void ResolveCharacter_AfterTheCharacterWasRemoved_IsNull()
-    {
-        Assert.Null(HomeView.ResolveCharacter(Line(), [Mapped("Thancred")], []));
     }
 }

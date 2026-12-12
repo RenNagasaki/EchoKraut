@@ -111,10 +111,12 @@ public class UiStageTests : IDisposable
         noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5),
         voices: () => _voiceList, time: _time,
         seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
-        voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcHeaders: () => _headers);
+        voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcNames: () => _npcNames,
+        playerNames: () => _playerNames);
 
     private IReadOnlyList<string> _phonetics = [];
-    private IReadOnlyList<string> _headers = [];
+    private IReadOnlyList<string> _npcNames = [];
+    private IReadOnlyList<string> _playerNames = [];
 
     private readonly Mock<IRemoteUrlService> _remoteUrls = new();
     private readonly FakeWrapperLog _wrapperLog = new();
@@ -128,7 +130,7 @@ public class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "search", "panel-ends", "voice-pack", "audio-package"];
+        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "search", "panel-ends", "voice-pack", "audio-package"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -172,7 +174,7 @@ public class UiStageTests : IDisposable
 
     // ── commands + alias ───────────────────────────────────────────────────
 
-    private FakeConfigWindow MainWindow() => _cfg = new FakeConfigWindow(_windows[OwnedWindowIds.Config], _config);
+    private FakeConfigWindow MainWindow() => _cfg = new FakeConfigWindow(_windows, _config);
 
     [Fact]
     public async Task Commands_RouteOpensHomeSwitchesToSettingsAndCloses_TogglesFlipBack_Pass()
@@ -193,14 +195,14 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task Commands_EkOpensTheVoiceClipManagerInsteadOfHome_Fails()
+    public async Task Commands_EkOpensAnotherWindowInsteadOfHome_Fails()
     {
         MainWindow();
         Task<bool> Old(string command)
         {
             if (command != "/ek") return Process(command);
             _commandsRun.Add(command);
-            _windows[OwnedWindowIds.VoiceClipManager].Open = !_windows[OwnedWindowIds.VoiceClipManager].Open;
+            _windows[OwnedWindowIds.EngineStorage].Open = !_windows[OwnedWindowIds.EngineStorage].Open;
             return Task.FromResult(true);
         }
 
@@ -278,9 +280,10 @@ public class UiStageTests : IDisposable
     // ── lang ───────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Lang_ReadsHomeCharactersAndDeveloper_AnEnglishLabelThereFailsEveryRound()
+    public async Task Lang_ReadsHomeCharactersListAndPageAndDeveloper_AnEnglishLabelThereFailsEveryRound()
     {
         var cfg = MainWindow();
+        cfg.Characters.Npcs = ["Alpha", "Beta"];
 
         var r = await RunPart("lang");
 
@@ -289,10 +292,13 @@ public class UiStageTests : IDisposable
             Assert.Contains($"{lang}: ", r.Detail);
         // The fake draws English labels: each tab the round visits shows up as untranslated.
         Assert.Contains("What is voiced", r.Detail);
-        Assert.Contains("Open Voice Clip Manager", r.Detail);
+        Assert.Contains("Generate all missing", r.Detail);
+        Assert.Contains("Delete saved", r.Detail);
         Assert.Contains("Clear logs", r.Detail);
         Assert.Equal(3, cfg.StepsRun.Count(s => s == NativeConfigWindow.DeveloperTabStep));
-        Assert.Equal(3, cfg.StepsRun.Count(s => s == NativeConfigWindow.CharactersTabStep));
+        // Per round the list (tab step) and then the first row's page (tab step again, then the page step).
+        Assert.Equal(6, cfg.StepsRun.Count(s => s == NativeConfigWindow.CharactersTabStep));
+        Assert.Null(cfg.Characters.PageName);
         Assert.Equal(Dalamud.Game.ClientLanguage.English, Echokraut.Localization.Loc.Language);
         Assert.False(_config.DeveloperMode);
     }
@@ -562,7 +568,6 @@ public class UiStageTests : IDisposable
         config.Texts = ["General", "Logs"];
         config.Steps["tab:developer"] = () => { };
         config.Steps["tab:x"] = () => config.Open = false;
-        _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
         _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
         _language = ClientLanguage.German;
         var state = OnlyPart("sweep");
@@ -581,7 +586,6 @@ public class UiStageTests : IDisposable
     public async Task Sweep_GameVoiceCharacters_ItsFirstRowOpensTheDetail_WhichIsSweptAndClosed()
     {
         _windows[OwnedWindowIds.Config].Steps["tab:developer"] = () => { };
-        _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
         _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
         var list = _windows[OwnedWindowIds.GameVoiceCharacters];
         var detail = _windows[OwnedWindowIds.GameVoiceCharacterDetail];
@@ -595,8 +599,8 @@ public class UiStageTests : IDisposable
         var sweep = await RunPart("sweep", state);
 
         Assert.Equal(SelfTestOutcome.Pass, sweep.Outcome);
-        // 4 windows with one step each, list end/start + open-first, detail end/start + tab; then both closed.
-        Assert.StartsWith("10 steps over 5 windows + details", sweep.Detail);
+        // 3 windows with one step each, list end/start + open-first, detail end/start + tab; then both closed.
+        Assert.StartsWith("9 steps over 4 windows + details", sweep.Detail);
         Assert.Equal((0, 0), (characters.First, tokens.First));
         Assert.False(list.Open);
         Assert.False(detail.Open);
@@ -1264,26 +1268,24 @@ public class UiStageTests : IDisposable
     private const string SeededNpc = "Echokraut Selftest 001";
 
     /// <summary>
-    /// VCM with <paramref name="headers"/> NPCs; typing the seeded NPC's exact name leaves one header, whose first row
-    /// opens the detail window: the seed's clips in its order, the first visible one's text in the popup.
+    /// The Characters tab on the bare config window (the lists parts draw several tabs there): <paramref name="npcs"/>
+    /// as list rows, the seeded NPC with its clips; <paramref name="selectTab"/> runs when a step selects the tab.
     /// </summary>
-    private (FakeWindows.FakeList Npcs, FakeWindows.FakeList Clips) VcmWindows(IReadOnlyList<string> headers,
-        Func<int, string>? popupText = null, int searchResult = 1)
+    private FakeCharactersTab CharactersOnConfig(IReadOnlyList<string> npcs, Action selectTab)
     {
-        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
-        var npcs = vcm.List("npcs", headers.Count, 12);
-        vcm.Steps["tab:npcs"] = () => { };
-        vcm.Items = () => npcs.Rows(headers);
-        vcm.OnOpen = () => npcs.Total = headers.Count;
-        vcm.Steps[$"type:search={SeededNpc}"] = () => { npcs.Total = searchResult; npcs.ScrollTo(0); };
-        var detail = _windows[OwnedWindowIds.VoiceClipDetail];
-        vcm.Steps["tree:open-first-row"] = () => detail.Open = true;
-        var texts = Enumerable.Range(1, E2eListSeed.DetailClips).Select(UiStage.SeededClipText).ToList();
-        var clips = detail.List("clips", texts.Count, 14);
-        detail.Items = () => clips.Rows(texts);
-        _windows.TextOpenFirst(OwnedWindowIds.VoiceClipDetail, "clips",
-            () => ($"{SeededNpc} - Main Scenario", popupText?.Invoke(clips.First) ?? texts[clips.First]));
-        return (npcs, clips);
+        var config = _windows[OwnedWindowIds.Config];
+        var chars = new FakeCharactersTab(_windows, config, selectTab, () => _config.DeveloperMode) { Npcs = [.. npcs] };
+        config.Steps[NativeConfigWindow.CharactersTabStep] = selectTab;
+        return chars;
+    }
+
+    private FakeCharactersTab ClipsWindows(Func<int, string>? popupText = null)
+    {
+        var config = _windows[OwnedWindowIds.Config];
+        var chars = CharactersOnConfig(Names("Npc", 120).Append(SeededNpc).ToList(), () => { });
+        chars.PopupText = popupText;
+        config.Items = chars.Items;
+        return chars;
     }
 
     private async Task<(string? Summary, List<string> Problems)> WalkClips()
@@ -1294,23 +1296,23 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task ClipsWalk_SearchOpenWalkAndFullText_NoProblem_AllClosedAgain()
+    public async Task ClipsWalk_SearchPageWalkAndFullText_NoProblem_AllClosedAgain()
     {
-        var (_, clips) = VcmWindows(Names("Npc", 121));
+        var chars = ClipsWindows();
 
         var (summary, problems) = await WalkClips();
 
         Assert.Empty(problems);
-        Assert.Equal("clips 110 rows, end at row 96 (14 visible)", summary);
-        Assert.Equal(0, clips.First);
-        Assert.All(new[] { OwnedWindowIds.VoiceClipManager, OwnedWindowIds.VoiceClipDetail, OwnedWindowIds.TextView },
-            id => Assert.False(_windows[id].Open));
+        // 110 clips + the one group header, 14 visible.
+        Assert.Equal("clips 111 rows, end at row 97 (14 visible)", summary);
+        Assert.Equal(0, chars.Clips.First);
+        Assert.All(new[] { OwnedWindowIds.Config, OwnedWindowIds.TextView }, id => Assert.False(_windows[id].Open));
     }
 
     [Fact]
     public async Task ClipsWalk_PopupShowsAnotherText_IsAProblem()
     {
-        VcmWindows(Names("Npc", 121), popupText: first => "[Game voice] " + UiStage.SeededClipText(first + 1));
+        ClipsWindows(popupText: clip => "[Game voice] " + UiStage.SeededClipText(clip));
 
         var (_, problems) = await WalkClips();
 
@@ -1321,8 +1323,8 @@ public class UiStageTests : IDisposable
     [Fact]
     public async Task ClipsWalk_PopupNeverOpens_IsAProblem()
     {
-        VcmWindows(Names("Npc", 121));
-        _windows[OwnedWindowIds.VoiceClipDetail].Steps["text:clips:open-first"] = () => { };
+        ClipsWindows();
+        _windows[OwnedWindowIds.Config].Guarded[NativeConfigWindow.CharacterClipsOpenFirstStep] = () => true;
 
         var (_, problems) = await WalkClips();
 
@@ -1330,29 +1332,39 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task ClipsWalk_SearchKeepsOtherNpcs_StopsBeforeOpeningARow()
+    public async Task ClipsWalk_SearchKeepsOtherCharacters_StopsBeforeOpeningAPage()
     {
-        VcmWindows(Names("Npc", 121), searchResult: 3);
+        var chars = ClipsWindows();
+        chars.Npcs.Add(SeededNpc + " (copy)");
 
         var (summary, problems) = await WalkClips();
 
         Assert.Null(summary);
-        Assert.Equal([$"VCM search '{SeededNpc}' counts 3 NPCs instead of 1"], problems);
-        Assert.False(_windows[OwnedWindowIds.VoiceClipDetail].Open);
+        Assert.Equal([$"Characters search '{SeededNpc}' counts 2 rows instead of 1"], problems);
+        Assert.Null(chars.PageName);
+    }
+
+    [Fact]
+    public async Task ClipsWalk_PageShowsTheClipsWithoutTheirGroupHeader_IsAProblem()
+    {
+        var chars = ClipsWindows();
+        chars.Clips.CountOf = () => chars.PageName == null ? 0 : E2eListSeed.DetailClips;
+
+        var (_, problems) = await WalkClips();
+
+        Assert.Contains("counts 110 rows, expected at least 111", Assert.Single(problems));
     }
 
     // -- parts lists, reopen-lists and the quest filter on the List controls --
 
-    private static string Header(string name) => $"{name}  |  Male  |  Hyur";
-
     /// <summary>Every seeded list as the windows draw it, with the oracles the stage reads; the seed already written.</summary>
-    private void SeededWindows(Action<FakeWindows.FakeList>? questFilter = null)
+    private FakeCharactersTab SeededWindows(Func<string, int, bool>? questType = null, int players = 15)
     {
         _voiceList = Voices(150);
         _phonetics = [.. Enumerable.Range(1, E2eListSeed.Phonetics).Select(E2eListSeed.PhoneticOriginal), "abc"];
-        _headers = [.. Enumerable.Range(1, E2eListSeed.Characters).Select(i => Header(E2eListSeed.CharacterName(i))), Header("Alphinaud")];
+        _npcNames = [.. Enumerable.Range(1, E2eListSeed.Characters).Select(E2eListSeed.CharacterName), "Alphinaud"];
+        _playerNames = Names("Player", players);
         var phonRows = _phonetics.OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList();
-        var headerRows = _headers.OrderBy(h => h, StringComparer.OrdinalIgnoreCase).ToList();
         var voiceRows = _voiceList.Select(v => v.VoiceName).ToList();
 
         var config = _windows[OwnedWindowIds.Config];
@@ -1360,6 +1372,9 @@ public class UiStageTests : IDisposable
         var voices = config.List("voices", voiceRows.Count, 10);
         var phonetics = config.List("phonetics", phonRows.Count, 12);
         var (logs, _) = LogsWindow(40, 18);
+        var chars = CharactersOnConfig(_npcNames, () => tab = "characters");
+        chars.Players = [.. _playerNames];
+        if (questType != null) chars.HasQuestType = questType;
         config.Steps["tab:voices"] = () => tab = "voices";
         config.Steps["page:settings/pronunciation"] = () => tab = "phonetics";
         config.Steps["tab:developer/None"] = () => tab = "logs";
@@ -1367,25 +1382,10 @@ public class UiStageTests : IDisposable
         {
             "voices" => voices.Rows(voiceRows),
             "phonetics" => phonetics.Rows(phonRows),
+            "characters" => chars.Items(),
             _ => logs.Rows(Enumerable.Range(0, logs.Total).Select(i => $"10:15:{i % 60:00}").ToList()),
         };
-
-        var (npcs, _) = VcmWindows(headerRows);
-        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
-        vcm.Steps[$"type:search={UiStage.VcmTerm}"] = () => npcs.Total = 10;
-        string[] questTypes = ["All", "Main Scenario", "Side Quest", "Event"];
-        var selected = 0;
-        vcm.Extra.Add(() => new OwnedWindowControl("quest-type", OwnedWindowControlKind.Pick, questTypes, questTypes[selected], 0, 3, -1));
-        for (var i = 0; i < questTypes.Length; i++)
-        {
-            var index = i;
-            vcm.Steps[$"pick:quest-type:{i}"] = () =>
-            {
-                selected = index;
-                npcs.Total = index switch { 0 => headerRows.Count, 3 => 0, _ => E2eListSeed.CharactersOfType(index == 1 ? QuestType.MSQ : QuestType.SideQuest) };
-                questFilter?.Invoke(npcs);
-            };
-        }
+        return chars;
     }
 
     private static E2eState Seeded(string part)
@@ -1405,17 +1405,42 @@ public class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains("voices 150 rows, end at row 140 (10 visible)", r.Detail);
         Assert.Contains("phonetics 111 rows, end at row 99 (12 visible)", r.Detail);
-        Assert.Contains("npcs 121 rows, end at row 109 (12 visible)", r.Detail);
-        Assert.Contains("clips 110 rows, end at row 96 (14 visible)", r.Detail);
+        Assert.Contains("characters 121 rows, end at row 109 (12 visible)", r.Detail);
+        Assert.Contains("players 15 rows, end at row 3 (12 visible)", r.Detail);
+        Assert.Contains("clips 111 rows, end at row 97 (14 visible)", r.Detail);
         Assert.Contains("developer/None 40 rows, end at row 22 (18 visible)", r.Detail);
         Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
         Assert.True(_config.GetLogSource(Echotools.Logging.Enums.TextSource.None).JumpToBottom);
     }
 
     [Fact]
+    public async Task Lists_NoPlayerMapped_ThePlayersListIsEmpty_Pass()
+    {
+        var chars = SeededWindows(players: 0);
+
+        var r = await RunPart("lists", Seeded("lists"));
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("players 0 rows (none mapped)", r.Detail);
+        Assert.False(chars.ShowPlayers);
+    }
+
+    [Fact]
+    public async Task Lists_ShowPlayersKeepsTheNpcs_Fails()
+    {
+        var chars = SeededWindows();
+        chars.Players = chars.Npcs;
+
+        var r = await RunPart("lists", Seeded("lists"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("the last row's name is not shown at the end", r.Detail);
+    }
+
+    [Fact]
     public async Task Lists_QuestFilterThatKeepsEveryNpc_Fails()
     {
-        SeededWindows(questFilter: npcs => npcs.Total = 121);
+        SeededWindows(questType: (_, _) => true);
 
         var r = await RunPart("lists", Seeded("lists"));
 
@@ -1496,19 +1521,19 @@ public class UiStageTests : IDisposable
         var r = await RunPart("reopen-lists", Seeded("reopen-lists"));
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Equal("Reopened, every list shows its rows: voices 150 rows, phonetics 111 rows, npcs 121 rows.", r.Detail);
+        Assert.Equal("Reopened, every list shows its rows: voices 150 rows, phonetics 111 rows, characters 121 rows.", r.Detail);
     }
 
     [Fact]
-    public async Task ReopenLists_VcmKeepsTheSearchAndQuestFilterOfTheLastOpen_FailsWithIt()
+    public async Task ReopenLists_CharactersKeepTheSearchAndQuestFilterOfTheLastOpen_FailsWithIt()
     {
-        SeededWindows();
-        _windows[OwnedWindowIds.VoiceClipManager].OnOpen = () => { };
+        SeededWindows().KeepsFiltersOnReopen = true;
 
         var r = await RunPart("reopen-lists", Seeded("reopen-lists"));
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Equal("npcs after reopening the window shows 40 rows, it has at least 120.", r.Detail);
+        // "Echokraut Selftest 01" + Main Scenario: 010, 013, 016, 019.
+        Assert.Equal("characters after reopening the window shows 4 rows, it has at least 120.", r.Detail);
     }
 
     [Fact]
@@ -1529,7 +1554,6 @@ public class UiStageTests : IDisposable
         var config = _windows[OwnedWindowIds.Config];
         config.Steps["tab:developer"] = () => { };
         _windows.TextOpenFirst(OwnedWindowIds.Config, "developer", () => ("OnUpdate", "10:15:02  OnUpdate\nDone"));
-        _windows[OwnedWindowIds.VoiceClipManager].Steps["tab:npcs"] = () => { };
         _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
         _windows[OwnedWindowIds.GameVoiceCharacters].Steps["list:characters:end"] = () => { };
         _windows[OwnedWindowIds.EngineStorage].Steps["refresh"] = () => { };
@@ -1546,6 +1570,156 @@ public class UiStageTests : IDisposable
         Assert.Contains("'Full text' (translation", loc.Detail);
         Assert.DoesNotContain("'Done'", loc.Detail);
     }
+    // -- part characters and the Characters page in the sweep --
+
+    private static readonly string FirstSorted = "Alphinaud";
+    private static readonly string LastSeeded = E2eListSeed.CharacterName(E2eListSeed.Characters);
+
+    /// <summary>The main window with the seeded characters (plus one name sorted before them) on its Characters tab.</summary>
+    private FakeCharactersTab SeededCharacters()
+    {
+        _npcNames = [.. Enumerable.Range(1, E2eListSeed.Characters).Select(E2eListSeed.CharacterName), FirstSorted];
+        var cfg = MainWindow();
+        cfg.Characters.Npcs = [.. _npcNames];
+        return cfg.Characters;
+    }
+
+    [Fact]
+    public async Task Characters_BackWrapToggleAndToolbarRoute_Pass_WindowClosed()
+    {
+        var chars = SeededCharacters();
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal($"Back keeps row 109; previous on the first row -> {LastSeeded}, next -> {FirstSorted}; " +
+                     "first group 111 -> 1 -> 111 clip rows; " +
+                     $"toolbar -> {E2eListSeed.CharacterName(2)}'s page, an unknown speaker -> the list searching '{UiStage.UnknownSpeaker}'.", r.Detail);
+        Assert.False(_windows[OwnedWindowIds.Config].Open);
+        Assert.False(chars.Collapsed);
+    }
+
+    [Fact]
+    public async Task Characters_BackShowsTheListFromTheTop_Fails()
+    {
+        SeededCharacters().BackToTop = true;
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("Back shows the list from row 0 instead of row 109 (", r.Detail);
+    }
+
+    [Fact]
+    public async Task Characters_PreviousOnTheFirstRowDoesNotWrap_Fails()
+    {
+        SeededCharacters().NoWrap = true;
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"previous on the first row does not show {LastSeeded}'s page (", r.Detail);
+    }
+
+    [Fact]
+    public async Task Characters_FirstGroupToggleChangesNothing_Fails()
+    {
+        SeededCharacters().ToggleDoesNothing = true;
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"{SeededNpc}'s page shows 111 -> 111 clip rows, expected 111 -> 1 -> 111 around the first group's toggle (", r.Detail);
+    }
+
+    [Fact]
+    public async Task Characters_ToolbarRouteForAnUnknownSpeakerLeavesTheSearchEmpty_Fails()
+    {
+        SeededCharacters().ToolbarIgnoresUnknown = true;
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"the toolbar route for an unknown speaker leaves the search at '' instead of '{UiStage.UnknownSpeaker}'", r.Detail);
+    }
+
+    [Fact]
+    public async Task Characters_ListWithoutTheSeed_FailsBeforeAnyStep()
+    {
+        SeededCharacters().Npcs = ["Alphinaud"];
+
+        var r = await RunPart("characters", Seeded("characters"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal($"the Characters list counts 1 rows, the seed alone has {E2eListSeed.Characters}.", r.Detail);
+    }
+
+    /// <summary>The sweep's other windows with one step each (the sweep fails a window without any).</summary>
+    private void OtherSweptWindows()
+    {
+        _windows[OwnedWindowIds.GameDataTools].Steps["dropdown:a:open"] = () => { };
+        _windows[OwnedWindowIds.GameVoiceCharacters].Steps["list:characters:end"] = () => { };
+        _windows[OwnedWindowIds.EngineStorage].Steps["refresh"] = () => { };
+    }
+
+    [Fact]
+    public async Task Sweep_CharactersPageSteps_RunOnTheFirstRowsPage_TogglesPutBack_Pass()
+    {
+        var chars = CharactersOnConfig([SeededNpc, "Npc000"], () => { });
+        _windows[OwnedWindowIds.Config].Items = chars.Items;
+        OtherSweptWindows();
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        // Config: tab, 2 list moves per list, 4 dropdown steps and 7 page steps; one step in each other window.
+        Assert.StartsWith("19 steps over 4 windows + details", r.Detail);
+        Assert.False(chars.Collapsed);
+        Assert.False(chars.Advanced);
+        Assert.False(_windows[OwnedWindowIds.TextView].Open);
+    }
+
+    [Fact]
+    public async Task Sweep_NoCharacterMapped_PageStepsSkippedWithANote_Pass()
+    {
+        var chars = CharactersOnConfig([], () => { });
+        _windows[OwnedWindowIds.Config].Items = chars.Items;
+        OtherSweptWindows();
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("10 steps over 4 windows + details", r.Detail);
+        Assert.EndsWith("(Characters page steps skipped: no character mapped).", r.Detail);
+    }
+
+    [Fact]
+    public async Task Sweep_FirstCharacterWithoutClips_ClipStepsSkippedWithANote_Pass()
+    {
+        var chars = CharactersOnConfig(["Npc000"], () => { });
+        _windows[OwnedWindowIds.Config].Items = chars.Items;
+        OtherSweptWindows();
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("17 steps over 4 windows + details", r.Detail);
+        Assert.EndsWith("(Characters clip steps skipped: the first character has no clip).", r.Detail);
+    }
+
+    [Fact]
+    public async Task Controls_CharactersShowAndQuestsPicked_EveryOriginalBack()
+    {
+        var cfg = MainWindow();
+        cfg.Characters.Npcs = ["Npc000"];
+
+        await RunPart("controls");
+
+        Assert.Contains(NativeConfigWindow.CharactersTabStep, cfg.StepsRun);
+        Assert.False(cfg.Characters.ShowPlayers);
+        Assert.Equal(0, cfg.Characters.QuestIndex);
+    }
+
     // -- part dev-off --
 
     private const string NpcName = "Thancred";
@@ -1553,36 +1727,25 @@ public class UiStageTests : IDisposable
     private FakeConfigWindow? _cfg;
 
     /// <summary>
-    /// The windows as the real ones follow developer mode: the config window (<see cref="FakeConfigWindow"/>), the VCM status
-    /// label one slot further right while the gear shows, NPC Edit's game-voice button and action. The parameters break one
-    /// of them: a Developer tab rule, a (step, label) shown in both modes, a fixed gear slot, the NPC Edit button, the
-    /// Game Data Tools button offered without the mode.
+    /// The windows as the real ones follow developer mode: the config window (<see cref="FakeConfigWindow"/>) with its
+    /// Characters tab (one mapped NPC, whose page shows the game-voice button and runs its action only with the mode).
+    /// The parameters break one of them: a Developer tab rule, a (step, label) shown in both modes, the page's
+    /// game-voice button or action, the Game Data Tools button offered without the mode.
     /// </summary>
     private FakeConfigWindow DevModeWindows(Func<bool>? developerOffered = null, (string Tab, string Label)? alwaysShown = null,
-        bool gearFollows = true, bool npcEditButtonAlways = false, bool gameDataToolsAlways = false)
+        bool pageButtonAlways = false, bool pageActionAlways = false, bool gameDataToolsAlways = false)
     {
-        bool Dev() => _config.DeveloperMode;
-        var config = _windows[OwnedWindowIds.Config];
-        var cfg = new FakeConfigWindow(config, _config)
+        var cfg = new FakeConfigWindow(_windows, _config)
         {
             DeveloperOffered = developerOffered, AlwaysShown = alwaysShown, GameDataToolsAlways = gameDataToolsAlways,
             OpenGameDataTools = () => _windows[OwnedWindowIds.GameDataTools].Open = true,
         };
         _cfg = cfg;
-
-        var vcm = _windows[OwnedWindowIds.VoiceClipManager];
-        vcm.Items = () => [new OwnedWindowText("Backend: online", 200, 60, false, vcm.Position.X + (gearFollows && Dev() ? 64 : 32), 400)];
-        var edit = _windows[OwnedWindowIds.NpcEdit];
-        vcm.Steps[OwnedWindowActions.EditCharacter(NpcName)] = () => edit.Open = true;
-        edit.Items = () =>
-        [
-            new OwnedWindowText("Race", 100, 50, false, 0, 0),
-            .. Dev() || npcEditButtonAlways ? [new OwnedWindowText("Create game voice character", 300, 50, false, 0, 40)] : Array.Empty<OwnedWindowText>(),
-            new OwnedWindowText("Save", 100, 50, false, 0, 80),
-        ];
-        edit.Steps[OwnedWindowActions.NpcEditGameVoice] = () => _windows[OwnedWindowIds.GameVoiceCharacterDetail].Open = true;
-        edit.Offers = step => step != OwnedWindowActions.NpcEditGameVoice || Dev();
-        _headers = [$"{NpcName}  |  Male  |  Hyur"];
+        cfg.Characters.Npcs = [NpcName];
+        cfg.Characters.DevButtonAlways = pageButtonAlways;
+        cfg.Characters.GameVoiceActionAlways = pageActionAlways;
+        cfg.Characters.GameVoiceClick = _ => _windows[OwnedWindowIds.GameVoiceCharacterDetail].Open = true;
+        _npcNames = [NpcName];
         return cfg;
     }
 
@@ -1755,7 +1918,7 @@ public class UiStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains("Dialogue, NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data, Developer mode, Pronunciation list, " +
-                        "Home, Characters, Developer, Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
+                        "Home, Developer, Characters, Characters page, Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
         foreach (var step in new[] { NativeConfigWindow.PronunciationPageStep, NativeConfigWindow.HomeTabStep, NativeConfigWindow.HomeScrollEndStep,
                      NativeConfigWindow.HomeScrollStartStep, NativeConfigWindow.CharactersTabStep, NativeConfigWindow.DeveloperTabStep })
             Assert.Contains(step, cfg.StepsRun);
@@ -1766,6 +1929,41 @@ public class UiStageTests : IDisposable
         Assert.False(cfg.EkLocalExpanded);
         Assert.False(cfg.AtEnd);
         Assert.Null(cfg.Page);
+        Assert.Null(cfg.Characters.PageName);
+        Assert.Equal(0, cfg.Characters.List.First);
+    }
+
+    [Fact]
+    public async Task PanelEnds_NoCharacterMapped_PageNotedAsNotChecked_Pass()
+    {
+        PackageWindows().Characters.Npcs = [];
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("(Characters page not checked: no character mapped).", r.Detail);
+    }
+
+    [Fact]
+    public async Task PanelEnds_CharactersFooterCounterCutOff_Fails()
+    {
+        PackageWindows().Characters.CounterCutOff = true;
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("Characters scrolled to its end cuts its clip counter '0 / 0 clips' off.", r.Detail);
+    }
+
+    [Fact]
+    public async Task PanelEnds_CharacterPageDeleteSavedCutOff_Fails()
+    {
+        PackageWindows().Characters.DeleteCutOff = true;
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("Characters page scrolled to its end cuts its last control 'Delete saved' off.", r.Detail);
     }
 
     [Fact]
@@ -1789,7 +1987,6 @@ public class UiStageTests : IDisposable
     [InlineData(SettingsPageView.Developer, "Developer mode scrolled to its end cuts its last control 'Shows maintainer tools: Developer tab (logs, Game Data Tools), custom engine data.' off")]
     [InlineData(SettingsPageView.Text, "Text scrolled to its end cuts its last control 'Pronunciation list' off")]
     [InlineData("home", "Home scrolled to its end cuts its last control '/ek opens this window - /ekt toggles voicing' off")]
-    [InlineData("characters", "Characters scrolled to its end cuts its last control 'Open Voice Clip Manager' off")]
     [InlineData("developer-tools", "Developer scrolled to its end cuts its last control 'Game Data Tools' off")]
     public async Task PanelEnds_SettingsPageLastControlCutOff_FailsNamingThePage(string page, string expected)
     {
@@ -2104,47 +2301,38 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task DevOff_GearSlotDoesNotFollowTheMode_Fails()
+    public async Task DevOff_CharacterPageShowsTheGameVoiceButton_FailsWithoutPressingIt()
     {
-        DevModeWindows(gearFollows: false);
+        DevModeWindows(pageButtonAlways: true);
 
         var r = await RunPart("dev-off");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Equal("VCM status label at 32 px without and 32 px with developer mode: the Game Data Tools gear does not follow the mode.", r.Detail);
+        Assert.Equal("without developer mode the character page shows the game-voice button 'Create game voice character'.", r.Detail);
+        Assert.False(_windows[OwnedWindowIds.GameVoiceCharacterDetail].Open);
     }
 
     [Fact]
-    public async Task DevOff_NpcEditShowsTheGameVoiceButton_FailsWithoutPressingIt()
+    public async Task DevOff_CharacterPageRunsTheGameVoiceActionWithoutTheButton_Fails()
     {
-        DevModeWindows(npcEditButtonAlways: true);
+        DevModeWindows(pageActionAlways: true);
 
         var r = await RunPart("dev-off");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Equal("without developer mode Edit Character shows the game-voice button 'Create game voice character'.", r.Detail);
-        Assert.False(_windows[OwnedWindowIds.GameVoiceCharacterDetail].Open);
+        Assert.Equal($"without developer mode the character page runs {OwnedWindowActions.CharacterGameVoice}.", r.Detail);
     }
 
     [Fact]
     public async Task DevOff_NoMappedNpc_PassesAndNamesTheSkippedCheck()
     {
         DevModeWindows();
-        _headers = [];
+        _npcNames = [];
 
         var r = await RunPart("dev-off");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.EndsWith("(NPC Edit not checked: no mapped NPC in the client language).", r.Detail);
-    }
-
-    [Fact]
-    public void GearShiftProblem_OneSlotFurtherRight_IsNone_ElseNamed()
-    {
-        Assert.Null(UiStage.GearShiftProblem(32, 64));
-        Assert.Equal("VCM status label at 32 px without and 40 px with developer mode: the Game Data Tools gear does not follow the mode",
-            UiStage.GearShiftProblem(32, 40));
-        Assert.Equal("VCM status label not seen, the Game Data Tools gear cannot be judged", UiStage.GearShiftProblem(null, 64));
+        Assert.EndsWith("(character page not checked: no mapped NPC in the client language).", r.Detail);
     }
 
     [Theory]
@@ -2349,12 +2537,11 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public void MainTabEnds_HomeFooterCharactersButtonDeveloperToolRowAndLogOptions()
+    public void MainTabEnds_HomeFooterDeveloperToolRowAndLogOptions()
     {
         Assert.Equal(
         [
             (NativeConfigWindow.HomeTabStep, "Home", "list:home:end", "list:home:start", "/ek opens this window - /ekt toggles voicing"),
-            (NativeConfigWindow.CharactersTabStep, "Characters", null, null, "Open Voice Clip Manager"),
             (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, "Game Data Tools|Clear logs"),
         ], UiStage.MainTabEnds.Select(t => (t.TabStep, t.LabelKey, t.EndStep, t.StartStep, string.Join("|", t.LastKeys))));
     }

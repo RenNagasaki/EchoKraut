@@ -12,7 +12,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// Part <c>lang</c> (plan docs/plans/ingame-e2e.md › C2): the plugin's texts in every other plugin language through
 /// <see cref="Loc.Override"/>, the game client stays as it is (user rule: never switch the client language). Per
 /// language every window is reopened, so its nodes are built in that language: Engine tab sections, the engine
-/// dropdown (entries, order, none cut off — the JA/FR labels are longer), Home, Characters, Developer, VCM and Game Data Tools. A text still in
+/// dropdown (entries, order, none cut off — the JA/FR labels are longer), Home, the Characters list and page, Developer and
+/// Game Data Tools. A text still in
 /// the client language or an English fallback fails, except window titles: those are set once when the window object is
 /// built at plugin load, and a real client never changes its language while the plugin runs. A reload during the part
 /// resets the language by itself.
@@ -51,7 +52,7 @@ public sealed partial class UiStage
         await CloseAllAsync(ct).ConfigureAwait(false);
         if (Loc.Language != client) problems.Add($"language left at {Loc.Language} instead of {client}");
         return problems.Count == 0
-            ? SelfTestResult.Pass($"Texts per language ({string.Join(", ", done)} distinct): sections, engine dropdown, Home, Characters, Developer, VCM, Game Data Tools all in that language.")
+            ? SelfTestResult.Pass($"Texts per language ({string.Join(", ", done)} distinct): sections, engine dropdown, Home, Characters list and page, Developer, Game Data Tools all in that language.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
     }
 
@@ -94,13 +95,24 @@ public sealed partial class UiStage
             else problems.Add($"config window closed after {tabStep}");
         }
 
-        foreach (var window in new[] { OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools })
+        // The page's labels exist only on the page; with no character mapped there is none to read.
+        var (pageProblem, noRow) = await FirstCharacterPageAsync(ct).ConfigureAwait(false);
+        if (pageProblem != null) problems.Add(pageProblem);
+        else if (!noRow)
         {
-            if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{window}: {openError}"); continue; }
+            await ListAsync(OwnedWindowIds.Config, ClipsList).ConfigureAwait(false);
+            if (await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false) is { IsOpen: true } page) Add(page);
+            await _ui.StepAsync(OwnedWindowIds.Config, Windows.Native.NativeConfigWindow.CharacterBackStep, ct).ConfigureAwait(false);
+        }
+
+        const string tools = OwnedWindowIds.GameDataTools;
+        if (await _ui.OpenAsync(tools, ct).ConfigureAwait(false) is { } openError) problems.Add($"{tools}: {openError}");
+        else
+        {
             await _ui.SettleAsync(ct).ConfigureAwait(false);
-            if (await _ui.StateAsync(window).ConfigureAwait(false) is { IsOpen: true } state) Add(state);
-            else problems.Add($"{window} not open");
-            await _ui.CloseAsync(window, ct).ConfigureAwait(false);
+            if (await _ui.StateAsync(tools).ConfigureAwait(false) is { IsOpen: true } state) Add(state);
+            else problems.Add($"{tools} not open");
+            await _ui.CloseAsync(tools, ct).ConfigureAwait(false);
         }
 
         var distinct = texts.Where(t => !titles.Contains(t)).Distinct(StringComparer.Ordinal).ToList();

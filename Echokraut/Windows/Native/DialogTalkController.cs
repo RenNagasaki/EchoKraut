@@ -42,7 +42,8 @@ public sealed unsafe class DialogTalkController : IDisposable
     private readonly IAudioPlaybackService _audioPlayback;
     private readonly ILipSyncHelper _lipSync;
     private readonly Action _recreateInference;
-    private readonly Action _openVoiceClipManager;
+    // The window manager's OpenCharacterForCurrentDialog: main window, Characters, the current speaker's page.
+    private readonly Action _openCharacter;
     private readonly ILogService _log;
     private readonly IAddonLifecycle _addonLifecycle;
     private readonly IFramework _framework;
@@ -112,7 +113,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         IAudioPlaybackService audioPlayback,
         ILipSyncHelper lipSync,
         Action recreateInference,
-        Action openVoiceClipManager,
+        Action openCharacter,
         IAddonLifecycle addonLifecycle,
         IFramework framework,
         ILogService log,
@@ -126,7 +127,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _audioPlayback = audioPlayback;
         _lipSync = lipSync;
         _recreateInference = recreateInference;
-        _openVoiceClipManager = openVoiceClipManager;
+        _openCharacter = openCharacter;
         _npcData = npcData;
         _addonLifecycle = addonLifecycle;
         _framework = framework;
@@ -277,12 +278,12 @@ public sealed unsafe class DialogTalkController : IDisposable
 
         _voiceDropDown = new StringDropDownNode { Size = new Vector2(185, 24), MaxListOptions = 8, Options = [], Position = new Vector2(0, 5) };
 
-        var settingsTooltipText = Loc.S("Open Voice Clip Manager");
+        var settingsTooltipText = Loc.S("Open character in Echokraut");
         _settingsButton = new DynamicIconButtonNode { Size = new Vector2(28, 28), Position = new Vector2(0, 2) };
         // UV (112, 28) on Character.tex = CircleButtonIcon.MusicNote — visually distinct from the
         // gear icon (which now lives on the config-window opener buttons).
         _settingsButton.Icon = CircleButtonIcon.MusicNote;
-        _settingsButton.OnClick = () => _openVoiceClipManager();
+        _settingsButton.OnClick = _openCharacter;
         _settingsButton.ImageNode.AddNodeFlags(NodeFlags.HasCollision);
         WireIconButtonHover(_settingsButton, () => _settingsButton != null,
             () => ShowToolbarTooltip(settingsTooltipText, _settingsButton), HideToolbarTooltip);

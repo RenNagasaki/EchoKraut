@@ -555,7 +555,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R5 first line of a new NPC without index, quick-stage ms, two NPCs in a row | b · B6 | index cleared, two sampled NPCs back to back, `RankAsync` timings into the report |
 | R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step |
 | R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | d | needs a Talk dialog and a real mouse click |
-| R5 dialog voice dropdown after add/remove voice / VCM change | b · scenario `dialog-voice-dropdown` (+d) | data level through `DialogVoiceDropdown` (plan 2026-12-07); the rendering in the Talk toolbar stays d |
+| R5 dialog voice dropdown after add/remove voice / character page voice change | b · scenario `dialog-voice-dropdown` (+d) | data level through `DialogVoiceDropdown` (plan 2026-12-07); the rendering in the Talk toolbar stays d |
 | R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 | EK -> AllTalk: `alltalk-off` (process gone, ports closed, VRAM back); AllTalk -> EK: `alltalk-switch` with a stub AllTalk (process tree gone, port closed before the EK start; no VRAM, plan 2026-12-07) |
 | R5 slow source → plays in one piece | b · B2 + c | underrun counter per played line in every pipeline check; the artificial GPU load from the Mac (second generator loop via ssh) |
 | R6 `RemoteUrls.json` game-voice URLs → no "Remote … unavailable" | c · B1 | `curl` both URLs + grep `dalamud.log` after the next load |
@@ -571,7 +571,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 1 reload logged in | a | E2E reloads |
 | 1 changelog popup once after a bump | b · B5 | as R2 |
 | 1 commands `/ek`, toggle, `/ekfirst`, alias | b · B5 | `ProcessCommand` each, assert window/state |
-| 1 developer mode off: no Developer tab (was Logs), dev-only windows refused, `/ekdata` opens nothing, dev controls hidden, mode flips without reload | b | `ui:dev-off` (2026-12-11, plan `2026-12-11-ui-developer-mode`): config tabs + `ConfigDevControls`, General scrolled to its end shows the checkbox in the clip, EK local builder (no custom data / Install Test, hint per `CustomDataHintShown`), probe `Open` refused, NPC Edit without the game-voice button, VCM gear shift, `EKEngineStorage` still opens; then on/off/on. Other parts switch the mode per part (`docs/claude/services/e2e-run-ui.md` › Developer mode) |
+| 1 developer mode off: no Developer tab (was Logs), dev-only windows refused, `/ekdata` opens nothing, dev controls hidden, mode flips without reload | b | `ui:dev-off` (2026-12-11, plan `2026-12-11-ui-developer-mode`): config tabs + `ConfigDevControls`, General scrolled to its end shows the checkbox in the clip, EK local builder (no custom data / Install Test, hint per `CustomDataHintShown`), probe `Open` refused, character page without the game-voice button and `action:character-game-voice` refused, `EKEngineStorage` still opens; then on/off/on. Other parts switch the mode per part (`docs/claude/services/e2e-run-ui.md` › Developer mode) |
 | 1 unload → DB deletable | a | as ⚡ |
 | 2 engine selector, default highlight | a + b · B5 | `FirstTimeWizardControllerTests`; highlight = node state |
 | 2 mode buttons, Next gate | a | `FirstTimeWizardControllerTests` |
@@ -583,7 +583,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 3 EK engine dropdown + engine-only options + restart per toggle | b · B3/B5 | options in B3, visibility in B5 |
 | 3 install/start/stop → no game freeze | b · B2 | frame-time watchdog: longest frame during `Install`, `StartInstance`, `StopInstance`, switches; fail above a limit |
 | 3 remote URL test → label | b · B5 | node text after the test |
-| 3 backend status display | b · B5 | VCM status node vs reachability (local up, remote, none) |
+| 3 backend status display | b · B5 | Home status line vs reachability (local up, remote, none) |
 | 4 AllTalk local install | d | AllTalk not in the E2E run (plan › Goal) |
 | 4 EK local install, console, `samples/` with `.txt` | a + b · B3 | `first-time` installs; new: `.txt` next to every `.wav`, install-log mojibake scan |
 | 4 engine switch copies voices / restarts | a + d | XTTS ↔ F5 etc.: engine loop; AllTalk ↔ EK: d |
@@ -594,7 +594,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 5 auto-advance, cancel on advance | d | Talk addon |
 | 5 in-game voice volume slider | b · B7 | set the game's voice volume through `IGameConfig` for the stage (restored), read the BASS channel volume (float read, safe) |
 | 6 voice selection search, reassign, persists | b · B7 | service + reload |
-| 6 VCM big tree scroll, detail, generate/delete/edit | b · B5/B7 | window sweep: scroll through every page, open detail; actions through `VoiceClipManagerService` |
+| 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes); actions through `VoiceClipManagerService` |
 | 6 phonetics add/change/delete | b · B7 | correction → test line → queued text has the replacement |
 | 6 "reload voices" | b · B7 | voice count stable |
 | 7 local save → second request from disk | b · B7 | non-self-test line twice (like `chat-fc`), second loaded from the WAV |

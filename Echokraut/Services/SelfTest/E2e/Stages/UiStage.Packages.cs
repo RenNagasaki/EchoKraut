@@ -23,10 +23,10 @@ public sealed partial class UiStage
     private const string VoicePackTitle = "Voice pack";
 
     /// <summary>
-    /// Part <c>panel-ends</c>: every Settings page (the pronunciation drill-down included), Home, Characters, Developer,
-    /// both Voices-tab panels and the EchokrauTTS local section, each scrolled to its end where it scrolls: its last
-    /// control (<see cref="SettingsPageLastControl"/>, <see cref="MainTabEnds"/>) is shown inside the panel. Runs before the
-    /// package parts, which change the last texts (status lines).
+    /// Part <c>panel-ends</c>: every Settings page (the pronunciation drill-down included), Home, Developer, the Characters
+    /// list and page, both Voices-tab panels and the EchokrauTTS local section, each scrolled to its end where it scrolls:
+    /// its last control (<see cref="SettingsPageLastControl"/>, <see cref="MainTabEnds"/>, <see cref="CharactersEndsAsync"/>)
+    /// is shown inside the panel. Runs before the package parts, which change the last texts (status lines).
     /// </summary>
     private async Task<SelfTestResult> PanelEndsAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -34,6 +34,7 @@ public sealed partial class UiStage
         if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
         var problems = new List<string>();
         var checkedPanels = new List<string>();
+        var notes = new List<string>();
 
         var liveGen = _config.HasLiveGeneration;
         var pages = SettingsPageView.OverviewSections(liveGen).Select(s => s.Id).ToList();
@@ -65,6 +66,7 @@ public sealed partial class UiStage
             await JudgePanelEndAsync(panel, endStep, startStep, lastKeys.Select(Loc.S).ToArray(), problems, ct).ConfigureAwait(false);
             checkedPanels.Add(panel);
         }
+        await CharactersEndsAsync(problems, checkedPanels, notes, ct).ConfigureAwait(false);
 
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
         if (steps.Contains(VoicesTab))
@@ -99,26 +101,71 @@ public sealed partial class UiStage
         }
         await _ui.CloseAsync(config, ct).ConfigureAwait(false);
 
+        var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
         return problems.Count == 0
-            ? SelfTestResult.Pass($"Scrolled to the end, the last control is visible in: {string.Join(", ", checkedPanels)}.")
-            : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+            ? SelfTestResult.Pass($"Scrolled to the end, the last control is visible in: {string.Join(", ", checkedPanels)}{note}.")
+            : SelfTestResult.Fail(string.Join("; ", problems) + note + ".");
     }
 
     /// <summary>
-    /// The main window's tabs with their own panel: the tab step, the label key (panel name), the scroll steps (null: the
-    /// panel does not scroll) and the controls that must be visible: Home's footer hint, the Characters button, the
-    /// Developer tool row and the last control of its log options.
+    /// The Characters list scrolled to its end shows the footer's button and counter ("saved / total clips") inside the
+    /// panel; the first character's page shows "Delete saved" and its clip list reaches its last row. Without a mapped
+    /// character the page is noted as not checked.
+    /// </summary>
+    private async Task CharactersEndsAsync(List<string> problems, List<string> checkedPanels, List<string> notes, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        var panel = Loc.S("Characters");
+        if (await _ui.StepAsync(config, CharactersTab, ct).ConfigureAwait(false) is { } tabError)
+        {
+            problems.Add($"{panel}: {tabError}");
+            return;
+        }
+        await ListAsync(config, CharactersList).ConfigureAwait(false);
+        await JudgePanelEndAsync(panel, E2eSweepSteps.ListEndStep(CharactersList), E2eSweepSteps.ListStartStep(CharactersList),
+            [Loc.S("Generate all missing")], problems, ct, CounterProblem).ConfigureAwait(false);
+        checkedPanels.Add(panel);
+
+        var page = $"{panel} page";
+        var (pageProblem, noRow) = await FirstCharacterPageAsync(ct).ConfigureAwait(false);
+        if (pageProblem != null) { problems.Add($"{page}: {pageProblem}"); return; }
+        if (noRow) { notes.Add($"{page} not checked: no character mapped"); return; }
+        await JudgePanelEndAsync(page, E2eSweepSteps.ListEndStep(ClipsList), null, [Loc.S("Delete saved")], problems, ct).ConfigureAwait(false);
+        static bool AtEnd(OwnedWindowControl c) => c.Min == Math.Max(0, c.Max - c.Value);
+        var clips = await ListAsync(config, ClipsList, AtEnd).ConfigureAwait(false);
+        if (clips == null || !AtEnd(clips))
+            problems.Add($"{page} scrolled to its end shows clip rows from {clips?.Min.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}, " +
+                         $"not its last row ({clips?.Max.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"} rows)");
+        await _ui.StepAsync(config, E2eSweepSteps.ListStartStep(ClipsList), ct).ConfigureAwait(false);
+        await _ui.StepAsync(config, NativeConfigWindow.CharacterBackStep, ct).ConfigureAwait(false);
+        checkedPanels.Add(page);
+    }
+
+    /// <summary>The list footer's counter: a text in the form of <see cref="CharacterListView.TotalsFormat"/>, inside the panel.</summary>
+    internal static string? CounterProblem(OwnedWindowState state, string panel)
+    {
+        var parts = Loc.S(CharacterListView.TotalsFormat).Split(["{0}", "{1}"], StringSplitOptions.None);
+        var pattern = new System.Text.RegularExpressions.Regex(
+            "^" + string.Join(@"\d+", parts.Select(System.Text.RegularExpressions.Regex.Escape)) + "$");
+        var counters = state.Texts.Where(t => pattern.IsMatch(t.Text)).ToList();
+        if (counters.Count == 0) return $"{panel} does not show its clip counter ('{Loc.S(CharacterListView.TotalsFormat)}')";
+        return counters.Any(t => t.InClip) ? null : $"{panel} scrolled to its end cuts its clip counter '{counters[0].Text}' off";
+    }
+
+    /// <summary>
+    /// The main window's tabs with one panel: the tab step, the label key (panel name), the scroll steps (null: the
+    /// panel does not scroll) and the controls that must be visible: Home's footer hint, the Developer tool row and the
+    /// last control of its log options. The Characters tab has two levels (<see cref="CharactersEndsAsync"/>).
     /// </summary>
     internal static readonly (string TabStep, string LabelKey, string? EndStep, string? StartStep, string[] LastKeys)[] MainTabEnds =
     [
         (NativeConfigWindow.HomeTabStep, "Home", NativeConfigWindow.HomeScrollEndStep, NativeConfigWindow.HomeScrollStartStep,
             [HomeView.CommandHint]),
-        (NativeConfigWindow.CharactersTabStep, "Characters", null, null, [HomeView.OpenVoiceClipManagerLabel]),
         (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, ["Game Data Tools", "Clear logs"]),
     ];
 
     private async Task JudgePanelEndAsync(string panel, string? endStep, string? startStep, IReadOnlyList<string> lastTexts,
-        List<string> problems, CancellationToken ct)
+        List<string> problems, CancellationToken ct, Func<OwnedWindowState, string, string?>? extra = null)
     {
         const string config = OwnedWindowIds.Config;
         if (endStep != null && await _ui.StepAsync(config, endStep, ct).ConfigureAwait(false) is { } scrollError)
@@ -132,6 +179,7 @@ public sealed partial class UiStage
             Seen(state);
             foreach (var lastText in lastTexts)
                 if (PanelEndProblem(state, panel, lastText) is { } problem) problems.Add(problem);
+            if (extra?.Invoke(state, panel) is { } extraProblem) problems.Add(extraProblem);
         }
         else problems.Add($"the config window closed after {(endStep == null ? "showing" : "scrolling")} {panel}");
         if (startStep != null) await _ui.StepAsync(config, startStep, ct).ConfigureAwait(false);

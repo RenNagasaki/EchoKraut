@@ -84,9 +84,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private int _pendingQuestTypeSelection = -1;
 
     // ── Progress bar (harvest) ───────────────────────────────────────────────
-    // Mirrors the StatusProgressBar pattern from NativeVoiceClipManagerWindow but lives
-    // separately: VCM's bar is now reserved for generation progress only, this one drives
-    // harvest progress and idle status.
+    // Drives harvest progress and idle status; the Characters tab has its own bar for generation.
     private StatusProgressBar? _progressBar;
 
     // ── NPC Attribution Repair section ───────────────────────────────────────
@@ -111,9 +109,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
     // ── Bottom row: shortcuts to other plugin windows ────────────────────────
     private DynamicIconButtonNode? _configButton;
-    private DynamicIconButtonNode? _voiceClipManagerButton;
+    private DynamicIconButtonNode? _charactersButton;
     private readonly Action _openMainWindow;
-    private readonly Action _toggleVoiceClipManager;
+    private readonly Action _openCharactersList;
 
     // Volatile snapshots written by event handlers (any thread) and drained in OnUpdate.
     private string _harvestLabel = string.Empty;
@@ -132,7 +130,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         Configuration config,
         IGameVoiceCharacterService gameVoiceCharacters,
         Action openMainWindow,
-        Action toggleVoiceClipManager,
+        Action openCharactersList,
         Action toggleGameVoiceCharacters)
     {
         _gameVoiceCharacters = gameVoiceCharacters;
@@ -143,7 +141,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         _log = log;
         _config = config;
         _openMainWindow = openMainWindow;
-        _toggleVoiceClipManager = toggleVoiceClipManager;
+        _openCharactersList = openCharactersList;
 
         _dialogHarvest.ProgressChanged += OnHarvestLabel;
         _dialogHarvest.ProgressCountChanged += OnHarvestCount;
@@ -310,9 +308,8 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         _progressBar.SetProgress(0f, string.Empty);
         AddNode(_progressBar);
 
-        // ── Bottom row: Config + Voice Clip Manager shortcuts ────────────────
-        // Same DynamicIconButtonNode pattern as the VCM window so the visual language is
-        // shared across plugin windows. ImageNode-routed events are mandatory in NativeAddon
+        // ── Bottom row: Config + Characters list shortcuts ───────────────────
+        // ImageNode-routed events are mandatory in NativeAddon
         // contexts (only those fire reliably; ButtonClick is silent here).
         _configButton = new DynamicIconButtonNode
         {
@@ -326,18 +323,18 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             _configButton.ShowTooltip, _configButton.HideTooltip);
         AddNode(_configButton);
 
-        // Voice Clip Manager button — UV (112, 28) on Character.tex = CircleButtonIcon.MusicNote.
-        _voiceClipManagerButton = new DynamicIconButtonNode
+        // Characters list button — UV (112, 28) on Character.tex = CircleButtonIcon.MusicNote.
+        _charactersButton = new DynamicIconButtonNode
         {
             Position = new Vector2(pos.X + bottomBtnSize + gap, bottomRowY),
             Size = new Vector2(bottomBtnSize, bottomBtnSize),
             Icon = CircleButtonIcon.MusicNote,
-            Tooltip = Loc.S("Open Voice Clip Manager"),
-            OnClick = () => _toggleVoiceClipManager(),
+            Tooltip = Loc.S("Open the Characters list"),
+            OnClick = _openCharactersList,
         };
-        WireIconButtonHover(_voiceClipManagerButton, () => _voiceClipManagerButton != null,
-            _voiceClipManagerButton.ShowTooltip, _voiceClipManagerButton.HideTooltip);
-        AddNode(_voiceClipManagerButton);
+        WireIconButtonHover(_charactersButton, () => _charactersButton != null,
+            _charactersButton.ShowTooltip, _charactersButton.HideTooltip);
+        AddNode(_charactersButton);
     }
 
     protected override void OnUpdate(AtkUnitBase* addon)
@@ -619,7 +616,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private static string FormatRepairResult(NpcAttributionRepairResult result)
     {
         return string.Format(
-            Loc.S("Repair applied. Reassigned {0} instances, moved {1} voice clips, merged-and-deleted {2} duplicate clips, deleted {3} emptied character rows. Re-open the Voice Clip Manager to see the cleaned view."),
+            Loc.S("Repair applied. Reassigned {0} instances, moved {1} voice clips, merged-and-deleted {2} duplicate clips, deleted {3} emptied character rows. Re-open the Characters tab to see the cleaned view."),
             result.InstancesReassigned, result.VoiceClipsMoved, result.VoiceClipsMergedAndDeleted, result.CharactersDeleted);
     }
 

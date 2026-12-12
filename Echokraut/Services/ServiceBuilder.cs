@@ -235,6 +235,10 @@ public static class ServiceBuilder
             c.GetService<ILogService>(),
             configuration));
 
+        container.RegisterFactory<ICharacterEditService>(c => new CharacterEditService(
+            c.GetService<INpcDataService>(),
+            c.GetService<ILogService>()));
+
         // Register business logic services
         container.RegisterFactory<ITextProcessingService>(c => new TextProcessingService(
             c.GetService<ILogService>(),

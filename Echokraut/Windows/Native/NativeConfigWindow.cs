@@ -195,14 +195,21 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private readonly Action _openGameVoiceCharacters;
     // Opens the engine storage window (button next to Start/Stop of the EchokrauTTS local section).
     private readonly Action _openEngineStorage;
-    // Characters tab button; the window manager owns the Voice Clip Manager.
-    private readonly Action _toggleVoiceClipManager;
     // Developer tab button; the window manager applies the live-generation and developer-mode guards.
     private readonly Action _toggleGameDataTools;
     // Home footer "What's new": the changelog window without the seen bookkeeping.
     private readonly Action _showWhatsNew;
-    // Home "Edit this character": the window manager owns the NPC edit popup.
-    private readonly Action<NpcMapData, Action> _openNpcEdit;
+    private readonly ICharacterEditService _characterEdit;
+    private readonly IGameVoiceCharacterService _gameVoiceCharacters;
+    private readonly IGameVoiceCharacterLookup _gameVoiceLookup;
+    // The game-voice line's developer button: the window manager owns the game-voice character windows.
+    private readonly Action<string> _openGameVoiceCharacter;
+    private readonly Action<string> _showGameVoiceCharacterSearch;
+    // The window manager's OpenCharacter (route + this window's OpenCharacterAt): Home "Edit this character".
+    private readonly Action<CharacterTarget, MainWindowOpener> _openCharacter;
+    // The window manager's OpenCharacterFor: the Talk toolbar path, run by the E2E toolbar action.
+    private readonly Action<VoiceMessage?> _openCharacterFor;
+    private readonly TimeProvider _time;
 
     private bool _collisionListStale;
 
@@ -232,10 +239,16 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         IVoicePackService voicePack,
         IAudioPackageService audioPackage,
         Func<bool> devOperationRunning,
-        Action toggleVoiceClipManager,
         Action toggleGameDataTools,
         Action showWhatsNew,
-        Action<NpcMapData, Action> openNpcEdit)
+        ICharacterEditService characterEdit,
+        IGameVoiceCharacterService gameVoiceCharacters,
+        IGameVoiceCharacterLookup gameVoiceLookup,
+        Action<string> openGameVoiceCharacter,
+        Action<string> showGameVoiceCharacterSearch,
+        Action<CharacterTarget, MainWindowOpener> openCharacter,
+        Action<VoiceMessage?> openCharacterFor,
+        TimeProvider? time = null)
     {
         _config = config;
         _audioPlayback = audioPlayback;
@@ -262,16 +275,27 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _voicePack = voicePack;
         _audioPackage = audioPackage;
         _devOperationRunning = devOperationRunning;
-        _toggleVoiceClipManager = toggleVoiceClipManager;
         _toggleGameDataTools = toggleGameDataTools;
         _showWhatsNew = showWhatsNew;
-        _openNpcEdit = openNpcEdit;
+        _characterEdit = characterEdit;
+        _gameVoiceCharacters = gameVoiceCharacters;
+        _gameVoiceLookup = gameVoiceLookup;
+        _openGameVoiceCharacter = openGameVoiceCharacter;
+        _showGameVoiceCharacterSearch = showGameVoiceCharacterSearch;
+        _openCharacter = openCharacter;
+        _openCharacterFor = openCharacterFor;
+        _time = time ?? TimeProvider.System;
+        _volumeDebounce = new VolumeDebounce(_time);
 
         _backend.VoicesMapped += OnVoicesMapped;
         _audioPlayback.CurrentMessageChanged += OnCurrentMessageChanged;
         _log.LogUpdated += OnLogUpdated;
         _voicePack.ProgressChanged += OnVoicePackProgress;
         _audioPackage.ProgressChanged += OnPackageProgress;
+        _voiceClipManager.VoiceClipUpdated += OnCharacterClipsChanged;
+        _db.VoiceClipLogged += OnCharacterClipsChanged;
+        _audioPlayback.CurrentMessageChanged += OnCharacterPlaybackChanged;
+        _gameVoiceCharacters.Changed += OnGameVoiceCharactersChanged;
     }
 
     public override void Dispose()
@@ -281,6 +305,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _log.LogUpdated -= OnLogUpdated;
         _voicePack.ProgressChanged -= OnVoicePackProgress;
         _audioPackage.ProgressChanged -= OnPackageProgress;
+        _voiceClipManager.VoiceClipUpdated -= OnCharacterClipsChanged;
+        _db.VoiceClipLogged -= OnCharacterClipsChanged;
+        _audioPlayback.CurrentMessageChanged -= OnCharacterPlaybackChanged;
+        _gameVoiceCharacters.Changed -= OnGameVoiceCharactersChanged;
+        DisposeCharacters();
         DisposeGameVoice();
         DisposeVoicePack();
         DisposeAudioPackage();
@@ -305,6 +334,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _vsBuiltFilter = "";
         ResetPhoneticsListState();
         ResetLogsListState();
+        ResetCharactersState();
     }
 
     partial void ResetPhoneticsListState();
@@ -420,6 +450,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         AddDeveloperToolNodes();
         AddLogsNodes();
     }
+
+    /// <summary>Closing the window stores a volume still waiting in the character page's debounce.</summary>
+    protected override void OnHide(AtkUnitBase* addon) => FlushPageVolume();
 
     /// <summary>
     /// Opens the window at <paramref name="tab"/> (the next <c>OnSetup</c> starts there, and every open starts the
@@ -701,6 +734,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         // Partial class updates
         UpdateHome(liveGen);
+        UpdateCharacters(addon, liveGen, dev);
         UpdateGameVoice();
         UpdateVoicePack();
         UpdateAudioPackage();

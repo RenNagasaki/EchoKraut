@@ -13,13 +13,14 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <summary>
 /// Part <c>search</c> (plan docs/plans/ingame-e2e.md › C4): typed into the two search fields as the keyboard does it.
 /// Voices tab: a voice's name → the list counts exactly the voices whose name or note contains it and shows no other
-/// name; a text nothing has → the empty-list line; cleared → every voice again. VCM: "<c>Echokraut Selftest 01</c>"
-/// → exactly the ten seeded NPCs 010-019; cleared → back to the full count. Removes the list seed at the end.
+/// name; a text nothing has → the empty-list line; cleared → every voice again. Characters list:
+/// "<c>Echokraut Selftest 01</c>" → exactly the ten seeded NPCs 010-019; cleared → back to the full count. Removes the
+/// list seed at the end.
 /// </summary>
 public sealed partial class UiStage
 {
     internal const string NoMatch = "zzEkE2Enomatch";
-    internal const string VcmTerm = "Echokraut Selftest 01";
+    internal const string CharactersTerm = "Echokraut Selftest 01";
 
     private async Task<SelfTestResult> SearchAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -31,7 +32,7 @@ public sealed partial class UiStage
             if (_voiceKey() is not { Length: > 0 } voice) return SelfTestResult.Fail("no enabled voice for the seeded characters.");
             await EnsureSeededAsync(ctx, voice).ConfigureAwait(false);
             if (await VoiceSearchAsync(problems, ct).ConfigureAwait(false) is { } voices) done.Add(voices);
-            if (await VcmSearchAsync(problems, ct).ConfigureAwait(false) is { } vcm) done.Add(vcm);
+            if (await CharactersSearchAsync(problems, ct).ConfigureAwait(false) is { } characters) done.Add(characters);
         }
         finally
         {
@@ -89,19 +90,20 @@ public sealed partial class UiStage
         return $"voices '{term}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
     }
 
-    private async Task<string?> VcmSearchAsync(List<string> problems, CancellationToken ct)
+    private async Task<string?> CharactersSearchAsync(List<string> problems, CancellationToken ct)
     {
-        const string window = OwnedWindowIds.VoiceClipManager;
+        const string window = OwnedWindowIds.Config;
         if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
         try
         {
-            var all = (await ListAsync(window, NpcsList).ConfigureAwait(false))?.Max;
-            var found = await TypeAndCountAsync(window, SearchInput, NpcsList, VcmTerm, 10, ct).ConfigureAwait(false);
+            if (await _ui.StepAsync(window, CharactersTab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{CharactersTab}: {tabError}"); return null; }
+            var all = (await ListAsync(window, CharactersList).ConfigureAwait(false))?.Max;
+            var found = await TypeAndCountAsync(window, CharactersSearch, CharactersList, CharactersTerm, 10, ct).ConfigureAwait(false);
             if (found.Error != null) problems.Add(found.Error);
-            else if (found.Total != 10) problems.Add($"VCM search '{VcmTerm}' counts {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} NPCs instead of the 10 seeded 010-019");
-            var cleared = await TypeAndCountAsync(window, SearchInput, NpcsList, "", all, ct).ConfigureAwait(false);
-            if (cleared.Total != all) problems.Add($"VCM search cleared counts {cleared.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} instead of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
-            return $"VCM '{VcmTerm}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
+            else if (found.Total != 10) problems.Add($"Characters search '{CharactersTerm}' counts {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} rows instead of the 10 seeded 010-019");
+            var cleared = await TypeAndCountAsync(window, CharactersSearch, CharactersList, "", all, ct).ConfigureAwait(false);
+            if (cleared.Total != all) problems.Add($"Characters search cleared counts {cleared.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} instead of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}");
+            return $"characters '{CharactersTerm}' {found.Total?.ToString(CultureInfo.InvariantCulture) ?? "?"} of {all?.ToString(CultureInfo.InvariantCulture) ?? "?"}";
         }
         finally
         {
@@ -111,7 +113,7 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Types <paramref name="text"/> and reads the row count of the list <paramref name="list"/> once the rebuilt list
-    /// settles on <paramref name="expected"/> (the VCM search is debounced and builds off the frame thread, so the first
+    /// settles on <paramref name="expected"/> (the Characters search is debounced and the rows load off the frame thread, so the first
     /// reads still show the old total). The last count after <see cref="ListWait"/> otherwise, so a wrong or stale list
     /// still fails with what it shows.
     /// </summary>

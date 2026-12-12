@@ -65,10 +65,10 @@ public sealed class E2eListSeedTests : IDisposable
         Assert.Contains(CleanupStage.PhoneticPrefix + E2eListSeed.PhoneticOriginal(110), _state.CreatedIds);
     }
 
-    // UiStage expects these two at the ends of the detail window's clip list. The window sorts by text source,
-    // timestamp, text (NativeVoiceClipDetailWindow.ShowVoiceClips); the seed writes one source in clip order.
+    // UiStage expects these two at the ends of the character page's clip rows. A group sorts by text source,
+    // timestamp, text (VoiceClipManagerService.OrderClips); the seed writes one source and one quest type in clip order.
     [Fact]
-    public void Seed_FirstNpcClipsInTheDetailWindowOrder_StartAndEndWhereUiStageExpects()
+    public void Seed_FirstNpcClipsInThePageOrder_StartAndEndWhereUiStageExpects()
     {
         _seed.Seed(_ctx, ClientLanguage.German, "voice-a");
         var first = Seeded().Single(c => c.Name == E2eListSeed.CharacterName(1));

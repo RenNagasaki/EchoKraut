@@ -211,8 +211,8 @@ public static class E2eCatalog
             wrapperLog: root => new E2eInstallerWrapperLog(root),
             backendLog: () => BackendLogAsync(c.GetService<ILogService>(), framework),
             phoneticOriginals: () => npcData.GetPhoneticCorrections().Select(p => p.OriginalText).ToList(),
-            npcHeaders: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage)
-                .Select(n => $"{n.Name}  |  {n.Gender}  |  {n.Race}").ToList());
+            npcNames: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
+            playerNames: () => npcData.MappedPlayers.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList());
     }
 
     /// <summary>

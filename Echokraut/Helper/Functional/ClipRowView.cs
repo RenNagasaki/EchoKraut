@@ -3,8 +3,9 @@ using KamiToolKit.Core.Enums;
 namespace Echokraut.Helper.Functional;
 
 /// <summary>
-/// What one row of the Voice Clip detail list shows for a clip: its text (with the game-voice mark), the icons and
+/// What one clip row of the character page's clip list shows: its text (with the game-voice mark), the icons and
 /// tooltip keys of its play and generate buttons, and which of them take clicks. Tooltips are <c>Loc</c> keys.
+/// Group header rows of the same list never take play or generate clicks.
 /// </summary>
 internal static class ClipRowView
 {
@@ -36,4 +37,12 @@ internal static class ClipRowView
     /// </summary>
     public static bool CanPlay(bool hasAudio, bool isPlaying, bool liveGeneration, bool isGenerating)
         => isPlaying || hasAudio || CanGenerate(liveGeneration, isGenerating);
+
+    /// <summary><see cref="CanPlay(bool, bool, bool, bool)"/> for a row of the page list; a group header never plays.</summary>
+    public static bool CanPlay(PageRow row, bool isPlaying, bool liveGeneration, bool isGenerating)
+        => !row.IsHeader && CanPlay(row.Facts.HasAudio, isPlaying, liveGeneration, isGenerating);
+
+    /// <summary><see cref="CanGenerate(bool, bool)"/> for a row of the page list; a group header never generates.</summary>
+    public static bool CanGenerate(PageRow row, bool liveGeneration, bool isGenerating)
+        => !row.IsHeader && CanGenerate(liveGeneration, isGenerating);
 }

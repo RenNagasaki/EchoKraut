@@ -26,11 +26,12 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// listed by a game-voice character nor ignored, else skipped: the walk only lists open tokens), "Load report", the
 /// English name typed in, "Assign" → the token is listed by the character with that name (an own one when none has
 /// it), the next line speaks with the game voice without ranking again; "Export for the repo" in the resource format.</item>
-/// <item><c>game-voice:npc-edit</c> — "Edit Character" opened from the VCM for a throwaway mapped NPC of the same name:
-/// race picked + Cancel changes nothing; the game-voice line shows the resolution, its button opens the NPC's
-/// game-voice character (creates an own one with its name when none resolves), afterwards the line names that
-/// character and the NPC speaks with the game voice; another voice picked + Save → stored and shown after a reopen,
-/// then put back.</item>
+/// <item><c>game-voice:npc-edit</c> — the main window's character page, opened by name (as Home's button does) for a
+/// throwaway mapped NPC of the same name: the page's volume and enabled state match the stored ones; another race
+/// picked → stored as override and shown, the game's race picked → override gone; the game-voice line shows the
+/// resolution, the developer button opens the NPC's game-voice character (creates an own one with its name when none
+/// resolves), afterwards the reopened page names that character and the NPC speaks with the game voice; another voice
+/// picked → stored and shown after a reopen, the original put back in any case.</item>
 /// <item><c>game-voice:after-reload</c> — the plugin reloads itself; without any spoken line the Voices tab's
 /// "Build index" button becomes usable on its own (the window asks <c>/health</c>) and the hint line reads
 /// <see cref="GameVoiceIndexHint.Text"/> of the service's count.</item>
@@ -137,7 +138,7 @@ public sealed partial class GameVoiceStage
                || character.Names.Any(n => VoiceExtractKey.Normalize(n.Value) == normalized);
     }
 
-    // ── "Edit Character" ───────────────────────────────────────────────────
+    // ── character page ─────────────────────────────────────────────────────
 
     private async Task<SelfTestResult> NpcEditAsync(E2eContext ctx, GameVoiceSampleNpc npc, CancellationToken ct)
     {
@@ -153,82 +154,99 @@ public sealed partial class GameVoiceStage
 
         var problems = new List<string>();
         var details = new List<string>();
+        string? originalVoiceLabel = null;
         try
         {
-            // A mapped NPC as a Talk line would leave it (the VCM lists only those); the lines below speak by name.
+            // A mapped NPC as a Talk line would leave it (the list shows only those); the lines below speak by name.
             var mapped = _npcData.GetAddCharacterMapData(new NpcMapData(ObjectKind.EventNpc)
             {
                 Name = npc.Name, Race = NpcRaces.Hyur, Gender = Genders.Male, Language = _lines.Language,
             }, new EKEventId(0, TextSource.AddonTalk), _backend);
             var originalVoice = mapped.voice ?? "";
-            var originalRace = mapped.Race;
 
-            // Race picked, then Cancel: nothing stored.
-            var edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-            if (edit.Error != null) return SelfTestResult.Fail(edit.Error);
-            var race = edit.Controls.First(c => c.Name == "race");
-            var otherRace = Enumerable.Range(0, race.Options.Count).FirstOrDefault(i => race.Options[i] != race.Selected);
-            await ui.StepAsync(OwnedWindowIds.NpcEdit, E2eSweepSteps.PickStep("race", otherRace), ct).ConfigureAwait(false);
-            await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
-            if (mapped.Race != originalRace || mapped.RaceOverride != null)
-                problems.Add($"Cancel after picking race '{race.Options[otherRace]}' still changed it ({mapped.Race}, override {mapped.RaceOverride})");
-            details.Add($"race '{race.Options[otherRace]}' + Cancel -> unchanged");
+            if (await OpenPageAsync(npc.Name, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
+            originalVoiceLabel = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVoiceControl, _ => true, ct).ConfigureAwait(false);
+            await PageFieldsAsync(npc.Name, problems, details, ct).ConfigureAwait(false);
+            await PageRaceAsync(npc.Name, problems, details, ct).ConfigureAwait(false);
 
-            await NpcEditGameVoiceAsync(ctx, npc, problems, details, ct).ConfigureAwait(false);
+            await PageGameVoiceAsync(ctx, npc, problems, details, ct).ConfigureAwait(false);
 
-            // Another voice + Save: stored and shown after a reopen; then the original back the same way.
-            edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-            if (edit.Error != null) problems.Add(edit.Error);
-            else if (edit.Controls.FirstOrDefault(c => c.Name == "voice") is { Options.Count: > 1 } voice)
-            {
-                var original = voice.Options.ToList().IndexOf(voice.Selected ?? "");
-                // A real voice, not the "(none)" entry (the first one).
-                var other = Enumerable.Range(1, voice.Options.Count - 1).First(i => i != original);
-                await ui.StepAsync(OwnedWindowIds.NpcEdit, E2eSweepSteps.PickStep("voice", other), ct).ConfigureAwait(false);
-                await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditSave, ct).ConfigureAwait(false);
-                var storedVoice = mapped.voice ?? "";
-                if (storedVoice == originalVoice) problems.Add($"voice '{voice.Options[other]}' + Save left the voice at '{originalVoice}'");
-                var reopened = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-                var shownVoice = reopened.Controls.FirstOrDefault(c => c.Name == "voice")?.Selected;
-                if (shownVoice != voice.Options[other]) problems.Add($"after a reopen the voice shows '{shownVoice}' instead of '{voice.Options[other]}'");
-                if (original >= 0)
-                {
-                    await ui.StepAsync(OwnedWindowIds.NpcEdit, E2eSweepSteps.PickStep("voice", original), ct).ConfigureAwait(false);
-                    await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditSave, ct).ConfigureAwait(false);
-                }
-                details.Add($"voice '{voice.Options[other]}' saved, shown after a reopen, put back");
-            }
-            else problems.Add("voice dropdown offers no second voice");
+            if (await OpenPageAsync(npc.Name, ct).ConfigureAwait(false) is { } reopenError) problems.Add(reopenError);
+            else await PageVoiceAsync(npc.Name, originalVoice, originalVoiceLabel, problems, details, ct).ConfigureAwait(false);
         }
         finally
         {
             await ui.CloseAsync(OwnedWindowIds.GameVoiceCharacterDetail, ct).ConfigureAwait(false);
-            await ui.CloseAsync(OwnedWindowIds.NpcEdit, ct).ConfigureAwait(false);
-            await ui.CloseAsync(OwnedWindowIds.VoiceClipManager, ct).ConfigureAwait(false);
+            await RestoreVoiceAsync(npc.Name, originalVoiceLabel, ct).ConfigureAwait(false);
+            await ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
             RemoveNpcEditCharacter(ctx);
         }
         return FromProblems(problems, $"{npc.Name}: {string.Join(", ", details)}");
     }
 
+    /// <summary>The mapped NPC of <paramref name="name"/> in the client language as the edit service stores it.</summary>
+    private NpcMapData? StoredNpc(string name) =>
+        _npcData?.MappedNpcs.FirstOrDefault(n => n.Name == name && n.Language == _lines.Language);
+
+    /// <summary>The page's volume ("0".."200") and enabled state ("on"/"off") against the stored NPC.</summary>
+    private async Task PageFieldsAsync(string name, List<string> problems, List<string> details, CancellationToken ct)
+    {
+        if (StoredNpc(name) is not { } npc) { problems.Add($"{name} is not stored as a mapped NPC"); return; }
+        var volume = ((int)Math.Round(npc.Volume * 100)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var enabled = npc.IsEnabled ? "on" : "off";
+        var shownVolume = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVolumeControl, v => v == volume, ct).ConfigureAwait(false);
+        var shownEnabled = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterEnabledControl, v => v == enabled, ct).ConfigureAwait(false);
+        if (shownVolume != volume) problems.Add($"the page shows volume '{shownVolume}', stored is {volume}");
+        if (shownEnabled != enabled) problems.Add($"the page shows voicing '{shownEnabled}', stored is {enabled}");
+        details.Add($"volume {shownVolume}, voicing {shownEnabled}");
+    }
+
+    /// <summary>Another race picked: stored as override and shown; the game's race picked: the override is gone.</summary>
+    private async Task PageRaceAsync(string name, List<string> problems, List<string> details, CancellationToken ct)
+    {
+        if (StoredNpc(name) is not { } npc) return;
+        var game = npc.Race;
+        var other = CharacterPageView.IdentityOptions(game).Values.First(r => r != game);
+        foreach (var (pick, expectOverride) in new[] { (other, (NpcRaces?)other), (game, null) })
+        {
+            if (await _ui!.StepAsync(OwnedWindowIds.Config, OwnedWindowActions.CharacterSetRace(pick.ToString()), ct).ConfigureAwait(false) is { } error)
+            {
+                problems.Add($"race '{pick}': {error}");
+                return;
+            }
+            var shown = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterRaceControl, v => v == pick.ToString(), ct).ConfigureAwait(false);
+            await WaitUntilAsync(() => StoredNpc(name)?.RaceOverride == expectOverride, _ui.Wait, _poll, ct).ConfigureAwait(false);
+            var stored = StoredNpc(name)?.RaceOverride;
+            if (shown != pick.ToString()) problems.Add($"after picking race '{pick}' the page shows '{shown}'");
+            if (stored != expectOverride) problems.Add($"after picking race '{pick}' the stored override is '{stored?.ToString() ?? "none"}', expected '{expectOverride?.ToString() ?? "none"}'");
+        }
+        details.Add($"race '{other}' stored as override, '{game}' cleared it");
+    }
+
     /// <summary>
-    /// The edit window's game-voice line and button: the line shows the resolution, the button opens the resolved
+    /// The page's game-voice line and developer button: the line shows the resolution, the button opens the resolved
     /// character (or creates an own one with the NPC's name) in the detail window; after a reopen the line names that
     /// character and a line of the NPC speaks with the game voice.
     /// </summary>
-    private async Task NpcEditGameVoiceAsync(E2eContext ctx, GameVoiceSampleNpc npc, List<string> problems, List<string> details,
+    private async Task PageGameVoiceAsync(E2eContext ctx, GameVoiceSampleNpc npc, List<string> problems, List<string> details,
         CancellationToken ct)
     {
         var ui = _ui!;
+        const string config = OwnedWindowIds.Config;
         var token = VoiceExtractKey.Normalize(npc.Token);
-        var edit = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-        if (edit.Error != null) { problems.Add(edit.Error); return; }
         var before = await _lookup.ResolveAsync(Speaker(npc.Name), ct).ConfigureAwait(false);
         var beforeText = GameVoiceCharacterListView.ResolutionText(before, _characters.Current);
-        if (await ui.WaitForAsync(OwnedWindowIds.NpcEdit, w => w.Shows(beforeText), ui.Wait, ct).ConfigureAwait(false) == null)
+        if (await ui.WaitForAsync(config, w => w.Shows(beforeText), ui.Wait, ct).ConfigureAwait(false) == null)
             problems.Add($"game-voice line '{beforeText}' not shown");
 
         var ownBefore = _characters.Current.Characters.Count(c => c.Origin == GameVoiceCharacterOrigin.Own);
-        if (await ui.StepAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditGameVoice, ct).ConfigureAwait(false) is { } pressError)
+        // Refused until the page has its resolve result (asked off the frame thread when the page opens).
+        var deadline = DateTime.UtcNow + ui.Wait;
+        string? pressError;
+        while ((pressError = await ui.StepAsync(config, OwnedWindowActions.CharacterGameVoice, ct).ConfigureAwait(false)) != null
+               && DateTime.UtcNow < deadline)
+            await Task.Delay(_poll, ct).ConfigureAwait(false);
+        if (pressError != null)
         {
             problems.Add("game-voice button: " + pressError);
             return;
@@ -247,22 +265,58 @@ public sealed partial class GameVoiceStage
         }
         else if (_characters.Current.Characters.Count(c => c.Origin == GameVoiceCharacterOrigin.Own) != ownBefore)
             problems.Add($"the button for the resolved {target} created a character");
-        await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
+        await ui.CloseAsync(config, ct).ConfigureAwait(false);
         if (target == null) return;
 
         var after = await WaitForResolutionAsync(Speaker(npc.Name), r => r.CharacterId == target && r.Tokens.Contains(token), ct).ConfigureAwait(false);
         if (after.CharacterId != target || !after.Tokens.Contains(token))
             problems.Add($"after the button {npc.Name} resolved {Describe(after)}, expected {target} with {token}");
         var afterText = GameVoiceCharacterListView.ResolutionText(after, _characters.Current);
-        var reopened = await OpenNpcEditAsync(npc.Name, ct).ConfigureAwait(false);
-        if (reopened.Error != null) problems.Add(reopened.Error);
-        else if (await ui.WaitForAsync(OwnedWindowIds.NpcEdit, w => w.Shows(afterText), ui.Wait, ct).ConfigureAwait(false) == null)
+        if (await OpenPageAsync(npc.Name, ct).ConfigureAwait(false) is { } reopenError) problems.Add(reopenError);
+        else if (await ui.WaitForAsync(config, w => w.Shows(afterText), ui.Wait, ct).ConfigureAwait(false) == null)
             problems.Add($"after a reopen the game-voice line does not show '{afterText}'");
-        await PressAsync(OwnedWindowIds.NpcEdit, OwnedWindowActions.NpcEditCancel, ct).ConfigureAwait(false);
+        await ui.CloseAsync(config, ct).ConfigureAwait(false);
 
         var line = await _lines.SpeakAsync(ctx, npc.Name, ct).ConfigureAwait(false);
         if (E2eGameVoiceGeneration.Mismatch(line, ReferenceSource.GameVoice, $"after the button ({target})") is { } wrong) problems.Add(wrong);
         details.Add($"game-voice line '{beforeText}', button -> {target}, '{afterText}', {E2eGameVoiceGeneration.Describe(line)}");
+    }
+
+    /// <summary>Another voice picked: stored and shown on a reopened page (the original goes back in the part's finally).</summary>
+    private async Task PageVoiceAsync(string name, string originalVoice, string? originalLabel, List<string> problems, List<string> details,
+        CancellationToken ct)
+    {
+        if (StoredNpc(name) is not { } npc || _npcData == null) return;
+        List<string> labels = [];
+        await _onFramework(() => labels = CharacterPageView.VoiceOptions(_npcData.GetEchokrautVoices(), npc).Labels).ConfigureAwait(false);
+        // A real voice, not the "(none)" entry (the first one).
+        var other = labels.Skip(1).FirstOrDefault(l => l != originalLabel);
+        if (other == null) { problems.Add("the voice dropdown offers no second voice"); return; }
+        if (await _ui!.StepAsync(OwnedWindowIds.Config, OwnedWindowActions.CharacterSetVoice(other), ct).ConfigureAwait(false) is { } error)
+        {
+            problems.Add($"voice '{other}': {error}");
+            return;
+        }
+        await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVoiceControl, v => v == other, ct).ConfigureAwait(false);
+        await WaitUntilAsync(() => (StoredNpc(name)?.voice ?? "") != originalVoice, _ui.Wait, _poll, ct).ConfigureAwait(false);
+        if ((StoredNpc(name)?.voice ?? "") == originalVoice) problems.Add($"voice '{other}' left the stored voice at '{originalVoice}'");
+        await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
+        if (await OpenPageAsync(name, ct).ConfigureAwait(false) is { } reopenError) { problems.Add(reopenError); return; }
+        var shown = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVoiceControl, v => v == other, ct).ConfigureAwait(false);
+        if (shown != other) problems.Add($"after a reopen the voice shows '{shown}' instead of '{other}'");
+        details.Add($"voice '{other}' stored, shown after a reopen, put back");
+    }
+
+    /// <summary>Puts the voice the page showed first back (only when it was read and differs now).</summary>
+    private async Task RestoreVoiceAsync(string name, string? originalLabel, CancellationToken ct)
+    {
+        if (originalLabel == null || _ui == null) return;
+        if (await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false) is not { IsOpen: true }
+            && await OpenPageAsync(name, ct).ConfigureAwait(false) != null) return;
+        var shown = await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVoiceControl, _ => true, ct).ConfigureAwait(false);
+        if (shown == originalLabel) return;
+        await _ui.StepAsync(OwnedWindowIds.Config, OwnedWindowActions.CharacterSetVoice(originalLabel), ct).ConfigureAwait(false);
+        await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterVoiceControl, v => v == originalLabel, ct).ConfigureAwait(false);
     }
 
     private void RemoveNpcEditCharacter(E2eContext ctx)
@@ -274,31 +328,33 @@ public sealed partial class GameVoiceStage
         ctx.Save();
     }
 
-    private sealed record NpcEdit(IReadOnlyList<OwnedWindowControl> Controls, string? Error);
-
-    /// <summary>VCM open → its "Edit Character" for <paramref name="name"/> → the popup's controls.</summary>
-    private async Task<NpcEdit> OpenNpcEditAsync(string name, CancellationToken ct)
+    /// <summary>Main window open → the character page of <paramref name="name"/> (as Home's button opens it); null = shown.</summary>
+    private async Task<string?> OpenPageAsync(string name, CancellationToken ct)
     {
         var ui = _ui!;
-        if (await ui.StateAsync(OwnedWindowIds.VoiceClipManager).ConfigureAwait(false) is not { IsOpen: true }
-            && await ui.OpenAsync(OwnedWindowIds.VoiceClipManager, ct).ConfigureAwait(false) is { } openError)
-            return new([], openError);
-        if (await ui.StepAsync(OwnedWindowIds.VoiceClipManager, OwnedWindowActions.EditCharacter(name), ct).ConfigureAwait(false) is { } error)
-            return new([], "Edit Character: " + error);
-        if (await ui.WaitForAsync(OwnedWindowIds.NpcEdit, w => w.IsOpen, ui.Wait, ct).ConfigureAwait(false) == null)
-            return new([], $"Edit Character for {name} did not open");
-        await ui.SettleAsync(ct).ConfigureAwait(false);
-        var controls = await ui.ControlsAsync(OwnedWindowIds.NpcEdit).ConfigureAwait(false);
-        return controls.Any(c => c.Name == "race")
-            ? new(controls, null)
-            : new(controls, "Edit Character offers no race dropdown");
+        const string config = OwnedWindowIds.Config;
+        if (await ui.StateAsync(config).ConfigureAwait(false) is not { IsOpen: true }
+            && await ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError)
+            return openError;
+        if (await ui.StepAsync(config, OwnedWindowActions.EditCharacter(name), ct).ConfigureAwait(false) is { } error)
+            return $"the character page of {name}: {error}";
+        // The page opens once the list's rows are loaded (off the frame thread); its race field shows then.
+        return await PageControlAsync(Windows.Native.NativeConfigWindow.CharacterRaceControl, v => v != null, ct).ConfigureAwait(false) == null
+            ? $"the character page of {name} did not open"
+            : null;
     }
 
-    /// <summary>Presses Save or Cancel and waits until the popup is gone.</summary>
-    private async Task PressAsync(string window, string action, CancellationToken ct)
+    /// <summary>A read-only page control's value once <paramref name="until"/> holds; the last value after the wait.</summary>
+    private async Task<string?> PageControlAsync(string control, Func<string?, bool> until, CancellationToken ct)
     {
-        await _ui!.StepAsync(window, action, ct).ConfigureAwait(false);
-        await _ui.WaitForAsync(window, w => !w.Alive, _ui.Wait, ct).ConfigureAwait(false);
+        var ui = _ui!;
+        var deadline = DateTime.UtcNow + ui.Wait;
+        while (true)
+        {
+            var value = (await ui.ControlsAsync(OwnedWindowIds.Config).ConfigureAwait(false)).FirstOrDefault(c => c.Name == control)?.Selected;
+            if ((value != null && until(value)) || DateTime.UtcNow >= deadline) return value;
+            await Task.Delay(_poll, ct).ConfigureAwait(false);
+        }
     }
 
     // ── after a reload ─────────────────────────────────────────────────────

@@ -225,7 +225,7 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
             RebuildCharacters(toTop: false);
             RebuildIgnoredAndGeneric();
         }
-        else if (VcmTreeView.IsDue(_searchPendingSince, _time.GetUtcNow(), VcmTreeView.SearchDelay))
+        else if (DebounceView.IsDue(_searchPendingSince, _time.GetUtcNow(), DebounceView.SearchDelay))
         {
             _searchPendingSince = null;
             RebuildCharacters(toTop: true);

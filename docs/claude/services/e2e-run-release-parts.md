@@ -37,7 +37,7 @@ passed (after its option part), once per run (`ctx.State.ResultOf` guards reload
   voices + the assigned one, selection by key), used by `DialogTalkController`. The throwaway self-test speaker has no game object (no gender/race, so no pack voice
   fits it): the scenario first gives it Male Hyur and a fitting random-pool voice. It then copies a fitting
   voice-pack WAV (`<seg0>_<seg1>_EkE2EDropdown<run>.wav`, `wav:` id first), reloads voices -> offered; deletes,
-  reloads -> gone, selection unchanged; another voice via `SaveCharacter` (VCM path) -> key and selection follow.
+  reloads -> gone, selection unchanged; another voice via `SaveCharacter` (the character page's write path) -> key and selection follow.
   `CleanupStage` deletes a leftover copy and then reloads voices (its DB row goes too). The real Talk toolbar
   (rendering) stays with the tester checklist.
 - `alltalk-switch` (before `alltalk-off`): no AllTalk can be installed any more, so `E2eAllTalkStub` writes

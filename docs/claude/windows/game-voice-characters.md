@@ -10,10 +10,10 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
 - **No game audio** anywhere here (root `CLAUDE.md` hard constraint): token pick lists show clip
   counts and sample TEXTS (`GetTokensAsync`), never playback.
 - Opt-in off: everything stays editable; effective tokens and the token pick list show "Turn on the
-  game-voice reference first (Voices tab)."; the NPC edit line says off.
+  game-voice reference first (Voices tab)."; the character page line says off.
 - UI wording: "game voice character" / "Spielstimmen-Figur" / "personnage a voix du jeu" /
   "ゲームボイスキャラクター" - never a bare "character" (collides with the NPC character DB).
-- Pure logic (filter, labels, op error texts, NPC edit plan) lives in
+- Pure logic (filter, labels, op error texts, character page plan `PlanNpcEdit`) lives in
   `Helper/Functional/GameVoice/GameVoiceCharacterListView.cs` with tests; `Keys` lists every Loc key
   for `LocAssert.Translated`.
 - The detail window class is `unsafe`: async lookups run as `GetAwaiter().GetResult()` inside `Task.Run`.
@@ -25,7 +25,7 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
 - Opened from the Voices tab game-voice section ("Game voice characters..." button at the right end of the
   toggle row, shown only in developer mode, passed via the `NativeConfigWindow` constructor; NOT inside `_gvPanel`, whose last controls vanish
   with one more control) and from Game Data Tools' assign section.
-- Search (debounced, `VcmTreeView.SearchDelay`, injectable `TimeProvider`) over display name, id,
+- Search (debounced, `DebounceView.SearchDelay`, injectable `TimeProvider`) over display name, id,
   names, tokens; New (Create op, opens the detail); Export for the repo (harvest dir,
   `GameVoiceReferenceService.CharacterRepoExportFile`), then `OwnCharactersCoveredBy` -> confirm
   "drop own copies" (default Keep; `ConfirmWindow` is in `OwnedWindows()`).
@@ -42,7 +42,7 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
   on an automatic row does nothing; `detail:characters:open-first` opens the first CHARACTER row.
 - Status line: an op/export result while non-empty, else the automatic state (opt-in hint, loading,
   load failed).
-- `ShowSearch(text)`: opens pre-filtered (NPC edit conflict case).
+- `ShowSearch(text)`: opens pre-filtered (character page conflict case).
 - E2E: steps `list:characters|ignored-tokens|generic-names:end|start`, `detail:characters:open-first`;
   `Type("search")`; actions `action:gvc-export`, `action:gvc-open:<id>`, `action:gvc-take-over:<owner>`.
 
@@ -66,13 +66,13 @@ game-voice character". Plan: `docs/plans/archive/2026-12-05-game-voice-character
   `Pick("context-language")`, `Type("npc-search")`, `Type("token-search")`; action
   `action:gvc-token-show-all:on|off`.
 
-## NPC edit window
-- The free-text override is gone. Line "Game voice: ..." from `ResolveAsync` (speaker = the DB
-  character, `NpcBaseId` 0, its instance ids; off the frame thread, re-resolved on `Changed`).
-- The button exists only in developer mode (`ShowGameVoiceButton`: hidden, Save/Cancel move up into its
-  slot, checked per frame; the sweep step is left out and `OnGameVoiceButton` returns without it). The
-  resolution line stays in both modes.
-- Button (`action:npc-edit-game-voice`) follows `GameVoiceCharacterListView.PlanNpcEdit`: open the
+## Character page game-voice line and button (`NativeConfigWindow.CharacterPage.cs`)
+- No free-text override. The line "Game voice: ..." is always shown (both modes, "off" without the opt-in): `ResolveAsync`
+  with speaker = the DB character, `NpcBaseId` 0, its instance ids; off the frame thread, restarted on every change of
+  the shown character and on `Changed`, a result for another character id is dropped.
+- The button exists only in developer mode (`LayoutPageLeft`: hidden, the Advanced section moves up into its slot,
+  checked per frame; `RunPageGameVoiceButton` refuses without it; E2E `action:character-game-voice`).
+- The button follows `GameVoiceCharacterListView.PlanNpcEdit`: open the
   resolved character (or the single active one with that name); conflict -> list window searching the
   name; non-generic name -> Create + AddName + AddNpcId only when all instance ids share one English
   name; generic name -> no ids, only a context name with the quest of `LastLineContext`

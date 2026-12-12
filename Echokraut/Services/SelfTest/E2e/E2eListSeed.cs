@@ -16,7 +16,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <summary>
 /// Throwaway data for the lists with 100+ rows (stage <c>ui</c>, part <c>lists</c>, plan docs/plans/ingame-e2e.md › C1):
 /// <see cref="Characters"/> NPCs named <c>Echokraut Selftest NNN</c> with one clip each (quest types spread over the
-/// VCM filter), <see cref="DetailClips"/> clips on the first one (detail window) and <see cref="Phonetics"/> phonetic
+/// Characters Quests filter), <see cref="DetailClips"/> clips on the first one (its character page) and <see cref="Phonetics"/> phonetic
 /// corrections. Every name is in <see cref="E2eState.CreatedIds"/> before it is written, so a crash leaves nothing
 /// <c>cleanup</c> cannot find. Only on an E2E config.
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class E2eListSeed(IDatabaseService db, INpcDataService npcData, IB
     public const int Phonetics = 110;
     public const string PhoneticPrefix = "EkE2Elist";
 
-    /// <summary>Quest types the seeded clips cycle through (the VCM quest-type filter must split them).</summary>
+    /// <summary>Quest types the seeded clips cycle through (the Characters Quests filter must split them).</summary>
     internal static readonly QuestType[] SeedTypes = [QuestType.MSQ, QuestType.SideQuest, QuestType.None];
 
     public static string CharacterName(int index) => $"{PipelineCheck.SpeakerName} {index:000}";

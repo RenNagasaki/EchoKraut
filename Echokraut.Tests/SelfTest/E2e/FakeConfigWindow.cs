@@ -10,7 +10,7 @@ namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>
 /// The main window as the E2E sees it: the tab row (Home, Characters, Voices with live generation, Engine, Settings,
-/// Developer with developer mode; a vanished tab falls back to Home), Home, Characters, the Developer tab with its Game
+/// Developer with developer mode; a vanished tab falls back to Home), Home, the Characters tab (<see cref="FakeCharactersTab"/>), the Developer tab with its Game
 /// Data Tools button, the Settings overview (titles + summaries), one page per section with Back / Previous / Next, the
 /// pronunciation drill-down, each page's controls with its last one inside the clip only while the page is scrolled to its
 /// end, the Engine tab, the Voices panels and the command route. The fault fields break one rule each.
@@ -80,8 +80,12 @@ internal sealed class FakeConfigWindow
     public bool HomeDialogueStale;
     public Func<string?, int, bool, string> Neighbor = SettingsPageView.OverviewNeighbor;
 
-    public FakeConfigWindow(FakeWindows.Window window, Configuration config)
+    /// <summary>The Characters tab; its steps select the tab first.</summary>
+    public readonly FakeCharactersTab Characters;
+
+    public FakeConfigWindow(FakeWindows windows, Configuration config)
     {
+        var window = windows[OwnedWindowIds.Config];
         _window = window;
         _config = config;
         foreach (var page in SettingsPageView.OverviewSections(true).Select(s => s.Id).Append(SettingsPageView.Pronunciation))
@@ -120,10 +124,12 @@ internal sealed class FakeConfigWindow
             _homeDialogueAtOpen = _config.VoiceDialogue;
             _summariesAtOpen = Sections(true).ToDictionary(s => s.Id, s => SettingsPageView.Summary(s.Id, _config, LiveGen));
         };
+        Characters = new FakeCharactersTab(windows, window, () => Tab = CharactersTab, () => Dev);
         window.Offers = Offers;
         window.Items = Items;
         window.Controls = () =>
         [
+            .. window.Extra.Select(e => e()),
             .. window.Lists.Select(kv => kv.Value.Control(kv.Key)),
             .. Dev || GameDataToolsAlways
                 ? [new OwnedWindowControl(NativeConfigWindow.DeveloperGameDataToolsControl, OwnedWindowControlKind.Button, [],
@@ -209,7 +215,9 @@ internal sealed class FakeConfigWindow
         switch (ShownTab())
         {
             case HomeTab: AddLast(Add, "home", HomeTexts(), HomeAtEnd); break;
-            case CharactersTab: AddLast(Add, "characters", ["Characters and their voices are managed in the Voice Clip Manager for now.", "Open Voice Clip Manager"], true); break;
+            case CharactersTab:
+                foreach (var (text, inClip) in Characters.Texts()) Add(text, inClip);
+                break;
             case DeveloperTab: AddDeveloper(Add); break;
             case SettingsTab: AddSettings(Add); break;
             case EngineTab: AddBackend(Add); break;

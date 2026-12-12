@@ -18,7 +18,7 @@ Echokraut ist ein kostenloses, inoffizielles Drittanbieter-Plugin für das Plugi
 
 Die meisten lokalen Sub-Engines wollen eine Nvidia-GPU unter Windows oder eine AMD-GPU unter Linux mit 6 GB VRAM oder mehr. EchokrauTTS bringt außerdem die CPU-Sub-Engine MOSS mit, die die Grafikkarte dem Spiel überlässt, bei geringerer Audioqualität, und im Remote-Modus erzeugt ein anderer Rechner die Sprache.
 
-Bei der Installation lädt Echokraut ein kuratiertes Paket frei lizenzierter Referenzstimmen. Erzeugte Zeilen kannst du auf der Festplatte zwischenspeichern, über Google Drive teilen und im Voice Clip Manager je NPC verwalten, also erneut abspielen, neu erzeugen oder löschen.
+Bei der Installation lädt Echokraut ein kuratiertes Paket frei lizenzierter Referenzstimmen. Erzeugte Zeilen kannst du auf der Festplatte zwischenspeichern, über Google Drive teilen und je Charakter im Tab Charaktere des Echokraut-Fensters verwalten, also erneut abspielen, neu erzeugen oder löschen und Stimme, Lautstärke, Volk oder Geschlecht ändern. Der Notensymbol-Knopf in der Dialogleiste öffnet die Seite des Charakters, der gerade spricht.
 
 Während du mit NPCs sprichst, meldet Echokraut die Dialogzeile, ihre Sprache und den sprechenden NPC an eine Community-Datenbank, damit fehlende Zeilen in die Daten des Plugins aufgenommen werden können. Dein Charaktername wird durch einen Platzhalter ersetzt und Chat wird nie gesendet; abschalten kannst du das unter Einstellungen, Speicher und Teilen.
 
@@ -32,7 +32,7 @@ https://raw.githubusercontent.com/RenNagasaki/MyDalamudPlugins/master/pluginmast
 
 2. Suche im Dalamud-Plugin-Installer nach Echokraut und installiere es.
 3. Folge dem Einrichtungsassistenten: Engine und Modus wählen, dann einrichten und testen.
-4. Öffne das Echokraut-Fenster jederzeit mit `/ek` (seine Einstellungen mit `/ekconfig`); den Voice Clip Manager findest du im Tab Charaktere.
+4. Öffne das Echokraut-Fenster jederzeit mit `/ek` (seine Einstellungen mit `/ekconfig`); deine Charaktere und ihre Sprachclips findest du im Tab Charaktere.
 
 ## requirements
 

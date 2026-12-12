@@ -18,9 +18,25 @@ MAJOR NEW FEATURES
     what is voiced (dialogue, battle dialogue, bubbles, chat), the last spoken
     line with "Edit this character", and links to What's new and Discord.
   - "What's new" shows the changelog of your installed version at any time.
-  - Characters opens the Voice Clip Manager for now.
-  - The Voice Clip Manager is still reachable through the Characters tab and
-    the dialogue toolbar button.
+
+[Characters] All characters, their voices and clips on one page
+  The Characters tab replaces the Voice Clip Manager, its clip window and the
+  NPC edit popup.
+
+  - The list shows every NPC or player (switch "Show") with race and gender,
+    voice and "saved / total" clips; search by name or voice, filter by
+    quest type. "Generate all missing" and its counter work on exactly the
+    characters the list shows.
+  - A click opens the character page in the same window: Back returns to the
+    list, the arrows step to the previous or next character (wrapping around).
+  - Voice, volume and "Voice this character" are saved as soon as you change
+    them; race and gender corrections sit under "Advanced". There is no Save
+    button any more.
+  - The clips are grouped by quest type (click a group to open or close it),
+    with play, regenerate and the full text on click. "Generate missing" and
+    "Delete saved" work on all clips of the character; deleting asks first.
+  - The music note in the dialogue toolbar and "Edit this character" on Home
+    open the page of that character.
 
 [Engine] Remove EchokrauTTS engines you no longer use
   Engine tab -> EchokrauTTS (Local) -> "Engines and disk space..."

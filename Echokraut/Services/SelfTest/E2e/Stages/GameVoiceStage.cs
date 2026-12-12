@@ -221,8 +221,8 @@ public sealed partial class GameVoiceStage : E2eStage
         }, ct);
 
     /// <summary>
-    /// <paramref name="part"/> with developer mode on (Game Data Tools, the game-voice windows and the NPC Edit game-voice
-    /// button are dev-only), put back after it; per part, so a part resumed after a reload sets it again.
+    /// <paramref name="part"/> with developer mode on (Game Data Tools, the game-voice windows and the character page's
+    /// game-voice button are dev-only), put back after it; per part, so a part resumed after a reload sets it again.
     /// </summary>
     private Func<E2eContext, CancellationToken, Task<SelfTestResult>> WithDeveloperMode(
         Func<E2eContext, CancellationToken, Task<SelfTestResult>> part) => async (ctx, ct) =>

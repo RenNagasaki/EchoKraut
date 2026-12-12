@@ -54,4 +54,26 @@ public class ClipRowViewTests
     [InlineData(false, false, true, true, false)]
     public void CanPlay_SavedPlayingOrGeneratable(bool hasAudio, bool isPlaying, bool liveGeneration, bool isGenerating, bool expected)
         => Assert.Equal(expected, ClipRowView.CanPlay(hasAudio, isPlaying, liveGeneration, isGenerating));
+
+    private static readonly PageRow Header = PageRow.Header(1, false, 1, 2);
+
+    private static PageRow ClipRow(bool hasAudio)
+        => PageRow.ForClip(1, new Echokraut.DataClasses.Database.VoiceClipEntity { Id = 5 },
+            new Echokraut.DataClasses.ClipFacts(hasAudio, false));
+
+    [Fact]
+    public void PageRows_HeaderNeverPlaysOrGenerates()
+    {
+        Assert.False(ClipRowView.CanPlay(Header, isPlaying: true, liveGeneration: true, isGenerating: false));
+        Assert.False(ClipRowView.CanGenerate(Header, liveGeneration: true, isGenerating: false));
+    }
+
+    [Fact]
+    public void PageRows_ClipFollowsItsFacts()
+    {
+        Assert.True(ClipRowView.CanPlay(ClipRow(hasAudio: true), false, liveGeneration: false, isGenerating: true));
+        Assert.False(ClipRowView.CanPlay(ClipRow(hasAudio: false), false, liveGeneration: false, isGenerating: false));
+        Assert.True(ClipRowView.CanGenerate(ClipRow(hasAudio: true), liveGeneration: true, isGenerating: false));
+        Assert.False(ClipRowView.CanGenerate(ClipRow(hasAudio: true), liveGeneration: true, isGenerating: true));
+    }
 }

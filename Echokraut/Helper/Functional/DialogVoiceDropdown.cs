@@ -14,8 +14,8 @@ public static class DialogVoiceDropdown
     /// <summary>
     /// What the dropdown was built for. The speaker alone is not enough: the voice LIST can change underneath
     /// (voices reloaded, added, removed - tracked by <see cref="Services.INpcDataService.VoicesRevision"/>) and so can
-    /// the speaker's ASSIGNED voice (changed in the Voice Clip Manager's Edit Character popup, which mutates the very
-    /// same <see cref="NpcMapData"/> instance). Keying on the speaker only left the dropdown showing a list and a
+    /// the speaker's ASSIGNED voice (changed on the Characters page, which writes the canonical
+    /// <see cref="NpcMapData"/> instance). Keying on the speaker only left the dropdown showing a list and a
     /// selection that no longer existed. The assigned voice compares case-insensitively.
     /// </summary>
     public readonly record struct Key(string Speaker, int VoicesRevision, string AssignedVoice)

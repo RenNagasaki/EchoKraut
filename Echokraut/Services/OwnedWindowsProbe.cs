@@ -10,17 +10,13 @@ public static class OwnedWindowIds
 {
     public const string Config = "EchokrautSettings";
     public const string FirstTime = "EchokrautFirstTime";
-    public const string VoiceClipManager = "EchokrautEncounters";
-    public const string VoiceClipDetail = "EchokrautEncounterDetail";
     public const string GameDataTools = "EchokrautGameTools";
     public const string Changelog = "EchokrautChangelog";
-    /// <summary>"Edit Character" popup, opened from the VCM (<see cref="OwnedWindowActions.EditCharacter"/>).</summary>
-    public const string NpcEdit = "EKNpcEdit";
     /// <summary>Read-only full-text popup, opened from a row of a recycled list (log entry, clip text).</summary>
     public const string TextView = "EKTextView";
-    /// <summary>Game-voice characters list (top level: Voices tab, NPC edit, Game Data Tools).</summary>
+    /// <summary>Game-voice characters list (top level: Voices tab, character page, Game Data Tools).</summary>
     public const string GameVoiceCharacters = "EKGameVoiceCharacters";
-    /// <summary>One game-voice character, opened only from the list window or the NPC edit window.</summary>
+    /// <summary>One game-voice character, opened only from the list window or the character page.</summary>
     public const string GameVoiceCharacterDetail = "EKGameVoiceCharacterDetail";
     /// <summary>Engines and disk space of the local EchokrauTTS (top level: Backend tab button).</summary>
     public const string EngineStorage = "EKEngineStorage";
@@ -40,13 +36,39 @@ public static class OwnedWindowActions
     /// <summary>A pick of that engine's entry in the Backend tab's engine dropdown, through the dropdown's handler.</summary>
     public static string EnginePick(string engineId) => $"action:engine-pick:{engineId}";
 
-    /// <summary>VCM: opens "Edit Character" for the NPC of that name (client language), as its detail window's button does.</summary>
+    /// <summary>
+    /// Main window: opens the Characters page of the mapped NPC of that name (client language), the way an outside
+    /// opener does; refused when no mapped NPC has that name.
+    /// </summary>
     public const string EditCharacterPrefix = "action:edit-character";
     public static string EditCharacter(string npcName) => $"{EditCharacterPrefix}:{npcName}";
 
-    /// <summary>"Edit Character": its Save and Cancel buttons.</summary>
-    public const string NpcEditSave = "action:npc-edit-save";
-    public const string NpcEditCancel = "action:npc-edit-cancel";
+    /// <summary>
+    /// Character page: picks through the page's own pending-pick path (what the dropdown callback stores; it writes at
+    /// once). Voice by dropdown label, race and gender by enum name. Refused without a shown page, without live
+    /// generation or for a value the dropdown does not offer.
+    /// </summary>
+    public const string CharacterSetVoicePrefix = "action:character-set-voice";
+    public static string CharacterSetVoice(string label) => $"{CharacterSetVoicePrefix}:{label}";
+    public const string CharacterSetRacePrefix = "action:character-set-race";
+    public static string CharacterSetRace(string raceName) => $"{CharacterSetRacePrefix}:{raceName}";
+    public const string CharacterSetGenderPrefix = "action:character-set-gender";
+    public static string CharacterSetGender(string genderName) => $"{CharacterSetGenderPrefix}:{genderName}";
+
+    /// <summary>Character page: the volume slider path with 0-200 (percent), stored at once (the debounce is flushed).</summary>
+    public const string CharacterSetVolumePrefix = "action:character-set-volume";
+    public static string CharacterSetVolume(int percent) =>
+        $"{CharacterSetVolumePrefix}:{percent.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>Character page: the developer-mode game-voice button; refused without developer mode or a shown page.</summary>
+    public const string CharacterGameVoice = "action:character-game-voice";
+
+    /// <summary>
+    /// Main window: what the Talk toolbar button does for a line of the speaker with that name (a mapped player or NPC
+    /// of the client language, else an unknown NPC): the window manager's <c>OpenCharacterFor</c>.
+    /// </summary>
+    public const string ToolbarCharacterPrefix = "action:toolbar-character";
+    public static string ToolbarCharacter(string speakerName) => $"{ToolbarCharacterPrefix}:{speakerName}";
 
     /// <summary>Game Data Tools › Assign game voices: Load report, Assign, Export for the repo.</summary>
     public const string AssignLoad = "action:gva-load";
@@ -67,9 +89,6 @@ public static class OwnedWindowActions
     /// <summary>Game-voice character detail: the Tokens tab's "Show all tokens" checkbox (argument on/off).</summary>
     public const string GameVoiceTokenShowAllPrefix = "action:gvc-token-show-all";
     public static string GameVoiceTokenShowAll(bool on) => $"{GameVoiceTokenShowAllPrefix}:{(on ? "on" : "off")}";
-
-    /// <summary>"Edit Character": the game-voice button (opens, creates or shows the conflicting game-voice character).</summary>
-    public const string NpcEditGameVoice = "action:npc-edit-game-voice";
 
     /// <summary>Config window, Backend tab: the "Engines and disk space..." button (opens the engine storage window).</summary>
     public const string EngineStorageOpen = "action:engine-storage-open";

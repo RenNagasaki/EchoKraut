@@ -42,7 +42,7 @@ next box is spoken without it. Off by default (Settings › Dialogue).
   processor reports that row with the "paged" flag (`database.md` › Echolines). Row-pair joins and a box
   that is the whole row leave it null.
 - `OriginalText` (DB key, WAV name) stays the box text; only the spoken/`CleanedText` changes, so the
-  Voice Clip Manager regenerates the joined text. **Cache**: `VoiceMessage.SentenceJoined` +
+  character page regenerates the joined text. **Cache**: `VoiceMessage.SentenceJoined` +
   `CleanedTextChanged` (from `LogOrUpdateVoiceClip`, `[NotMapped]` flag on `VoiceClipEntity`) make
   `TryLoadCachedAudio` regenerate a WAV made before the join. Known gaps: switching the option off keeps
   the joined WAVs until regenerated; skipping box N early (cancel on advance) still strips box N+1.

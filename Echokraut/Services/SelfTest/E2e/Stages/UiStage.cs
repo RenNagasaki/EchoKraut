@@ -55,7 +55,8 @@ public sealed partial class UiStage : E2eStage
     private readonly TimeSpan _statusWait;
     private readonly TimeProvider _time;
     private readonly Func<IReadOnlyList<string>> _phoneticOriginals;
-    private readonly Func<IReadOnlyList<string>> _npcHeaders;
+    private readonly Func<IReadOnlyList<string>> _npcNames;
+    private readonly Func<IReadOnlyList<string>> _playerNames;
     private readonly TimeSpan _voicePackWait;
     private readonly TimeSpan _packageWait;
 
@@ -70,13 +71,15 @@ public sealed partial class UiStage : E2eStage
         IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
         TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
-        Func<IReadOnlyList<string>>? npcHeaders = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null)
+        Func<IReadOnlyList<string>>? npcNames = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null,
+        Func<IReadOnlyList<string>>? playerNames = null)
     {
         _voicePackWait = voicePackWait ?? TimeSpan.FromMinutes(10);
         _packageWait = packageWait ?? TimeSpan.FromMinutes(5);
         _time = time ?? TimeProvider.System;
         _phoneticOriginals = phoneticOriginals ?? (() => []);
-        _npcHeaders = npcHeaders ?? (() => []);
+        _npcNames = npcNames ?? (() => []);
+        _playerNames = playerNames ?? (() => []);
         _remoteUrls = remoteUrls;
         _wrapperLog = wrapperLog ?? (root => new E2eInstallerWrapperLog(root));
         _backendLog = backendLog ?? (() => Task.FromResult<IReadOnlyList<LogMessage>>([]));
@@ -125,15 +128,18 @@ public sealed partial class UiStage : E2eStage
         new("omnivoice-old-installer", OmniVoiceOldInstallerAsync),
         new("wizard", WizardAsync),
         new("gv-detail-first-tab", GvDetailFirstTabAsync, Dev: true),
-        new("sweep", SweepAsync, Dev: true),
         new("controls", ControlsAsync, Dev: true),
         new("lists", ListsAsync, Dev: true),
         new("reopen-lists", ReopenListsAsync),
-        new("search", SearchAsync),
+        new("characters", CharactersAsync),
+        // After the parts that seed the lists: the Characters page steps need a mapped character.
+        new("sweep", SweepAsync, Dev: true),
         new("clamp", ClampAsync, Dev: true),
         new("loc", (_, _) => Task.FromResult(LocResult())),
         new("lang", LangAsync, Dev: true),
         new("panel-ends", PanelEndsAsync, Dev: true),
+        // Last part on the list seed: it removes the seed (sweep, lists, characters, lang and panel-ends need the rows).
+        new("search", SearchAsync),
         new("voice-pack", VoicePackAsync),
         new("audio-package", AudioPackageAsync),
         new("changelog", ChangelogAsync),

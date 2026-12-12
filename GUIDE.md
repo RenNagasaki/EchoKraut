@@ -278,12 +278,11 @@ GENDER_RACES_NAME.wav
   encounter if several match).
 - `Narrator.wav` — the fallback for speaker-less dialogue and unmatched NPCs.
 
-### Voice Clip Manager
+### Characters page
 
-Open the Voice Clip Manager from the **Characters** tab of the Echokraut window (`/ek`) to
-browse, play, (re)generate, and delete saved audio clips per NPC. All NPCs (or players) of the current search and quest-type filter are
-in one scrollable list; a click on a quest-type row opens its clips. In the clip window each
-row shows one line of the text; click the text to read the full line.
+Saved audio clips are managed per character on the **Characters** tab of the Echokraut window
+(`/ek`). The music-note button in the dialogue toolbar opens the page of the character who is
+speaking. See [Characters tab](#characters-tab).
 
 ---
 
@@ -308,7 +307,29 @@ configure.
 
 ### Characters tab
 
-For now a pointer to the **Voice Clip Manager**, with a button that opens it.
+**The list** shows every character Echokraut has met in your client language: name, race and
+gender, voice, and the clips saved / total. **Search** matches the name or the voice;
+**Show** switches between NPCs and players; **Quests** limits the list to one quest type. The
+footer counts the saved clips of the listed characters and has **Generate all missing**, which
+creates every missing clip of the listed characters (it turns into **Stop** while it runs).
+
+Click a character to open **its page**:
+- **Back** returns to the list, **<** / **>** step to the previous / next character of the
+  list (wrapping around).
+- **Voice**, **Volume**, **Voice this character** and, under **Advanced**, **Race** and
+  **Gender** (the game's own value is marked "(game)"). Every change is saved at once; there is
+  no Save button.
+- The **Game voice** line shows whether a game voice is used for this character.
+- **Voice clips**: **Generate missing** and **Delete saved** (asks first) for all clips of the
+  character. The clips are grouped by quest type; click a group to open or close it. Each clip
+  row can play or regenerate the clip and shows one line of the text; click the text to read
+  the full line.
+
+Without a TTS engine (*Audio Files Only*) clips can still be played and deleted, but not
+generated, and the voice, race and gender cannot be changed.
+
+**Edit this character** on Home and the music-note button in the dialogue toolbar open the
+page of that character.
 
 ### Settings tab
 
@@ -381,8 +402,8 @@ the first. The open page stays open when you switch to another tab and back.
 All voices in one list that you scroll through with the mouse wheel or the scrollbar. The
 **Search** box matches the voice name and its note. Each row lets you switch the voice on or
 off, set its **Volume**, or **Configure** it (allowed races/genders, note, "Use as narrator
-voice"); the narrator voice is marked "(Narrator)". Per-NPC settings (voice, volume, mute)
-live in the Voice Clip Manager under **Edit Character**.
+voice"); the narrator voice is marked "(Narrator)". Per-character settings (voice, volume, on/off)
+live on the character's page on the [Characters tab](#characters-tab).
 
 ### Pronunciation list (Settings → Text)
 

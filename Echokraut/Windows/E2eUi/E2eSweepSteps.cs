@@ -30,7 +30,7 @@ internal interface IE2eVerbatimTexts
 /// <summary>Ordered name → action list with helpers for the node kinds the sweep presses.</summary>
 internal sealed class E2eSweepSteps
 {
-    private readonly List<(string Name, Action Run)> _steps = [];
+    private readonly List<(string Name, Func<bool> Run)> _steps = [];
     private readonly List<(string Name, Func<bool> Run)> _actions = [];
     private readonly List<(Func<OwnedWindowControl> Control, Func<string, bool> Run)> _controls = [];
     private readonly List<(string Prefix, Func<string, bool> Run)> _commands = [];
@@ -49,6 +49,16 @@ internal sealed class E2eSweepSteps
     public IReadOnlyList<string> Names => _steps.ConvertAll(s => s.Name);
 
     public E2eSweepSteps Add(string name, Action? run)
+    {
+        if (run != null) _steps.Add((name, () => { run(); return true; }));
+        return this;
+    }
+
+    /// <summary>
+    /// A side-effect-free step like <see cref="Add"/> (listed in <see cref="Names"/>) that may refuse: false makes
+    /// <see cref="Run"/> report it as not run (a page step while the list it opens from is empty).
+    /// </summary>
+    public E2eSweepSteps Guarded(string name, Func<bool>? run)
     {
         if (run != null) _steps.Add((name, run));
         return this;
@@ -155,6 +165,18 @@ internal sealed class E2eSweepSteps
     }
 
     /// <summary>
+    /// A field the stage only reads (<c>Selected</c> = the shown value, <c>Value</c> 1 = enabled), read when the probe
+    /// asks. Reported as a <see cref="OwnedWindowControlKind.Button"/>, so no part picks, slides or types into it:
+    /// the field writes at once, changes go through the window's own actions.
+    /// </summary>
+    public E2eSweepSteps ReadOnly(string name, Func<string?> shown, Func<bool> enabled)
+    {
+        _controls.Add((() => new OwnedWindowControl(name, OwnedWindowControlKind.Button, [], shown(), 0, 1, enabled() ? 1 : 0),
+            _ => false));
+        return this;
+    }
+
+    /// <summary>
     /// A click with a side effect that needs an argument (<c>&lt;prefix&gt;:&lt;arg&gt;</c>, e.g. the NPC whose edit window
     /// opens). Like <see cref="Action"/> never listed and never swept.
     /// </summary>
@@ -197,11 +219,7 @@ internal sealed class E2eSweepSteps
     public bool Run(string name)
     {
         foreach (var (n, run) in _steps)
-        {
-            if (!string.Equals(n, name, StringComparison.Ordinal)) continue;
-            run();
-            return true;
-        }
+            if (string.Equals(n, name, StringComparison.Ordinal)) return run();
         foreach (var (n, run) in _actions)
             if (string.Equals(n, name, StringComparison.Ordinal)) return run();
         foreach (var (prefix, run) in _commands)

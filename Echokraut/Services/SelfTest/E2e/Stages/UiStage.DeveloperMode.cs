@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -72,11 +71,11 @@ public sealed partial class UiStage
         "Install Test", "Test-installing...",
     ];
 
-    /// <summary>The VCM's backend status label, which sits one icon slot further right while the Game Data Tools gear shows.</summary>
-    internal static readonly string[] VcmStatusLabels = ["Audio Files Only", "Backend: online", "Backend: offline", "Backend: checking..."];
-
-    /// <summary>Least shift of the VCM status label between the two modes that counts as the gear's slot (32 px unscaled).</summary>
-    internal const float MinGearShift = 12f;
+    /// <summary>
+    /// The window that takes the focus from the open main window in the developer-mode and Audio Files Only switches: top
+    /// level and not developer-only, so it opens in both modes.
+    /// </summary>
+    internal const string FocusOtherWindow = OwnedWindowIds.EngineStorage;
 
     internal const string DeveloperTabStep = NativeConfigWindow.DeveloperTabStep;
     internal const string GameDataToolsControl = NativeConfigWindow.DeveloperGameDataToolsControl;
@@ -86,7 +85,7 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Part <c>dev-off</c>: with the mode off nothing dev-only can be reached (Developer tab, dev-only windows through the probe
-    /// and <c>/ekdata</c>, config and builder dev controls, the VCM gear, the NPC Edit game-voice action) while the normal
+    /// and <c>/ekdata</c>, config and builder dev controls, the character page's game-voice button and action) while the normal
     /// windows still work; an open game-voice list closes when the mode goes off; switched on again everything is back
     /// without a reload. Then the Settings layout (<see cref="SettingsLayoutAsync"/>).
     /// </summary>
@@ -97,10 +96,10 @@ public sealed partial class UiStage
         await CloseAllAsync(ct).ConfigureAwait(false);
 
         await DeveloperModeAsync(ctx, false, ct).ConfigureAwait(false);
-        var offX = await DevSurfaceAsync(false, problems, ct).ConfigureAwait(false);
+        await DevSurfaceAsync(false, problems, ct).ConfigureAwait(false);
         await DevOnlyWindowsRefusedAsync(problems, ct).ConfigureAwait(false);
         await EkDataOpensNothingAsync(problems, ct).ConfigureAwait(false);
-        if (await NpcEditWithoutGameVoiceAsync(problems, ct).ConfigureAwait(false) is { } skipped) notes.Add(skipped);
+        if (await PageWithoutGameVoiceAsync(problems, ct).ConfigureAwait(false) is { } skipped) notes.Add(skipped);
         if (await _ui.OpenAsync(OwnedWindowIds.EngineStorage, ct).ConfigureAwait(false) is { } storageError)
             problems.Add($"without developer mode {OwnedWindowIds.EngineStorage}: {storageError}");
         await CloseAllAsync(ct).ConfigureAwait(false);
@@ -108,15 +107,14 @@ public sealed partial class UiStage
         await DeveloperModeAsync(ctx, true, ct).ConfigureAwait(false);
         await ClosesWhenSwitchedOffAsync(ctx, problems, ct).ConfigureAwait(false);
         await DeveloperModeAsync(ctx, true, ct).ConfigureAwait(false);
-        var onX = await DevSurfaceAsync(true, problems, ct).ConfigureAwait(false);
-        if (GearShiftProblem(offX, onX) is { } gear) problems.Add(gear);
+        await DevSurfaceAsync(true, problems, ct).ConfigureAwait(false);
         await SwitchWithConfigOpenAsync(ctx, problems, ct).ConfigureAwait(false);
         await SettingsLayoutAsync(ctx, problems, notes, ct).ConfigureAwait(false);
 
         var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
         return problems.Count == 0
             ? SelfTestResult.Pass("Without developer mode: no Developer tab, dev-only windows refused, /ekdata opens nothing, no dev control, " +
-                                  $"no Game Data Tools gear in the VCM, no Game Data Tools button, engine storage opens; an open game-voice list closes on switching off; everything back on switching on; " +
+                                  $"no game-voice button on the character page, no Game Data Tools button, engine storage opens; an open game-voice list closes on switching off; everything back on switching on; " +
                                   "switching with the main window open leaves the other windows usable and the Developer tab falls back to Home; Settings opens on the overview with every " +
                                   $"section and its summary, previous/next wrap, Back returns, a changed setting shows after Back{note}.")
             : SelfTestResult.Fail(string.Join("; ", problems) + note + ".");
@@ -130,7 +128,7 @@ public sealed partial class UiStage
     private async Task SwitchWithConfigOpenAsync(E2eContext ctx, List<string> problems, CancellationToken ct)
     {
         const string config = OwnedWindowIds.Config;
-        const string other = OwnedWindowIds.VoiceClipManager;
+        const string other = FocusOtherWindow;
         if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError)
         {
             problems.Add($"config window for the switch while open: {openError}");
@@ -154,14 +152,14 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Main window (Developer tab and its Game Data Tools button, dev controls, the developer-mode checkbox), Backend tab (EchokrauTTS local section) and the
-    /// VCM in the mode <paramref name="dev"/>; returns where the VCM status label sits relative to its window (null: not seen).
+    /// Main window (Developer tab and its Game Data Tools button, dev controls, the developer-mode checkbox) and Backend tab
+    /// (EchokrauTTS local section) in the mode <paramref name="dev"/>.
     /// </summary>
-    private async Task<float?> DevSurfaceAsync(bool dev, List<string> problems, CancellationToken ct)
+    private async Task DevSurfaceAsync(bool dev, List<string> problems, CancellationToken ct)
     {
         var mode = dev ? "with developer mode" : "without developer mode";
         const string config = OwnedWindowIds.Config;
-        if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{mode}: {openError}"); return null; }
+        if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{mode}: {openError}"); return; }
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
         if (steps.Contains(DeveloperTabStep) != dev) problems.Add($"{mode} the Developer tab is {(dev ? "missing" : "offered")}");
         await GameDataToolsButtonAsync(dev, mode, problems, ct).ConfigureAwait(false);
@@ -200,7 +198,6 @@ public sealed partial class UiStage
             await FoldBackAsync(tab.Expanded, ct).ConfigureAwait(false);
         }
         await _ui.CloseAsync(config, ct).ConfigureAwait(false);
-        return await VcmStatusOffsetAsync(mode, problems, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -281,40 +278,6 @@ public sealed partial class UiStage
             yield return $"{mode} the custom-data hint is {(hintExpected ? "missing" : "shown")}";
     }
 
-    /// <summary>VCM opened: the status label's X relative to the window (it moves one slot right while the gear shows).</summary>
-    private async Task<float?> VcmStatusOffsetAsync(string mode, List<string> problems, CancellationToken ct)
-    {
-        const string vcm = OwnedWindowIds.VoiceClipManager;
-        if (await _ui.OpenAsync(vcm, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{mode}: {openError}"); return null; }
-        try
-        {
-            var state = await _ui.StateAsync(vcm).ConfigureAwait(false);
-            if (state is not { IsOpen: true }) { problems.Add($"{mode} {vcm} not open"); return null; }
-            Seen(state);
-            var labels = VcmStatusLabels.Select(Loc.S).ToHashSet(StringComparer.Ordinal);
-            var label = state.Texts.FirstOrDefault(t => labels.Contains(t.Text));
-            return label == null ? null : label.ScreenX - state.Position.X;
-        }
-        finally
-        {
-            await _ui.CloseAsync(vcm, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// The VCM gear is an icon without text: its slot is judged by the status label next to it, which must sit at least
-    /// <see cref="MinGearShift"/> further right with developer mode than without.
-    /// </summary>
-    internal static string? GearShiftProblem(float? offX, float? onX)
-    {
-        if (offX == null || onX == null) return "VCM status label not seen, the Game Data Tools gear cannot be judged";
-        var shift = onX.Value - offX.Value;
-        return shift >= MinGearShift
-            ? null
-            : $"VCM status label at {offX.Value.ToString("0", CultureInfo.InvariantCulture)} px without and " +
-              $"{onX.Value.ToString("0", CultureInfo.InvariantCulture)} px with developer mode: the Game Data Tools gear does not follow the mode";
-    }
-
     /// <summary>Each dev-only window: the probe's Open answers "needs developer mode" and the window stays closed.</summary>
     private async Task DevOnlyWindowsRefusedAsync(List<string> problems, CancellationToken ct)
     {
@@ -340,47 +303,44 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// "Edit Character" of a mapped NPC: no game-voice button and no game-voice action. The action is only pressed when the
-    /// button is not shown, so a broken gate fails before it can create a character. Returns why it was skipped, if so.
+    /// The character page of the first mapped NPC (opened as an outside opener does): no game-voice button and no
+    /// game-voice action. The action is only pressed when the button is not shown, so a broken gate fails before it can
+    /// create a character. Returns why it was skipped, if so.
     /// </summary>
-    private async Task<string?> NpcEditWithoutGameVoiceAsync(List<string> problems, CancellationToken ct)
+    private async Task<string?> PageWithoutGameVoiceAsync(List<string> problems, CancellationToken ct)
     {
-        var headers = await OnFrameworkAsync(_npcHeaders).ConfigureAwait(false);
-        if (headers.Count == 0) return "NPC Edit not checked: no mapped NPC in the client language";
-        var name = headers[0].Split("  |  ")[0];
-        const string vcm = OwnedWindowIds.VoiceClipManager;
-        const string edit = OwnedWindowIds.NpcEdit;
+        var names = await OnFrameworkAsync(_npcNames).ConfigureAwait(false);
+        if (names.Count == 0) return "character page not checked: no mapped NPC in the client language";
+        var name = names[0];
+        const string config = OwnedWindowIds.Config;
         try
         {
-            if (await _ui.OpenAsync(vcm, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
-            if (await _ui.StepAsync(vcm, OwnedWindowActions.EditCharacter(name), ct).ConfigureAwait(false) is { } stepError)
+            if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return null; }
+            if (await _ui.StepAsync(config, OwnedWindowActions.EditCharacter(name), ct).ConfigureAwait(false) is { } stepError)
             {
-                problems.Add($"Edit Character for {name}: {stepError}");
+                problems.Add($"the character page of {name}: {stepError}");
                 return null;
             }
-            var state = await _ui.WaitForAsync(edit, w => w.IsOpen, _ui.Wait, ct).ConfigureAwait(false);
-            if (state == null) { problems.Add($"Edit Character for {name} did not open"); return null; }
-            await _ui.SettleAsync(ct).ConfigureAwait(false);
-            state = await _ui.StateAsync(edit).ConfigureAwait(false) ?? state;
-            Seen(state);
-            var buttons = GameVoiceButtonTexts().Where(state.Shows).ToList();
+            var state = await PageOfAsync(name).ConfigureAwait(false);
+            if (!ShowsPageOf(state, name)) { problems.Add($"the character page of {name} did not open"); return null; }
+            Seen(state!);
+            var buttons = GameVoiceButtonTexts().Where(state!.Shows).ToList();
             if (buttons.Count > 0)
             {
-                problems.Add($"without developer mode Edit Character shows the game-voice button '{buttons[0]}'");
+                problems.Add($"without developer mode the character page shows the game-voice button '{buttons[0]}'");
                 return null;
             }
-            if (await _ui.StepAsync(edit, OwnedWindowActions.NpcEditGameVoice, ct).ConfigureAwait(false) == null)
-                problems.Add($"without developer mode Edit Character runs {OwnedWindowActions.NpcEditGameVoice}");
+            if (await _ui.StepAsync(config, OwnedWindowActions.CharacterGameVoice, ct).ConfigureAwait(false) == null)
+                problems.Add($"without developer mode the character page runs {OwnedWindowActions.CharacterGameVoice}");
             return null;
         }
         finally
         {
-            await _ui.CloseAsync(edit, ct).ConfigureAwait(false);
-            await _ui.CloseAsync(vcm, ct).ConfigureAwait(false);
+            await _ui.CloseAsync(config, ct).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Every text the NPC Edit game-voice button can carry.</summary>
+    /// <summary>Every text the character page's game-voice button can carry.</summary>
     internal static IEnumerable<string> GameVoiceButtonTexts() =>
         Enum.GetValues<GameVoiceNpcEditAction>()
             .Select(a => GameVoiceCharacterListView.NpcEditButtonText(new GameVoiceNpcEditPlan(a, null, "", null, [], null)))

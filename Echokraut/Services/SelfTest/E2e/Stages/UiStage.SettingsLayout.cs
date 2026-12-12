@@ -207,7 +207,7 @@ public sealed partial class UiStage
     private async Task<bool> StillUsableAfterFocusChangeAsync(string after, string tab, List<string> problems, CancellationToken ct)
     {
         const string config = OwnedWindowIds.Config;
-        const string other = OwnedWindowIds.VoiceClipManager;
+        const string other = FocusOtherWindow;
         if (await _ui.OpenAsync(other, ct).ConfigureAwait(false) is { } otherError)
             problems.Add($"after {after} with the {tab} tab active, {other}: {otherError}");
         await _ui.CloseAsync(other, ct).ConfigureAwait(false);

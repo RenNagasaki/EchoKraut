@@ -49,9 +49,40 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// </summary>
     public const string HomeStartStopControl = "button:home:start-stop";
     public const string HomeEditCharacterControl = "button:home:edit-character";
-    public const string CharactersOpenVcmControl = "button:characters:open-vcm";
     public const string DeveloperGameDataToolsControl = "button:developer:game-data-tools";
     public const string DeveloperGvCharactersControl = "button:developer:gv-characters";
+
+    /// <summary>Characters list: the recycled list (control + end/start steps) and its two filter dropdowns (open/close).</summary>
+    public const string CharactersListName = "characters";
+    public const string CharactersShowDropDown = "characters:show";
+    public const string CharactersQuestsDropDown = "characters:quests";
+
+    /// <summary>Opens the first listed character's page; refused while the list has no row.</summary>
+    public const string CharacterPageStep = "page:characters/page";
+
+    /// <summary>Character page header and view states (each opens the first row's page when the list is shown).</summary>
+    public const string CharacterBackStep = "button:characters:back";
+    public const string CharacterPreviousStep = "button:characters:previous";
+    public const string CharacterNextStep = "button:characters:next";
+    public const string CharacterToggleFirstGroupStep = "group:characters:toggle-first";
+    public const string CharacterAdvancedStep = "section:characters:advanced";
+
+    /// <summary>The page's clip list and the full text of its first visible clip.</summary>
+    public const string CharacterClipsListName = "clips";
+    public static readonly string CharacterClipsOpenFirstStep = E2eSweepSteps.TextOpenFirstStep(CharacterClipsListName);
+
+    /// <summary>Controls: the list filters (view states), the search, the footer button (state only).</summary>
+    public const string CharactersShowControl = "characters-show";
+    public const string CharactersQuestsControl = "characters-quests";
+    public const string CharactersSearchControl = "characters-search";
+    public const string CharactersGenerateAllControl = "button:characters:generate-all";
+
+    /// <summary>Read-only controls of the page fields (they write at once; changes go through the set actions).</summary>
+    public const string CharacterVoiceControl = "character-voice";
+    public const string CharacterRaceControl = "character-race";
+    public const string CharacterGenderControl = "character-gender";
+    public const string CharacterVolumeControl = "character-volume";
+    public const string CharacterEnabledControl = "character-enabled";
 
     /// <summary>
     /// <c>expect:home:dialogue:on|off</c>: runs nothing, accepted only while Home is shown and its Dialogue checkbox
@@ -113,8 +144,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         bool HasTab(int index) => tabs.Any(t => t.Index == index);
 
         AddHomeSweep(steps);
-        steps.Add(CharactersTabStep, () => SelectTop(DeveloperModeView.CharactersTab));
-        AddClickableButton(steps, CharactersOpenVcmControl, _charactersOpenVcmButton, _toggleVoiceClipManager);
+        AddCharactersSweep(steps);
 
         steps.Add(SettingsTabStep, () => SelectTop(DeveloperModeView.SettingsTab));
         foreach (var (id, _) in SettingsPageView.OverviewSections(liveGen))
@@ -201,6 +231,46 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.GuardedCommand(HomeDialogueExpectPrefix, value =>
             _activeTopTab == DeveloperModeView.HomeTab && _homeDialogueCheck != null
             && value == (_homeDialogueCheck.IsChecked ? "on" : "off"));
+    }
+
+    /// <summary>
+    /// The Characters tab: every step selects the tab and the level it needs first, so the sweep can run them in any
+    /// order. Page steps refuse while no page can be shown (empty list).
+    /// </summary>
+    private void AddCharactersSweep(E2eSweepSteps steps)
+    {
+        steps.Add(CharactersTabStep, SelectCharactersTab);
+        steps.List(CharactersListName, CharactersListScroll());
+        steps.Add($"dropdown:{CharactersShowDropDown}:open", OpenShowDropDown);
+        steps.Add($"dropdown:{CharactersShowDropDown}:close", CloseCharacterFilterDropDowns);
+        steps.Add($"dropdown:{CharactersQuestsDropDown}:open", OpenQuestsDropDown);
+        steps.Add($"dropdown:{CharactersQuestsDropDown}:close", CloseCharacterFilterDropDowns);
+        steps.Guarded(CharacterPageStep, ShowCharacterPageForSweep);
+        steps.Guarded(CharacterBackStep, BackToCharactersForSweep);
+        steps.Guarded(CharacterPreviousStep, PreviousCharacterForSweep);
+        steps.Guarded(CharacterNextStep, NextCharacterForSweep);
+        steps.Guarded(CharacterToggleFirstGroupStep, ToggleFirstGroupForSweep);
+        steps.Guarded(CharacterAdvancedStep, ToggleAdvancedForSweep);
+        steps.List(CharacterClipsListName, CharacterClipsScroll());
+        steps.Guarded(CharacterClipsOpenFirstStep, OpenFirstClipTextForSweep);
+
+        steps.Pick(CharactersShowControl, _charShowDropDown)
+            .Pick(CharactersQuestsControl, _charQuestsDropDown)
+            .Type(CharactersSearchControl, _charSearch)
+            .Button(CharactersGenerateAllControl, _charGenerateButton);
+        steps.ReadOnly(CharacterVoiceControl, ShownVoice, PageVoiceEnabled)
+            .ReadOnly(CharacterRaceControl, ShownRace, PageIdentityEnabled)
+            .ReadOnly(CharacterGenderControl, ShownGender, PageIdentityEnabled)
+            .ReadOnly(CharacterVolumeControl, ShownVolume, PageShown)
+            .ReadOnly(CharacterEnabledControl, ShownEnabled, PageShown);
+
+        steps.GuardedCommand(Services.OwnedWindowActions.EditCharacterPrefix, OpenCharacterByName);
+        steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetVoicePrefix, SetCharacterVoiceForStage);
+        steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetRacePrefix, SetCharacterRaceForStage);
+        steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetGenderPrefix, SetCharacterGenderForStage);
+        steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetVolumePrefix, SetCharacterVolumeForStage);
+        steps.GuardedAction(Services.OwnedWindowActions.CharacterGameVoice, RunPageGameVoiceButton);
+        steps.GuardedCommand(Services.OwnedWindowActions.ToolbarCharacterPrefix, OpenToolbarCharacterForStage);
     }
 
     private void AddSettingsPageStep(E2eSweepSteps steps, string id) =>

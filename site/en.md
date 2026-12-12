@@ -18,7 +18,7 @@ Echokraut is a free, unofficial third-party plugin for the Dalamud plugin framew
 
 Most local sub-engines want an Nvidia GPU on Windows or an AMD GPU on Linux with 6 GB of VRAM or more. EchokrauTTS also ships the CPU sub-engine MOSS, which leaves the graphics card to the game at lower audio quality, and Remote mode moves generation to another machine entirely.
 
-On install Echokraut downloads a curated pack of freely licensed reference voices. Generated lines can be cached on disk, shared through Google Drive and managed per NPC in the Voice Clip Manager, where you replay, regenerate or delete them.
+On install Echokraut downloads a curated pack of freely licensed reference voices. Generated lines can be cached on disk, shared through Google Drive and managed per character on the Characters tab of the Echokraut window, where you replay, regenerate or delete them and change the voice, volume, race or gender. The music-note button in the dialogue toolbar opens the page of the character who is speaking.
 
 While you talk to NPCs, Echokraut reports the dialogue line, its language and the speaking NPC to a community database, so missing lines can be added to the plugin's data. Your character name is replaced by a placeholder and chat is never sent; you can switch this off under Settings, Storage and sharing.
 
@@ -32,7 +32,7 @@ https://raw.githubusercontent.com/RenNagasaki/MyDalamudPlugins/master/pluginmast
 
 2. Search for Echokraut in the Dalamud plugin installer and install it.
 3. Follow the first-time wizard: choose the engine and mode, then configure and test it.
-4. Open the Echokraut window at any time with `/ek` (its settings with `/ekconfig`); the Voice Clip Manager is on its Characters tab.
+4. Open the Echokraut window at any time with `/ek` (its settings with `/ekconfig`); your characters and their voice clips are on its Characters tab.
 
 ## requirements
 

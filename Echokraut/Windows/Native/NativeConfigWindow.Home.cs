@@ -290,13 +290,11 @@ public sealed unsafe partial class NativeConfigWindow
     }
 
     private NpcMapData? ResolveLastLineNpc(VoiceMessage? message) =>
-        HomeView.ResolveCharacter(message, _npcData.MappedNpcs, _npcData.MappedPlayers);
+        CharacterTarget.Resolve(message, _npcData.MappedNpcs, _npcData.MappedPlayers).Npc;
 
     private void OnHomeEditCharacterClick()
     {
-        if (ResolveLastLineNpc(CurrentLastLine()) is { } npc)
-            _openNpcEdit(npc, OnHomeCharacterEdited);
+        var target = CharacterTarget.Resolve(CurrentLastLine(), _npcData.MappedNpcs, _npcData.MappedPlayers);
+        if (target.Npc != null) _openCharacter(target, MainWindowOpener.HomeEditCharacter);
     }
-
-    private void OnHomeCharacterEdited() => _renderedLastLineVersion = -1;
 }

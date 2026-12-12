@@ -2,7 +2,7 @@
 
 Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts below are new. Never loads by itself.
 
-**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:dev-off` (below), `ui:commands` (`ICommandManager.ProcessCommand`, developer mode on: the main window route of plan 2026-12-12-ui-main-shell: `/ek` opens `OwnedWindowIds.Config` on Home (`UiStage.HomeProblem`: "What is voiced" + "Last spoken line" shown), `/ekttalk` while Home is shown flips its Dialogue checkbox and back (judged through `expect:home:dialogue:on|off`, a guarded command of the window accepted only while Home shows that value; the probe has no checkbox control), `/ekconfig` on the open window = still open on the Settings overview (`OverviewProblems` empty), `/ekconfig` again = closed; then `/ekfirst` `/ekdata` open + close their window, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Engine tab labels = every `Loc.S(key)` shown below the tab row (`E2eUiChecks.BelowTabRow`, marked by the tab label "Home": the tab label "Engine" is also the engine dropdown's caption and would mask a lost row), identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:omnivoice-steps` + `:omnivoice-old-installer` (`UiStage.OmniVoice.cs`, release test plan R2b; only EchokrauTTS Local with engine `omnivoice`, else skipped), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config, VCM (+ the detail window its first row opens) and Game Data Tools under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation; texts the probe marks `Verbatim` stay out: data a window shows as it is, reported by the window through `IE2eVerbatimTexts` (today the Developer tab's log rows, English by rule; run 20261205-030131 failed on the log message "Done")), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
+**Own windows (B5)**, `Stages/UiStage.cs` + `UiStage.Sweep.cs` (stage `ui`, after `scenarios`, needs `first-time`, E2E config only): drives the windows through `E2eUiDriver` → `IOwnedWindowsService.Probe` (the window manager answers on the framework thread; texts read from the ATK tree by `Windows/E2eUi/AtkTextCollector`), judgements in `E2eUiChecks` (unit-tested). Parts `ui:dev-off` (below), `ui:commands` (`ICommandManager.ProcessCommand`, developer mode on: the main window route of plan 2026-12-12-ui-main-shell: `/ek` opens `OwnedWindowIds.Config` on Home (`UiStage.HomeProblem`: "What is voiced" + "Last spoken line" shown), `/ekttalk` while Home is shown flips its Dialogue checkbox and back (judged through `expect:home:dialogue:on|off`, a guarded command of the window accepted only while Home shows that value; the probe has no checkbox control), `/ekconfig` on the open window = still open on the Settings overview (`OverviewProblems` empty), `/ekconfig` again = closed; then `/ekfirst` `/ekdata` open + close their window, the seven `/ekt*` toggles flip and flip back), `:alias` (`/echokraut` registered — the tester checklist `inst-cmd` names it), `:backend-reopen` (Engine tab labels = every `Loc.S(key)` shown below the tab row (`E2eUiChecks.BelowTabRow`, marked by the tab label "Home": the tab label "Engine" is also the engine dropdown's caption and would mask a lost row), identical after close + reopen; no remote field in Local, engine-only options per `EngineOptionScope`), `:engine-dropdown` (opened list read top to bottom = `TtsEngineAvailability.ForConfig`, the same source as the builder; none cut off), `:omnivoice-steps` + `:omnivoice-old-installer` (`UiStage.OmniVoice.cs`, release test plan R2b; only EchokrauTTS Local with engine `omnivoice`, else skipped), `:wizard` (`/ekfirst` on a finished config: Back to step 0, Remote → only the EK remote section, "Test connection" against the configured URL → "Connection successful", Next → summary; mode put back in `finally`), `:sweep` (every `IE2eSweepable` step of config (incl. the Characters list and page), Game Data Tools, the game-voice characters (+ the detail window its first row opens) and engine storage under `E2eFrameMonitor` op `ui-sweep`; a step error, a window that closes or a frame > 1000 ms fails), `:clamp` (pushed 80 % off bottom-right and top-left → ≥ 50 % per axis visible), `:loc` (non-English client: a seen text that is a `Loc` key with a different or no translation; texts the probe marks `Verbatim` stay out: data a window shows as it is, reported by the window through `IE2eVerbatimTexts` (today the Developer tab's log rows, English by rule; run 20261205-030131 failed on the log message "Done")), `:changelog` (last: `LastSeenChangelogVersion` = `IChangelogService.PreviousVersion()` → self-reload (`E2eSelfReload`, phase unchanged, marks `ui-changelog*`) → popup opened by itself, title + subtitle `Echokraut <version>`, only this version unseen, no wizard → its "I've read it" step → reload → neither popup nor wizard within 10 s; the engine is waited for after each reload). `first-time` also reports `first-time:auto-open` (the wizard opened by itself after the reset reload). Sweep steps never change a setting (user decision 2026-11-25).
 
 ## Controls (C1-C4, 2026-11-26)
 - Probe kind `Controls` (`IOwnedWindowsService.Probe` → `E2eSweepSteps.Controls`): `OwnedWindowControl(Name, Kind, Options,
@@ -10,20 +10,25 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   list through `IListScrollView`: `Min` = first visible row, `Max` = total rows, `Value` = visible rows; steps
   `list:<name>:end|start`, prefix `list:` because it targets a list control, `scroll:<panel>:end` stays for scroll panels;
   names `voices`, `phonetics` (on the drill-down page `page:settings/pronunciation`), `developer/<TextSource>` (answers only while that source is the active sub-tab, total 0 for one
-  frame after the tab step), `npcs`, `players` (VCM trees: rows = NPC headers), `clips` (VC detail); the `Pages` kind is
+  frame after the tab step), `characters` (main window Characters list, NPCs or players by the Show pick), `clips` (the
+  character page: rows = clips + one header per quest-type group); the `Pages` kind is
   gone with the page bars, plan 2026-12-05-recycled-lists-rest), `Input` (search field text), `Button` (`Value` 1/0 = `NodeState.IsEnabled`, what the
   window's `Dim` last applied). Never listed in `Names`, so the side-effect-free sweep never runs them. Steps:
   `pick:<name>:<index>` (Uncollapse → `SelectedOption` → the window's `OnOptionSelected` → `RefreshLabel` → Collapse, the
   path of a click), `slide:<name>=<value>` (`Value` setter + `OnValueUpdate`, like a drag), `type:<name>=<text>` (component
   text + `OnInputReceived`), `Command(prefix, Action<string>)` for clicks with an argument
-  (`OwnedWindowActions.EditCharacter(name)` on the VCM). Parser: `E2eSweepSteps.ParseControlStep` (unit-tested).
-- What may be a control: a pick only where it has no lasting effect (VCM quest-type filter, GDT quest type / package
-  language, everything in "Edit Character" until Save). Config sliders save at once: allowed on the E2E config (user
+  (`OwnedWindowActions.EditCharacter(name)` / `ToolbarCharacter(name)` / `CharacterSet*` on the main window). Parser: `E2eSweepSteps.ParseControlStep` (unit-tested).
+- What may be a control: a pick only where it has no lasting effect (Characters Show / Quests filters, GDT quest type /
+  package language). The character page writes at once: its fields are read through read-only controls
+  (`character-voice` label, `character-race`/`character-gender` enum name, `character-volume` "0".."200",
+  `character-enabled` "on"/"off") and changed only by `game-voice:npc-edit` through the `CharacterSet*` actions, which
+  puts the original back. Config sliders save at once: allowed on the E2E config (user
   decision 2026-11-26) when the original is in `touchedOptions` first and comes back. Backend/engine/Pocket dropdowns and
   the per-row voice pick stay out.
-- `ui:controls`: every pick in `PickWindows` = VCM, Game Data Tools (quest type) and Config (`package-language` on the
-  Storage and sharing page, `reset-target` on the Reset page; both view states, the reset button is never pressed; the page
-  of each is opened first (`ConfigPickPages`), `page:settings/back` after), max 8 per dropdown, then the original — holds
+- `ui:controls`: every pick in `PickWindows` = Game Data Tools (quest type) and Config (`characters-show` and
+  `characters-quests` on the Characters tab, `package-language` on the Storage and sharing page, `reset-target` on the Reset
+  page; all view states, the reset button is never pressed; the step that shows each runs first (`ConfigPickSteps`),
+  `page:settings/back` after a Settings page), max 8 per dropdown, then the original — holds
   and shows the entry (a dropdown scrolled out of its list is judged only on what it holds); the two sliders
   (`global-volume` on Home, `tab:home` first; `3d-range` on the 3D audio page, opened first and left with Back; `UiStage.ConfigSliders` names the step that shows each) to
   min/max/middle/original (shown value + option); then `3d-range` to a value it does not hold (`OtherSliderValue`), window
@@ -33,21 +38,23 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   thread — on it the 450 writes froze a frame for 2 s; mark `ui-seed`), then every list scrolled to its end and back
   (`ListWalkAsync` / `VoiceListWalkAsync`, judged by `ListScrollProblem`: first row at `total - visible`, last expected name
   shown, first not, back at 0), frame window per list (`ui-lists:<name>`): `voices` (oracle `_voices()`), `phonetics`
-  (oracle `phoneticOriginals`), `npcs` (oracle `npcHeaders` = `Name  |  Gender  |  Race`; the stage sorts the oracles itself
-  with `StringComparer.OrdinalIgnoreCase`, never through the window helpers), `clips` (VCM `type:search=Echokraut Selftest
-  001`, wait for `npcs` total 1, `tree:open-first-row`, then the detail window; ends `UiStage.SeededClipRange`, pinned
+  (oracle `phoneticOriginals`), `characters` (oracle `npcNames` = plain names of the client language; the stage sorts the
+  oracles itself with `StringComparer.OrdinalIgnoreCase`, never through the window helpers), `characters:players`
+  (`pick:characters-show:<Players>`, oracle `playerNames`; none mapped = the list must count 0; Show back to NPCs),
+  `clips` (`type:characters-search=Echokraut Selftest 001`, wait for `characters` total 1, `page:characters/page`, then
+  the page's clip list: `UiStage.SeededPageRows` = 110 clips + 1 group header; ends `UiStage.SeededClipRange`, pinned
   against the seed by `E2eListSeedTests`), `developer/None` (step `tab:developer/None`; rows only, at least 1; "jump to bottom" off for the walk through
   `E2eOptions` `LogSource:None:JumpToBottom` in `touchedOptions`, up to 3 end steps because the run keeps logging). Full
   text: `text:clips:open-first` -> popup `OwnedWindowIds.TextView` body equals the stored clip text
   (`E2eUiChecks.FullTextProblem`); `text:developer:open-first` -> first line `HH:mm:ss  <title>`, second not empty
   (`LogEntryTextProblem`). The Voices parts fold the game-voice section for the walk and unfold it again
-  (`WithGameVoiceCollapsedAsync`). All waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. VCM quest-type
-  filter (List totals) between seeded count and "All". The seed stays for `ui:search`, which removes it. Cleanup knows
+  (`WithGameVoiceCollapsedAsync`). All waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. Characters
+  Quests filter (`characters-quests`, List totals of `characters`) between seeded count and "All". The seed stays for `ui:search`, which removes it. Cleanup knows
   `phonetic:<original>`; character removal shared in `SelfTestTraces.RemoveCharactersNamed`.
 - `ui:lang` (C2): `Loc.Override(lang)` (internal, restores on dispose; a reload resets it via `Loc.Init`) for every other
   plugin language; all windows reopened (nodes are built in `OnSetup`); Engine tab sections, engine dropdown
-  (`EngineDropdownJudgement`, shared with `ui:engine-dropdown`), then `UiStage.LanguageRoundTabs` (Home, Characters, Developer;
-  verbatim log rows left out), VCM, GDT. Fails on an English fallback
+  (`EngineDropdownJudgement`, shared with `ui:engine-dropdown`), then `UiStage.LanguageRoundTabs` (Home, Characters list,
+  Developer; verbatim log rows left out), the first row's character page (skipped without a mapped character), GDT. Fails on an English fallback
   (`E2eUiChecks.Untranslated`) or a text still in the client language (`StaleLanguage`); window titles are excluded
   (`OwnedWindowState.Title`: set once when the window object is built at plugin load). Engine availability by game language
   still follows the real client.
@@ -56,22 +63,34 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   "Dialogue", identical to the English key, failed `loc` in a German client).
 - `ui:search` (C4): Voices tab search (name or note, `E2eUiChecks.VoiceMatches`), no-match → "No voices configured.",
   cleared → all; on the List control `TypeAndCountAsync` waits until the total equals the expected count (no-match = 0), so a
-  stale total right after typing is never accepted; VCM search `Echokraut Selftest 01` → exactly 10. The Voices tab lists only voices (the old NPC lists in it
-  were removed 2026-12-05); NPC voice reassignment lives in "Edit Character" (`game-voice:npc-edit`).
+  stale total right after typing is never accepted; Characters search `Echokraut Selftest 01` (`UiStage.CharactersTerm`) →
+  exactly 10, cleared → the full count. The Voices tab lists only voices; NPC voice reassignment lives on the character
+  page (`game-voice:npc-edit`).
 - `ui:gv-detail-first-tab` (before `sweep`; first open of the detail only in a run WITHOUT `game-voice`, which opens
   it earlier in the same load): game-voice opt-in on (options restored after), list window, `detail:characters:open-first`,
   wait up to `DetailLookupWait` for the effective-tokens line, snapshot; then `tab:npc-ids` + `tab:character`, snapshot
   again. Fails on a text only the first snapshot has, on a tab-1..5 label/placeholder, or on a missing `Display
   name`/`Comment`. With the opt-in off run 20261206-022651 did not reproduce the overlap the developer saw.
-- `ui:reopen-lists`: every seeded list closed and reopened, then only its tab or page: Voices, pronunciation (`page:settings/pronunciation`) and VCM read their List
-  control total (`ListAsync`; game-voice section folded for the Voices read); each must show at least its seeded rows
-  without a search. Before the VCM reopen `NarrowVcmAsync` types `VcmTerm` and picks a quest type, then closes: the
-  reopened window builds empty controls and must filter like them (`OnSetup` resets search and quest type; found 2026-12-06).
+- `ui:reopen-lists`: every seeded list closed and reopened, then only its tab or page: Voices, pronunciation
+  (`page:settings/pronunciation`) and Characters (`tab:characters`) read their List control total (`ListAsync`; game-voice
+  section folded for the Voices read); each must show at least its seeded rows without a search. Before the Characters
+  reopen `NarrowCharactersAsync` types `CharactersTerm` and picks a Quests filter, then closes: the reopened window must
+  start the tab with empty filters (`OnSetup`; the VCM kept them until 2026-12-06).
+- `ui:characters` (after `reopen-lists`, on the list seed): Back keeps the list's first visible row (list at its end,
+  page, Back, same `Min`); previous on the first row shows the last row's page (header "Name - ...", position "n / n"),
+  next the first again ("1 / n"); `group:characters:toggle-first` on `Echokraut Selftest 001`'s page (`EditCharacter`)
+  changes the clip rows 111 -> 1 -> 111; `action:toolbar-character:<Echokraut Selftest 002>` shows its page,
+  `action:toolbar-character:<UiStage.UnknownSpeaker>` the list with the search set to that name and 0 rows. Every wait for
+  a page or rows goes through `SettledAsync` (pages open after the rows load off the frame thread).
 - Sweep: the `text:<list>:open-first` steps open the full-text popup; after each the sweep waits for it, counts its texts as
-  seen (part `loc`; the body is verbatim) and closes it.
+  seen (part `loc`; the body is verbatim) and closes it. Main window: before its steps `CharacterSweepSkipsAsync` opens the
+  first row's page (waits for `characters` rows); no row = every page step skipped, no clip = `group:characters:toggle-first`
+  and `text:clips:open-first` skipped, each with a note in the pass text. `UiStage.CharacterRetriedSteps` (page, toggle,
+  text) are repeated while they refuse (data loads off the frame thread); the view toggles (`CharacterToggleSteps`) run a
+  second time so the next step finds the view as before.
 - Game voice characters (2026-12-05): `EKGameVoiceCharacters` is a swept top-level window; a table in `UiStage.Sweep.cs`
-  maps list windows to their detail window, so the detail opened by the first row (`EKGameVoiceCharacterDetail`, like
-  `VoiceClipDetail` for the VCM) is swept and closed too. Steps and controls: `docs/claude/windows/game-voice-characters.md`.
+  maps list windows to their detail window, so the detail opened by the first row (`EKGameVoiceCharacterDetail`) is swept
+  and closed too. Steps and controls: `docs/claude/windows/game-voice-characters.md`.
 - Opt-in stage `bubble-wait` (`start.sh --bubble-wait MIN`, request `bubbleWaitMinutes` 1-30): the user places the
   character first; the stage only waits (`BubbleScenario.WaitAsync`, shared with `scenarios:bubble`); no bubble = fail,
   the line must name its speaker.
@@ -120,27 +139,32 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   `page:settings/developer` (titled "Developer mode" since the relabel) shows the checkbox "Developer mode" as a second text
   beside the same page title (each page left with `page:settings/back`); Engine tab with the EK local section expanded: `SectionProblems` empty, none of `BuilderDevLabels`, the
   custom-data hint exactly when `CustomDataHintShown`; probe `Open` of each dev-only window answers `"<id> needs developer
-  mode"` and it stays closed; `/ekdata` opens no window; "Edit Character" of the first mapped NPC (`npcHeaders`; none =
-  sub-check skipped, named in the detail) shows none of the game-voice button texts, and only then the
-  `NpcEditGameVoice` action is run and must be refused; `EKEngineStorage` still opens. Then on: the game-voice list opened,
+  mode"` and it stays closed; `/ekdata` opens no window; the character page of the first mapped NPC (`npcNames`, opened with
+  `EditCharacter`; none = sub-check skipped, named in the detail) shows none of the game-voice button texts, and only then
+  `action:character-game-voice` is run and must be refused; `EKEngineStorage` still opens. Then on: the game-voice list opened,
   mode off, it must close by itself; on again: the same surface must show the dev controls and the Developer tab; then
   with the window open the mode goes off while `tab:developer` is active: the window stays open and shows Home.
-- The VCM Game Data Tools gear is an icon without text: judged by the backend status label next to it, which must sit at
-  least `MinGearShift` (12 px; the slot is 32 px unscaled) further right with the mode than without (`GearShiftProblem`).
-  The main window's Game Data Tools button (Developer tab) is judged through the control and guarded action
+- The main window's Game Data Tools button (Developer tab) is judged through the control and guarded action
   `button:developer:game-data-tools`, clicked after `tab:developer` (`UiStage.GameDataToolsClickProblem`): with live
   generation it opens Game Data Tools (closed again at once), without it the dimmed button refuses and nothing opens.
 - The Developer page is scrolled to its end first (`scroll:settings:end`, back with `scroll:settings:start`): "Developer
   mode" must be shown AND inside the panel clip (`InClip`), else "scrolled to its end cuts ... off" (`DevControlProblems`).
 - Last, the Settings layout (`UiStage.SettingsLayout.cs`, below).
 
+**Part order and the list seed** (`UiStage.Parts`): `lists` seeds (`EnsureSeededAsync`, mark `ui-seed`); `reopen-lists`,
+`characters`, `sweep`, `clamp`, `loc`, `lang` and `panel-ends` run on the seed, so the Characters page steps, its labels and
+its panel end are really checked (an E2E config after reset maps no character); `search` comes last on the seed and removes
+it, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`.
+
 ## Moved player tools (plan 2026-12-11-ui-developer-mode, `UiStage.Packages.cs`)
-Three parts before `:changelog`, in this order (the package parts change the status texts `panel-ends` reads):
+Three parts before `:changelog`, in this order, with `search` between `panel-ends` and `voice-pack` (the package parts change the status texts `panel-ends` reads):
 - `:panel-ends` (developer mode on): every Settings page of `SettingsPageView.OverviewSections(liveGen)` plus the
   pronunciation drill-down with live generation (`page:settings/<id>`, `scroll:settings:end`, judged,
   `scroll:settings:start`; Back twice at the end, the drill-down's Back leads to Text), then `UiStage.MainTabEnds`: Home
-  (`list:home:end|start`, footer hint "/ek opens this window - /ekt toggles voicing"), Characters ("Open Voice Clip
-  Manager"), Developer (tool row "Game Data Tools" and the last log option "Clear logs"); then the game-voice and voice-pack
+  (`list:home:end|start`, footer hint "/ek opens this window - /ekt toggles voicing"), Developer (tool row "Game Data
+  Tools" and the last log option "Clear logs"); then `CharactersEndsAsync`: the Characters list at its end shows "Generate
+  all missing" and the clip counter (`CharacterListView.TotalsFormat`, `CounterProblem`) inside the panel, the first row's
+  page shows "Delete saved" and its clip list reaches its last row (no mapped character = page noted as not checked); then the game-voice and voice-pack
   panels of the Voices tab and the EchokrauTTS local section (`scroll:voices-panel:*`, `scroll:engine:*`): its last
   control must be shown `InClip` (`PanelEndProblem`). Last controls of the pages in one table, `UiStage.SettingsPageLastControl`
   (dialogue "Streaming generation ...", bubbles "Use camera as 3D sound source", chat "Voice cross-world linkshells", 3d
@@ -177,7 +201,7 @@ Three parts before `:changelog`, in this order (the package parts change the sta
   (`PageProblems`: header shown, its title, no other section title), Back = overview; developer mode flipped on the Developer page shows in its summary after Back (mode put back). Audio Files
   Only round (skipped with a note when the run has no live generation): mode switched through the wizard controller
   with `tab:voices` active: `tab:voices` is no longer offered and the window shows Home (`VoicesTabGoneAsync`); then the
-  focus change of `SwitchWithConfigOpenAsync` (VCM opened + closed; the main window must stay open and run
+  focus change of `SwitchWithConfigOpenAsync` (`UiStage.FocusOtherWindow` = engine storage opened + closed; the main window must stay open and run
   `tab:settings`); the Engine tab shows the None-mode line; the overview has no chat row; `page:settings/bubbles` + next
   = 3D audio; the mode is put back with `tab:engine` active, focus change again, the chat row is back.
 - The API key input is a secret root of the main window (`IE2eSecretRoots`): its text never reaches `state.Texts`, so

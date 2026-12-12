@@ -37,9 +37,9 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 ### Voice Management
 
 - **Auto voice matching** — The plugin matches NPCs by name to existing voices in your TTS engine. If no match is found, it falls back to race/gender-specific NPC voices, and finally to a narrator voice.
-- **NPC voice selection** — Change the voice of any NPC you've met via the Voices tab.
+- **NPC voice selection** — Change the voice, volume, race or gender of any NPC you've met on its page in the Characters tab; changes are saved at once.
 - **Phonetic corrections** — Add custom pronunciation rules for names and terms the TTS engine mispronounces.
-- **Voice Clip Manager** (Characters tab) — Browse every line you have collected per NPC, replay it, regenerate it or delete it.
+- **Characters page** (`/ek`, Characters tab) — Browse every line you have collected per NPC, replay it, regenerate it or delete it. The music-note button in the dialogue toolbar opens the page of the character who is speaking.
 
 ### Community & Voices
 
@@ -125,7 +125,7 @@ For NPCs with multiple names (e.g. Nanamo Ul Namo / Lilira) or shared voice acto
 The Echokraut window (`/ek`, `/ekconfig` opens it on Settings) has these main tabs:
 
 - **Home** — Engine status with Start/Stop, master switch and volume, what is voiced, the last spoken line, What's new
-- **Characters** — Opens the Voice Clip Manager
+- **Characters** — List of the characters you have met (search, NPCs/players, quest type, generate all missing clips); each opens its page with voice, volume, race/gender and its voice clips
 - **Settings** — An overview with one line and summary per section; each section opens as its own page (Back, Previous/Next with wrap-around):
   - *Dialogue* — Dialogue/battle dialogue/retainer voicing, player choices, streaming generation
   - *NPC Bubbles* — Bubble voicing, bubbles in cities, camera as 3D sound source

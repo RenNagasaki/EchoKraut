@@ -38,7 +38,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode)
+## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page)
 
 > Block for the release after 0.20.0.0; the 0.20.0.0 block below stays as it is. Platforms as in that
 > block (**W** / **L** / **M**). Test install only (separate E2E root or a throwaway install), never the
@@ -80,6 +80,21 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`)
 - [ ] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab
 - [ ] **W** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only after the first saved clip (in game once by eye)
+
+### U6. Characters page (plan 2026-12-12-ui-characters-page)
+> Replaces the Voice Clip Manager, its clip detail window and the NPC Edit popup. Users updating from 0.20.0.0 lose
+> those windows; nothing in the database changes (same tables, same `NpcMapData` rows), so there is no mixed state
+> between plugin versions beyond the UI itself.
+- [x] **W** **E2E** List: every character in one list, search by name and voice, Show NPCs/Players, Quests filter; reopen resets search and filters (`ui:lists` `characters`, `characters:players`, `ui:search`, `ui:reopen-lists`) (run 20261212-232844)
+- [x] **W** **E2E** Page: Back keeps the list position, previous/next wrap with "n / N", group toggle, the toolbar route for a known and an unknown speaker (`ui:characters`) (run 20261212-232844)
+- [x] **W** **E2E** Clip list of a page: 110 seeded clips walk to the end, full text popup (`ui:lists` `clips`); list footer and "Delete saved" visible at the panel end (`ui:panel-ends`) (run 20261212-232844)
+- [x] **W** **E2E** Fields written at once: race override set and cleared, voice changed and shown after a reopen, game-voice line + button (`game-voice:npc-edit`); developer mode off hides the button (`ui:dev-off`) (runs 20261212-233854, 20261212-232844)
+- [x] **W** **E2E** Every list and page step runs side-effect free in the sweep (`ui:sweep`, 106 steps incl. the page) (run 20261212-232844)
+- [ ] **W** Clicking around on a page during a dialogue never advances it (in game once by eye, checklist `ui-click-no-advance`)
+- [ ] **W** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary with voiceless NPCs (in game once by eye; the batch runner is unit-tested)
+- [ ] **W** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (in game once by eye)
+- [ ] **W** Dragging the volume and pressing next at once stores the volume for the first character only (unit-tested `VolumeDebounce`; in game once by eye)
+- [ ] **W** Screenshots of list and page in DE/FR/JA: no cut-off labels (`ui:lang` reads the texts; layout once by eye)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 

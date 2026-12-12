@@ -48,7 +48,7 @@ public sealed record EngineStatus(
     bool StopEnabled);
 
 /// <summary>
-/// The engine status shown on Home and in the Voice Clip Manager footer, and the only place of the local
+/// The engine status shown on Home, and the only place of the local
 /// Start/Stop guards. Texts are localized.
 /// </summary>
 public static class EngineStatusView
@@ -95,7 +95,7 @@ public static class EngineStatusView
         {
             true => (Loc.S("Backend: online"), EngineStatusColor.Online),
             false => (Loc.S("Backend: offline"), EngineStatusColor.Offline),
-            // Unknown shows green like online: the VCM footer always did.
+            // Unknown shows green like online, as the status label always did.
             _ => (Loc.S("Backend: checking..."), EngineStatusColor.Online),
         };
     }

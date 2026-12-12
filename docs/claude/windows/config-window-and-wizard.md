@@ -14,14 +14,14 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 `NativeConfigWindow` is the main window, title "Echokraut" (`OwnedWindowIds.Config` unchanged). Top tabs come from
 `DeveloperModeView.MainTabs(liveGen, developerMode)` (panel index + English label key), in this order:
 1. **Home** (`HomeTab` = 5, `DefaultTab`) — landing page, see Home below
-2. **Characters** (`CharactersTab` = 6) — placeholder: `HomeView.CharactersHint` + "Open Voice Clip Manager" (toggles the VCM)
+2. **Characters** (`CharactersTab` = 6) — character list (level 1) and character page (level 2, Back): `characters-page.md`
 3. **Voices** (1, live generation only) — toggle row "[+] Game voice reference" + "[+] Voice pack" (+ "Game voice characters..." in developer mode), then the flat voice assignment list
 4. **Engine** (`BackendTab` = 4, always present: it holds the mode switcher) — engine dropdown, mode buttons, per-engine sections; in None mode only the hint `NativeConfigWindow.NoneModeHint` (the folder and Drive fields live on Settings › Storage and sharing). Code keeps the `Backend*` names.
 5. **Settings** (`SettingsTab` = 0) — overview + one page per section, below
 6. **Developer** (`DeveloperTab` = 3, developer mode only) — tool row (Game Data Tools button, dimmed without live generation and refused without developer mode; Game voice characters) above the per-source log viewer (`NativeConfigWindow.Logs.cs`)
 
 Panel index 2 (old Phonetics tab) is unused: the pronunciation list is a Settings drill-down page. The window has no
-bottom icon row any more (VCM / Game Data Tools buttons gone; the content area runs to the window's bottom edge).
+bottom icon row (the content area runs to the window's bottom edge).
 
 ### Opening at a tab
 - `OpenAt(tab, resetSettingsPage)` (framework thread): closed = store `_pendingTopTab` and `Open()`, so `OnSetup`
@@ -34,15 +34,20 @@ bottom icon row any more (VCM / Game Data Tools buttons gone; the content area r
 ### Openers (`Helper/Functional/MainWindowRoute`)
 `IWindowManager.OpenMain(opener)`: `TargetFor(opener)` gives the tab, `Decide(isOpen, activeTab, targetTab)` the action:
 closed = Open at the target, open on another tab = Switch, open on the target = Close (through `SafeClose`).
+The character openers go through `IWindowManager.OpenCharacter(target, opener)` instead: `Decide(..., neverClose:
+MainWindowRoute.NeverCloses(opener))` turns Close into Switch, then `OpenCharacterAt` shows the target
+(`characters-page.md` > Openers).
 
 | Opener | Who | Target |
 |---|---|---|
 | `CommandMain` | `/ek`, `/echokraut`, Dalamud main UI button | Home |
 | `CommandConfig` | `/ekconfig`, Dalamud settings button | Settings, overview |
 | `WizardCompleted` | `OnWizardCompleted` | Home |
-| `VcmConfigButton` | VCM gear | Settings, overview |
 | `GameDataToolsConfigButton` | Game Data Tools gear | Home |
 | `Probe` | E2E owned-window probe `Open` | `DefaultTab` (Home) |
+| `TalkToolbarCharacter` | Talk toolbar music-note button (`OpenCharacterForCurrentDialog`) | Characters, the current speaker's page (never closes) |
+| `HomeEditCharacter` | Home "Edit this character" | Characters, that character's page (never closes) |
+| `GameDataToolsCharacters` | Game Data Tools music-note button "Open the Characters list" | Characters, list with the filter reset (never closes) |
 
 The first-time diversion (wizard instead of the main window while `Configuration.FirstTime`) is `CommandService`'s,
 not part of the route.
@@ -58,11 +63,12 @@ not part of the route.
   side by side. These bools are also on the Settings pages and behind `/ekt*`: `SyncSharedCheckboxes` runs each frame
   and `ConfigCheckboxSync.NeedsWrite(key, value)` lets `SetValueSilent` run only once per change.
 - **Last spoken line**: `CurrentMessageChanged` (any thread, also while closed) stores the message under a lock,
-  `OnUpdate` renders a newer version. `HomeView.ShouldReplaceLastLine`: only a live line with a named speaker; VCM
-  play/regenerate (`VoiceMessage.FromClipManager`), self-test lines and voice previews never replace it. Title
+  `OnUpdate` renders a newer version. `HomeView.ShouldReplaceLastLine`: only a live line with a named speaker; character
+  page play/regenerate (`VoiceMessage.FromClipManager`), self-test lines and voice previews never replace it. Title
   "name - race - gender - voice" (unknown parts left out, bubble "BB"/"BB-" prefix stripped), text one line
   (`OneLineText`), empty text `HomeView.EmptyText`. "Edit this character" resolves the mapped NPC/player by name +
-  language now (dimmed when none, e.g. after a reset) and calls `IWindowManager.OpenNpcEdit`.
+  language now (`CharacterTarget.Resolve`; dimmed when none, e.g. after a reset) and opens its character page
+  (`OpenCharacter(target, HomeEditCharacter)`).
 - **Footer**: "Version x", "What's new" (`NativeChangelogWindow.ShowWhatsNew`), "Discord", then the hint
   `HomeView.CommandHint`.
 
@@ -88,7 +94,7 @@ Active-tab restoration after a rebuild: if the previously-active tab is still vi
 One rule, `Helper/Functional/DeveloperModeView`: `IsDevOnlyWindow`/`CanOpen` (Game Data Tools, game-voice characters list + detail), `MainTabs`, the tab index constants, `ShowsDevControls`, `OperationRunning`, plus the English text constants. Windows, `/ekdata` and the E2E probe ask there. Default off for every player.
 - **Checkbox** on Settings › Developer (`NativeConfigWindow.DeveloperMode.cs`). While `IWindowManager.DevOperationRunning` (batch job, audio package job, Game Data Tools attribution repair via `NativeGameDataToolsWindow.IsBusy`) it is dimmed and a click is refused; `UpdateDeveloperMode` puts the tick back.
 - **Mode off:** Developer tab gone; the dev-only windows cannot open (toggles, buttons, `/ekdata` prints `GameDataToolsChatLine`, E2E probe `Open` answers `"<id> needs developer mode"`) and `NativeWindowManager.OnFrameworkUpdate` closes them (and the characters confirm popup) each frame while the mode is off.
-- **Hidden dev controls** (`ApplyDevControls`, once per mode transition, each with the re-flow of its panel; `_devControlsSnapshot = null` after `OnSetup`): "Reload remote mappings" (Reset Data page), alias-variants checkbox (Storage and sharing page; `AutoGenerateShareableAliases` keeps working when stored on), Whisper + voice-actor-change checkboxes (game-voice panel), "Game voice characters..." (Voices toggle row, `LayoutVoicesToggleRow`). Elsewhere: EK local custom data row + Install Test (`echokrautts-builder.md`), VCM gear (`voice-clip-manager.md`), NPC Edit game voice button (`game-voice-characters.md`). Handlers check the mode again, a stale click opens nothing.
+- **Hidden dev controls** (`ApplyDevControls`, once per mode transition, each with the re-flow of its panel; `_devControlsSnapshot = null` after `OnSetup`): "Reload remote mappings" (Reset Data page), alias-variants checkbox (Storage and sharing page; `AutoGenerateShareableAliases` keeps working when stored on), Whisper + voice-actor-change checkboxes (game-voice panel), "Game voice characters..." (Voices toggle row, `LayoutVoicesToggleRow`). Elsewhere: EK local custom data row + Install Test (`echokrautts-builder.md`), character page game voice button (`characters-page.md`, `game-voice-characters.md`). Handlers check the mode again, a stale click opens nothing.
 - **Voice pack** (`NativeConfigWindow.VoicePack.cs`, moved from Game Data Tools): "[+] Voice pack" shares the Voices toggle row with "[+] Game voice reference" (half width each; expanding one collapses the other; either covers the voice list). Target `VoicePackTarget.For(config)`: the active engine's voice folder when it runs locally (wiped by the pack service), else `<LocalSaveLocation>/Voices`. `NeedsConfirm(target, FolderHasFiles(...))` opens `EKVoicePackConfirm` (`VoicePackConfirmWindow`, in `OwnedWindows()`); the confirm re-reads the target. Button dims during a foreign batch job, stays usable as Stop for its own run. After a successful download `_backend.RefreshBackend()` remaps and the voice list rebuilds. Failure text `PlayerStatusFailed` = "Failed - details in the Dalamud log (/xllog)." (the Developer tab may be hidden).
 - **Audio package** (`NativeConfigWindow.AudioPackage.cs`, moved from Game Data Tools): "Audio package" group at the end of Settings › Storage and sharing, works in every mode incl. None / audio files only. Path input defaults to `PackagePaths.DefaultPackagePath(LocalSaveLocation)` (`<LocalSaveLocation>/echokraut-audio.ekpack`, plain file name without a save location), language dropdown, Export/Import; one service serialises both directions, so both buttons dim while either runs. Own progress bar and output line.
 - E2E: `ui:dev-off` and the per-part mode switch, `docs/claude/services/e2e-run-ui.md`.

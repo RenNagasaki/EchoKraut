@@ -14,17 +14,14 @@ public sealed partial class UiStage
 {
     /// <summary>The windows the sweep and the clamp open themselves (the changelog has its own part).</summary>
     private static readonly string[] SweptWindows =
-        [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters,
-            OwnedWindowIds.EngineStorage];
+        [OwnedWindowIds.Config, OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.EngineStorage];
 
     /// <summary>A list window whose first row (a sweep step) opens a detail window: the detail's steps are swept too.</summary>
     private static readonly IReadOnlyDictionary<string, string> DetailWindows = new Dictionary<string, string>
     {
-        [OwnedWindowIds.VoiceClipManager] = OwnedWindowIds.VoiceClipDetail,
         [OwnedWindowIds.GameVoiceCharacters] = OwnedWindowIds.GameVoiceCharacterDetail,
     };
-    private static readonly string[] ClampedWindows =
-        [OwnedWindowIds.Config, OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.FirstTime];
+    private static readonly string[] ClampedWindows = [OwnedWindowIds.Config, OwnedWindowIds.GameDataTools, OwnedWindowIds.FirstTime];
 
     internal static readonly TimeSpan EngineReadyWait = TimeSpan.FromMinutes(5);
 
@@ -32,32 +29,34 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Every side-effect-free step of every window (tabs, dropdown open/close, list end/start, full-text popups, the
-    /// first VCM row resp. game-voice character → detail window and its steps) under the frame watchdog: no step may
-    /// fail, close its window or freeze the game.
+    /// Characters list and page, the first game-voice character's detail window and its steps) under the frame watchdog:
+    /// no step may fail, close its window or freeze the game.
     /// </summary>
     private async Task<SelfTestResult> SweepAsync(E2eContext ctx, CancellationToken ct)
     {
         var problems = new List<string>();
+        var notes = new List<string>();
         var count = 0;
         async Task Sweep()
         {
             foreach (var id in SweptWindows)
             {
-                count += await SweepWindowAsync(id, open: true, problems, ct).ConfigureAwait(false);
+                count += await SweepWindowAsync(id, open: true, problems, notes, ct).ConfigureAwait(false);
                 if (DetailWindows.TryGetValue(id, out var detail)
                     && await _ui.StateAsync(detail).ConfigureAwait(false) is { IsOpen: true })
-                    count += await SweepWindowAsync(detail, open: false, problems, ct).ConfigureAwait(false);
+                    count += await SweepWindowAsync(detail, open: false, problems, notes, ct).ConfigureAwait(false);
                 await CloseAllAsync(ct).ConfigureAwait(false);
             }
         }
 
         var frames = await MeasuredAsync(ctx, "ui-sweep", Sweep, problems, "a step").ConfigureAwait(false);
+        var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
         return problems.Count == 0
-            ? SelfTestResult.Pass($"{count} steps over {SweptWindows.Length} windows + details, no error, no window lost; frames {frames}.")
-            : SelfTestResult.Fail($"{string.Join("; ", problems)} (frames {frames}).");
+            ? SelfTestResult.Pass($"{count} steps over {SweptWindows.Length} windows + details, no error, no window lost; frames {frames}{note}.")
+            : SelfTestResult.Fail($"{string.Join("; ", problems)} (frames {frames}){note}.");
     }
 
-    private async Task<int> SweepWindowAsync(string id, bool open, List<string> problems, CancellationToken ct)
+    private async Task<int> SweepWindowAsync(string id, bool open, List<string> problems, List<string> notes, CancellationToken ct)
     {
         if (open && await _ui.OpenAsync(id, ct).ConfigureAwait(false) is { } openError)
         {
@@ -66,10 +65,17 @@ public sealed partial class UiStage
         }
         var steps = await _ui.StepsAsync(id).ConfigureAwait(false);
         if (steps.Count == 0) problems.Add($"{id} offers no sweep step");
+        // The page steps need a listed character (and a clip); the list loads off the frame thread after the open.
+        IReadOnlySet<string> skipped = id == OwnedWindowIds.Config && steps.Contains(CharacterPageStep)
+            ? await CharacterSweepSkipsAsync(notes, problems, ct).ConfigureAwait(false)
+            : new HashSet<string>();
         var done = 0;
-        foreach (var step in steps)
+        foreach (var step in steps.Where(s => !skipped.Contains(s)))
         {
-            if (await _ui.StepAsync(id, step, ct).ConfigureAwait(false) is { } error)
+            var error = CharacterRetriedSteps.Contains(step)
+                ? await RetriedStepAsync(id, step, ct).ConfigureAwait(false)
+                : await _ui.StepAsync(id, step, ct).ConfigureAwait(false);
+            if (error != null)
             {
                 problems.Add($"{id} {step}: {error}");
                 continue;
@@ -84,6 +90,8 @@ public sealed partial class UiStage
             Seen(state);
             if (step.StartsWith(Windows.E2eUi.E2eSweepSteps.TextStepPrefix, StringComparison.Ordinal))
                 await SeenTextViewAsync(problems, ct).ConfigureAwait(false);
+            if (CharacterToggleSteps.Contains(step) && await _ui.StepAsync(id, step, ct).ConfigureAwait(false) is { } backError)
+                problems.Add($"{id} {step} (back): {backError}");
         }
         return done;
     }

@@ -16,7 +16,7 @@ public class NativeConfigWindowMainShellTests
             HomeView.EngineSettingsLabel, HomeView.PlaybackLabel, HomeView.WhatIsVoicedLabel,
             HomeView.BattleDialogueLabel, HomeView.DetailsInSettingsLabel, HomeView.LastLineLabel,
             HomeView.EditCharacterLabel, HomeView.WhatsNewLabel, HomeView.DiscordLabel, HomeView.VersionFormat,
-            HomeView.EmptyText, HomeView.CommandHint, HomeView.CharactersHint, HomeView.OpenVoiceClipManagerLabel,
+            HomeView.EmptyText, HomeView.CommandHint,
             "Enabled", "Dialogue", "NPC Bubbles", "Chat", "Start", "Stop", "Game Data Tools", "Game voice characters",
             SettingsPageView.TitleKeyOf(SettingsPageView.Pronunciation),
             "Use /ek in chat to open the Echokraut window.",

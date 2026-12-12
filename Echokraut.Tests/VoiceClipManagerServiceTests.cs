@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
@@ -30,13 +32,14 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
     private readonly DatabaseService _db;
     private readonly Mock<IBackendService> _backend = new();
     private readonly Mock<IAudioFileService> _audioFiles = new();
-    private readonly Mock<INpcDataService> _npcData = new();
+    private readonly NpcDataService _npcData;
     private readonly Mock<IGameObjectService> _gameObjects = new();
     private readonly Mock<IAudioPlaybackService> _playback = new();
     private readonly List<VoiceMessage> _sentToBackend = new();
     private readonly Configuration _config = new() { BackendSelection = TTSBackends.EchokrauTTS };
     private readonly List<byte[]> _written = new();
     private readonly VoiceClipManagerService _sut;
+    private readonly string _audioDir = Path.Combine(Path.GetTempPath(), $"ek-vcm-rows-{Guid.NewGuid():N}");
 
     public VoiceClipManagerServiceTests()
     {
@@ -47,9 +50,10 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             new EchokrautDbContext(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(_connection).Options));
         _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
 
-        _npcData.Setup(n => n.MappedNpcs).Returns(new List<NpcMapData>());
-        _npcData.Setup(n => n.MappedPlayers).Returns(new List<NpcMapData>());
-        _npcData.Setup(n => n.GetEchokrautVoices()).Returns(new List<EchokrautVoice>());
+        var jsonData = new Mock<IJsonDataService>();
+        jsonData.Setup(j => j.ModelGenderMap).Returns(new List<NpcGenderRaceMap>());
+        _npcData = new NpcDataService(log.Object, _db, jsonData.Object);
+        Directory.CreateDirectory(_audioDir);
         _gameObjects.Setup(g => g.LocalPlayerName).Returns("Test Player");
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
         _audioFiles.Setup(a => a.GetLocalAudioPath(It.IsAny<string>(), It.IsAny<VoiceMessage>())).Returns("C:/audio/clip.wav");
@@ -64,13 +68,14 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             });
 
         _sut = new VoiceClipManagerService(_db, _backend.Object, _audioFiles.Object,
-            _playback.Object, _npcData.Object, _gameObjects.Object, log.Object, _config);
+            _playback.Object, _npcData, _gameObjects.Object, log.Object, _config);
     }
 
     public void Dispose()
     {
         _db.Dispose();
         _connection.Dispose();
+        Directory.Delete(_audioDir, recursive: true);
     }
 
     private VoiceClipEntity Clip(string speaker, string voiceKey, string text = "Hello there.")
@@ -246,5 +251,202 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
         Assert.True(summary.Stopped);
         Assert.Equal((0, 0), (summary.Generated, summary.Failed));
         Assert.False(_sut.IsGenerating);
+    }
+
+    // ── Characters page collection ─────────────────────────────────────────────
+
+    private static readonly DateTime Noon = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private NpcMapData Map(string name, bool player = false, string voiceKey = "",
+        ClientLanguage language = ClientLanguage.English)
+    {
+        var npc = new NpcMapData(player ? ObjectKind.Pc : ObjectKind.EventNpc)
+        {
+            Name = name, Race = NpcRaces.Hyur, RaceStr = "Hyur", Gender = Genders.Male,
+            Language = language, voice = voiceKey,
+        };
+        _npcData.SaveCharacter(npc);
+        return npc;
+    }
+
+    private int IdOf(NpcMapData npc) => _db.FindCharacter(npc.Name, npc.Gender, npc.Race, (int)npc.Language)!.Id;
+
+    private CharacterRow Row(NpcMapData npc) => new(IdOf(npc), npc.Name, npc.Gender, npc.Race, npc.Language, "", 0, 0,
+        npc.ObjectKind == ObjectKind.Pc);
+
+    private VoiceClipEntity Line(NpcMapData npc, string text, QuestType questType = QuestType.None,
+        int minute = 0, TextSource source = TextSource.AddonTalk, bool saved = false, bool gameVoice = false)
+    {
+        var clip = _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = IdOf(npc), NpcBaseId = 1, TextSource = (int)source, Language = (int)npc.Language,
+            OriginalText = text, CleanedText = text, QuestType = (int)questType, Timestamp = Noon.AddMinutes(minute),
+        });
+        if (saved)
+        {
+            var path = Path.Combine(_audioDir, $"{clip.Id}.wav");
+            File.WriteAllBytes(path, new byte[] { 1 });
+            _db.LogVoiceClipGeneration(clip.Id, 0, "Test Player", path, "",
+                referenceSource: gameVoice ? ReferenceSource.GameVoice : ReferenceSource.VoicePack);
+        }
+        return clip;
+    }
+
+    private static (string Name, int Saved, int Total, string Voice, bool IsPlayer) Brief(CharacterRow row)
+        => (row.Name, row.Saved, row.Total, row.Voice, row.IsPlayer);
+
+    [Fact]
+    public async Task LoadCharacterRows_Npcs_OneRowPerMappedNpcOfTheLanguage_SortedByName_EmptyOnesIncluded()
+    {
+        _npcData.SaveVoice(new EchokrautVoice { BackendVoice = "Female_Miqote_Yshtola.wav", voiceName = "Yshtola" });
+        var yshtola = Map("Y'shtola", voiceKey: "Female_Miqote_Yshtola.wav");
+        var alphinaud = Map("alphinaud");
+        Map("Thancred");
+        Map("Alisaie", language: ClientLanguage.German);
+        Map("Test Player", player: true);
+        Line(alphinaud, "One.", saved: true);
+        Line(alphinaud, "Two.");
+        Line(alphinaud, "Three.", QuestType.MSQ);
+        var gone = Line(alphinaud, "File gone.");
+        _db.LogVoiceClipGeneration(gone.Id, 0, "Test Player", Path.Combine(_audioDir, "missing.wav"), "");
+
+        var rows = await _sut.LoadCharacterRows(new CharacterRowQuery(false, null, ClientLanguage.English));
+
+        Assert.Equal(new[]
+        {
+            ("alphinaud", 1, 4, "", false),
+            ("Thancred", 0, 0, "", false),
+            ("Y'shtola", 0, 0, "Yshtola", false),
+        }, rows.Select(Brief));
+        Assert.Equal(IdOf(yshtola), rows[2].CharacterId);
+        Assert.Equal((Genders.Male, NpcRaces.Hyur, ClientLanguage.English),
+            (rows[2].Gender, rows[2].Race, rows[2].Language));
+    }
+
+    [Fact]
+    public async Task LoadCharacterRows_Players_OnlyPlayers()
+    {
+        Map("Thancred");
+        var player = Map("Test Player", player: true);
+        Line(player, "Hi.", saved: true);
+
+        var rows = await _sut.LoadCharacterRows(new CharacterRowQuery(true, null, ClientLanguage.English));
+
+        Assert.Equal(new[] { ("Test Player", 1, 1, "", true) }, rows.Select(Brief));
+    }
+
+    [Fact]
+    public async Task LoadCharacterRows_QuestFilter_DropsCharactersWithoutThatType_AndCountsOnlyThatType()
+    {
+        var alphinaud = Map("Alphinaud");
+        var thancred = Map("Thancred");
+        Line(alphinaud, "Msq one.", QuestType.MSQ, saved: true);
+        Line(alphinaud, "Msq two.", QuestType.MSQ);
+        Line(alphinaud, "Chat.", saved: true);
+        Line(thancred, "Chat.");
+
+        var msq = await _sut.LoadCharacterRows(new CharacterRowQuery(false, (int)QuestType.MSQ, ClientLanguage.English));
+        var all = await _sut.LoadCharacterRows(new CharacterRowQuery(false, null, ClientLanguage.English));
+
+        Assert.Equal(new[] { ("Alphinaud", 1, 2, "", false) }, msq.Select(Brief));
+        Assert.Equal(new[] { ("Alphinaud", 2, 3, "", false), ("Thancred", 0, 1, "", false) }, all.Select(Brief));
+    }
+
+    [Fact]
+    public async Task LoadCharacterRows_Cancelled_StopsBeforeTheNextCharacter()
+    {
+        var alphinaud = Map("Alphinaud");
+        var thancred = Map("Thancred");
+        Line(alphinaud, "One.");
+        Line(thancred, "Two.");
+        using var cts = new CancellationTokenSource();
+        var probes = 0;
+        _gameObjects.Setup(g => g.GetEffectivePlayerContentId(It.IsAny<bool>()))
+            .Returns(() => { probes++; cts.Cancel(); return 0L; });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _sut.LoadCharacterRows(new CharacterRowQuery(false, null, ClientLanguage.English), cts.Token));
+
+        Assert.Equal(1, probes);
+    }
+
+    [Fact]
+    public async Task LoadClipGroups_MainScenarioFirst_NonQuestLast_ClipsBySourceTimeText_WithFacts()
+    {
+        var npc = Map("Alphinaud");
+        var chat = Line(npc, "Chat.");
+        var side = Line(npc, "Side.", QuestType.SideQuest);
+        var tribe = Line(npc, "Tribe.", QuestType.BeastTribe);
+        var battle = Line(npc, "Battle.", QuestType.MSQ, minute: 0, source: TextSource.AddonBattleTalk);
+        var late = Line(npc, "Late.", QuestType.MSQ, minute: 9);
+        var b = Line(npc, "B.", QuestType.MSQ, minute: 1, saved: true, gameVoice: true);
+        var a = Line(npc, "A.", QuestType.MSQ, minute: 1, saved: true);
+
+        var groups = await _sut.LoadClipGroups(Row(npc));
+
+        Assert.Equal(new[] { (int)QuestType.MSQ, (int)QuestType.SideQuest, (int)QuestType.BeastTribe, (int)QuestType.None },
+            groups.Select(g => g.QuestType));
+        Assert.Equal(new[] { a.Id, b.Id, late.Id, battle.Id }, groups[0].Clips.Select(c => c.Id));
+        Assert.Equal(new[] { 2, 0, 0, 0 }, groups.Select(g => g.Saved));
+        Assert.Equal(new ClipFacts(true, false), groups[0].Facts[a.Id]);
+        Assert.Equal(new ClipFacts(true, true), groups[0].Facts[b.Id]);
+        Assert.Equal(new ClipFacts(false, false), groups[0].Facts[late.Id]);
+        Assert.Equal(new[] { side.Id, tribe.Id, chat.Id },
+            groups.Skip(1).Select(g => g.Clips.Single().Id));
+    }
+
+    [Fact]
+    public async Task LoadClipGroups_Player_OneGroupWithAllClips()
+    {
+        var player = Map("Test Player", player: true);
+        var first = Line(player, "Quest line.", QuestType.MSQ, minute: 0);
+        var second = Line(player, "Chat line.", minute: 1, saved: true);
+
+        var groups = await _sut.LoadClipGroups(Row(player));
+
+        var group = Assert.Single(groups);
+        Assert.Equal((int)QuestType.None, group.QuestType);
+        Assert.Equal(new[] { first.Id, second.Id }, group.Clips.Select(c => c.Id));
+        Assert.Equal(1, group.Saved);
+    }
+
+    [Fact]
+    public async Task LoadClipGroups_NoClips_NoGroups()
+    {
+        var npc = Map("Thancred");
+
+        Assert.Empty(await _sut.LoadClipGroups(Row(npc)));
+    }
+
+    [Fact]
+    public async Task MissingClips_UnsavedOfEveryRow_InRowAndGroupOrder_QuestFilterApplied()
+    {
+        var alphinaud = Map("Alphinaud");
+        var thancred = Map("Thancred");
+        var aChat = Line(alphinaud, "Chat.");
+        var aMsq = Line(alphinaud, "Msq.", QuestType.MSQ);
+        Line(alphinaud, "Saved msq.", QuestType.MSQ, saved: true);
+        var tMsq = Line(thancred, "Msq.", QuestType.MSQ);
+        var rows = new[] { Row(thancred), Row(alphinaud) };
+
+        var all = await _sut.MissingClips(rows, null);
+        var msq = await _sut.MissingClips(rows, (int)QuestType.MSQ);
+
+        Assert.Equal(new[] { tMsq.Id, aMsq.Id, aChat.Id }, all.Select(c => c.Id));
+        Assert.Equal(new[] { tMsq.Id, aMsq.Id }, msq.Select(c => c.Id));
+    }
+
+    [Fact]
+    public async Task SavedClips_SavedOfAllGroups_InGroupOrder()
+    {
+        var npc = Map("Alphinaud");
+        var chat = Line(npc, "Chat.", saved: true);
+        Line(npc, "Unsaved.", QuestType.MSQ);
+        var msq = Line(npc, "Msq.", QuestType.MSQ, saved: true, gameVoice: true);
+        Line(Map("Thancred"), "Other.", saved: true);
+
+        var saved = await _sut.SavedClips(Row(npc));
+
+        Assert.Equal(new[] { msq.Id, chat.Id }, saved.Select(c => c.Id));
     }
 }

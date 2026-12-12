@@ -20,6 +20,12 @@ internal sealed class FakeWindows
         /// <summary>Texts with geometry (height, clip); used instead of <see cref="Texts"/> when set.</summary>
         public Func<List<OwnedWindowText>>? Items;
         public Dictionary<string, Action> Steps = new();
+        /// <summary>Listed steps that may refuse (false = "not run"), like the window's guarded sweep steps.</summary>
+        public Dictionary<string, Func<bool>> Guarded = new();
+        /// <summary>Clicks with a side effect: runnable by name, never listed; false = refused.</summary>
+        public Dictionary<string, Func<bool>> Actions = new();
+        /// <summary>Clicks with an argument (<c>&lt;prefix&gt;:&lt;arg&gt;</c>), never listed; false = refused.</summary>
+        public Dictionary<string, Func<string, bool>> Commands = new();
         /// <summary>What the <c>Controls</c> probe answers; when unset, <see cref="Extra"/> and every <see cref="Lists"/> entry.</summary>
         public Func<IReadOnlyList<OwnedWindowControl>>? Controls;
         /// <summary>Controls besides the lists (a dropdown that may be picked, a search field).</summary>
@@ -31,6 +37,20 @@ internal sealed class FakeWindows
         public Func<string, bool>? Offers;
 
         internal bool HasStep(string step) => Steps.ContainsKey(step) && Offers?.Invoke(step) != false;
+
+        internal IEnumerable<string> Listed() => Steps.Keys.Where(HasStep).Concat(Guarded.Keys);
+
+        /// <summary>Runs <paramref name="step"/>; null when it ran, else the probe's error.</summary>
+        internal string? Run(string step)
+        {
+            if (HasStep(step)) { Steps[step](); return null; }
+            if (Guarded.TryGetValue(step, out var guarded) || Actions.TryGetValue(step, out guarded))
+                return guarded() ? null : $"step {step} refused";
+            foreach (var (prefix, command) in Commands)
+                if (step.StartsWith(prefix + ":", StringComparison.Ordinal))
+                    return command(step[(prefix.Length + 1)..]) ? null : $"step {step} refused";
+            return $"no step {step}";
+        }
 
         /// <summary>
         /// A recycled list: offered as a <see cref="OwnedWindowControlKind.List"/> control, with the steps
@@ -54,11 +74,15 @@ internal sealed class FakeWindows
         public int Total;
         public int Visible;
         public int First;
+        /// <summary>When set, the row count is read from it (a list whose rows follow a filter) instead of <see cref="Total"/>.</summary>
+        public Func<int>? CountOf;
 
-        public void ScrollTo(int row) => First = Math.Clamp(row, 0, Math.Max(0, Total - Visible));
+        public int Count => CountOf?.Invoke() ?? Total;
+
+        public void ScrollTo(int row) => First = Math.Clamp(row, 0, Math.Max(0, Count - Visible));
 
         public OwnedWindowControl Control(string name) =>
-            new(name, OwnedWindowControlKind.List, [], null, First, Total, Math.Min(Visible, Total));
+            new(name, OwnedWindowControlKind.List, [], null, First, Count, Math.Min(Visible, Count));
 
         /// <summary>The rows the list shows now, as the window draws them: one text per row, 28 px apart.</summary>
         public List<OwnedWindowText> Rows(IReadOnlyList<string> all) =>
@@ -77,10 +101,9 @@ internal sealed class FakeWindows
 
     public FakeWindows()
     {
-        foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.VoiceClipManager,
-                     OwnedWindowIds.VoiceClipDetail, OwnedWindowIds.GameDataTools, OwnedWindowIds.Changelog, OwnedWindowIds.TextView,
-                     OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail,
-                     OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm, OwnedWindowIds.NpcEdit })
+        foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.GameDataTools,
+                     OwnedWindowIds.Changelog, OwnedWindowIds.TextView, OwnedWindowIds.GameVoiceCharacters,
+                     OwnedWindowIds.GameVoiceCharacterDetail, OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm })
             Windows[id] = new Window();
         Service.ProbeRequested += Handle;
     }
@@ -142,12 +165,9 @@ internal sealed class FakeWindows
                     ? Vector2.Clamp(p.Position, -w.Size / 2, Screen - w.Size / 2)
                     : p.Position;
                 break;
-            case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Steps.Keys.Where(w.HasStep).ToList(); break;
+            case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Listed().ToList(); break;
             case OwnedWindowProbeKind.Controls: p.Controls = w.AllControls(); break;
-            case OwnedWindowProbeKind.RunStep:
-                if (w.HasStep(p.Step!)) w.Steps[p.Step!]();
-                else p.Error = $"no step {p.Step}";
-                break;
+            case OwnedWindowProbeKind.RunStep: p.Error = w.Run(p.Step!); break;
         }
     }
 }

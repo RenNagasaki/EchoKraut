@@ -17,7 +17,7 @@ namespace Echokraut.Services.SelfTest.E2e.Scenarios;
 /// The in-dialog voice dropdown's data (<see cref="DialogVoiceDropdown"/>, what <c>DialogTalkController</c> shows) for the
 /// throwaway speaker: (a) a copy of a voice-pack WAV the speaker already fits appears after "reload voices", (b) is gone
 /// after it is deleted and reloaded while the selection stays the assigned voice, (c) a voice set through
-/// <see cref="INpcDataService.SaveCharacter"/> (the VCM Edit Character path) becomes the selection. The speaker and the
+/// <see cref="INpcDataService.SaveCharacter"/> (the character page path) becomes the selection. The speaker and the
 /// copy are in <see cref="E2eState.CreatedIds"/> before they exist; the original voice is put back and both are removed.
 /// </summary>
 public sealed class DialogVoiceDropdownScenario : E2eScenario

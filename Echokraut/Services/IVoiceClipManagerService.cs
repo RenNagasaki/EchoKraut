@@ -35,5 +35,29 @@ public interface IVoiceClipManagerService
     /// </summary>
     int DeleteGameVoiceClips();
 
+    /// <summary>
+    /// One row per mapped character of the query's kind and language, sorted by name. Without a quest filter
+    /// characters without clips are included (0 / 0); with one only characters that have clips of that type,
+    /// and both counts cover only that type. Saved = clips with local audio. Runs off the calling thread;
+    /// a cancelled token ends it with <see cref="OperationCanceledException"/>.
+    /// </summary>
+    Task<IReadOnlyList<CharacterRow>> LoadCharacterRows(CharacterRowQuery query, CancellationToken ct = default);
+
+    /// <summary>
+    /// The character's clips grouped by quest type: Main Scenario first, then ascending, Non-Quest Dialog last;
+    /// a player has one group (<see cref="QuestType.None"/>) with all clips. Clips ordered by text source,
+    /// timestamp, text. Runs off the calling thread.
+    /// </summary>
+    Task<IReadOnlyList<ClipGroup>> LoadClipGroups(CharacterRow row, CancellationToken ct = default);
+
+    /// <summary>Clips without local audio of the given characters (row order, then group and clip order),
+    /// restricted to <paramref name="questType"/> when set. Runs off the calling thread.</summary>
+    Task<IReadOnlyList<VoiceClipEntity>> MissingClips(IEnumerable<CharacterRow> rows, int? questType,
+        CancellationToken ct = default);
+
+    /// <summary>Clips with local audio of one character over all its groups, in group and clip order.
+    /// Runs off the calling thread.</summary>
+    Task<IReadOnlyList<VoiceClipEntity>> SavedClips(CharacterRow row, CancellationToken ct = default);
+
     event Action? VoiceClipUpdated;
 }

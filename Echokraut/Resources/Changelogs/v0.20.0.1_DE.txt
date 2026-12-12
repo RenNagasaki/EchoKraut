@@ -20,9 +20,27 @@ GROSSE NEUERUNGEN
     Chat), die zuletzt gesprochene Zeile mit "Diesen Charakter bearbeiten" und
     Links zu Neuigkeiten und Discord.
   - "Neuigkeiten" zeigt jederzeit den Changelog deiner installierten Version.
-  - Charaktere oeffnet vorerst den Voice Clip Manager.
-  - Der Voice Clip Manager bleibt ueber den Charaktere-Tab und den Button in
-    der Dialogleiste erreichbar.
+
+[Charaktere] Alle Charaktere, ihre Stimmen und Clips auf einer Seite
+  Der Charaktere-Tab ersetzt den Voice Clip Manager, sein Clip-Fenster und das
+  NPC-Bearbeiten-Fenster.
+
+  - Die Liste zeigt jeden NPC oder Spieler (Auswahl "Anzeigen") mit Rasse und
+    Geschlecht, Stimme und "gespeichert / gesamt" Clips; Suche nach Name oder
+    Stimme, Filter nach Quest-Typ. "Alle fehlenden generieren" und sein Zaehler
+    gelten genau fuer die Charaktere, die die Liste zeigt.
+  - Ein Klick oeffnet die Charakterseite im selben Fenster: Zurueck fuehrt zur
+    Liste, die Pfeile springen zum vorherigen oder naechsten Charakter (am Ende
+    wieder von vorn).
+  - Stimme, Lautstaerke und "Diesen Charakter vertonen" werden sofort
+    gespeichert; Korrekturen von Rasse und Geschlecht liegen unter "Erweitert".
+    Einen Speichern-Button gibt es nicht mehr.
+  - Die Clips sind nach Quest-Typ gruppiert (Klick auf eine Gruppe klappt sie
+    auf oder zu), mit Abspielen, Neu generieren und dem ganzen Text per Klick.
+    "Fehlende generieren" und "Gespeicherte loeschen" gelten fuer alle Clips des
+    Charakters; Loeschen fragt vorher nach.
+  - Die Musiknote in der Dialogleiste und "Diesen Charakter bearbeiten" auf der
+    Startseite oeffnen die Seite dieses Charakters.
 
 [Engine] Nicht mehr genutzte EchokrauTTS-Engines entfernen
   Engine-Tab -> EchokrauTTS (Lokal) -> "Engines und Speicherplatz ..."
