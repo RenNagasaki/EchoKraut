@@ -40,7 +40,9 @@
     other installer, so a repro on the E2E root would have ended the live wrapper.
   - Installer side (ELI-1.3.5.0): `ChildProcessStop.KillTree` runs the tree kill even when `CancelOutputRead`
     throws; before, both shared one try.
-  - E2E check: `tools/e2e/orphans.sh [--root ...]` lists what still runs from a root (read-only).
+  - E2E check: `tools/e2e/orphans.sh [--root ...] [--kill]` lists what still runs from a root; `--kill` (`orphans.ps1 -Kill`)
+    ends each top-most process of that set with `taskkill /T /F`, polls up to 10 s, exit 0 only when nothing is left.
+    The E2E crash watch runs it after a game crash (`docs/claude/services/e2e-run.md`).
 - **Game hooks (same plan).** `GameHookFactory.TryCreate` (scan via `TryScanText`, `HookFromAddress`, adapter
   `DalamudGameHook<T>` handed to the caller before `Enable`, disposed when `Enable` throws) records
   `GameHookState(Name, Active, Reason)` in `GameHookStatus`. Each plugin reload leaves a disabled hook layer;

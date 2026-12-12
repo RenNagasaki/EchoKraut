@@ -33,6 +33,7 @@ public class NativeWindowManager : IWindowManager
     private readonly IOwnedWindowsService _ownedWindows;
     private readonly IBatchModeService _batchMode;
     private readonly IAudioPackageService _audioPackages;
+    private readonly OwnedAddonFocusGuard _focusGuard;
     private static readonly System.TimeSpan DisposeCloseWait = System.TimeSpan.FromSeconds(1);
 
     public bool IsFirstTimeOpen => _firstTimeWindow.IsOpen;
@@ -251,6 +252,8 @@ public class NativeWindowManager : IWindowManager
         _ownedWindows.CloseAllRequested += CloseAll;
         _ownedWindows.ProbeRequested += OnProbe;
         _framework.Update += OnFrameworkUpdate;
+        _focusGuard = new OwnedAddonFocusGuard(addonLifecycle, framework, services.GetService<ILogService>(),
+            OwnedAddonPointers, new NativeFocusState());
     }
 
     /// <summary>
@@ -359,6 +362,18 @@ public class NativeWindowManager : IWindowManager
     /// </summary>
     private bool AnyAlive() => OwnedWindows().Any(HasNativeAddon);
 
+    private unsafe IEnumerable<nint> OwnedAddonPointers()
+    {
+        var pointers = new List<nint>();
+        foreach (var w in OwnedWindows())
+        {
+            if (w is null) continue;
+            var native = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)w;
+            if (native != null) pointers.Add((nint)native);
+        }
+        return pointers;
+    }
+
     private static unsafe bool HasNativeAddon(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? window)
         => window is not null && (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window != null;
 
@@ -461,6 +476,7 @@ public class NativeWindowManager : IWindowManager
         _ownedWindows.CloseAllRequested -= CloseAll;
         _ownedWindows.ProbeRequested -= OnProbe;
         _ownedWindows.ReportAlive(false);
+        foreach (var addon in OwnedAddonPointers()) _focusGuard.ClearFor(addon);
         // Close all native windows first to start the (async, framework-thread) ATK detach,
         // THEN dispose. NativeAddon.Dispose() internally calls Close() too but immediately
         // continues with managed cleanup — without explicit close-first, a still-attached
@@ -489,6 +505,7 @@ public class NativeWindowManager : IWindowManager
             catch { }
         }
 
+        _focusGuard.Dispose();
         _dialogController.Dispose();
         SafeDispose(_configWindow);
         SafeDispose(_firstTimeWindow);
@@ -502,9 +519,11 @@ public class NativeWindowManager : IWindowManager
         SafeDispose(_engineStorageWindow);
     }
 
-    private static void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)
+    private unsafe void SafeClose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)
     {
         if (addon == null) return;
+        var native = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)addon;
+        if (native != null) _focusGuard.ClearFor((nint)native);
         try { if (addon.IsOpen) addon.Close(); } catch { }
     }
 

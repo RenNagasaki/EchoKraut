@@ -97,5 +97,18 @@ Upstream sorted its namespaces into `Core`/`UI`/`Services`/`Internal`; Echotools
   Same for a control whose `AddNode` was removed but whose creation stayed: delete the creation too
   (the Voices tab's "[+] Advanced Filters" toggle leaked one `TextButtonNode` per config `OnSetup`
   from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
+- **Stale focus after a disposed node (game crash, plan 2026-12-12-e2e-focus-crash).** Every addon remembers in
+  `AtkUnitBase.FocusNode` which node gets focus back. KTK's `ClearNodeFocus` (run by `NodeBase.Dispose`) only clears
+  `FocusList` entries whose target is the disposed node, so it misses (a) the remembered `FocusNode` of an own addon
+  that is not focused at that moment and (b) entries whose listener is an own addon that closes. Measured: Settings
+  disposed its remembered node while Game Data Tools was open; on GDT close the game restored focus to the freed node
+  and the next window Open crashed in `SetFocus -> HandleFocus -> AddonRequestUpdateById` (use after free, so only
+  sometimes). `OwnedAddonFocusGuard` (`NativeWindowManager`, native access via `IFocusState`/`NativeFocusState`, rules
+  in `AddonFocusCleanup`): on PreOpen and PreHide of ANY addon it resets the `FocusNode` of each live own addon that is
+  not in that addon's live node tree (`UldManager.NodeList`, recursive through component `UldManager`s); on PreHide and
+  PreFinalize of an own addon, and synchronously in `SafeClose` and `Dispose` (`ClearFor`, off the framework thread
+  through `RunOnFrameworkThread`), it also clears that addon's `FocusList` entries, `FocusedNode` and
+  `IntersectingCollisionNode`. Own addons are matched by pointer at event time (`OwnedAddonPointers()`), never by
+  name. A new own window needs nothing extra as long as it is listed in `OwnedWindows()`.
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
 

@@ -68,3 +68,15 @@ IMPROVEMENTS
 
 [Game Data Tools] Player Name Cleanup removed
   The one-off cleanup tool for player names in the database is gone.
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[Windows] No more game crash when a window opens after another one closed
+  Opening an Echokraut window could crash the game when another Echokraut
+  window had been opened from the settings and closed again just before
+  (for example Game Data Tools, then the Voice Clip Manager). The game kept
+  the keyboard focus on a part of the settings window that no longer existed.
+  Echokraut now clears such focus leftovers before the game uses them.
