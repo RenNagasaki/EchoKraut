@@ -507,6 +507,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | ⚡ talk to an NPC → voiced | d (+a) | needs an NPC interaction (botting); the pipeline with source `AddonTalk` is covered by `scenarios:continuation`/`mute` |
 | ⚡ dialog-toolbar voice dropdown 2-3× | d | the toolbar exists only with an open Talk addon |
 | ⚡ Backend section after close + reopen | b · B5 | open config → Backend tab → node visibility → close → reopen, both engines |
+| Last controls of the Settings pages visible (KTK drops last controls) | b | `ui:panel-ends` (2026-12-11): every Settings section page of `SettingsPageView.Sections(liveGen)` scrolled to its end, last control shown and inside the clip; Voices panels and EK local as before |
 | ⚡ unload → `echokraut.db` deletable | a | `E2eStartupReset` deletes the DB (+`-wal`/`-shm`) right after the old `Dispose`, no game restart |
 | R0 verify wrapper + plugin on the Mac | c · B1 | both `verify.js` in one preflight script |
 | R0 GitHub mirror current | c · B1 | `curl` raw `RemoteUrls.json` on GitHub `main` vs GitLab |

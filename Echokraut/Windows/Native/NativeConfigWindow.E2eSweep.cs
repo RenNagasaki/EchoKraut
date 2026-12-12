@@ -7,7 +7,8 @@ namespace Echokraut.Windows.Native;
 
 /// <summary>
 /// The config window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
-/// every tab (what a tab click does: radio visual + the tab's own callback), the dropdowns opened and closed
+/// every tab (what a tab click does: radio visual + the tab's own callback), every Settings page and its
+/// Back/previous/next, the dropdowns opened and closed
 /// without a pick, end/start of the recycled lists (Voices, Phonetics, one per log source) and the first log entry's
 /// full text. No step changes a setting; the sliders are controls (plan › C1), which only the stage's controls part moves.
 /// </summary>
@@ -17,16 +18,28 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string ScrollEndStep = "scroll:backend:end";
     public const string ScrollStartStep = "scroll:backend:start";
 
-    /// <summary>Scrolls the General tab to its end / start: the developer-mode checkbox is its last control.</summary>
-    public const string ScrollGeneralEndStep = "scroll:general:end";
-    public const string ScrollGeneralStartStep = "scroll:general:start";
+    /// <summary>Selects the Backend top tab.</summary>
+    public const string BackendTabStep = "tab:backend";
+    public const string NoneModeHint =
+        "No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing.";
 
-    /// <summary>Expands / folds the General tab's "Reset Data" section (a view state).</summary>
-    public const string ResetDataToggleStep = "section:reset-data:toggle";
+    /// <summary>Scrolls the shown Settings page (or the overview) to its end / start.</summary>
+    public const string ScrollSettingsEndStep = "scroll:settings:end";
+    public const string ScrollSettingsStartStep = "scroll:settings:start";
 
-    /// <summary>Scroll the Storage tab / the expanded Voices-tab panel (game voice or voice pack) to its end / start.</summary>
-    public const string ScrollStorageEndStep = "scroll:storage:end";
-    public const string ScrollStorageStartStep = "scroll:storage:start";
+    /// <summary>Opens a Settings section page (ids of <see cref="SettingsPageView.Sections"/>).</summary>
+    public static string SettingsPageStep(string id) => $"page:settings/{id}";
+
+    /// <summary>Next / previous / Back of the shown page; refused on the overview.</summary>
+    public const string SettingsNextStep = "page:settings/next";
+    public const string SettingsPrevStep = "page:settings/prev";
+    public const string SettingsBackStep = "page:settings/back";
+
+    /// <summary>Control names: the one 3D range slider and the reset target pick (a view state).</summary>
+    public const string ThreeDRangeControl = "3d-range";
+    public const string ResetTargetControl = "reset-target";
+
+    /// <summary>Scroll the expanded Voices-tab panel (game voice or voice pack) to its end / start.</summary>
     public const string ScrollVoicesPanelEndStep = "scroll:voices-panel:end";
     public const string ScrollVoicesPanelStartStep = "scroll:voices-panel:start";
 
@@ -37,7 +50,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// <summary>Internal name of the voice pack's "Replace the voices?" popup (closing it = Cancel).</summary>
     public const string VoicePackConfirmId = "EKVoicePackConfirm";
 
-    /// <summary>Settings › Storage › Audio package: the path field and the Export / Import buttons (each starts a job).</summary>
+    /// <summary>Settings › Storage and sharing › Audio package: the path field and the Export / Import buttons (each starts a job).</summary>
     public const string PackagePathField = "package-path";
     public const string PackageExportStep = "action:package-export";
     public const string PackageImportStep = "action:package-import";
@@ -57,47 +70,37 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         var tabs = DeveloperModeView.TopTabs(liveGen, DeveloperModeView.ShowsDevControls(_config));
         bool HasTab(int index) => tabs.Any(t => t.Index == index);
 
-        steps.Add("tab:settings", () => SelectTop(0, Loc.S("Settings")));
+        steps.Add("tab:settings", () => SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings")));
         steps.GuardedAction(GameDataToolsGearStep, () =>
         {
             if (_gameDataToolsButton is not { IsVisible: true } gear) return false;
             gear.OnClick?.Invoke();
             return true;
         });
-        string[] settings = [Loc.S("General"), Loc.S("Dialogue"), Loc.S("Chat"), Loc.S("Storage"), Loc.S("Backend")];
-        for (var i = 0; i < settings.Length; i++)
+        foreach (var (id, _) in SettingsPageView.Sections(liveGen))
         {
-            if (i == 2 && !liveGen) continue; // the Chat tab is hidden in None mode
-            var index = i;
-            steps.Add($"tab:settings/{SettingsTabId(i)}", () =>
+            var page = id;
+            steps.Add(SettingsPageStep(page), () =>
             {
-                SelectTop(0, Loc.S("Settings"));
-                _settingsTabBar?.SelectTab(settings[index]);
-                ShowSettingsPanel(index);
+                SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings"));
+                ShowSettingsPage(page);
             });
         }
+        steps.GuardedAction(SettingsNextStep, () => OnShownSettingsPage(() => ShowSettingsNeighbor(1)));
+        steps.GuardedAction(SettingsPrevStep, () => OnShownSettingsPage(() => ShowSettingsNeighbor(-1)));
+        steps.GuardedAction(SettingsBackStep, () => OnShownSettingsPage(() => ShowSettingsPage(null)));
+        steps.Add(ScrollSettingsEndStep, () => ScrollShownSettingsPanel(int.MaxValue));
+        steps.Add(ScrollSettingsStartStep, () => ScrollShownSettingsPanel(0));
         // Sliders save at once; the stage's controls part (plan › C1) moves them and puts the original back.
         steps.Slide("global-volume", _globalVolumeSlider)
-            .Slide("dialogue-3d", _dialogue3DSlider)
-            .Slide("chat-3d", _chat3DSlider)
-            .Slide("bubbles-3d", _bubbles3DSlider);
+            .Slide(ThreeDRangeControl, _threeDRangeSlider);
+        steps.Pick(ResetTargetControl, _resetTargetDropDown);
+
+        steps.Add(BackendTabStep, () => SelectTop(DeveloperModeView.BackendTab, Loc.S("Backend")));
         steps.DropDown("backend", _backendDropDown);
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
-        var generalPanel = _settingsPanels[0];
-        if (generalPanel != null)
-        {
-            steps.Add(ScrollGeneralEndStep, () => generalPanel.ScrollPosition = int.MaxValue);
-            steps.Add(ScrollGeneralStartStep, () => generalPanel.ScrollPosition = 0);
-        }
-        steps.Add(ResetDataToggleStep, _resetDataToggle?.OnClick);
-        var storagePanel = _settingsPanels[3];
-        if (storagePanel != null)
-        {
-            steps.Add(ScrollStorageEndStep, () => storagePanel.ScrollPosition = int.MaxValue);
-            steps.Add(ScrollStorageStartStep, () => storagePanel.ScrollPosition = 0);
-        }
-        var backendPanel = _settingsPanels[4];
+        var backendPanel = _backendPanel;
         if (backendPanel != null) steps.Add(ScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
         steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
         // Only while the engine shows it: opening a hidden dropdown would draw its list over the panel.
@@ -110,7 +113,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 
         if (HasTab(DeveloperModeView.VoicesTab))
         {
-            steps.Add("tab:voices", () => SelectTop(1, Loc.S("Voices")));
+            steps.Add("tab:voices", () => SelectTop(DeveloperModeView.VoicesTab, Loc.S("Voices")));
             steps.List("voices", _vsVoiceListView);
             steps.Type("voice-search", _vsUnifiedSearch);
             // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
@@ -130,7 +133,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         }
         if (HasTab(DeveloperModeView.PhoneticsTab))
         {
-            steps.Add("tab:phonetics", () => SelectTop(2, Loc.S("Phonetics")));
+            steps.Add("tab:phonetics", () => SelectTop(DeveloperModeView.PhoneticsTab, Loc.S("Phonetics")));
             AddPhoneticsSweep(steps);
         }
         if (!HasTab(DeveloperModeView.LogsTab)) return steps;
@@ -179,14 +182,10 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// <summary>Probe <c>Controls</c>: the voice pack Download/Stop button (enabled state).</summary>
     internal const string VoicePackButtonControl = "voice-pack-download";
 
-    /// <summary>Expands/collapses Settings › Storage › "Audio package", where the package-language pick lives.</summary>
-    internal const string ImportExportToggleStep = "section:import-export:toggle";
-
-    /// <summary>The Storage tab's audio package section: its toggle (view state) and the language pick (a field the
-    /// next Export reads); Export/Import only as actions, never swept: both start a job.</summary>
+    /// <summary>The Storage and sharing page's audio package: the language pick (a field the next Export reads) and the
+    /// path; Export/Import only as actions, never swept: both start a job.</summary>
     private void AddAudioPackageControls(E2eSweepSteps steps)
     {
-        steps.Action(ImportExportToggleStep, _pkgToggle?.OnClick);
         steps.Pick("package-language", _pkgLanguageDropDown);
         steps.Type(PackagePathField, _pkgPathInput);
         steps.Button(PackageExportControl, _pkgExportButton);
@@ -204,14 +203,19 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// <summary>Probe <c>Controls</c>: the "Engines and disk space..." button (enabled state; visible text in the snapshot).</summary>
     internal const string EngineStorageButtonControl = "engine-storage";
 
-    internal static string SettingsTabId(int index) => index switch
+    /// <summary>Runs a page action after selecting the Settings tab; false (not run) on the overview.</summary>
+    private bool OnShownSettingsPage(System.Action action)
     {
-        0 => "general",
-        1 => "dialogue",
-        2 => "chat",
-        3 => "storage",
-        _ => "backend",
-    };
+        SelectTop(DeveloperModeView.SettingsTab, Loc.S("Settings"));
+        if (_settingsPage == null) return false;
+        action();
+        return true;
+    }
+
+    private void ScrollShownSettingsPanel(int position)
+    {
+        if (ShownSettingsPanel() is { } panel) panel.ScrollPosition = position;
+    }
 
     private void SelectTop(int index, string label)
     {

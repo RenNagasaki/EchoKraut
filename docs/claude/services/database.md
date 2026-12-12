@@ -92,7 +92,7 @@ format, limits and consensus rules are quoted in `docs/` of that repo, not resta
 - **`installId` is created on first use**, not in the config initialiser — an existing config must not
   silently gain one before the user has seen the switch.
 - **One switch, two places, one value**: `Configuration.ShareLinesWithCommunityDb`, default on, in the
-  first-time wizard and Settings → General. Existing users never see the wizard again, so **the
+  first-time wizard and Settings → Storage and sharing. Existing users never see the wizard again, so **the
   changelog entry is their disclosure**, not documentation.
 
 ### Phase 7 — what was actually dead

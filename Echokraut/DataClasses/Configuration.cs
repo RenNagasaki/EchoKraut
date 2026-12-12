@@ -56,7 +56,7 @@ public class Configuration : IPluginConfiguration
     /// <summary>
     /// Report every unvoiced dialogue line to the Echolines community database. <b>Default on</b>,
     /// and deliberately so: the database only becomes useful once enough installations contribute.
-    /// <para>Offered in the first-time wizard AND under Settings → General — one value, two places,
+    /// <para>Offered in the first-time wizard AND under Settings → Storage and sharing — one value, two places,
     /// because existing users never see the wizard again. For them the changelog entry is the
     /// disclosure, not documentation.</para>
     /// <para>What is sent: the dialogue line (with the character name already replaced by a
@@ -191,6 +191,7 @@ public class Configuration : IPluginConfiguration
     /// <summary>Batch index (§11.3): also write voice-actor boundary suggestions (maintainers).</summary>
     public bool GameVoiceBatchDetectChanges { get; set; } = false;
     public string LocalSaveLocation { get; set; } = DefaultTtsInstallRoot + @"\LocalSaves";
+    // No longer read: the folder is created when a clip is saved. Kept so old config files load unchanged.
     public bool CreateMissingLocalSaveLocation { get; set; } = true;
     /// <summary>
     /// When true, every time a voice clip with player-name placeholders is generated for the

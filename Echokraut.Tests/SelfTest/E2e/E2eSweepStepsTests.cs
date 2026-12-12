@@ -11,7 +11,7 @@ public class E2eSweepStepsTests
     [InlineData("pick:quest-type:3", "quest-type", "3")]
     [InlineData("pick:logs/dialogue:0", "logs/dialogue", "0")]
     [InlineData("slide:global-volume=150", "global-volume", "150")]
-    [InlineData("slide:dialogue-3d=-1", "dialogue-3d", "-1")]
+    [InlineData("slide:3d-range=-1", "3d-range", "-1")]
     [InlineData("type:voice-search=a=b", "voice-search", "a=b")]
     [InlineData("type:search=", "search", "")]
     public void ParseControlStep_SplitsNameAndArgument(string step, string name, string arg)
@@ -33,7 +33,7 @@ public class E2eSweepStepsTests
     public void StepNames_RoundTripThroughTheParser()
     {
         Assert.Equal(("quest-type", "7"), E2eSweepSteps.ParseControlStep(E2eSweepSteps.PickStep("quest-type", 7)));
-        Assert.Equal(("chat-3d", "42"), E2eSweepSteps.ParseControlStep(E2eSweepSteps.SlideStep("chat-3d", 42)));
+        Assert.Equal(("3d-range", "42"), E2eSweepSteps.ParseControlStep(E2eSweepSteps.SlideStep("3d-range", 42)));
         Assert.Equal(("search", "Echokraut Selftest 01"), E2eSweepSteps.ParseControlStep(E2eSweepSteps.TypeStep("search", "Echokraut Selftest 01")));
     }
 

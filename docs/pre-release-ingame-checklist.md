@@ -64,13 +64,21 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree
 
 ### U4. Developer mode (plan 2026-12-11-ui-developer-mode)
-- [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab, probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices, General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
+- [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab, probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices (tabs before the Settings overview), General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
 - [x] **W** **E2E** Switching the mode off closes an open game voice characters window; on again brings tabs and controls back without reopening (`ui:dev-off`) (run 20261211-133936)
 - [x] **W** **E2E** All other `ui` and `game-voice` parts that need a dev window run with the mode on and put it back (`ui:commands`, `ui:sweep`, `ui:controls`, `ui:lists`, `ui:clamp`, `ui:lang`, `game-voice:assign-window`, `:npc-edit`, `:automatic-list`) (run 20261211-133936)
 - [ ] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye)
-- [ ] **W** Audio package export + import from Settings -> Storage in "Audio Files Only" mode (in game once by eye)
-- [ ] **W** Screenshots: the last controls of Settings -> General, Storage, both Voices panels and EK local are visible (KTK panels can drop their last controls)
+- [ ] **W** Audio package export + import from Settings -> Storage and sharing in "Audio Files Only" mode (in game once by eye)
+- [ ] **W** Screenshots: the last controls of every Settings section page, both Voices panels and EK local are visible (KTK panels can drop their last controls)
 - [ ] **W** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line
+
+### U5. Settings overview and section pages (plan 2026-12-11-ui-settings-merge)
+- [ ] **W** **E2E** Overview shows every section with its summary, no page header; Help + Next -> Dialogue, Dialogue + Previous -> Help, Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks)
+- [ ] **W** **E2E** Every Settings page shows its last control after scrolling to the end (`ui:panel-ends`)
+- [ ] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Backend tab shows the hint; a mode switch with the Backend tab active plus a focus change keeps the window working (`ui:dev-off`)
+- [ ] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`)
+- [ ] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab
+- [ ] **W** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only after the first saved clip (in game once by eye)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
@@ -334,7 +342,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
   - E2E `20261205-143341` (`ui:commands`, `ui:alias`): vier Fensterbefehle öffnen + schließen, sieben Schalter kippen und zurück, `/echokraut` registriert
   - E2E `20261125-180742`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` öffnen + schließen ihr Fenster, die sieben `/ekt*`-Schalter kippen und zurück (`ui:commands`). **Fehler (`ui:alias`): `/echokraut` ist nicht registriert**, obwohl die Tester-Checkliste (`inst-cmd`) es verlangt
-  - From 0.20.0.1 `/ekdata` needs developer mode (Settings -> General); `ui:commands` turns it on, `ui:dev-off` checks the refusal
+  - From 0.20.0.1 `/ekdata` needs developer mode (Settings -> Developer); `ui:commands` turns it on, `ui:dev-off` checks the refusal
 - [x] Plugin-Unload → DB-Datei freigegeben/löschbar
   - wie ⚡ (`reset` in `20261205-035749` + `20261205-130537`)
 
@@ -395,8 +403,8 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] (falls genutzt) Google-Drive Up-/Download
 
 ## 8. Game Data Tools
-> From 0.20.0.1 Game Data Tools open only with developer mode (Settings -> General). The voice pack download moved to
-> Voices -> "[+] Voice pack", audio packages to Settings -> Storage -> "[+] Audio package"; Player Name Cleanup is gone.
+> From 0.20.0.1 Game Data Tools open only with developer mode (Settings -> Developer). The voice pack download moved to
+> Voices -> "[+] Voice pack", audio packages to the Audio package group on Settings -> Storage and sharing; Player Name Cleanup is gone.
 
 - [x] Dialog-Harvest läuft
   - E2E `20261125-223048` (`scenarios:harvest`, nur Nicht-Quest-Dialoge): 27 247 Zeilen in 143 s (DE)

@@ -20,7 +20,7 @@ Most local sub-engines want an Nvidia GPU on Windows or an AMD GPU on Linux with
 
 On install Echokraut downloads a curated pack of freely licensed reference voices. Generated lines can be cached on disk, shared through Google Drive and managed per NPC in the Voice Clip Manager, where you replay, regenerate or delete them.
 
-While you talk to NPCs, Echokraut reports the dialogue line, its language and the speaking NPC to a community database, so missing lines can be added to the plugin's data. Your character name is replaced by a placeholder and chat is never sent; you can switch this off under Settings, General.
+While you talk to NPCs, Echokraut reports the dialogue line, its language and the speaking NPC to a community database, so missing lines can be added to the plugin's data. Your character name is replaced by a placeholder and chat is never sent; you can switch this off under Settings, Storage and sharing.
 
 ## install
 
@@ -52,4 +52,4 @@ English, German, French and Japanese game clients.
 
 ### Can I turn off the dialogue reporting?
 
-Yes, under Settings, General. Your character name is never sent and chat is never included.
+Yes, under Settings, Storage and sharing. Your character name is never sent and chat is never included.

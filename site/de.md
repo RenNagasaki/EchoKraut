@@ -20,7 +20,7 @@ Die meisten lokalen Sub-Engines wollen eine Nvidia-GPU unter Windows oder eine A
 
 Bei der Installation lädt Echokraut ein kuratiertes Paket frei lizenzierter Referenzstimmen. Erzeugte Zeilen kannst du auf der Festplatte zwischenspeichern, über Google Drive teilen und im Voice Clip Manager je NPC verwalten, also erneut abspielen, neu erzeugen oder löschen.
 
-Während du mit NPCs sprichst, meldet Echokraut die Dialogzeile, ihre Sprache und den sprechenden NPC an eine Community-Datenbank, damit fehlende Zeilen in die Daten des Plugins aufgenommen werden können. Dein Charaktername wird durch einen Platzhalter ersetzt und Chat wird nie gesendet; abschalten kannst du das unter Einstellungen, Allgemein.
+Während du mit NPCs sprichst, meldet Echokraut die Dialogzeile, ihre Sprache und den sprechenden NPC an eine Community-Datenbank, damit fehlende Zeilen in die Daten des Plugins aufgenommen werden können. Dein Charaktername wird durch einen Platzhalter ersetzt und Chat wird nie gesendet; abschalten kannst du das unter Einstellungen, Speicher und Teilen.
 
 ## install
 
@@ -52,4 +52,4 @@ Englische, deutsche, französische und japanische Spielclients.
 
 ### Kann ich das Melden der Dialoge abschalten?
 
-Ja, unter Einstellungen, Allgemein. Dein Charaktername wird nie gesendet und Chat ist nie dabei.
+Ja, unter Einstellungen, Speicher und Teilen. Dein Charaktername wird nie gesendet und Chat ist nie dabei.

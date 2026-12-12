@@ -65,7 +65,7 @@ Echokraut/
     LgbParser.cs         — LGB (Level Group Binary) territory file parser
     DialogHarvestService — Batch dialog harvester
     VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (see below; UI: Voices tab)
-    AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json; UI: Settings > Storage)
+    AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json; UI: Settings > Storage and sharing)
     EchokrauTtsEngineStorageService — local engine list + uninstall (docs/claude/services/engine-uninstall.md)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
     Native/              — FFXIV-native ATK windows

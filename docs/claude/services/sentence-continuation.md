@@ -1,6 +1,6 @@
 ## Sentence continuation across Talk boxes (`IDialogContinuationService`, option `JoinSplitSentences`, 2026-11-16)
 A Talk box that ends mid-sentence gets the rest of that sentence from the game sheet's next row; the
-next box is spoken without it. Off by default (Settings → General).
+next box is spoken without it. Off by default (Settings › Dialogue).
 - **Two ways a sentence gets split** (in-game run 2026-11-22, DE, Endwalker MSQ start): (1) **the game
   breaks ONE long sheet row over several Talk boxes** — by far the most common; both open box ends of
   that scene (Urianger, G'raha Tia in `quest/043/AktKma101_04357`) were this kind, and the row-pair index

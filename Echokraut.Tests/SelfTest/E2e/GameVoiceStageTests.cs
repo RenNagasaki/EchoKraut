@@ -186,7 +186,7 @@ public sealed class GameVoiceStageTests : IDisposable
         Assert.Equal(original, File.ReadAllBytes(EditsPath));
         Assert.Equal("Lyse (mine)", _characters.Current.Find("lyse")!.DisplayName);
         Assert.Empty(_characters.Current.Characters.Where(c => c.Origin == GameVoiceCharacterOrigin.Own));
-        Assert.Empty(_characters.Current.IgnoredTokens);
+        Assert.Empty(_characters.Current.IgnoredTokens.Where(t => t.Origin != GameVoiceItemOrigin.Base));
         Assert.False(_rig.State.Marks.ContainsKey(E2eGameVoiceEdits.BackupMark));
     }
 

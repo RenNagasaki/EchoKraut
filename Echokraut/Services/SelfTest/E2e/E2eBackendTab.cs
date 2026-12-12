@@ -14,7 +14,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// </summary>
 public sealed class E2eBackendTab
 {
-    public const string TabStep = "tab:settings/backend";
+    public const string TabStep = Windows.Native.NativeConfigWindow.BackendTabStep;
     public const string EkLocalToggle = "section:ek-local:toggle";
     public const string CollapsedMark = "[+]";
     public const string ExpandedMark = "[-]";

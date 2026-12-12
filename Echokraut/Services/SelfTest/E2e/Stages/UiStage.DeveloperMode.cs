@@ -55,11 +55,11 @@ public sealed partial class UiStage
     /// <summary>What the probe answers when it opens a dev-only window without the mode (NativeWindowManager.OnProbe).</summary>
     internal static string NeedsDeveloperMode(string windowId) => $"{windowId} needs developer mode";
 
-    /// <summary>The config window's controls that exist only with developer mode, per tab step.</summary>
+    /// <summary>The config window's controls that exist only with developer mode, per step that shows them (Settings page or tab).</summary>
     internal static readonly (string Tab, string Label)[] ConfigDevControls =
     [
-        ("tab:settings/general", "Reload remote mappings"),
-        ("tab:settings/storage", "Auto-generate shareable alias variants for player-name dialog"),
+        (NativeConfigWindow.SettingsPageStep(SettingsPageView.Reset), "Reload remote mappings"),
+        (NativeConfigWindow.SettingsPageStep(SettingsPageView.Storage), "Auto-generate shareable alias variants for player-name dialog"),
         (VoicesTab, "Check the best clips with Whisper (slower, better)"),
         (VoicesTab, "Also detect voice-actor changes (suggestions for the maintainers, best with XTTS)"),
         (VoicesTab, "Game voice characters..."),
@@ -79,14 +79,15 @@ public sealed partial class UiStage
     internal const float MinGearShift = 12f;
 
     internal const string LogsTabStep = "tab:logs";
-    internal const string SettingsGeneralTab = "tab:settings/general";
-    internal const string SettingsStorageTab = "tab:settings/storage";
+
+    /// <summary>The Settings page with the developer-mode checkbox (shown in both modes).</summary>
+    internal static readonly string DeveloperPageStep = NativeConfigWindow.SettingsPageStep(SettingsPageView.Developer);
 
     /// <summary>
     /// Part <c>dev-off</c>: with the mode off nothing dev-only can be reached (Logs tab, dev-only windows through the probe
     /// and <c>/ekdata</c>, config and builder dev controls, the VCM gear, the NPC Edit game-voice action) while the normal
     /// windows still work; an open game-voice list closes when the mode goes off; switched on again everything is back
-    /// without a reload.
+    /// without a reload. Then the Settings layout (<see cref="SettingsLayoutAsync"/>).
     /// </summary>
     private async Task<SelfTestResult> DevOffAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -109,12 +110,14 @@ public sealed partial class UiStage
         var onX = await DevSurfaceAsync(true, problems, ct).ConfigureAwait(false);
         if (GearShiftProblem(offX, onX) is { } gear) problems.Add(gear);
         await SwitchWithConfigOpenAsync(ctx, problems, ct).ConfigureAwait(false);
+        await SettingsLayoutAsync(ctx, problems, notes, ct).ConfigureAwait(false);
 
         var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
         return problems.Count == 0
             ? SelfTestResult.Pass("Without developer mode: no Logs tab, dev-only windows refused, /ekdata opens nothing, no dev control, " +
                                   $"no Game Data Tools gear in the VCM or the config window, engine storage opens; an open game-voice list closes on switching off; everything back on switching on; " +
-                                  $"switching with the config window open leaves the other windows usable{note}.")
+                                  "switching with the config window open leaves the other windows usable; Settings opens on the overview with every " +
+                                  $"section and its summary, previous/next wrap, Back returns, a changed setting shows after Back{note}.")
             : SelfTestResult.Fail(string.Join("; ", problems) + note + ".");
     }
 
@@ -159,7 +162,7 @@ public sealed partial class UiStage
         if (gear != dev) problems.Add($"{mode} the config window's Game Data Tools gear is {(dev ? "missing" : "shown")}");
         if (gear) await _ui.CloseAsync(OwnedWindowIds.GameDataTools, ct).ConfigureAwait(false);
 
-        foreach (var tab in ConfigDevControls.Select(c => c.Tab).Distinct())
+        foreach (var tab in ConfigDevControls.Select(c => c.Tab).Append(DeveloperPageStep).Distinct())
         {
             if (!steps.Contains(tab))
             {
@@ -167,10 +170,9 @@ public sealed partial class UiStage
                 continue;
             }
             if (await _ui.StepAsync(config, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{mode} {tab}: {tabError}"); continue; }
-            var resetExpanded = tab == SettingsGeneralTab
-                && await ExpandSectionAsync(ResetDataTitle, NativeConfigWindow.ResetDataToggleStep, ct).ConfigureAwait(false);
-            var scrolled = tab == SettingsGeneralTab && steps.Contains(NativeConfigWindow.ScrollGeneralEndStep)
-                && await _ui.StepAsync(config, NativeConfigWindow.ScrollGeneralEndStep, ct).ConfigureAwait(false) == null;
+            var page = IsSettingsPageStep(tab);
+            var scrolled = tab == DeveloperPageStep
+                && await _ui.StepAsync(config, NativeConfigWindow.ScrollSettingsEndStep, ct).ConfigureAwait(false) == null;
             var expanded = tab == VoicesTab
                 && await ExpandSectionAsync(GameVoiceTitle, NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
             var state = await _ui.StateAsync(config).ConfigureAwait(false);
@@ -178,8 +180,8 @@ public sealed partial class UiStage
             Seen(state);
             problems.AddRange(DevControlProblems(state, tab, dev));
             if (expanded) await _ui.StepAsync(config, NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
-            if (scrolled) await _ui.StepAsync(config, NativeConfigWindow.ScrollGeneralStartStep, ct).ConfigureAwait(false);
-            if (resetExpanded) await _ui.StepAsync(config, NativeConfigWindow.ResetDataToggleStep, ct).ConfigureAwait(false);
+            if (scrolled) await _ui.StepAsync(config, NativeConfigWindow.ScrollSettingsStartStep, ct).ConfigureAwait(false);
+            if (page) await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
         }
 
         if (_config.BackendSelection == TTSBackends.EchokrauTTS)
@@ -197,8 +199,6 @@ public sealed partial class UiStage
         return await VcmStatusOffsetAsync(mode, problems, ct).ConfigureAwait(false);
     }
 
-    private const string ResetDataTitle = "Reset Data";
-
     /// <summary>Expands the config window's section <paramref name="title"/> when it is collapsed; true when this call expanded it.</summary>
     private async Task<bool> ExpandSectionAsync(string title, string toggleStep, CancellationToken ct)
     {
@@ -207,14 +207,14 @@ public sealed partial class UiStage
             && await _ui.StepAsync(OwnedWindowIds.Config, toggleStep, ct).ConfigureAwait(false) == null;
     }
 
-    /// <summary>The dev controls of <paramref name="tab"/> shown exactly in developer mode; General always shows the checkbox.</summary>
+    /// <summary>The dev controls of <paramref name="tab"/> shown exactly in developer mode; the Developer page always shows the checkbox.</summary>
     internal static IEnumerable<string> DevControlProblems(OwnedWindowState state, string tab, bool dev)
     {
         var mode = dev ? "with developer mode" : "without developer mode";
         foreach (var label in ConfigDevControls.Where(c => c.Tab == tab).Select(c => Loc.S(c.Label)))
             if (state.Shows(label) != dev) yield return $"{mode} {tab} {(dev ? "does not show" : "shows")} '{label}'";
         var checkbox = Loc.S(DeveloperModeView.CheckboxLabel);
-        if (tab != SettingsGeneralTab) yield break;
+        if (tab != DeveloperPageStep) yield break;
         if (!state.Shows(checkbox)) yield return $"{mode} {tab} does not show '{checkbox}'";
         else if (!state.Texts.Any(t => t.Text == checkbox && t.InClip))
             yield return $"{mode} {tab} scrolled to its end cuts '{checkbox}' off";

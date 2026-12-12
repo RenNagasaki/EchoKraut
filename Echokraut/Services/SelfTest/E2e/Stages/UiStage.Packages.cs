@@ -14,7 +14,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 
 /// <summary>
 /// The player-facing parts that moved out of Game Data Tools (plan 2026-12-11-ui-developer-mode): the voice pack in the
-/// Voices tab with its "Replace the voices?" question, the audio package in Settings › Storage in Audio Files Only mode,
+/// Voices tab with its "Replace the voices?" question, the audio package on the Settings page Storage and sharing in Audio Files Only mode,
 /// and the panels whose last control KamiToolKit can drop (each scrolled to its end, the last control must be inside
 /// the visible area).
 /// </summary>
@@ -23,9 +23,9 @@ public sealed partial class UiStage
     private const string VoicePackTitle = "Voice pack";
 
     /// <summary>
-    /// Part <c>panel-ends</c>: Storage (audio package expanded), both Voices-tab panels and the EchokrauTTS local section,
-    /// each scrolled to its end: its last control is shown inside the panel. Runs before the package parts, which
-    /// change the last texts (status lines).
+    /// Part <c>panel-ends</c>: every Settings page, both Voices-tab panels and the EchokrauTTS local section, each scrolled
+    /// to its end: its last control (<see cref="SettingsPageLastControl"/>) is shown inside the panel. Runs before the
+    /// package parts, which change the last texts (status lines).
     /// </summary>
     private async Task<SelfTestResult> PanelEndsAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -34,12 +34,19 @@ public sealed partial class UiStage
         var problems = new List<string>();
         var checkedPanels = new List<string>();
 
-        await _ui.StepAsync(config, SettingsStorageTab, ct).ConfigureAwait(false);
-        var pkgExpanded = await ExpandSectionAsync(AudioPackageTitle, NativeConfigWindow.ImportExportToggleStep, ct).ConfigureAwait(false);
-        await JudgePanelEndAsync("Storage", NativeConfigWindow.ScrollStorageEndStep, NativeConfigWindow.ScrollStorageStartStep,
-            Loc.S("No package operation run yet."), problems, ct).ConfigureAwait(false);
-        checkedPanels.Add("Storage");
-        if (pkgExpanded) await _ui.StepAsync(config, NativeConfigWindow.ImportExportToggleStep, ct).ConfigureAwait(false);
+        foreach (var (id, _) in SettingsPageView.Sections(_config.HasLiveGeneration))
+        {
+            var (panel, lastText) = (Loc.S(SettingsPageView.LabelKeyOf(id)), Loc.S(SettingsPageLastControl(id)));
+            if (await _ui.StepAsync(config, NativeConfigWindow.SettingsPageStep(id), ct).ConfigureAwait(false) is { } pageError)
+            {
+                problems.Add($"{panel}: {pageError}");
+                continue;
+            }
+            await JudgePanelEndAsync(panel, NativeConfigWindow.ScrollSettingsEndStep, NativeConfigWindow.ScrollSettingsStartStep,
+                lastText, problems, ct).ConfigureAwait(false);
+            checkedPanels.Add(panel);
+        }
+        await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
 
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
         if (steps.Contains(VoicesTab))
@@ -97,6 +104,25 @@ public sealed partial class UiStage
         else problems.Add($"the config window closed after scrolling {panel}");
         await _ui.StepAsync(config, startStep, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The last control of each Settings page (Loc key): chat ends with its last channel checkbox, 3D audio with the
+    /// range row (its label is the row's text), Storage and sharing with the audio package's status line, which reads
+    /// "No package operation run yet." until a package job ran (so <c>panel-ends</c> runs before the package parts).
+    /// </summary>
+    internal static string SettingsPageLastControl(string id) => id switch
+    {
+        SettingsPageView.Dialogue => "Streaming generation (play audio before full text is generated)",
+        SettingsPageView.Bubbles => "Use camera as 3D sound source",
+        SettingsPageView.Chat => "Voice cross-world linkshells",
+        SettingsPageView.ThreeD => "Audible range",
+        SettingsPageView.Text => "Remove punctuation (may reduce speech hallucinations)",
+        SettingsPageView.Storage => "No package operation run yet.",
+        SettingsPageView.Reset => "Wipe database & local audio",
+        SettingsPageView.Developer => DeveloperModeView.CheckboxHint,
+        SettingsPageView.Help => "Join discord server",
+        _ => throw new ArgumentOutOfRangeException(nameof(id), id, "no Settings page"),
+    };
 
     internal static string? PanelEndProblem(OwnedWindowState state, string panel, string lastText)
     {
@@ -197,7 +223,7 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Part <c>audio-package</c>: in Audio Files Only mode Settings › Storage › Audio package offers Export and Import;
+    /// Part <c>audio-package</c>: in Audio Files Only mode the page Storage and sharing › Audio package offers Export and Import;
     /// Export writes a package of the stored clips, Import reads it back without a failure. The mode is put back.
     /// </summary>
     private async Task<SelfTestResult> AudioPackageAsync(E2eContext ctx, CancellationToken ct)
@@ -209,13 +235,11 @@ public sealed partial class UiStage
         var problems = new List<string>();
         try
         {
-            await _onFramework(() => _wizard.ChooseMode(AlltalkInstanceType.None)).ConfigureAwait(false);
-            await _ui.SettleAsync(ct).ConfigureAwait(false);
+            await SwitchModeAsync(engine, AlltalkInstanceType.None, ct).ConfigureAwait(false);
             if (_config.HasLiveGeneration) return SelfTestResult.Fail("Audio Files Only mode did not take effect");
 
             if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
-            if (await _ui.StepAsync(config, SettingsStorageTab, ct).ConfigureAwait(false) is { } tabError) return SelfTestResult.Fail(tabError);
-            await ExpandSectionAsync(AudioPackageTitle, NativeConfigWindow.ImportExportToggleStep, ct).ConfigureAwait(false);
+            if (await _ui.StepAsync(config, StoragePageStep, ct).ConfigureAwait(false) is { } pageError) return SelfTestResult.Fail(pageError);
             var controls = await _ui.ControlsAsync(config).ConfigureAwait(false);
             foreach (var name in new[] { NativeConfigWindow.PackageExportControl, NativeConfigWindow.PackageImportControl })
                 if (controls.FirstOrDefault(c => c.Name == name) is not { Value: 1 })
@@ -239,11 +263,8 @@ public sealed partial class UiStage
         }
         finally
         {
-            await _onFramework(() =>
-            {
-                _wizard.ChooseEngine(engine);
-                _wizard.ChooseMode(mode);
-            }).ConfigureAwait(false);
+            await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, CancellationToken.None).ConfigureAwait(false);
+            await SwitchModeAsync(engine, mode, CancellationToken.None).ConfigureAwait(false);
             await _ui.CloseAsync(config, CancellationToken.None).ConfigureAwait(false);
             if (File.Exists(package)) File.Delete(package);
         }

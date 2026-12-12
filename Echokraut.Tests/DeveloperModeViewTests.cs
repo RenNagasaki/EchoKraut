@@ -9,10 +9,10 @@ namespace Echokraut.Tests;
 public class DeveloperModeViewTests
 {
     [Theory]
-    [InlineData(false, false, "0:Settings")]
-    [InlineData(false, true, "0:Settings|3:Logs")]
-    [InlineData(true, false, "0:Settings|1:Voices|2:Phonetics")]
-    [InlineData(true, true, "0:Settings|1:Voices|2:Phonetics|3:Logs")]
+    [InlineData(false, false, "0:Settings|4:Backend")]
+    [InlineData(false, true, "0:Settings|4:Backend|3:Logs")]
+    [InlineData(true, false, "0:Settings|4:Backend|1:Voices|2:Phonetics")]
+    [InlineData(true, true, "0:Settings|4:Backend|1:Voices|2:Phonetics|3:Logs")]
     public void TopTabs_FollowLiveGenerationAndDeveloperMode(bool liveGen, bool dev, string expected)
     {
         var tabs = DeveloperModeView.TopTabs(liveGen, dev);
@@ -61,6 +61,13 @@ public class DeveloperModeViewTests
     public void OperationRunning_IsTrueForEachRunningOperation(bool batch, bool package, bool gdtBusy, bool expected)
     {
         Assert.Equal(expected, DeveloperModeView.OperationRunning(batch, package, gdtBusy));
+    }
+
+    [Fact]
+    public void GameDataToolsChatLine_PointsToTheDeveloperPage()
+    {
+        Assert.Equal("Game Data Tools are part of developer mode: Settings > Developer > Developer mode.",
+            DeveloperModeView.GameDataToolsChatLine);
     }
 
     [Fact]

@@ -316,7 +316,8 @@ public class NativeWindowManager : IWindowManager
         var position = new Vector2(addon->X, addon->Y);
         var size = WindowHitTest.ScreenExtent(window.Size, addon->Scale, addon->GetScaledWidth(true), addon->GetScaledHeight(true));
         var verbatim = window is E2eUi.IE2eVerbatimTexts v ? v.VerbatimRoots() : new HashSet<nint>();
-        return new OwnedWindowState(window.InternalName, true, true, position, size, screen, E2eUi.AtkTextCollector.Collect(addon, verbatim),
+        var secret = window is E2eUi.IE2eSecretRoots s ? s.SecretRoots() : new HashSet<nint>();
+        return new OwnedWindowState(window.InternalName, true, true, position, size, screen, E2eUi.AtkTextCollector.Collect(addon, verbatim, secret),
             window.Title.ExtractText());
     }
 

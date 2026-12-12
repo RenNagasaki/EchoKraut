@@ -221,7 +221,7 @@ public class UiStageTests : IDisposable
         var openings = 0;
         void Render() => config.Texts =
             [$"{(_ekLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance", .. _ekLocalExpanded ? contentForOpening(openings) : []];
-        config.Steps["tab:settings/backend"] = () =>
+        config.Steps[NativeConfigWindow.BackendTabStep] = () =>
         {
             openings++;
             if (!keepsExpandedOnReopen && openings > 1) _ekLocalExpanded = false;
@@ -595,7 +595,7 @@ public class UiStageTests : IDisposable
             new() { Id = "omnivoice", Name = "OmniVoice" }, new() { Id = "xtts", Name = "XTTS" },
         });
         var config = _windows[OwnedWindowIds.Config];
-        config.Steps["tab:settings/backend"] = () => { };
+        config.Steps[NativeConfigWindow.BackendTabStep] = () => { };
         config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
         config.Steps[NativeConfigWindow.ScrollEndStep] = () => _scrolledToEnd = true;
         config.Steps[NativeConfigWindow.ScrollStartStep] = () => _scrolledToEnd = false;
@@ -1421,64 +1421,21 @@ public class UiStageTests : IDisposable
     // -- part dev-off --
 
     private const string NpcName = "Thancred";
-    private bool _configGameVoiceExpanded;
-    private bool _configResetDataExpanded;
     private Action? _afterFramework;
+    private FakeConfigWindow _cfg = null!;
 
     /// <summary>
-    /// The windows as the real ones follow developer mode: Logs tab, dev controls per tab, the builder's custom-data
-    /// controls, the VCM status label one slot further right while the gear shows, NPC Edit's game-voice button and action.
-    /// The parameters break one of them: a Logs tab rule, a (tab, label) shown in both modes, a fixed gear slot, the NPC Edit button.
+    /// The windows as the real ones follow developer mode: the config window (<see cref="FakeConfigWindow"/>), the VCM status
+    /// label one slot further right while the gear shows, NPC Edit's game-voice button and action. The parameters break one
+    /// of them: a Logs tab rule, a (step, label) shown in both modes, a fixed gear slot, the NPC Edit button.
     /// </summary>
-    private void DevModeWindows(Func<bool>? logsOffered = null, (string Tab, string Label)? alwaysShown = null,
+    private FakeConfigWindow DevModeWindows(Func<bool>? logsOffered = null, (string Tab, string Label)? alwaysShown = null,
         bool gearFollows = true, bool npcEditButtonAlways = false, bool configGearAlways = false)
     {
         bool Dev() => _config.DeveloperMode;
-        var tab = "";
         var config = _windows[OwnedWindowIds.Config];
-        foreach (var step in new[] { "tab:settings/general", "tab:settings/storage", "tab:settings/backend", "tab:voices", "tab:logs" })
-        {
-            var name = step;
-            config.Steps[step] = () => tab = name;
-        }
-        config.Steps[NativeConfigWindow.GameVoiceToggleStep] = () => _configGameVoiceExpanded = !_configGameVoiceExpanded;
-        config.Steps[NativeConfigWindow.ResetDataToggleStep] = () => _configResetDataExpanded = !_configResetDataExpanded;
-        config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
-        config.OnOpen = () => tab = "tab:settings/general";
+        _cfg = new FakeConfigWindow(config, _config) { LogsOffered = logsOffered, AlwaysShown = alwaysShown, GearAlways = configGearAlways };
         config.Steps[NativeConfigWindow.GameDataToolsGearStep] = () => _windows[OwnedWindowIds.GameDataTools].Open = true;
-        config.Offers = step => step switch
-        {
-            "tab:logs" => (logsOffered ?? Dev)(),
-            NativeConfigWindow.GameDataToolsGearStep => Dev() || configGearAlways,
-            _ => true,
-        };
-        config.Items = () =>
-        {
-            var texts = new List<string>();
-            foreach (var (t, label) in UiStage.ConfigDevControls)
-                if (t == tab && (Dev() || alwaysShown == (t, label))) texts.Add(label);
-            switch (tab)
-            {
-                case "tab:settings/general":
-                    texts.Add($"{(_configResetDataExpanded ? "[-]" : "[+]")} Reset Data");
-                    if (!_configResetDataExpanded) texts.Remove("Reload remote mappings");
-                    texts.Add("Developer mode");
-                    break;
-                case "tab:voices":
-                    texts.Add($"{(_configGameVoiceExpanded ? "[-]" : "[+]")} Game voice reference");
-                    if (!_configGameVoiceExpanded) texts.RemoveAll(l => l.StartsWith("Check the best", StringComparison.Ordinal) || l.StartsWith("Also detect", StringComparison.Ordinal));
-                    break;
-                case "tab:settings/backend":
-                    texts.Add($"{(_ekLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance");
-                    if (_ekLocalExpanded)
-                    {
-                        texts.AddRange(["Reinstall", .. StartStopRow()]);
-                        if (Dev() || alwaysShown?.Tab == "builder") texts.Add("Install only custom data");
-                    }
-                    break;
-            }
-            return texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList();
-        };
 
         var vcm = _windows[OwnedWindowIds.VoiceClipManager];
         vcm.Items = () => [new OwnedWindowText("Backend: online", 200, 60, false, vcm.Position.X + (gearFollows && Dev() ? 64 : 32), 400)];
@@ -1493,6 +1450,7 @@ public class UiStageTests : IDisposable
         edit.Steps[OwnedWindowActions.NpcEditGameVoice] = () => _windows[OwnedWindowIds.GameVoiceCharacterDetail].Open = true;
         edit.Offers = step => step != OwnedWindowActions.NpcEditGameVoice || Dev();
         _headers = [$"{NpcName}  |  Male  |  Hyur"];
+        return _cfg;
     }
 
     private E2eState DevOffState() => OnlyPart("dev-off");
@@ -1506,100 +1464,184 @@ public class UiStageTests : IDisposable
         var r = await RunPart("dev-off", state);
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("Settings opens on the overview", r.Detail);
+        Assert.DoesNotContain("not run", r.Detail);
         Assert.False(_config.DeveloperMode);
         Assert.DoesNotContain(nameof(Configuration.DeveloperMode), state.TouchedOptions.Keys);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
         Assert.Contains("/ekdata", _commandsRun);
         Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
-        Assert.False(_ekLocalExpanded);
-        Assert.False(_configGameVoiceExpanded);
+        Assert.False(_cfg.EkLocalExpanded);
+        Assert.False(_cfg.GameVoiceExpanded);
+        // Every page a part opened was left with Back before the next page or tab step.
+        Assert.Contains(NativeConfigWindow.SettingsPageStep(SettingsPageView.Reset), _cfg.StepsRun);
+        Assert.Contains(NativeConfigWindow.SettingsBackStep, _cfg.StepsRun);
+    }
+
+    [Fact]
+    public async Task DevOff_PageHeaderOnTheOverview_Fails()
+    {
+        DevModeWindows().HeaderOnOverview = true;
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("after opening the Settings overview shows the page header's 'Back'", r.Detail);
+        Assert.Contains("after Back the Settings overview shows the page header's 'Back'", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_NextOnTheLastPageDoesNotWrap_Fails()
+    {
+        DevModeWindows().Neighbor = (current, direction, liveGen) =>
+            current == SettingsPageView.Help && direction > 0 ? SettingsPageView.Help : SettingsPageView.Neighbor(current, direction, liveGen);
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("help + page:settings/next: the page 'Dialogue' is not shown; help + page:settings/next: instead of the page 'Dialogue' the window shows 'Help'.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_SummaryNotRefreshedAfterBack_FailsNamingTheOldOne()
+    {
+        DevModeWindows().StaleSummaries = true;
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("after switching developer mode and Back the overview does not show 'Developer mode off' (still 'Developer mode on'); ", r.Detail);
+        Assert.False(_config.DeveloperMode);
+    }
+
+    [Fact]
+    public async Task DevOff_ChatStaysInAudioFilesOnly_FailsAndTheModeComesBack()
+    {
+        DevModeWindows().ChatAlways = true;
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("in Audio Files Only mode the Settings overview shows 'Chat' without live generation", r.Detail);
+        Assert.Contains("bubbles + page:settings/next: the page '3D audio' is not shown", r.Detail);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+    }
+
+    [Fact]
+    public async Task DevOff_NoneModeLineMissingOnTheBackendTab_Fails()
+    {
+        DevModeWindows().NoneLineMissing = true;
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal($"the Backend tab in Audio Files Only mode does not show '{FakeConfigWindow.NoneModeLine}'.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DevOff_ModeSwitchWithTheBackendTabActiveClosesTheWindow_FailsAndPutsTheModeBack()
+    {
+        var cfg = DevModeWindows();
+        var config = _windows[OwnedWindowIds.Config];
+        var liveGen = _config.HasLiveGeneration;
+        _afterFramework = () =>
+        {
+            if (_config.HasLiveGeneration != liveGen && cfg.Tab == NativeConfigWindow.BackendTabStep) config.Open = false;
+            liveGen = _config.HasLiveGeneration;
+        };
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("switching to Audio Files Only with the Backend tab active closed the config window.", r.Detail);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+    }
+
+    [Fact]
+    public async Task DevOff_StartsInAudioFilesOnly_PassesAndNamesTheSkippedRound()
+    {
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        DevModeWindows();
+
+        var r = await RunPart("dev-off");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("Audio Files Only round not run: the run has no live generation to switch away from", r.Detail);
     }
 
     // -- parts panel-ends, voice-pack, audio-package --
 
-    private string _panelTab = "";
-    private bool _pkgExpanded;
-    private bool _vpExpanded;
-    private bool _storageAtEnd;
-    private bool _voicesPanelAtEnd;
-    private bool _vpDone;
-    private string _pkgOutput = "No package operation run yet.";
-
-    /// <summary>
-    /// The config window as <see cref="DevModeWindows"/> draws it plus Storage's audio package section and the Voices-tab
-    /// panels: each panel's last text is inside the clip only while the panel is scrolled to its end, and never for
-    /// <paramref name="cutOff"/> (a panel that dropped its last control).
-    /// </summary>
-    private FakeWindows.Window PackageWindows(string? cutOff = null)
-    {
-        DevModeWindows();
-        var config = _windows[OwnedWindowIds.Config];
-        foreach (var step in new[] { "tab:settings/general", "tab:settings/storage", "tab:settings/backend", "tab:voices", "tab:logs" })
-        {
-            var inner = config.Steps[step];
-            var name = step;
-            config.Steps[step] = () => { inner(); _panelTab = name; };
-        }
-        var open = config.OnOpen;
-        config.OnOpen = () => { open?.Invoke(); _panelTab = "tab:settings/general"; };
-        config.Steps[NativeConfigWindow.ImportExportToggleStep] = () => _pkgExpanded = !_pkgExpanded;
-        config.Steps[NativeConfigWindow.VoicePackToggleStep] = () => _vpExpanded = !_vpExpanded;
-        config.Steps[NativeConfigWindow.ScrollStorageEndStep] = () => _storageAtEnd = true;
-        config.Steps[NativeConfigWindow.ScrollStorageStartStep] = () => _storageAtEnd = false;
-        config.Steps[NativeConfigWindow.ScrollVoicesPanelEndStep] = () => _voicesPanelAtEnd = true;
-        config.Steps[NativeConfigWindow.ScrollVoicesPanelStartStep] = () => _voicesPanelAtEnd = false;
-        config.Steps[NativeConfigWindow.ScrollEndStep] = () => { };
-        config.Steps[NativeConfigWindow.ScrollStartStep] = () => { };
-        var items = config.Items!;
-        config.Items = () =>
-        {
-            var texts = items();
-            var y = texts.Count;
-            switch (_panelTab)
-            {
-                case "tab:settings/storage":
-                    texts.Add(new OwnedWindowText($"{(_pkgExpanded ? "[-]" : "[+]")} Audio package", 300, 50, false, 0, y++));
-                    if (_pkgExpanded)
-                        foreach (var line in _pkgOutput.Split('\n'))
-                            texts.Add(new OwnedWindowText(line, 300, 50, false, 0, y++, InClip: _storageAtEnd && cutOff != "Storage"));
-                    break;
-                case "tab:voices":
-                    texts.Add(new OwnedWindowText($"{(_vpExpanded ? "[-]" : "[+]")} Voice pack", 300, 50, false, 0, y++));
-                    if (_vpExpanded && _vpDone) texts.Add(new OwnedWindowText("Done", 300, 50, false, 0, y++));
-                    if (_vpExpanded || _configGameVoiceExpanded)
-                        texts.Add(new OwnedWindowText("Idle", 300, 50, false, 0, y++, InClip: _voicesPanelAtEnd && cutOff != "Voices"));
-                    break;
-            }
-            return texts;
-        };
-        return config;
-    }
+    /// <summary>The config window of <see cref="DevModeWindows"/>; its fault fields break one panel end.</summary>
+    private FakeConfigWindow PackageWindows() => DevModeWindows();
 
     [Fact]
     public async Task PanelEnds_LastControlsVisibleAtTheEnd_Pass_AndFoldsBack()
     {
-        PackageWindows();
+        var cfg = PackageWindows();
 
         var r = await RunPart("panel-ends");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Contains("Storage, Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
-        Assert.False(_pkgExpanded);
-        Assert.False(_vpExpanded);
-        Assert.False(_configGameVoiceExpanded);
-        Assert.False(_storageAtEnd);
+        Assert.Contains("Dialogue, NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data, Developer, Help, " +
+                        "Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
+        Assert.False(cfg.VoicePackExpanded);
+        Assert.False(cfg.GameVoiceExpanded);
+        Assert.False(cfg.EkLocalExpanded);
+        Assert.False(cfg.AtEnd);
+        Assert.Null(cfg.Page);
+    }
+
+    [Fact]
+    public async Task PanelEnds_AudioFilesOnly_ChatPageNotJudged_Pass()
+    {
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        var cfg = PackageWindows();
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("Dialogue, NPC Bubbles, 3D audio, Text,", r.Detail);
+        Assert.DoesNotContain(NativeConfigWindow.SettingsPageStep(SettingsPageView.Chat), cfg.StepsRun);
     }
 
     [Theory]
-    [InlineData("Storage", "Storage scrolled to its end cuts its last control 'No package operation run yet.' off")]
-    [InlineData("Voices", "Voice pack scrolled to its end cuts its last control 'Idle' off")]
-    public async Task PanelEnds_LastControlCutOff_FailsNamingThePanel(string cutOff, string expected)
+    [InlineData(SettingsPageView.Chat, "Chat scrolled to its end cuts its last control 'Voice cross-world linkshells' off")]
+    [InlineData(SettingsPageView.Storage, "Storage and sharing scrolled to its end cuts its last control 'No package operation run yet.' off")]
+    [InlineData(SettingsPageView.Developer, "Developer scrolled to its end cuts its last control 'Shows maintainer tools: Game Data Tools, Logs, custom engine data.' off")]
+    public async Task PanelEnds_SettingsPageLastControlCutOff_FailsNamingThePage(string page, string expected)
     {
-        PackageWindows(cutOff);
+        PackageWindows().CutOffPage = page;
 
         var r = await RunPart("panel-ends");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains(expected, r.Detail);
+        Assert.Equal(expected + ".", r.Detail);
+    }
+
+    [Theory]
+    [InlineData(SettingsPageView.Dialogue, "Dialogue does not show its last control 'Streaming generation (play audio before full text is generated)'")]
+    [InlineData(SettingsPageView.ThreeD, "3D audio does not show its last control 'Audible range'")]
+    [InlineData(SettingsPageView.Reset, "Reset Data does not show its last control 'Wipe database & local audio'")]
+    [InlineData(SettingsPageView.Help, "Help does not show its last control 'Join discord server'")]
+    public async Task PanelEnds_SettingsPageDropsItsLastControl_FailsNamingThePage(string page, string expected)
+    {
+        PackageWindows().MissingLastPage = page;
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal(expected + ".", r.Detail);
+    }
+
+    [Fact]
+    public async Task PanelEnds_VoicesPanelLastControlCutOff_FailsNamingThePanel()
+    {
+        PackageWindows().VoicesPanelCutOff = true;
+
+        var r = await RunPart("panel-ends");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("Voice pack scrolled to its end cuts its last control 'Idle' off", r.Detail);
     }
 
     /// <summary>
@@ -1622,6 +1664,7 @@ public class UiStageTests : IDisposable
         var confirm = _windows[NativeConfigWindow.VoicePackConfirmId];
         confirm.Texts = ["Replace the voices?", $"Replaces the voices in {folder}."];
         var config = _windows[OwnedWindowIds.Config];
+        var cfg = _cfg;
         config.Steps[NativeConfigWindow.VoicePackDownloadStep] = () => confirm.Open = asks;
         config.Steps[NativeConfigWindow.VoicePackConfirmStep] = () =>
         {
@@ -1636,7 +1679,7 @@ public class UiStageTests : IDisposable
             }
             foreach (var required in E2eVoicePackFiles.Required) File.WriteAllText(Path.Combine(folder, required), "x");
             _voiceList = Voices(listed ?? packVoices);
-            _vpDone = true;
+            cfg.VoicePackDone = true;
         };
         return folder;
     }
@@ -1660,7 +1703,7 @@ public class UiStageTests : IDisposable
         Assert.Contains("the voice list lists all 3", r.Detail);
         Assert.False(File.Exists(Path.Combine(folder, "Old.wav")));
         Assert.False(_windows[NativeConfigWindow.VoicePackConfirmId].Open);
-        Assert.False(_vpExpanded);
+        Assert.False(_cfg.VoicePackExpanded);
     }
 
     [Fact]
@@ -1700,7 +1743,8 @@ public class UiStageTests : IDisposable
     /// <summary>Export writes the typed path and reports; Import reports <paramref name="importFailed"/> failed clips.</summary>
     private (List<AlltalkInstanceType> Modes, Func<string?> Package) AudioPackageSetup(bool exportUsable = true, int importFailed = 0)
     {
-        var config = PackageWindows();
+        var cfg = PackageWindows();
+        var config = _windows[OwnedWindowIds.Config];
         string? typed = null;
         var modes = new List<AlltalkInstanceType>();
         var package = Path.Combine(Path.GetTempPath(), $"ek-e2e-{E2eStateStoreTests.State().Id}.ekpack");
@@ -1715,10 +1759,10 @@ public class UiStageTests : IDisposable
             modes.Add(_config.EchokrauTts.InstanceType);
             if (typed == null) return;
             File.WriteAllText(typed, "pack");
-            _pkgOutput = $"Package written: {typed}\nFiles: 2";
+            cfg.PackageOutput = $"Package written: {typed}\nFiles: 2";
         };
         config.Steps[NativeConfigWindow.PackageImportStep] = () =>
-            _pkgOutput = $"Package imported\nClips: 2 · Already present: 2 · Failed: {importFailed}";
+            cfg.PackageOutput = $"Package imported\nClips: 2 · Already present: 2 · Failed: {importFailed}";
         return (modes, () => typed);
     }
 
@@ -1838,8 +1882,8 @@ public class UiStageTests : IDisposable
     }
 
     [Theory]
-    [InlineData("tab:settings/general", "Reload remote mappings")]
-    [InlineData("tab:settings/storage", "Auto-generate shareable alias variants for player-name dialog")]
+    [InlineData("page:settings/reset", "Reload remote mappings")]
+    [InlineData("page:settings/storage", "Auto-generate shareable alias variants for player-name dialog")]
     [InlineData("tab:voices", "Game voice characters...")]
     [InlineData("tab:voices", "Check the best clips with Whisper (slower, better)")]
     public async Task DevOff_ConfigDevControlWithoutTheMode_Fails(string tab, string label)
@@ -1921,44 +1965,185 @@ public class UiStageTests : IDisposable
 
     [Theory]
     [InlineData(true, null)]
-    [InlineData(false, "without developer mode tab:settings/general scrolled to its end cuts 'Developer mode' off")]
-    public void DevControlProblems_GeneralCheckboxMustBeInsideTheScrolledPanel(bool inClip, string? expected)
+    [InlineData(false, "without developer mode page:settings/developer scrolled to its end cuts 'Developer mode' off")]
+    public void DevControlProblems_DeveloperPageCheckboxMustBeInsideTheScrolledPanel(bool inClip, string? expected)
     {
         var state = new OwnedWindowState(OwnedWindowIds.Config, true, true, Vector2.Zero, new Vector2(800, 600), new Vector2(1920, 1080),
             [new OwnedWindowText(Echokraut.Localization.Loc.S(DeveloperModeView.CheckboxLabel), 200, 120, false, 10, 580, InClip: inClip)]);
 
-        var problems = UiStage.DevControlProblems(state, UiStage.SettingsGeneralTab, dev: false).ToList();
+        var problems = UiStage.DevControlProblems(state, UiStage.DeveloperPageStep, dev: false).ToList();
 
         Assert.Equal(expected == null ? [] : [expected], problems);
     }
 
-    // -- part controls: the config window's package-language pick --
+    // -- part controls: the config window's picks and sliders --
 
-    [Fact]
-    public async Task Controls_ConfigPick_StorageTabAndAudioPackageFirst_GameDataToolsOpenWithTheMode()
+    private int _volume;
+    private int _range;
+
+    /// <summary>
+    /// The config window's controls: the package-language pick (Storage and sharing page), the reset-target pick (Reset
+    /// page), the volume slider (overview) and the 3D range slider (3D audio page), each label drawn only on its page. A slide
+    /// writes the option at once; a reopened window builds its sliders from the options, or with
+    /// <paramref name="rangeKeptOnReopen"/> false the 3D slider from the value of its first build.
+    /// </summary>
+    private List<string> ControlsWindow(bool rangeKeptOnReopen = true)
     {
         var run = new List<string>();
         var config = _windows[OwnedWindowIds.Config];
-        var expanded = false;
-        var selected = 0;
-        string[] languages = ["All", "English"];
-        config.Steps["tab:settings/storage"] = () => run.Add("tab:settings/storage");
-        config.Steps[NativeConfigWindow.ImportExportToggleStep] = () => { expanded = !expanded; run.Add("toggle"); };
-        for (var i = 0; i < languages.Length; i++)
+        string? page = null;
+        var picks = new Dictionary<string, (string Page, string[] Options, int Selected)>
         {
-            var index = i;
-            config.Steps[$"pick:package-language:{i}"] = () => { selected = index; run.Add($"pick {index}"); };
+            ["package-language"] = (SettingsPageView.Storage, ["All", "English"], 0),
+            [NativeConfigWindow.ResetTargetControl] = (SettingsPageView.Reset, ["Mapped NPCs", "Mapped players", "Mapped bubbles"], 0),
+        };
+        foreach (var id in new[] { SettingsPageView.Storage, SettingsPageView.Reset, SettingsPageView.ThreeD })
+        {
+            var step = NativeConfigWindow.SettingsPageStep(id);
+            config.Steps[step] = () => { page = id; run.Add(step); };
         }
-        config.Items = () => [new OwnedWindowText($"{(expanded ? "[-]" : "[+]")} Audio package", 300, 50, false, 0, 0),
-            .. expanded ? [new OwnedWindowText(languages[selected], 300, 50, false, 0, 30)] : Array.Empty<OwnedWindowText>()];
-        config.OnOpen = () => expanded = false;
-        config.Extra.Add(() => new OwnedWindowControl("package-language", OwnedWindowControlKind.Pick, languages, languages[selected], 0, 0, 0));
+        config.Steps[NativeConfigWindow.SettingsBackStep] = () => { page = null; run.Add(NativeConfigWindow.SettingsBackStep); };
+        config.Offers = step => step != NativeConfigWindow.SettingsBackStep || page != null;
+        foreach (var (name, pick) in picks)
+            for (var i = 0; i < pick.Options.Length; i++)
+            {
+                var (control, index) = (name, i);
+                config.Steps[$"pick:{name}:{i}"] = () => { picks[control] = picks[control] with { Selected = index }; run.Add($"pick {control} {index}"); };
+            }
+        for (var v = 0; v <= 200; v++)
+        {
+            var value = v;
+            config.Steps[$"slide:global-volume={v}"] = () => { _volume = value; _config.GlobalVolume = value / 100f; };
+            if (v > 100) continue;
+            config.Steps[$"slide:{NativeConfigWindow.ThreeDRangeControl}={v}"] = () =>
+            {
+                _range = value;
+                _config.Voice3DAudibleRange = value / 100f;
+                run.Add($"slide 3d-range {value} on {page ?? "overview"}");
+            };
+        }
+        var firstBuild = SettingsPageView.RangePercent(_config.Voice3DAudibleRange);
+        config.OnOpen = () =>
+        {
+            page = null;
+            _volume = (int)MathF.Round(_config.GlobalVolume * 100);
+            _range = rangeKeptOnReopen ? SettingsPageView.RangePercent(_config.Voice3DAudibleRange) : firstBuild;
+        };
+        config.Items = () => picks.Values.Where(p => p.Page == page)
+            .Select((p, i) => new OwnedWindowText(p.Options[p.Selected], 300, 50, false, 0, i * 30)).ToList();
+        config.Controls = () =>
+        [
+            .. picks.Select(pair => new OwnedWindowControl(pair.Key, OwnedWindowControlKind.Pick, pair.Value.Options,
+                pair.Value.Options[pair.Value.Selected], 0, 0, 0)),
+            new OwnedWindowControl("global-volume", OwnedWindowControlKind.Slider, [], null, 0, 200, _volume),
+            new OwnedWindowControl(NativeConfigWindow.ThreeDRangeControl, OwnedWindowControlKind.Slider, [], null, 0, 100, _range),
+        ];
+        return run;
+    }
+
+    [Fact]
+    public async Task Controls_ConfigPicksOnTheirPages_SlidersMovedAndBack_3DRangeKeptAfterReopen()
+    {
+        _config.GlobalVolume = 1f;
+        _config.Voice3DAudibleRange = 0.5f;
+        var run = ControlsWindow();
 
         var r = await RunPart("controls");
 
-        Assert.Equal(["tab:settings/storage", "toggle", "pick 1", "pick 0"], run);
-        Assert.DoesNotContain("needs developer mode", r.Detail);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.DoesNotContain("package-language", r.Detail);
+        Assert.DoesNotContain("reset-target", r.Detail);
+        Assert.DoesNotContain("3d-range", r.Detail);
+        Assert.DoesNotContain("global-volume", r.Detail);
+        Assert.Equal(
+        [
+            "page:settings/storage", "pick package-language 1", "pick package-language 0",
+            "page:settings/reset", "pick reset-target 1", "pick reset-target 2", "pick reset-target 0", "page:settings/back",
+        ], run.Take(8));
+        // Moved on its page to min, max, middle and back, then to a value it did not hold for the reopen check.
+        Assert.Equal(["slide 3d-range 0 on 3d", "slide 3d-range 100 on 3d", "slide 3d-range 50 on 3d", "slide 3d-range 50 on 3d",
+            "slide 3d-range 51 on 3d"], run.Where(l => l.StartsWith("slide", StringComparison.Ordinal)));
+        Assert.Equal((1f, 0.5f), (_config.GlobalVolume, _config.Voice3DAudibleRange));
         Assert.False(_config.DeveloperMode);
+    }
+
+    [Fact]
+    public async Task Controls_3DRangeNotKeptAfterReopen_Fails()
+    {
+        _config.Voice3DAudibleRange = 0.5f;
+        ControlsWindow(rangeKeptOnReopen: false);
+
+        var r = await RunPart("controls");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("3d-range after reopen: shows 50 instead of 51", r.Detail);
+        Assert.DoesNotContain("3d-range ->", r.Detail);
+        Assert.Equal(0.5f, _config.Voice3DAudibleRange);
+    }
+
+    [Theory]
+    [InlineData(0, 100, 50, 51)]
+    [InlineData(0, 100, 20, 50)]
+    [InlineData(0, 1, 0, 1)]
+    [InlineData(5, 5, 5, 4)]
+    public void OtherSliderValue_MiddleUnlessCurrent(int min, int max, int current, int expected) =>
+        Assert.Equal(expected, UiStage.OtherSliderValue(min, max, current));
+
+    // -- Settings overview and pages --
+
+    private static OwnedWindowState ConfigState(params string[] texts) =>
+        new(OwnedWindowIds.Config, true, true, Vector2.Zero, new Vector2(800, 600), new Vector2(1920, 1080),
+            texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i * 20)).ToList());
+
+    private string[] OverviewTexts(bool liveGen) =>
+        SettingsPageView.Sections(liveGen).SelectMany(s => new[] { s.LabelKey, SettingsPageView.Summary(s.Id, _config, liveGen) }).ToArray();
+
+    [Fact]
+    public void OverviewProblems_EverySectionAndSummary_None()
+    {
+        Assert.Empty(UiStage.OverviewProblems(ConfigState(["Enabled", .. OverviewTexts(true)]), _config, liveGen: true));
+    }
+
+    [Fact]
+    public void OverviewProblems_SummaryCutWithAnEllipsis_CountsByItsPrefix()
+    {
+        _config.VoiceDialogue = true;
+        var texts = OverviewTexts(true).Select(t => t.StartsWith("Dialogue on, battle", StringComparison.Ordinal) ? "Dialogue on, batt..." : t).ToArray();
+
+        Assert.Contains("Dialogue on, batt...", texts);
+        Assert.Empty(UiStage.OverviewProblems(ConfigState(texts), _config, liveGen: true));
+    }
+
+    [Fact]
+    public void OverviewProblems_WrongSummaryAndChatWithoutLiveGeneration_Named()
+    {
+        _config.VoiceBubble = true;
+        _config.VoiceBubblesInCity = false;
+        var texts = OverviewTexts(false).Select(t => t == "Bubbles on, in cities off" ? "Bubbles on, in cities on" : t).Append("Chat").ToArray();
+
+        var problems = UiStage.OverviewProblems(ConfigState(texts), _config, liveGen: false).ToList();
+
+        Assert.Equal(["the Settings overview does not show the summary 'Bubbles on, in cities off' of 'NPC Bubbles'",
+            "the Settings overview shows 'Chat' without live generation"], problems);
+    }
+
+    [Fact]
+    public void PageProblems_HeaderAndOnlyItsTitle_None_ElseNamed()
+    {
+        Assert.Empty(UiStage.PageProblems(ConfigState("Back", "3D audio", "Previous", "Next", "Audible range"), SettingsPageView.ThreeD, false));
+
+        var problems = UiStage.PageProblems(ConfigState("Back", "Chat", "Next"), SettingsPageView.ThreeD, true).ToList();
+
+        Assert.Equal(["the page '3D audio' shows no 'Previous'", "the page '3D audio' is not shown",
+            "instead of the page '3D audio' the window shows 'Chat'"], problems);
+    }
+
+    [Fact]
+    public void SettingsPageLastControl_ChatEndsWithTheLastChannel_DeveloperWithTheHint()
+    {
+        Assert.Equal("Voice cross-world linkshells", UiStage.SettingsPageLastControl(SettingsPageView.Chat));
+        Assert.Equal("No package operation run yet.", UiStage.SettingsPageLastControl(SettingsPageView.Storage));
+        Assert.Equal(DeveloperModeView.CheckboxHint, UiStage.SettingsPageLastControl(SettingsPageView.Developer));
+        Assert.Throws<ArgumentOutOfRangeException>(() => UiStage.SettingsPageLastControl("general"));
     }
 }

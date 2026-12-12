@@ -9,7 +9,7 @@ GROSSE NEUERUNGEN
 ==============================================================================
 
 [Backend] Nicht mehr genutzte EchokrauTTS-Engines entfernen
-  Einstellungen -> Backend -> EchokrauTTS (Lokal) -> "Engines und Speicherplatz ..."
+  Backend-Tab -> EchokrauTTS (Lokal) -> "Engines und Speicherplatz ..."
   listet jede Engine deines lokalen EchokrauTTS mit dem Platz, den ihr Entfernen
   freigibt. Entfernen loescht eine Engine, die du gerade nicht nutzt; die aktive
   Engine bleibt. Wechselst du spaeter zurueck, wird sie beim naechsten Start neu
@@ -30,7 +30,7 @@ VERBESSERUNGEN
   langsamer Verbindung laufen nicht mehr in Dalamuds 100-Sekunden-Grenze.
 
 [Einstellungen] Entwicklermodus haelt Werkzeuge fuer Maintainer aus dem Weg
-  Einstellungen -> Allgemein -> "Entwicklermodus" (standardmaessig aus). Ohne
+  Einstellungen -> Entwickler -> "Entwicklermodus" (standardmaessig aus). Ohne
   ihn bleiben der Protokoll-Tab, die Spieldaten-Werkzeuge (/ekdata), der Editor
   fuer Spielstimmen-Charaktere und einige Maintainer-Optionen (eigene
   Engine-Daten, Alias-Varianten, Whisper-Pruefung, Remote-Zuordnungen neu
@@ -42,7 +42,28 @@ VERBESSERUNGEN
     Liegen im Zielordner schon Stimmen, fragt Echokraut vor dem Ersetzen nach,
     und die Stimmenliste aktualisiert sich nach dem Download.
   - Export und Import von Audiopaketen liegen jetzt unter Einstellungen ->
-    Speicher -> "Audiopaket" und funktionieren auch im Modus "Nur Audiodateien".
+    Speicher und Teilen -> "Audiopaket" und funktionieren auch im Modus "Nur Audiodateien".
+
+[Einstellungen] Einstellungen als Uebersicht mit einer Seite pro Bereich
+  - Der Einstellungen-Tab oeffnet mit einer Uebersicht: eine Zeile pro Bereich
+    (Dialog, NPC-Sprechblasen, Chat, 3D-Audio, Text, Speicher und Teilen,
+    Daten zuruecksetzen, Entwickler, Hilfe) mit einer Kurzinfo, was an ist. Ein
+    Klick oeffnet die Seite des Bereichs; "Zurueck" fuehrt zurueck, "Vorherige"
+    und "Weiter" blaettern durch die Bereiche, am Ende wieder von vorn.
+  - Backend ist ein eigener Tab neben den Einstellungen.
+  - Ein Regler "Hoerweite" fuer alles 3D-Audio statt drei.
+  - Ein "Zuordnung zuruecksetzen" mit Auswahl (NPCs, Spieler, Sprechblasen)
+    statt drei Buttons.
+  - Der Modus "Nur Audiodateien" wiederholt Ordner und Google Drive nicht mehr
+    im Backend-Tab; er verweist auf Einstellungen -> Speicher und Teilen.
+  - Der AllTalk-GitHub-Link ist aus den Einstellungen verschwunden (der
+    Einrichtungsassistent hat ihn weiterhin).
+
+[Speicher] Der Audio-Ordner wird erst beim Speichern eines Clips angelegt
+  Echokraut legt den lokalen Audio-Ordner nicht mehr bei jeder Zeile an,
+  sondern erst, wenn ein Clip gespeichert wird. Ein Ordner, der sich nicht
+  anlegen laesst (oder ein relativer Pfad), stoppt die Wiedergabe nicht mehr:
+  der Clip wird nicht gespeichert, das Dalamud-Log sagt es einmal.
 
 [Einstellungen] Fehler verweisen auf das Dalamud-Log
   Fehlgeschlagene Stimmenpaket-Downloads, Paket-Jobs und NPC-Aenderungen

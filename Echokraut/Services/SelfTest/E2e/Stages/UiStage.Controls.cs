@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Windows.E2eUi;
+using Echokraut.Windows.Native;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 
@@ -23,19 +25,27 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// </summary>
 public sealed partial class UiStage
 {
-    /// <summary>The config sliders and the option each one writes (value / 100).</summary>
-    private (string Name, string Option, Func<float> Get)[] ConfigSliders =>
+    /// <summary>The config sliders, the option each one writes (value / 100) and the Settings page it sits on (null: overview).</summary>
+    private (string Name, string Option, Func<float> Get, string? Page)[] ConfigSliders =>
     [
-        ("global-volume", nameof(Configuration.GlobalVolume), () => _config.GlobalVolume),
-        ("dialogue-3d", nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange),
-        ("chat-3d", nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange),
-        ("bubbles-3d", nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange),
+        ("global-volume", nameof(Configuration.GlobalVolume), () => _config.GlobalVolume, null),
+        (NativeConfigWindow.ThreeDRangeControl, nameof(Configuration.Voice3DAudibleRange), () => _config.Voice3DAudibleRange, SettingsPageView.ThreeD),
     ];
 
-    /// <summary>Windows with dropdowns the controls part picks in (VCM and Game Data Tools: quest type; config: package language).</summary>
+    /// <summary>
+    /// Windows with dropdowns the controls part picks in (VCM and Game Data Tools: quest type; config: package language
+    /// and the reset target, both view states until a button is pressed, which this part never does).
+    /// </summary>
     private static readonly string[] PickWindows = [OwnedWindowIds.VoiceClipManager, OwnedWindowIds.GameDataTools, OwnedWindowIds.Config];
 
-    private const string AudioPackageTitle = "Audio package";
+    /// <summary>The Settings page each config dropdown sits on; opened before its picks, so its label can be judged.</summary>
+    private static readonly IReadOnlyDictionary<string, string> ConfigPickPages = new Dictionary<string, string>
+    {
+        ["package-language"] = SettingsPageView.Storage,
+        [NativeConfigWindow.ResetTargetControl] = SettingsPageView.Reset,
+    };
+
+    internal static readonly string StoragePageStep = NativeConfigWindow.SettingsPageStep(SettingsPageView.Storage);
 
     /// <summary>At most this many entries per dropdown are picked (the first ones, then the original again).</summary>
     internal const int MaxPicks = 8;
@@ -61,10 +71,20 @@ public sealed partial class UiStage
     private async Task<int> PickAllAsync(string window, List<string> problems, CancellationToken ct)
     {
         if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return 0; }
-        if (window == OwnedWindowIds.Config && await ShowAudioPackageAsync(problems, ct).ConfigureAwait(false) is false) return 0;
         var done = 0;
+        var pagesOpened = false;
         foreach (var control in (await _ui.ControlsAsync(window).ConfigureAwait(false)).Where(c => c.Kind == OwnedWindowControlKind.Pick))
         {
+            if (window == OwnedWindowIds.Config && ConfigPickPages.TryGetValue(control.Name, out var page))
+            {
+                var pageStep = NativeConfigWindow.SettingsPageStep(page);
+                if (await _ui.StepAsync(window, pageStep, ct).ConfigureAwait(false) is { } pageError)
+                {
+                    problems.Add($"{window} {pageStep}: {pageError}");
+                    continue;
+                }
+                pagesOpened = true;
+            }
             var original = control.Options.ToList().IndexOf(control.Selected ?? "");
             if (original < 0) { problems.Add($"{window} {control.Name}: selected '{control.Selected}' is no option"); continue; }
             // A dropdown scrolled out of its list shows no label to begin with: then only what it holds is judged.
@@ -87,88 +107,106 @@ public sealed partial class UiStage
                     problems.Add($"{window} {control.Name}: {problem}");
             }
         }
+        if (pagesOpened) await _ui.StepAsync(window, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
         await _ui.CloseAsync(window, ct).ConfigureAwait(false);
         return done;
     }
 
-    /// <summary>
-    /// Settings › Storage with its "Audio package" section expanded: the package-language dropdown sits in it and its label
-    /// is invisible while the section is collapsed (the default; a reopened window builds it collapsed again).
-    /// </summary>
-    private async Task<bool> ShowAudioPackageAsync(List<string> problems, CancellationToken ct)
-    {
-        const string window = OwnedWindowIds.Config;
-        if (await _ui.StepAsync(window, SettingsStorageTab, ct).ConfigureAwait(false) is { } tabError)
-        {
-            problems.Add($"{window} {SettingsStorageTab}: {tabError}");
-            await _ui.CloseAsync(window, ct).ConfigureAwait(false);
-            return false;
-        }
-        var state = await _ui.StateAsync(window).ConfigureAwait(false);
-        if (state != null && Header(state, CollapsedMark, AudioPackageTitle) != null
-            && await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.ImportExportToggleStep, ct).ConfigureAwait(false) is { } toggleError)
-            problems.Add($"{window} {Windows.Native.NativeConfigWindow.ImportExportToggleStep}: {toggleError}");
-        return true;
-    }
-
     private async Task<int> SlideAllAsync(E2eContext ctx, List<string> problems, CancellationToken ct)
     {
-        if (await _ui.OpenAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return 0; }
-        var controls = (await _ui.ControlsAsync(OwnedWindowIds.Config).ConfigureAwait(false))
+        const string config = OwnedWindowIds.Config;
+        if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); return 0; }
+        var controls = (await _ui.ControlsAsync(config).ConfigureAwait(false))
             .Where(c => c.Kind == OwnedWindowControlKind.Slider).ToDictionary(c => c.Name);
-        foreach (var (_, option, _) in ConfigSliders.DistinctBy(s => s.Option))
+        foreach (var (_, option, _, _) in ConfigSliders.DistinctBy(s => s.Option))
             E2eOptions.Set(ctx.State, _config, option, typeof(Configuration).GetProperty(option)!.GetValue(_config));
         ctx.Save();
 
         var moves = 0;
         try
         {
-            foreach (var (name, option, get) in ConfigSliders)
+            foreach (var (name, _, get, page) in ConfigSliders)
             {
                 if (!controls.TryGetValue(name, out var slider)) { problems.Add($"slider {name} not offered"); continue; }
+                if (!await ShowSliderPageAsync(name, page, problems, ct).ConfigureAwait(false)) continue;
                 var original = slider.Value;
                 if (E2eUiChecks.SliderProblem(slider.Value, slider.Value, get()) is { } openProblem)
                     problems.Add($"{name} at open: {openProblem}");
                 foreach (var target in E2eUiChecks.SliderTargets(slider.Min, slider.Max, original))
                 {
-                    if (await _ui.StepAsync(OwnedWindowIds.Config, E2eSweepSteps.SlideStep(name, target), ct).ConfigureAwait(false) is { } error)
+                    if (await _ui.StepAsync(config, E2eSweepSteps.SlideStep(name, target), ct).ConfigureAwait(false) is { } error)
                     {
                         problems.Add($"{name} -> {target}: {error}");
                         break;
                     }
                     moves++;
-                    var now = (await _ui.ControlsAsync(OwnedWindowIds.Config).ConfigureAwait(false)).FirstOrDefault(c => c.Name == name);
+                    var now = (await _ui.ControlsAsync(config).ConfigureAwait(false)).FirstOrDefault(c => c.Name == name);
                     if (now == null) { problems.Add($"config window lost {name} after moving it to {target}"); break; }
                     if (E2eUiChecks.SliderProblem(target, now.Value, get()) is { } problem) problems.Add($"{name} -> {target}: {problem}");
                 }
+                if (page != null) await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
             }
-
-            // The three 3D sliders write one option: moved in one, the others show it after a reopen.
-            const int shared = 42;
-            if (await _ui.StepAsync(OwnedWindowIds.Config, E2eSweepSteps.SlideStep("dialogue-3d", shared), ct).ConfigureAwait(false) == null)
-            {
-                moves++;
-                await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
-                await _ui.OpenAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
-                foreach (var c in (await _ui.ControlsAsync(OwnedWindowIds.Config).ConfigureAwait(false)).Where(c => c.Name.EndsWith("-3d", StringComparison.Ordinal)))
-                    if (c.Value != shared) problems.Add($"{c.Name} shows {c.Value} after reopen, the shared 3D range is {shared}");
-            }
+            if (controls.TryGetValue(NativeConfigWindow.ThreeDRangeControl, out var range))
+                moves += await ThreeDRangeKeptAsync(range, problems, ct).ConfigureAwait(false);
         }
         finally
         {
             E2eOptions.Restore(ctx.State, _config, ConfigSliders.Select(s => s.Option).Distinct());
             _config.Save();
             ctx.Save();
-            await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
+            await _ui.CloseAsync(config, ct).ConfigureAwait(false);
         }
 
         // Back to the originals, and the reopened window shows them.
-        await _ui.OpenAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
-        foreach (var c in (await _ui.ControlsAsync(OwnedWindowIds.Config).ConfigureAwait(false)).Where(c => c.Kind == OwnedWindowControlKind.Slider))
+        await _ui.OpenAsync(config, ct).ConfigureAwait(false);
+        foreach (var c in (await _ui.ControlsAsync(config).ConfigureAwait(false)).Where(c => c.Kind == OwnedWindowControlKind.Slider))
             if (ConfigSliders.FirstOrDefault(s => s.Name == c.Name) is { Get: { } get } && E2eUiChecks.SliderProblem(c.Value, c.Value, get()) is { } problem)
                 problems.Add($"{c.Name} after restore: {problem}");
-        await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false);
+        await _ui.CloseAsync(config, ct).ConfigureAwait(false);
         return moves;
+    }
+
+    private async Task<bool> ShowSliderPageAsync(string name, string? page, List<string> problems, CancellationToken ct)
+    {
+        if (page == null) return true;
+        var step = NativeConfigWindow.SettingsPageStep(page);
+        if (await _ui.StepAsync(OwnedWindowIds.Config, step, ct).ConfigureAwait(false) is not { } error) return true;
+        problems.Add($"{name}: {step}: {error}");
+        return false;
+    }
+
+    /// <summary>
+    /// The one 3D range slider moved to a value it does not hold, the window closed and reopened: the slider shows the
+    /// value and <see cref="Configuration.Voice3DAudibleRange"/> holds it (the caller restores the option).
+    /// </summary>
+    private async Task<int> ThreeDRangeKeptAsync(OwnedWindowControl range, List<string> problems, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        const string name = NativeConfigWindow.ThreeDRangeControl;
+        var current = SettingsPageView.RangePercent(_config.Voice3DAudibleRange);
+        var target = OtherSliderValue(range.Min, range.Max, current);
+        if (!await ShowSliderPageAsync(name, SettingsPageView.ThreeD, problems, ct).ConfigureAwait(false)) return 0;
+        if (await _ui.StepAsync(config, E2eSweepSteps.SlideStep(name, target), ct).ConfigureAwait(false) is { } error)
+        {
+            problems.Add($"{name} -> {target}: {error}");
+            return 0;
+        }
+        await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
+        await _ui.CloseAsync(config, ct).ConfigureAwait(false);
+        if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add($"{name} reopen: {openError}"); return 1; }
+        var reopened = (await _ui.ControlsAsync(config).ConfigureAwait(false)).FirstOrDefault(c => c.Name == name);
+        if (reopened == null) problems.Add($"{name} not offered after reopen");
+        else if (E2eUiChecks.SliderProblem(target, reopened.Value, _config.Voice3DAudibleRange) is { } problem)
+            problems.Add($"{name} after reopen: {problem}");
+        return 1;
+    }
+
+    /// <summary>A slider value inside [min, max] other than <paramref name="current"/>: the middle, or next to it when that is current.</summary>
+    internal static int OtherSliderValue(int min, int max, int current)
+    {
+        var middle = min + (max - min) / 2;
+        if (middle != current) return middle;
+        return middle < max ? middle + 1 : middle - 1;
     }
 
     // ── lists with 100+ rows ───────────────────────────────────────────────

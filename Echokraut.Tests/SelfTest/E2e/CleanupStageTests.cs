@@ -191,7 +191,7 @@ public sealed class CleanupStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.False(File.Exists(path));
-        Assert.Empty(characters.Current.IgnoredTokens);
+        Assert.Empty(characters.Current.IgnoredTokens.Where(t => t.Origin != GameVoiceItemOrigin.Base));
     }
 
     [Fact]

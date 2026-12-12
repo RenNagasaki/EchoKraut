@@ -1,6 +1,6 @@
 ## Audio packages (`IAudioPackageService`, `*.ekpack`)
 Hand a big batch of generated audio to another user so their install attributes every file to the
-right character, language and voice. UI: Config → Settings → Storage → "Audio package" (`NativeConfigWindow.AudioPackage.cs`; every mode, no
+right character, language and voice. UI: Config → Settings → Storage and sharing → "Audio package" (`NativeConfigWindow.AudioPackage.cs`; every mode, no
 developer mode; default path `PackagePaths.DefaultPackagePath`).
 
 - **A package is a plain zip**: `manifest.json` at the root, the WAVs under `audio/<speaker>/<file>.wav`.

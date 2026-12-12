@@ -15,13 +15,12 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Settings › Storage › "Audio package": export/import of <c>*.ekpack</c> packages (moved out of Game Data Tools, so it
+/// Settings › Storage and sharing › "Audio package": export/import of <c>*.ekpack</c> packages (moved out of Game Data Tools, so it
 /// works without developer mode and in every mode, None included). One service serialises both directions, so a run of
 /// either dims both buttons. Own progress bar and output line.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
-    private TextButtonNode? _pkgToggle;
     private TextInputNode? _pkgPathInput;
     private StringDropDownNode? _pkgLanguageDropDown;
     private string[] _pkgLanguageLabels = [];
@@ -41,7 +40,7 @@ public sealed unsafe partial class NativeConfigWindow
     private string? _pkgOutputText;
     private string? _pkgTerminalStatus;
 
-    private void BuildAudioPackageSection(ScrollingListNode list, float w)
+    private void BuildAudioPackageSection(string page, float w)
     {
         var innerW = w - ScrollbarWidth;
         var description = WrappedLabel(
@@ -87,8 +86,11 @@ public sealed unsafe partial class NativeConfigWindow
         _pkgOutput.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
         _pkgOutput.Size = new Vector2(innerW, 36);
 
-        _pkgToggle = CreateCollapsibleSection(list, Loc.S("Audio package"), w, true,
-            [description, _pkgPathInput, row, _pkgProgress, _pkgOutput]);
+        AddSettingsNode(page, description);
+        AddSettingsNode(page, _pkgPathInput);
+        AddSettingsNode(page, row);
+        AddSettingsNode(page, _pkgProgress);
+        AddSettingsNode(page, _pkgOutput);
     }
 
     /// <summary>Dropdown index → <c>ClientLanguage</c> value (0=JP, 1=EN, 2=DE, 3=FR), null = all.</summary>
@@ -216,12 +218,8 @@ public sealed unsafe partial class NativeConfigWindow
         if (output != null && _pkgOutput != null)
         {
             _pkgOutput.String = output;
-            var measured = _pkgOutput.GetTextDrawSize(false).Y;
-            if (measured > 0 && Math.Abs(measured + 6 - _pkgOutput.Size.Y) > 0.5f)
-            {
-                _pkgOutput.Size = new Vector2(_pkgOutput.Size.X, measured + 6);
-                _settingsPanels[3]?.RecalculateLayout();
-            }
+            if (FitWrappedHeight(_pkgOutput))
+                SettingsPanel(SettingsPageView.Storage)?.RecalculateLayout();
         }
 
         if (_pkgProgress == null) return;

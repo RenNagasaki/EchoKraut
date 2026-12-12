@@ -21,11 +21,13 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   language, everything in "Edit Character" until Save). Config sliders save at once: allowed on the E2E config (user
   decision 2026-11-26) when the original is in `touchedOptions` first and comes back. Backend/engine/Pocket dropdowns and
   the per-row voice pick stay out.
-- `ui:controls`: every pick in `PickWindows` = VCM, Game Data Tools (quest type) and Config (package language; Settings ›
-  Storage first, its "Audio package" section expanded via `NativeConfigWindow.ImportExportToggleStep` while it shows
-  `[+]`), max 8 per dropdown, then the original — holds and shows the entry (a dropdown scrolled out of its list is judged
-  only on what it holds); the four config sliders to min/max/middle/original (shown value +
-  option); the three 3D sliders share `Voice3DAudibleRange`: moved in one, the others show it after a reopen.
+- `ui:controls`: every pick in `PickWindows` = VCM, Game Data Tools (quest type) and Config (`package-language` on the
+  Storage and sharing page, `reset-target` on the Reset page; both view states, the reset button is never pressed; the page
+  of each is opened first (`ConfigPickPages`), `page:settings/back` after), max 8 per dropdown, then the original — holds
+  and shows the entry (a dropdown scrolled out of its list is judged only on what it holds); the two config sliders
+  (`global-volume` on the overview, `3d-range` on the 3D audio page, opened first and left with Back) to
+  min/max/middle/original (shown value + option); then `3d-range` to a value it does not hold (`OtherSliderValue`), window
+  closed + reopened: the slider shows it and `Voice3DAudibleRange` holds it; the options are restored after.
 - `ui:lists`: `E2eListSeed` (120 `Echokraut Selftest NNN` NPCs, one clip each with quest types MSQ/Side/None in turn, 110
   clips on 001, 110 phonetics `EkE2ElistNNN`; every id in `CreatedIds` before the write, written **off** the framework
   thread — on it the 450 writes froze a frame for 2 s; mark `ui-seed`), then every list scrolled to its end and back
@@ -110,10 +112,10 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   cleanup restores it after a crash); the stage restores it after the part (`RestoreDeveloperModeAsync`). All other parts
   (e.g. `backend-reopen`, `wizard`) run without the mode, so `SectionProblems` incl. `StartStopRowProblems` runs in both
   modes. `GameVoiceStage` takes `onFramework` as an optional ctor parameter (inline when null).
-- `ui:dev-off` (first part): mode off, then: config window offers no `tab:logs`; per tab the dev controls
-  (`UiStage.ConfigDevControls`: General "Reload remote mappings", Storage alias variants, Voices game-voice Whisper /
-  voice-actor checkboxes with the panel expanded, "Game voice characters...") not shown and General shows "Developer
-  mode"; Backend tab with the EK local section expanded: `SectionProblems` empty, none of `BuilderDevLabels`, the
+- `ui:dev-off` (first part): mode off, then: config window offers no `tab:logs`; per page/tab the dev controls
+  (`UiStage.ConfigDevControls`: `page:settings/reset` "Reload remote mappings", `page:settings/storage` alias variants,
+  Voices game-voice Whisper / voice-actor checkboxes with the panel expanded, "Game voice characters...") not shown and
+  `page:settings/developer` shows "Developer mode" (each page left with `page:settings/back`); Backend tab with the EK local section expanded: `SectionProblems` empty, none of `BuilderDevLabels`, the
   custom-data hint exactly when `CustomDataHintShown`; probe `Open` of each dev-only window answers `"<id> needs developer
   mode"` and it stays closed; `/ekdata` opens no window; "Edit Character" of the first mapped NPC (`npcHeaders`; none =
   sub-check skipped, named in the detail) shows none of the game-voice button texts, and only then the
@@ -123,19 +125,49 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   least `MinGearShift` (12 px; the slot is 32 px unscaled) further right with the mode than without (`GearShiftProblem`).
   The config window's own gear is judged through `button:game-data-tools` (`GameDataToolsGearStep`): refused while the
   gear is hidden, with the mode it opens Game Data Tools (closed again at once).
-- General is scrolled to its end first (`scroll:general:end`, back with `scroll:general:start`): "Developer mode" must
-  be shown AND inside the panel clip (`InClip`), else "scrolled to its end cuts ... off" (`DevControlProblems`).
+- The Developer page is scrolled to its end first (`scroll:settings:end`, back with `scroll:settings:start`): "Developer
+  mode" must be shown AND inside the panel clip (`InClip`), else "scrolled to its end cuts ... off" (`DevControlProblems`).
+- Last, the Settings layout (`UiStage.SettingsLayout.cs`, below).
 
 ## Moved player tools (plan 2026-12-11-ui-developer-mode, `UiStage.Packages.cs`)
 Three parts before `:changelog`, in this order (the package parts change the status texts `panel-ends` reads):
-- `:panel-ends` (developer mode on): Storage (audio package expanded), the game-voice and voice-pack panels of the
-  Voices tab and the EchokrauTTS local section, each scrolled to its end (`scroll:storage:*`, `scroll:voices-panel:*`,
-  `scroll:backend:*`): its last control ("No package operation run yet.", "Idle", "Engines and disk space...") must be
-  shown `InClip` (`PanelEndProblem`). Replaces the screenshot check of the acceptance criteria (developer choice 2026-12-11).
+- `:panel-ends` (developer mode on): every Settings page of `SettingsPageView.Sections(liveGen)` (`page:settings/<id>`,
+  `scroll:settings:end`, judged, `scroll:settings:start`; `page:settings/back` at the end), the game-voice and voice-pack
+  panels of the Voices tab and the EchokrauTTS local section (`scroll:voices-panel:*`, `scroll:backend:*`): its last
+  control must be shown `InClip` (`PanelEndProblem`). Last controls of the pages in one table, `UiStage.SettingsPageLastControl`
+  (dialogue "Streaming generation ...", bubbles "Use camera as 3D sound source", chat "Voice cross-world linkshells", 3d
+  "Audible range" (label of the range row), text "Remove punctuation ...", storage the audio package status "No package
+  operation run yet." (so this part runs before the package parts), reset "Wipe database & local audio", developer the
+  checkbox hint, help "Join discord server"); Voices panels "Idle", EK local "Engines and disk space...". Replaces the
+  screenshot check of the acceptance criteria (developer choice 2026-12-11).
 - `:voice-pack` (local engine with a non-empty voice folder, else skipped): `action:voice-pack-download` must open
   `EKVoicePackConfirm` with "Replace the voices?" and the folder; closing it (= Cancel) leaves the folder byte for byte
   (`FolderSnapshot`) and the button not on Stop; again + `action:voice-pack-confirm` → "Done" within 10 min,
   `E2eVoicePackFiles.Check` clean, the voice list count = the folder's `.wav` count.
-- `:audio-package`: `_wizard.ChooseMode(None)` (put back in `finally`), Storage → Audio package: both buttons usable,
+- `:audio-package`: `_wizard.ChooseMode(None)` (`SwitchModeAsync`, put back in `finally`), `page:settings/storage`
+  (Back in `finally`), Audio package: both buttons usable,
   path typed (`type:package-path=%TEMP%\ek-e2e-<run>.ekpack`), `action:package-export` → "Package written" + file,
   `action:package-import` → "Package imported" with "Failed: 0"; the package file is deleted.
+
+## Settings pages (plan 2026-12-11-ui-settings-merge, T3)
+
+- Steps of the config window: `tab:settings`, `page:settings/<id>` per section of `SettingsPageView.Sections(liveGen)`
+  (selects the Settings tab first; chat only with live generation), `page:settings/next|prev|back` (guarded: refused on the
+  overview), `scroll:settings:end|start` (the shown page), `tab:backend` (`E2eBackendTab.TabStep`, before every
+  Backend-panel step, also for stages `engine` and `wrapper-mixed`), controls `3d-range` (slider) and `reset-target` (pick).
+  Removed: `tab:settings/<sub>`, `section:reset-data:toggle`, `section:import-export:toggle`, the General/Storage scroll
+  steps, the sliders `dialogue-3d|chat-3d|bubbles-3d`.
+- Page/back rule: a part that needs a control on a section page first runs `page:settings/<id>` and at its end
+  `page:settings/back`, so the next part finds the overview (a reopened window starts there anyway).
+- Layout checks, end of `ui:dev-off` (`SettingsLayoutAsync`): after open the overview shows every section title and its
+  summary (exact `SettingsPageView.Summary` for the current config; a label holding a cut text ending in "..." counts by
+  its prefix, `ShowsSummary`) and no page header (Back/Previous/Next); `page:settings/help` + next = Dialogue page,
+  `page:settings/dialogue` + prev = Help page (`PageProblems`: header shown, its title, no other section title), Back =
+  overview; developer mode flipped on the Developer page shows in its summary after Back (mode put back). Audio Files
+  Only round (skipped with a note when the run has no live generation): mode switched through the wizard controller
+  with `tab:backend` active, then the focus change of `SwitchWithConfigOpenAsync` (VCM opened + closed; the config
+  window must stay open and run `tab:settings`); the Backend tab shows the None-mode line; the overview has no chat
+  row; `page:settings/bubbles` + next = 3D audio; the mode is put back with `tab:backend` active, focus change again, the
+  chat row is back.
+- The API key input is a secret root of the config window (`IE2eSecretRoots`): its text never reaches `state.Texts`, so
+  no part can report or log it.

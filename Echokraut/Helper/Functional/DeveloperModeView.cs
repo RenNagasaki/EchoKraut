@@ -14,13 +14,14 @@ public static class DeveloperModeView
     public const string CheckboxLabel = "Developer mode";
     public const string CheckboxHint = "Shows maintainer tools: Game Data Tools, Logs, custom engine data.";
     public const string GameDataToolsChatLine =
-        "Game Data Tools are part of developer mode: Settings > General > Developer mode.";
+        "Game Data Tools are part of developer mode: Settings > Developer > Developer mode.";
     public const string CustomDataHint = "Custom model/voice data is set (developer mode).";
 
     public const int SettingsTab = 0;
     public const int VoicesTab = 1;
     public const int PhoneticsTab = 2;
     public const int LogsTab = 3;
+    public const int BackendTab = 4;
 
     private static readonly HashSet<string> DevOnlyWindows =
     [
@@ -35,11 +36,12 @@ public static class DeveloperModeView
 
     /// <summary>
     /// The configuration window's top tabs in display order: panel index and English label key
-    /// (<c>Loc.S</c> at the call site). Voices and Phonetics need live generation, Logs needs developer mode.
+    /// (<c>Loc.S</c> at the call site). Backend is always there (it holds the mode switcher), Voices and Phonetics
+    /// need live generation, Logs needs developer mode.
     /// </summary>
     public static IReadOnlyList<(int Index, string LabelKey)> TopTabs(bool liveGen, bool developerMode)
     {
-        var tabs = new List<(int Index, string LabelKey)> { (SettingsTab, "Settings") };
+        var tabs = new List<(int Index, string LabelKey)> { (SettingsTab, "Settings"), (BackendTab, "Backend") };
         if (liveGen)
         {
             tabs.Add((VoicesTab, "Voices"));

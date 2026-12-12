@@ -9,7 +9,7 @@ MAJOR NEW FEATURES
 ==============================================================================
 
 [Backend] Remove EchokrauTTS engines you no longer use
-  Settings -> Backend -> EchokrauTTS (Local) -> "Engines and disk space..."
+  Backend tab -> EchokrauTTS (Local) -> "Engines and disk space..."
   lists every engine of your local EchokrauTTS with the space removing it
   frees. Remove deletes one engine you are not using; the active engine stays.
   Switching back to a removed engine installs it again on the next start.
@@ -28,7 +28,7 @@ IMPROVEMENTS
   connections no longer run into Dalamud's 100-second download limit.
 
 [Settings] Developer mode keeps maintainer tools out of the way
-  Settings -> General -> "Developer mode" (off by default). Without it the
+  Settings -> Developer -> "Developer mode" (off by default). Without it the
   Logs tab, Game Data Tools (/ekdata), the game voice character editor and a
   few maintainer options (custom engine data, alias variants, Whisper
   checks, reload remote mappings) stay hidden. Turn it on when a maintainer
@@ -38,8 +38,29 @@ IMPROVEMENTS
   - The voice pack download now sits in the Voices tab ("[+] Voice pack").
     When the target folder already holds voices, Echokraut asks before it
     replaces them, and the voice list refreshes after the download.
-  - Export and import of audio packages moved to Settings -> Storage ->
-    "Audio package" and now also work in "Audio Files Only" mode.
+  - Export and import of audio packages moved to Settings -> Storage and
+    sharing -> "Audio package" and now also work in "Audio Files Only" mode.
+
+[Settings] Settings as an overview with one page per section
+  - The Settings tab opens on an overview: one line per section (Dialogue,
+    NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data,
+    Developer, Help) with a short summary of what is on. Click a section to open its
+    page; "Back" returns, "Previous" and "Next" step through the sections and
+    wrap around.
+  - Backend is its own tab next to Settings.
+  - One "Audible range" slider for all 3D audio instead of three.
+  - One "Reset mapping" with a choice (NPCs, players, bubbles) instead of
+    three buttons.
+  - "Audio Files Only" mode no longer repeats the folder and Google Drive
+    fields on the Backend tab; it points to Settings -> Storage and sharing.
+  - The AllTalk GitHub link is gone from the settings (the setup wizard still
+    has it).
+
+[Storage] The audio folder is created only when a clip is saved
+  Echokraut no longer creates the local audio folder at every line, only when
+  it saves a clip. A folder that cannot be created (or a relative path) no
+  longer stops playback: the clip is not saved and the Dalamud log says so
+  once.
 
 [Settings] Failures point to the Dalamud log
   Failed voice pack downloads, package jobs and NPC edits now say

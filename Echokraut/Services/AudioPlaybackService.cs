@@ -39,6 +39,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
     private readonly ILipSyncHelper _lipSync;
     private readonly IAudioFileService _audioFiles;
     private readonly ILiveGenerationLogger _generationLogger;
+    private readonly SaveFolderWarnings _saveFolderWarnings;
 
     private bool _inDialog;
     private bool _isPlaying;
@@ -75,6 +76,8 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         _lipSync = lipSync ?? throw new ArgumentNullException(nameof(lipSync));
         _audioFiles = audioFiles ?? throw new ArgumentNullException(nameof(audioFiles));
         _generationLogger = generationLogger ?? throw new ArgumentNullException(nameof(generationLogger));
+        _saveFolderWarnings = new SaveFolderWarnings(path =>
+            _log.Warning(nameof(OnSourceEnded), $"Audio folder {path} not usable, clip not saved", new EKEventId(-1, TextSource.None)));
 
         _audioEngine = new Live3DAudioEngine(_log);
         _audioEngine.ConfigureListener(new Vector3D(0, 0, 0), new Vector3D(0, 0, 1), new Vector3D(0, 1, 0));
@@ -171,14 +174,10 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
         if (message.Stream != null)
         {
-            if (_configuration.CreateMissingLocalSaveLocation &&
-                !Directory.Exists(_configuration.LocalSaveLocation))
-                Directory.CreateDirectory(_configuration.LocalSaveLocation);
-
             // Self-test lines are never kept: no WAV, no Drive upload, no generation row.
             if (_configuration.SaveToLocal && !message.LoadedLocally && !message.IsSelfTest)
             {
-                if (Directory.Exists(_configuration.LocalSaveLocation))
+                if (_saveFolderWarnings.EnsureOrWarnOnce(_configuration.LocalSaveLocation))
                 {
                     _log.Debug(nameof(OnSourceEnded), $"Text: {message.Text}", eventId);
                     if (!string.IsNullOrWhiteSpace(message.Text) && !message.LoadedLocally)
@@ -203,12 +202,6 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                                 }
                             }, TaskScheduler.Default);
                     }
-                }
-                else
-                {
-                    _log.Error(nameof(OnSourceEnded),
-                        $"Couldn't save file locally. Save location doesn't exist: {_configuration.LocalSaveLocation}",
-                        eventId);
                 }
             }
 

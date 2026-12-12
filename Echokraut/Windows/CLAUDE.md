@@ -7,9 +7,9 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 
 | Area | File |
 |---|---|
-| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract | `docs/claude/windows/kamitoolkit.md` |
+| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract, native window teardown gotcha (moved verbatim 2026-12-11) | `docs/claude/windows/kamitoolkit.md` |
 | `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
-| First-Time Setup wizard, config window tabs, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
+| First-Time Setup wizard, config window tabs, Settings overview + section pages, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
 | Voice Clip Manager (virtualized tree, detail window, header color) | `docs/claude/windows/voice-clip-manager.md` |
 | Recycled lists (`ListNode<T,TU>`, VCM tree): shared pieces, row view, context, scroll view for E2E, full-text popup, pitfalls | `docs/claude/windows/recycled-lists.md` |
 | Game voice characters: list + detail window, NPC edit game-voice line/button, opt-in-off behaviour | `docs/claude/windows/game-voice-characters.md` |
@@ -42,7 +42,8 @@ Short rules from the moved files that apply everywhere in this layer:
 
 | Window | File | Purpose |
 |--------|------|---------|
-| `NativeConfigWindow` | `NativeConfigWindow.cs` | Main settings (partial class, split by tab). |
+| `NativeConfigWindow` | `NativeConfigWindow.cs` | Main settings (partial class, split by tab). Top tabs Settings, Backend, Voices, Phonetics, Logs. |
+| — Settings tab | `NativeConfigWindow.Settings.cs` | Overview (summary per section) + one page per section with Back/Previous/Next (wrap); rules in `SettingsPageView`: `docs/claude/windows/config-window-and-wizard.md` › Settings overview. |
 | — Voices tab | `NativeConfigWindow.VoiceSelection.cs` | All voices in one recycled `ListNode<EchokrautVoice, VoiceListRowNode>` (no PaginationBar), static header above it, search by name/note. Pattern: `docs/claude/windows/recycled-lists.md`. |
 | — Phonetics tab | `NativeConfigWindow.Phonetics.cs` | Phonetic corrections in a recycled `ListNode<PhoneticCorrection, PhoneticsRowNode>`; filter + add rows above it. |
 | — Logs tab | `NativeConfigWindow.Logs.cs` | Developer mode only (`DeveloperModeView.TopTabs`). Log viewer: the per-source sub-tabs share ONE recycled `ListNode<LogMessage, LogRowNode>`; options, header and filter rows above it are built once; one line per entry, a click opens the full entry. |
@@ -59,7 +60,7 @@ Short rules from the moved files that apply everywhere in this layer:
 | `NativeEngineStorageWindow` | `NativeEngineStorageWindow.cs` | Engines and disk space (`EKEngineStorage` + confirm `EKEngineStorageConfirm`): one row per engine, Remove/Refresh/Restart; opened from the Backend tab. Rules: `docs/claude/services/engine-uninstall.md`. |
 | `NativeAlltalkBuilder` | `NativeAlltalkBuilder.cs` | AllTalk settings section builder. Local section = path + validation + no-install hint + auto-start + start/stop, no install rows (removed 0.20.0.0); `LocalInstanceNodes.Rows(config)` (folder check at most once a second) + `IsShownFor(node, rows, config)` decide visibility, rows from `AlltalkLocalRows.For`. Backend tab and wizard show it as one flat section (no "Advanced options"). |
 | `NativeGameDataToolsWindow` | `NativeGameDataToolsWindow.cs` | Developer mode only: Quest Dialog Harvest, NPC Attribution Repair (Dry Run, then Apply; `Task.Run` + own CTS, text under `_statusLock` drained in `OnUpdate`; `IsBusy` feeds `DevOperationRunning`), Quest Lua Debug, Assign game voices. |
-| — Voice pack / Audio package / Developer mode | `NativeConfigWindow.VoicePack.cs` / `.AudioPackage.cs` / `.DeveloperMode.cs` | Voices tab "[+] Voice pack", Settings › Storage "Audio package", Settings › General checkbox: `docs/claude/windows/config-window-and-wizard.md` › Developer mode. |
+| — Voice pack / Audio package / Developer mode | `NativeConfigWindow.VoicePack.cs` / `.AudioPackage.cs` / `.DeveloperMode.cs` | Voices tab "[+] Voice pack", Settings › Storage and sharing "Audio package", Settings › Developer checkbox: `docs/claude/windows/config-window-and-wizard.md` › Developer mode. |
 | — Voices tab › Game voice (collapsible, top) | `NativeConfigWindow.GameVoice.cs` | Game-voice reference (plan `game-voice-reference` §5/§6). **Lives at the top of the Voices tab since 2026-11-15**: in the Backend tab, ONE more control made the last checkboxes/buttons of this section vanish (KamiToolKit list, cause not found; reproduced by removing one control) — do not move it back. Expanded, `_gvPanel` covers the voice list (search + list hidden), collapsed the list is back; `VoicesToggleRowHeight` (row shared with "Voice pack") shifts search/headers down; Whisper + voice-actor-change checkboxes only in developer mode. `UpdateGameVoice` asks `/health` itself when `Availability` is Unknown (throttled 10 s) — otherwise after a plugin reload the build button stayed disabled until the first spoken line. switch (on only via the opt-in `NativeConfirmWindow`; a declined dialog puts the tick back in `UpdateGameVoice`), "rank on conversation start", Remote hint (only EchokrauTTS + Remote), `Availability` status line, export/sync note, "Build index" + `StatusProgressBar` (button and handler share `CanBuildGameVoiceIndex`). Switching off clears memory and, if game-voice clips exist, asks to delete them (Delete first). Await is impossible in this `unsafe` class → `ContinueWith`. |
 | `NativeConfirmWindow` | `NativeConfirmWindow.cs` | Generic question popup (paragraphs + confirm/cancel). Exactly one callback runs once; closing it any other way (X/Escape) = cancel via `OnHide`. Clicks deferred to `OnUpdate`. Owned via `NativeConfigWindow.GameVoiceConfirmWindow` → listed in `OwnedWindows()`. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
@@ -99,21 +100,3 @@ Consequences to keep in mind:
   do, while the alternatives stay bright and clickable. Highlighting the active one instead — which
   is what they did while dimming was cosmetic — now disables exactly the buttons the user switches
   with. Do not "fix" this back.
-
-## Native window teardown (KamiToolKit gotcha)
-- `NativeAddon.Close()` is **async** — it queues an ATK detach on the framework thread and returns immediately. `NativeAddon.Dispose()` calls `Close()` internally but then runs managed cleanup right away, so the ATK addon may still be attached when our managed handles get freed → dangling pointer → game crashes later in `AtkUldManager.Finalizer`.
-- **Mitigation:** in any teardown path that owns NativeAddons, explicitly call `Close()` BEFORE `Dispose()` so the framework thread starts the ATK detach as early as possible. See `NativeWindowManager.Dispose()` (`SafeClose` + `SafeDispose`) and `NativeVoiceClipManagerWindow.Dispose()` for the pattern.
-- **A closed window stays alive for its closing animation + finalize** (several frames). If the plugin unloads
-  in between, the game finalizes it through KamiToolKit code of the unloaded plugin → C0000005 in
-  `AtkEventManager.ClearEvents` (E2E run 20261123-130938: the config window `OnWizardCompleted` opens was
-  still open at the restore reload). `NativeWindowManager.Dispose` therefore waits off the framework thread
-  until no own window has a native addon (≤ 1 s, `AnyAlive` = addon pointer non-null, nulled in the
-  addon's destructor); on the framework thread it cannot. The E2E self-reload closes the windows itself
-  first through `IOwnedWindowsService` (window manager reports `AnyAlive` every frame, handles `CloseAllRequested`).
-- **Measuring nodes** (a throwaway `TextButtonNode` only for `GetTextDrawSize`) must be `Dispose()`d right
-  after measuring; never attached, they leak and show up at unload as "Forcing disposal of: …".
-  Same for a control whose `AddNode` was removed but whose creation stayed: delete the creation too
-  (the Voices tab's "[+] Advanced Filters" toggle leaked one `TextButtonNode` per config `OnSetup`
-  from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
-- **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
-

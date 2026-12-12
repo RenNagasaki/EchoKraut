@@ -133,7 +133,7 @@ a chat command:
   blends with normally voiced cutscenes.
 - **3D audio** — dialogue, bubbles, and chat can be positioned in 3D relative to the
   speaker or camera.
-- **Streaming generation** (*Settings → General*) — when **on**, audio starts playing while
+- **Streaming generation** (*Settings, page Dialogue*) — when **on**, audio starts playing while
   the clip is still being generated, for the lowest delay. When **off**, Echokraut waits
   until the whole clip is ready and then plays it — slightly more delay, but gapless. Turn
   it **off** if you hear crackling or stutter on a slower GPU that can't generate faster
@@ -151,7 +151,7 @@ directly to the dialogue window, so you can adjust things without opening settin
 - **Google Drive sync** — upload and download cached audio to share it across machines or
   with other players.
 
-Configure both in **Settings → Storage**.
+Configure both in **Settings → Storage and sharing**.
 
 ---
 
@@ -161,7 +161,7 @@ You can change engines at any time — you are not locked into the one you picke
 wizard.
 
 1. Open settings with `/ekconfig`.
-2. Go to **Settings → Backend**.
+2. Go to the **Backend** tab.
 3. Pick the engine you want at the top: **EchokrauTTS** or **AllTalk_TTS**.
 4. Choose that engine's **instance type** (Local / Remote / Audio Files Only).
 5. Configure it:
@@ -169,7 +169,8 @@ wizard.
      installed before), then **Start**. AllTalk can no longer be installed: an AllTalk that is
      already installed still starts and stops here; otherwise use EchokrauTTS or a Remote AllTalk.
    - **Remote** — enter the base URL and click **Test** until you get **Ready**.
-   - **Audio Files Only** — set the audio folder.
+   - **Audio Files Only** — nothing to set here: the audio folder lives in
+     **Settings → Storage and sharing**.
 
 Notes:
 
@@ -178,8 +179,8 @@ Notes:
 - The first time you switch to EchokrauTTS in **Local** mode you'll need to install it
   once. After that, switching is instant.
 - If you switch to **Audio Files Only** mode, tabs that require live generation (the
-  **Voices** and **Phonetics** tabs and the **Chat** sub-tab) are hidden, because there's
-  nothing to generate.
+  **Voices** and **Phonetics** tabs and the **Chat** section of the settings) are hidden,
+  because there's nothing to generate.
 
 ---
 
@@ -201,7 +202,7 @@ time of writing there are three.
 
 ### How to switch
 
-1. Open `/ekconfig` → **Settings → Backend**.
+1. Open `/ekconfig` → the **Backend** tab.
 2. Make sure **EchokrauTTS** is the selected engine and its mode is **Local**.
 3. Find the **TTS engine** dropdown (labelled *"TTS engine (restarts local instance on
    change)"*).
@@ -288,64 +289,78 @@ row shows one line of the text; click the text to read the full line.
 
 ## 7. Settings reference
 
-Open the configuration window with `/ekconfig`. It has four top-level tabs: **Settings**,
-**Voices**, **Phonetics**, and **Logs**. In *Audio Files Only* mode the **Voices** and
-**Phonetics** tabs (and the **Chat** sub-tab) are hidden — there's no live generation to
-configure.
+Open the configuration window with `/ekconfig`. Its top-level tabs are **Settings**,
+**Backend**, **Voices**, **Phonetics**, and (with developer mode) **Logs**. In *Audio Files
+Only* mode the **Voices** and **Phonetics** tabs (and the **Chat** section) are hidden —
+there's no live generation to configure.
 
 ### Settings tab
 
-Five sub-tabs:
+The tab opens on an overview: **Enabled** (master on/off switch) and the volume at the top,
+then one line per section with a short summary of what is on, for example *Chat on, 3 of 11
+channels*. Click a section to open its page. Each page has **Back** (to the overview) and
+**Previous** / **Next**, which step through the sections and wrap around from the last to
+the first. The open page stays open when you switch to another tab and back.
 
-**General**
-- **Enabled** — master on/off switch for the whole plugin.
+**Dialogue**
+- **Voice dialogue**, **Voice battle dialogue**, **Cancel voice on text advance**,
+  **Auto-advance dialogue after speech completes**.
+- **Voice player choices in cutscenes** and **outside cutscenes**.
+- **Voice retainer dialogue**, **Queue battle dialogue**.
+- **Join sentences split across dialogue boxes**.
+- **Hide UI in cutscenes**, **Show Play/Pause, Stop and Mute buttons in dialogue**.
 - **Streaming generation** — play audio while it's still generating; off = wait for the
   full clip (see [Everyday use](#3-everyday-use)). Applies to both engines.
+
+**NPC Bubbles**
+- **Voice NPC bubbles**, **Voice bubbles in cities**, **Use camera as 3D sound source**.
+
+**Chat** *(hidden in Audio Files Only mode)*
+- **Voice chat** and a **Detect Language API key** (from detectlanguage.com).
+- The chat channels: your own chat, Say, Yell, Shout, Free Company, Tell, Party, Alliance,
+  Novice Network, linkshells, and cross-world linkshells — each toggled independently.
+
+**3D audio**
+- **Voice dialogue in 3D space** and **Voice chat in 3D space**.
+- **Audible range** — one slider for every voice played in 3D (dialogue, chat, bubbles).
+
+**Text**
 - **Remove stutters** / **Remove punctuation** — clean up the text before TTS (removing
   punctuation may reduce speech hallucinations).
-- **Hide UI in cutscenes**.
-- **Show Play/Pause, Stop and Mute buttons in dialogue** — toggles the in-dialogue controls.
-- **Share dialogue lines with the community database** — reports the NPC line, its language
+
+**Storage and sharing**
+- The **Local audio directory path**, **Search for audio locally before generating** and
+  **Save generated audio locally**. The folder is created when the first clip is saved; a
+  relative path or a folder that can't be created means clips are not saved (the Dalamud log
+  says so once).
+- **Help complete the community dialogue database** — reports the NPC line, its language
   and who says it, so lines missing from Echokraut's data can be found and added. Your
   character name is replaced by a placeholder before sending, nothing about you is sent,
   and nothing you write or choose yourself — chat included — is ever reported. On by
   default; switch it off here.
-- **In-Game Controls** and **Reset Data** sections (Clear mapped NPCs / players / bubbles,
-  Wipe database & local audio, Reload remote mappings, Reload voices), plus an **Available
-  commands** list.
+- **Google Drive**: Send dialogue lines to Ren Nagasaki's share, Upload (requires local
+  save), Download from share, Download periodically, the share link, and **Download now**.
+- **Audio package**: export and import of audio packages.
 
-**Dialogue**
-- **Voice dialogue** and **Voice dialogue in 3D space**.
-- **Voice player choices in cutscenes** and **outside cutscenes**.
-- **Cancel voice on text advance** and **Auto-advance dialogue after speech completes**.
-- **Voice retainer dialogue**.
-- **Battle Dialogue** section: Voice battle dialogue, Queue battle dialogue.
-- **NPC Bubbles** section: Voice NPC bubbles, Voice bubbles in cities, Use camera as 3D
-  sound source.
+**Reset Data**
+- **Reset mapping**: pick what to clear (mapped NPCs, players or bubbles) and press the
+  button twice to confirm.
+- **Reload voices**, **Wipe database & local audio**.
 
-**Chat** *(hidden in Audio Files Only mode)*
-- **Voice chat** and a **Detect Language API key** (from detectlanguage.com).
-- **3D Space** section: Voice chat in 3D space.
-- **Chat channels** section: your own chat, Say, Yell, Shout, Free Company, Tell, Party,
-  Alliance, Novice Network, linkshells, and cross-world linkshells — each toggled
-  independently.
+**Developer**
+- **Developer mode** — shows the maintainer tools (Game Data Tools, Logs, custom engine
+  data). Off by default.
 
-**Storage**
-- **Search for audio locally before generating**, **Save generated audio locally**,
-  **Create directory if missing**, and the **Local audio directory path**.
-- **Auto-generate shareable alias variants for player-name dialog**.
-- **Send dialogue lines to Ren Nagasaki's share** — contribute lines to a shared voice-line
-  database.
-- **Google Drive** section: Upload (requires local save), Download from share, Download
-  periodically, the share link, and a **Download now** button.
+**Help**
+- The list of available commands and **Join discord server**.
 
-**Backend**
+### Backend tab
 - The **engine** selector (EchokrauTTS / AllTalk_TTS) and the **mode** buttons (Local TTS /
   Remote Server / Audio Files Only).
 - Per-engine, per-mode sections: **Local instance** (install/start/stop, the XTTS/F5
-  **TTS engine** dropdown, FP16), **Advanced options**, **Remote connection** (base URL +
-  Test), and **Audio Files Only** (audio path + Google Drive). See
-  [Switching TTS engines](#4-switching-tts-engines-alltalk--echokrautts) and
+  **TTS engine** dropdown, FP16), **Advanced options**, and **Remote connection** (base URL +
+  Test). In **Audio Files Only** mode it only points to **Settings → Storage and sharing**.
+  See [Switching TTS engines](#4-switching-tts-engines-alltalk--echokrautts) and
   [Switching sub-engines](#5-switching-sub-engines-inside-echokrautts-xtts--f5).
 
 ### Voices tab
@@ -406,8 +421,8 @@ toggled on, and the in-game **Voice** volume slider isn't at zero.
 
 **Crackling or stuttering with local EchokrauTTS + XTTS on a weak GPU.** This is a known
 symptom of the GPU generating slower than real time. Recent versions prebuffer audio to
-smooth it out; if it persists on long lines, turn off **Settings → General → Streaming
-generation** (full buffering) — it avoids the crackle at the cost of a short delay before
+smooth it out; if it persists on long lines, turn off **Streaming generation** on the
+Settings page **Dialogue** (full buffering) — it avoids the crackle at the cost of a short delay before
 playback. This works for EchokrauTTS too, not just AllTalk.
 
 **Voice sounds wrong for an NPC.** Reassign it in the **Voices** tab, or add a

@@ -44,7 +44,7 @@ Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines an
 ### Community & Voices
 
 - **Voice pack** — A curated pack of freely-licensed reference voices is downloaded on install. **Echokraut never reads, decodes or redistributes audio from your game installation.** Packs can be published per game language; a language without its own pack gets the English one.
-- **Community dialogue database** — While you talk to NPCs, Echokraut reports the dialogue line, its language and which NPC says it, so lines missing from the plugin's data can be found and added. Your character name is replaced by a placeholder, nothing about you is sent, and chat is never included. On by default, switchable off under Settings → General.
+- **Community dialogue database** — While you talk to NPCs, Echokraut reports the dialogue line, its language and which NPC says it, so lines missing from the plugin's data can be found and added. Your character name is replaced by a placeholder, nothing about you is sent, and chat is never included. On by default, switchable off under Settings → Storage and sharing.
 
 ### Storage
 
@@ -122,21 +122,26 @@ For NPCs with multiple names (e.g. Nanamo Ul Namo / Lilira) or shared voice acto
 
 ## Settings Overview
 
-The configuration window (`/ekconfig`) has four main tabs:
+The configuration window (`/ekconfig`) has these main tabs:
 
-- **Settings** — Five sub-tabs:
-  - *General* — Master toggle, in-game controls, reset data, developer mode
-  - *Dialogue* — Dialogue/battle dialogue/bubble voicing, 3D audio options
-  - *Chat* — Per-channel chat voicing toggles, 3D audio
-  - *Storage* — Local save paths, Google Drive sync, audio package export/import
-  - *Backend* — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
+- **Settings** — An overview with one line and summary per section; each section opens as its own page (Back, Previous/Next with wrap-around):
+  - *Dialogue* — Dialogue/battle dialogue/retainer voicing, player choices, streaming generation
+  - *NPC Bubbles* — Bubble voicing, bubbles in cities, camera as 3D sound source
+  - *Chat* — Per-channel chat voicing toggles, Detect Language API key
+  - *3D audio* — Dialogue/chat in 3D, one audible range slider
+  - *Text* — Remove stutters/punctuation
+  - *Storage and sharing* — Local audio folder, community database, Google Drive sync, audio package export/import
+  - *Reset Data* — Reset mapping (NPCs/players/bubbles), reload voices, wipe
+  - *Developer* — Developer mode
+  - *Help* — Commands, Discord
+- **Backend** — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
 - **Voice Selection** — Search and reassign NPC voices (unified search across gender, race, name, and voice); voice pack download
 - **Phonetic Corrections** — Manage pronunciation rules
 - **Logs** — View logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend); shown in developer mode
 
 ## Supported TTS Engines
 
-Echokraut supports two interchangeable TTS engines — switch between them anytime in the Backend settings tab:
+Echokraut supports two interchangeable TTS engines — switch between them anytime in the Backend tab:
 
 - **EchokrauTTS** (default) — [EchokrauTTS](https://github.com/RenNagasaki/Echokrautts), the purpose-built engine for Echokraut. Available in Local and Remote modes. A local install ships **several sub-engines** (XTTS, F5 and the CPU-friendly MOSS at the time of writing) and installs all of them, so switching is a restart, never a reinstall. **The plugin reads the list of sub-engines from the EchokrauTTS release itself**, so an engine added by a new EchokrauTTS version shows up without a plugin update — listed with the version it needs if your installed wrapper is older.
 - **AllTalk_TTS** — [AllTalk_TTS](https://github.com/erew123/alltalk_tts) (v2 beta recommended), which provides XTTS, Piper, VITS and more engines for streaming inference.

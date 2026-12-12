@@ -66,12 +66,39 @@ public static class Loc
         ["Phonetic corrections"] = new() { { DE, "Phonetische Korrekturen" }, { FR, "Corrections phonétiques" }, { JP, "音声修正" } },
         ["Logs"] = new() { { DE, "Protokoll" }, { FR, "Journaux" }, { JP, "ログ" } },
 
-        // ── Settings sub-tabs ─────────────────────────────────────────────
+        // ── Settings sections and Logs source tabs ─────────────────────────────────────────────
         ["General"] = new() { { DE, "Allgemein" }, { FR, "Général" }, { JP, "全般" } },
         ["Dialogue"] = new() { { DE, "Dialog" }, { FR, "Dialogue" }, { JP, "ダイアログ" } },
         ["Chat"] = new() { { DE, "Chat" }, { FR, "Chat" }, { JP, "チャット" } },
-        ["Storage"] = new() { { DE, "Speicher" }, { FR, "Stockage" }, { JP, "保存" } },
         ["Backend"] = new() { { DE, "Backend" }, { FR, "Backend" }, { JP, "バックエンド" } },
+
+        // ── Settings overview and section pages ───────────────────────────
+        ["3D audio"] = new() { { DE, "3D-Audio" }, { FR, "Audio 3D" }, { JP, "3Dオーディオ" } },
+        ["Storage and sharing"] = new() { { DE, "Speicher und Teilen" }, { FR, "Stockage et partage" }, { JP, "保存と共有" } },
+        ["Developer"] = new() { { DE, "Entwickler" }, { FR, "Développeur" }, { JP, "開発者" } },
+        ["Help"] = new() { { DE, "Hilfe" }, { FR, "Aide" }, { JP, "ヘルプ" } },
+        ["Previous"] = new() { { DE, "Vorherige" }, { FR, "Précédent" }, { JP, "前へ" } },
+        ["Dialogue {0}, battle {1}, auto-advance {2}"] = new() { { DE, "Dialog {0}, Kampf {1}, Auto-Weiter {2}" }, { FR, "Dialogue {0}, combat {1}, avance auto {2}" }, { JP, "ダイアログ {0}、戦闘 {1}、自動送り {2}" } },
+        ["Bubbles {0}, in cities {1}"] = new() { { DE, "Sprechblasen {0}, in Städten {1}" }, { FR, "Bulles {0}, en ville {1}" }, { JP, "吹き出し {0}、都市内 {1}" } },
+        ["Chat {0}, {1} of {2} channels"] = new() { { DE, "Chat {0}, {1} von {2} Kanälen" }, { FR, "Chat {0}, {1} canaux sur {2}" }, { JP, "チャット {0}、{2}チャンネル中{1}" } },
+        ["Dialogue {0}, chat {1}, range {2}"] = new() { { DE, "Dialog {0}, Chat {1}, Reichweite {2}" }, { FR, "Dialogue {0}, chat {1}, portée {2}" }, { JP, "ダイアログ {0}、チャット {1}、範囲 {2}" } },
+        ["Dialogue {0}, range {1}"] = new() { { DE, "Dialog {0}, Reichweite {1}" }, { FR, "Dialogue {0}, portée {1}" }, { JP, "ダイアログ {0}、範囲 {1}" } },
+        ["Remove stutters {0}, remove punctuation {1}"] = new() { { DE, "Stottern entfernen {0}, Satzzeichen entfernen {1}" }, { FR, "Supprimer les bégaiements {0}, supprimer la ponctuation {1}" }, { JP, "どもり除去 {0}、句読点除去 {1}" } },
+        ["{0}, Google Drive {1}"] = new() { { DE, "{0}, Google Drive {1}" }, { FR, "{0}, Google Drive {1}" }, { JP, "{0}、Google Drive {1}" } },
+        ["No audio folder"] = new() { { DE, "Kein Audio-Ordner" }, { FR, "Aucun dossier audio" }, { JP, "音声フォルダーなし" } },
+        ["Mappings, voices, wipe"] = new() { { DE, "Zuordnungen, Stimmen, Löschen" }, { FR, "Associations, voix, effacement" }, { JP, "マッピング、ボイス、全消去" } },
+        ["Developer mode {0}"] = new() { { DE, "Entwicklermodus {0}" }, { FR, "Mode développeur {0}" }, { JP, "開発者モード {0}" } },
+        ["Commands, Discord"] = new() { { DE, "Befehle, Discord" }, { FR, "Commandes, Discord" }, { JP, "コマンド、Discord" } },
+        ["on"] = new() { { DE, "an" }, { FR, "activé" }, { JP, "オン" } },
+        ["off"] = new() { { DE, "aus" }, { FR, "désactivé" }, { JP, "オフ" } },
+        ["Audible range"] = new() { { DE, "Hörweite" }, { FR, "Portée audible" }, { JP, "可聴範囲" } },
+        ["Mapped NPCs"] = new() { { DE, "Zugeordnete NPCs" }, { FR, "PNJ associés" }, { JP, "マッピング済みNPC" } },
+        ["Mapped players"] = new() { { DE, "Zugeordnete Spieler" }, { FR, "Joueurs associés" }, { JP, "マッピング済みプレイヤー" } },
+        ["Mapped bubbles"] = new() { { DE, "Zugeordnete Sprechblasen" }, { FR, "Bulles associées" }, { JP, "マッピング済み吹き出し" } },
+        ["Reset mapping"] = new() { { DE, "Zuordnung zurücksetzen" }, { FR, "Réinitialiser l'association" }, { JP, "マッピングをリセット" } },
+        ["Confirm reset!"] = new() { { DE, "Zurücksetzen bestätigen!" }, { FR, "Confirmer la réinitialisation !" }, { JP, "リセットを確認！" } },
+        ["No live generation. Echokraut plays the audio files from the folder set in Settings > Storage and sharing."] = new() { { DE, "Keine Live-Generierung. Echokraut spielt die Audiodateien aus dem Ordner ab, der unter Einstellungen > Speicher und Teilen festgelegt ist." }, { FR, "Pas de génération en direct. Echokraut lit les fichiers audio du dossier défini dans Paramètres > Stockage et partage." }, { JP, "ライブ生成なし。Echokrautは「設定 > 保存と共有」で設定したフォルダーの音声ファイルを再生します。" } },
+        ["Game Data Tools are part of developer mode: Settings > Developer > Developer mode."] = new() { { DE, "Die Spieldaten-Werkzeuge gehören zum Entwicklermodus: Einstellungen > Entwickler > Entwicklermodus." }, { FR, "Les outils de données du jeu font partie du mode développeur : Paramètres > Développeur > Mode développeur." }, { JP, "ゲームデータツールは開発者モードの機能です：設定 > 開発者 > 開発者モード。" } },
 
         // ── Voice selection sub-tabs ──────────────────────────────────────
         ["NPCs"] = new() { { DE, "NPCs" }, { FR, "PNJ" }, { JP, "NPC" } },
@@ -85,15 +112,11 @@ public static class Loc
 
         // ── Section headers ───────────────────────────────────────────────
         ["In-Game Controls:"] = new() { { DE, "Spielinterne Steuerung:" }, { FR, "Contrôles en jeu :" }, { JP, "ゲーム内コントロール:" } },
-        ["In-Game Controls"] = new() { { DE, "Spielinterne Steuerung" }, { FR, "Contrôles en jeu" }, { JP, "ゲーム内コントロール" } },
         ["Reset Data"] = new() { { DE, "Daten zurücksetzen" }, { FR, "Réinitialiser les données" }, { JP, "データリセット" } },
         ["Reset Data:"] = new() { { DE, "Daten zurücksetzen:" }, { FR, "Réinitialiser les données :" }, { JP, "データリセット:" } },
-        ["Battle Dialogue"] = new() { { DE, "Kampfdialog" }, { FR, "Dialogue de combat" }, { JP, "バトルダイアログ" } },
         ["NPC Bubbles"] = new() { { DE, "NPC-Sprechblasen" }, { FR, "Bulles PNJ" }, { JP, "NPC吹き出し" } },
         ["Google Drive"] = new() { { DE, "Google Drive" }, { FR, "Google Drive" }, { JP, "Google Drive" } },
-        ["3D Space"] = new() { { DE, "3D-Raum" }, { FR, "Espace 3D" }, { JP, "3D空間" } },
         ["3D Space Debug Info"] = new() { { DE, "3D-Raum Debuginfo" }, { FR, "Infos de débogage 3D" }, { JP, "3D空間デバッグ情報" } },
-        ["Chat channels"] = new() { { DE, "Chat-Kanäle" }, { FR, "Canaux de chat" }, { JP, "チャットチャンネル" } },
         ["Instance type"] = new() { { DE, "Instanztyp" }, { FR, "Type d'instance" }, { JP, "インスタンスタイプ" } },
         ["Local instance"] = new() { { DE, "Lokale Instanz" }, { FR, "Instance locale" }, { JP, "ローカルインスタンス" } },
         ["Remote connection"] = new() { { DE, "Remote-Verbindung" }, { FR, "Connexion distante" }, { JP, "リモート接続" } },
@@ -187,7 +210,6 @@ public static class Loc
         ["Search for audio locally before generating"] = new() { { DE, "Audio lokal suchen bevor generiert wird" }, { FR, "Rechercher l'audio localement avant de générer" }, { JP, "生成前にローカルで音声を検索" } },
         ["Save generated audio locally"] = new() { { DE, "Generiertes Audio lokal speichern" }, { FR, "Enregistrer l'audio généré localement" }, { JP, "生成した音声をローカルに保存" } },
         ["Create directory if it doesn't exist"] = new() { { DE, "Verzeichnis erstellen, falls nicht vorhanden" }, { FR, "Créer le dossier s'il n'existe pas" }, { JP, "ディレクトリが存在しない場合は作成" } },
-        ["Create directory if missing"] = new() { { DE, "Verzeichnis erstellen, falls nicht vorhanden" }, { FR, "Créer le dossier s'il n'existe pas" }, { JP, "ディレクトリが存在しない場合は作成" } },
         ["Local audio directory path"] = new() { { DE, "Lokaler Audio-Verzeichnispfad" }, { FR, "Chemin du dossier audio local" }, { JP, "ローカル音声ディレクトリパス" } },
         ["Auto-generate shareable alias variants for player-name dialog"] = new()
         {
@@ -541,12 +563,6 @@ public static class Loc
 
         // ── First-time wizard: Step 1 header + Step 2 finish summary ──────
         ["Configure your setup"] = new() { { DE, "Richte deine Konfiguration ein" }, { FR, "Configurez votre installation" }, { JP, "セットアップを構成" } },
-        ["No live generation. Echokraut will only play pre-existing audio files."] = new()
-        {
-            { DE, "Keine Live-Generierung. Echokraut spielt nur vorhandene Audiodateien ab." },
-            { FR, "Pas de génération en direct. Echokraut ne lit que les fichiers audio existants." },
-            { JP, "ライブ生成なし。Echokrautは既存の音声ファイルのみ再生します。" },
-        },
         ["Mode"] = new() { { DE, "Modus" }, { FR, "Mode" }, { JP, "モード" } },
         ["Install path"] = new() { { DE, "Installationspfad" }, { FR, "Chemin d'installation" }, { JP, "インストールパス" } },
         ["Install status"] = new() { { DE, "Installationsstatus" }, { FR, "État d'installation" }, { JP, "インストール状況" } },
@@ -575,9 +591,6 @@ public static class Loc
         ["Delete audio"] = new() { { DE, "Audio lösch." }, { FR, "Suppr. audio" }, { JP, "音声削除" } },
         ["Delete mapping"] = new() { { DE, "Zuord. lösch." }, { FR, "Suppr. assoc." }, { JP, "割当削除" } },
         ["Clear logs"] = new() { { DE, "Protokoll leeren" }, { FR, "Effacer les journaux" }, { JP, "ログをクリア" } },
-        ["Clear mapped NPCs"] = new() { { DE, "Zugeordnete NPCs löschen" }, { FR, "Effacer les PNJ associés" }, { JP, "マッピング済みNPCをクリア" } },
-        ["Clear mapped players"] = new() { { DE, "Zugeordnete Spieler löschen" }, { FR, "Effacer les joueurs associés" }, { JP, "マッピング済みプレイヤーをクリア" } },
-        ["Clear mapped bubbles"] = new() { { DE, "Zugeordnete Sprechblasen löschen" }, { FR, "Effacer les bulles associées" }, { JP, "マッピング済み吹き出しをクリア" } },
         ["Wipe database & local audio"] = new() { { DE, "Datenbank & lokales Audio löschen" }, { FR, "Effacer base de données & audio local" }, { JP, "データベースとローカル音声を消去" } },
         ["Confirm wipe everything!"] = new() { { DE, "Alles wirklich löschen!" }, { FR, "Confirmer tout effacer !" }, { JP, "全消去を確認！" } },
         ["Wiping..."] = new() { { DE, "Lösche..." }, { FR, "Effacement..." }, { JP, "消去中..." } },
@@ -605,9 +618,6 @@ public static class Loc
         ["Done: {0} dialogs persisted"] = new() { { DE, "Fertig: {0} Dialoge gespeichert" }, { FR, "Terminé : {0} dialogues enregistrés" }, { JP, "完了: {0}件のダイアログを保存しました" } },
         ["Cancelled."] = new() { { DE, "Abgebrochen." }, { FR, "Annulé." }, { JP, "キャンセルされました。" } },
         ["Error: {0}"] = new() { { DE, "Fehler: {0}" }, { FR, "Erreur : {0}" }, { JP, "エラー: {0}" } },
-        ["Confirm clear NPCs!"] = new() { { DE, "NPCs löschen bestätigen!" }, { FR, "Confirmer l'effacement des PNJ !" }, { JP, "NPCクリアを確認！" } },
-        ["Confirm clear players!"] = new() { { DE, "Spieler löschen bestätigen!" }, { FR, "Confirmer l'effacement des joueurs !" }, { JP, "プレイヤークリアを確認！" } },
-        ["Confirm clear bubbles!"] = new() { { DE, "Sprechblasen löschen bestätigen!" }, { FR, "Confirmer l'effacement des bulles !" }, { JP, "吹き出しクリアを確認！" } },
         ["Reload remote mappings"] = new() { { DE, "Remote-Zuordnungen neu laden" }, { FR, "Recharger les associations distantes" }, { JP, "リモートマッピングを再読み込み" } },
         ["Join discord server"] = new() { { DE, "Discord-Server beitreten" }, { FR, "Rejoindre le serveur Discord" }, { JP, "Discordサーバーに参加" } },
         ["Alltalk Github"] = new() { { DE, "Alltalk GitHub" }, { FR, "Alltalk GitHub" }, { JP, "Alltalk GitHub" } },
@@ -1167,7 +1177,6 @@ public static class Loc
         // ── Developer mode (DeveloperModeView, plan 2026-12-11-ui-developer-mode) ──
         ["Developer mode"] = new() { { DE, "Entwicklermodus" }, { FR, "Mode développeur" }, { JP, "開発者モード" } },
         ["Shows maintainer tools: Game Data Tools, Logs, custom engine data."] = new() { { DE, "Zeigt die Werkzeuge für die Pflege: Spieldaten-Werkzeuge, Protokoll, eigene Engine-Daten." }, { FR, "Affiche les outils de maintenance : outils de données du jeu, journaux, données de moteur personnalisées." }, { JP, "メンテナンス用ツールを表示します：ゲームデータツール、ログ、カスタムエンジンデータ。" } },
-        ["Game Data Tools are part of developer mode: Settings > General > Developer mode."] = new() { { DE, "Die Spieldaten-Werkzeuge gehören zum Entwicklermodus: Einstellungen > Allgemein > Entwicklermodus." }, { FR, "Les outils de données du jeu font partie du mode développeur : Paramètres > Général > Mode développeur." }, { JP, "ゲームデータツールは開発者モードの機能です：設定 > 全般 > 開発者モード。" } },
         ["Failed - details in the Dalamud log (/xllog)."] = new() { { DE, "Fehlgeschlagen - Details im Dalamud-Log (/xllog)." }, { FR, "Échec - détails dans le journal Dalamud (/xllog)." }, { JP, "失敗しました - 詳細はDalamudログ（/xllog）を確認してください。" } },
         ["Index build failed, details in the Dalamud log (/xllog)."] = new() { { DE, "Indexaufbau fehlgeschlagen, Details im Dalamud-Log (/xllog)." }, { FR, "Échec de la construction de l'index, détails dans le journal Dalamud (/xllog)." }, { JP, "インデックスの作成に失敗しました。詳細はDalamudログ（/xllog）を確認してください。" } },
         ["Replaces the voices in {0}."] = new() { { DE, "Ersetzt die Stimmen in {0}." }, { FR, "Remplace les voix dans {0}." }, { JP, "{0}内のボイスを置き換えます。" } },

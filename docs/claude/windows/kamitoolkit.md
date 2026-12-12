@@ -81,3 +81,21 @@ Upstream sorted its namespaces into `Core`/`UI`/`Services`/`Internal`; Echotools
 - `Enums` → `Core.Enums`; `Interfaces` → `Core.Interfaces` (+ `.Nodes`); `Controllers` → `Services.Controllers`.
 - `Classes` → split: `Part`/`PartsList` → `UI.Nodes.Parts`; `ColorHelper`/`Bounds` → `UI`; `FlagHelper`/`ScopeGuard` → `Core`; event listeners → `UI.Events`; `TabBarEntry`/`ListItemData` → `UI.Nodes`.
 - `ScrollingListNode.AddDummy` → `AddSpacer` (Echotools follows upstream).
+
+## Native window teardown (KamiToolKit gotcha)
+- `NativeAddon.Close()` is **async** — it queues an ATK detach on the framework thread and returns immediately. `NativeAddon.Dispose()` calls `Close()` internally but then runs managed cleanup right away, so the ATK addon may still be attached when our managed handles get freed → dangling pointer → game crashes later in `AtkUldManager.Finalizer`.
+- **Mitigation:** in any teardown path that owns NativeAddons, explicitly call `Close()` BEFORE `Dispose()` so the framework thread starts the ATK detach as early as possible. See `NativeWindowManager.Dispose()` (`SafeClose` + `SafeDispose`) and `NativeVoiceClipManagerWindow.Dispose()` for the pattern.
+- **A closed window stays alive for its closing animation + finalize** (several frames). If the plugin unloads
+  in between, the game finalizes it through KamiToolKit code of the unloaded plugin → C0000005 in
+  `AtkEventManager.ClearEvents` (E2E run 20261123-130938: the config window `OnWizardCompleted` opens was
+  still open at the restore reload). `NativeWindowManager.Dispose` therefore waits off the framework thread
+  until no own window has a native addon (≤ 1 s, `AnyAlive` = addon pointer non-null, nulled in the
+  addon's destructor); on the framework thread it cannot. The E2E self-reload closes the windows itself
+  first through `IOwnedWindowsService` (window manager reports `AnyAlive` every frame, handles `CloseAllRequested`).
+- **Measuring nodes** (a throwaway `TextButtonNode` only for `GetTextDrawSize`) must be `Dispose()`d right
+  after measuring; never attached, they leak and show up at unload as "Forcing disposal of: …".
+  Same for a control whose `AddNode` was removed but whose creation stayed: delete the creation too
+  (the Voices tab's "[+] Advanced Filters" toggle leaked one `TextButtonNode` per config `OnSetup`
+  from 2026-04 until 2026-11-23). Since KTK 62349f6 `RemoveNode(IEnumerable)` also leaves nodes undisposed.
+- **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
+

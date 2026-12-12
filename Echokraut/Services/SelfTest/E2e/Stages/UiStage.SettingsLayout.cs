@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Echokraut.DataClasses;
+using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Localization;
+using Echokraut.Windows.Native;
+
+namespace Echokraut.Services.SelfTest.E2e.Stages;
+
+/// <summary>
+/// The config window's Settings tab as the E2E reads it (plan 2026-12-11-ui-settings-merge, Scope 8): the overview with a
+/// title and a summary per section and no page header, the section pages with Back and wrapping previous/next, a changed
+/// setting in the summary after Back, and the chat section gone in Audio Files Only mode. A part that opens a page goes
+/// back to the overview with <see cref="NativeConfigWindow.SettingsBackStep"/> at its end.
+/// </summary>
+public sealed partial class UiStage
+{
+    private const string SettingsPagePrefix = "page:settings/";
+
+    internal static bool IsSettingsPageStep(string step) => step.StartsWith(SettingsPagePrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The overview of the Settings tab: every present section's title and its summary (exact, from
+    /// <see cref="SettingsPageView.Summary"/>), no chat title without live generation and no page header.
+    /// </summary>
+    internal static IEnumerable<string> OverviewProblems(OwnedWindowState state, Configuration config, bool liveGen)
+    {
+        foreach (var (id, labelKey) in SettingsPageView.Sections(liveGen))
+        {
+            var title = Loc.S(labelKey);
+            if (!state.Shows(title)) yield return $"the Settings overview does not show the section '{title}'";
+            var summary = SettingsPageView.Summary(id, config, liveGen);
+            if (!ShowsSummary(state, summary)) yield return $"the Settings overview does not show the summary '{summary}' of '{title}'";
+        }
+        if (!liveGen && state.Shows(Loc.S(SettingsPageView.LabelKeyOf(SettingsPageView.Chat))))
+            yield return $"the Settings overview shows '{Loc.S(SettingsPageView.LabelKeyOf(SettingsPageView.Chat))}' without live generation";
+        foreach (var header in PageHeaderLabels().Where(state.Shows))
+            yield return $"the Settings overview shows the page header's '{header}'";
+    }
+
+    /// <summary>
+    /// A summary label holds the whole summary and the node cuts it at its width when drawing (ellipsis flag); a label
+    /// that holds a cut text ("...", "…") counts when the summary starts with what is left of it.
+    /// </summary>
+    internal static bool ShowsSummary(OwnedWindowState state, string summary) =>
+        state.Texts.Any(t => t.Text == summary || CutPrefix(t.Text) is { Length: > 0 } stem && summary.StartsWith(stem, StringComparison.Ordinal));
+
+    private static string? CutPrefix(string text)
+    {
+        if (text.EndsWith("...", StringComparison.Ordinal)) return text[..^3];
+        return text.EndsWith('…') ? text[..^1] : null;
+    }
+
+    private static IEnumerable<string> PageHeaderLabels() => [Loc.S("Back"), Loc.S("Previous"), Loc.S("Next")];
+
+    /// <summary>The page <paramref name="id"/> is shown: its header (Back, title, previous/next) and no other section's title.</summary>
+    internal static IEnumerable<string> PageProblems(OwnedWindowState state, string id, bool liveGen)
+    {
+        var title = Loc.S(SettingsPageView.LabelKeyOf(id));
+        foreach (var header in PageHeaderLabels().Where(h => !state.Shows(h)))
+            yield return $"the page '{title}' shows no '{header}'";
+        if (!state.Shows(title)) yield return $"the page '{title}' is not shown";
+        foreach (var (other, labelKey) in SettingsPageView.Sections(liveGen))
+            if (other != id && state.Shows(Loc.S(labelKey)))
+                yield return $"instead of the page '{title}' the window shows '{Loc.S(labelKey)}'";
+    }
+
+    /// <summary>
+    /// Part <c>dev-off</c>, config window: opens on the overview; help + next = dialogue, dialogue + previous = help,
+    /// Back = overview; developer mode switched on the Developer page shows in its summary after Back; then the Audio
+    /// Files Only round. Developer mode is put back as it was.
+    /// </summary>
+    private async Task SettingsLayoutAsync(E2eContext ctx, List<string> problems, List<string> notes, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        await _ui.CloseAsync(config, ct).ConfigureAwait(false);
+        if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) { problems.Add($"Settings layout: {openError}"); return; }
+        var liveGen = _config.HasLiveGeneration;
+        if (await SettingsStateAsync("after opening", problems) is { } opened)
+            problems.AddRange(OverviewProblems(opened, _config, liveGen).Select(p => $"after opening {p}"));
+
+        (string Page, string Step, string Expected)[] wraps =
+        [
+            (SettingsPageView.Help, NativeConfigWindow.SettingsNextStep, SettingsPageView.Dialogue),
+            (SettingsPageView.Dialogue, NativeConfigWindow.SettingsPrevStep, SettingsPageView.Help),
+        ];
+        foreach (var (page, step, expected) in wraps)
+            await PageStepAsync(page, step, expected, liveGen, problems, ct).ConfigureAwait(false);
+        if (await SettingsStepAsync(NativeConfigWindow.SettingsBackStep, problems, ct).ConfigureAwait(false)
+            && await SettingsStateAsync("after Back", problems) is { } back)
+            problems.AddRange(OverviewProblems(back, _config, liveGen).Select(p => $"after Back {p}"));
+
+        await SummaryAfterBackAsync(ctx, problems, ct).ConfigureAwait(false);
+        await AudioFilesOnlyRoundAsync(problems, notes, ct).ConfigureAwait(false);
+        await _ui.CloseAsync(config, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens <paramref name="page"/>, runs <paramref name="step"/> (next/previous) and judges the page it lands on.</summary>
+    private async Task PageStepAsync(string page, string step, string expected, bool liveGen, List<string> problems, CancellationToken ct)
+    {
+        if (!await SettingsStepAsync(NativeConfigWindow.SettingsPageStep(page), problems, ct).ConfigureAwait(false)) return;
+        if (!await SettingsStepAsync(step, problems, ct).ConfigureAwait(false)) return;
+        var where = $"{page} + {step}";
+        if (await SettingsStateAsync(where, problems) is { } state)
+            problems.AddRange(PageProblems(state, expected, liveGen).Select(p => $"{where}: {p}"));
+    }
+
+    /// <summary>Developer mode flipped while its page is shown: after Back the Developer summary names the new value.</summary>
+    private async Task SummaryAfterBackAsync(E2eContext ctx, List<string> problems, CancellationToken ct)
+    {
+        var original = _config.DeveloperMode;
+        if (!await SettingsStepAsync(DeveloperPageStep, problems, ct).ConfigureAwait(false)) return;
+        var before = SettingsPageView.Summary(SettingsPageView.Developer, _config, _config.HasLiveGeneration);
+        try
+        {
+            await DeveloperModeAsync(ctx, !original, ct).ConfigureAwait(false);
+            if (!await SettingsStepAsync(NativeConfigWindow.SettingsBackStep, problems, ct).ConfigureAwait(false)) return;
+            var after = SettingsPageView.Summary(SettingsPageView.Developer, _config, _config.HasLiveGeneration);
+            if (await SettingsStateAsync("after switching developer mode", problems) is not { } state) return;
+            if (after == before) problems.Add($"the Developer summary '{before}' does not depend on developer mode");
+            else if (!ShowsSummary(state, after))
+                problems.Add($"after switching developer mode and Back the overview does not show '{after}'"
+                             + (ShowsSummary(state, before) ? $" (still '{before}')" : ""));
+        }
+        finally
+        {
+            await DeveloperModeAsync(ctx, original, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Audio Files Only switched with the Backend tab active (the tab bar rebuilds there), then the focus change of
+    /// <see cref="SwitchWithConfigOpenAsync"/>: the window stays open and answers; the Backend tab shows the None-mode
+    /// line, the overview has no chat row and next from NPC Bubbles opens 3D audio. Back in the original mode the chat
+    /// row is there again. Skipped (noted) when the run has no live generation to switch away from.
+    /// </summary>
+    private async Task AudioFilesOnlyRoundAsync(List<string> problems, List<string> notes, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        if (!_config.HasLiveGeneration)
+        {
+            notes.Add("Audio Files Only round not run: the run has no live generation to switch away from");
+            return;
+        }
+        var engine = _config.BackendSelection;
+        var mode = _config.ActiveInstanceType;
+        try
+        {
+            if (!await SettingsStepAsync(NativeConfigWindow.BackendTabStep, problems, ct).ConfigureAwait(false)) return;
+            await SwitchModeAsync(engine, AlltalkInstanceType.None, ct).ConfigureAwait(false);
+            if (_config.HasLiveGeneration)
+            {
+                notes.Add("Audio Files Only round not run: the mode switch did not take effect");
+                return;
+            }
+            if (!await StillUsableAfterFocusChangeAsync("switching to Audio Files Only", problems, ct).ConfigureAwait(false)) return;
+            if (await SettingsStepAsync(NativeConfigWindow.BackendTabStep, problems, ct).ConfigureAwait(false)
+                && await SettingsStateAsync("Backend tab in Audio Files Only", problems) is { } backend)
+            {
+                var line = Loc.S(NoneModeLine);
+                if (!backend.Shows(line)) problems.Add($"the Backend tab in Audio Files Only mode does not show '{line}'");
+            }
+            if (await SettingsStepAsync(SettingsTabStep, problems, ct).ConfigureAwait(false)
+                && await SettingsStateAsync("Settings in Audio Files Only", problems) is { } overview)
+                problems.AddRange(OverviewProblems(overview, _config, liveGen: false).Select(p => $"in Audio Files Only mode {p}"));
+            await PageStepAsync(SettingsPageView.Bubbles, NativeConfigWindow.SettingsNextStep, SettingsPageView.ThreeD, false, problems, ct)
+                .ConfigureAwait(false);
+            await SettingsStepAsync(NativeConfigWindow.SettingsBackStep, problems, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await _ui.StepAsync(config, NativeConfigWindow.BackendTabStep, ct).ConfigureAwait(false);
+            await SwitchModeAsync(engine, mode, ct).ConfigureAwait(false);
+        }
+        if (_config.ActiveInstanceType != mode) { problems.Add($"mode not put back ({_config.ActiveInstanceType} instead of {mode})"); return; }
+        if (!await StillUsableAfterFocusChangeAsync($"switching back to {mode}", problems, ct).ConfigureAwait(false)) return;
+        if (await SettingsStepAsync(SettingsTabStep, problems, ct).ConfigureAwait(false)
+            && await SettingsStateAsync($"Settings back in {mode}", problems) is { } again)
+            problems.AddRange(OverviewProblems(again, _config, _config.HasLiveGeneration).Select(p => $"back in {mode} mode {p}"));
+    }
+
+    internal const string SettingsTabStep = "tab:settings";
+    internal const string NoneModeLine = Windows.Native.NativeConfigWindow.NoneModeHint;
+
+    /// <summary>Another window takes the focus; the config window must still be open and run a step.</summary>
+    private async Task<bool> StillUsableAfterFocusChangeAsync(string after, List<string> problems, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        const string other = OwnedWindowIds.VoiceClipManager;
+        if (await _ui.OpenAsync(other, ct).ConfigureAwait(false) is { } otherError)
+            problems.Add($"after {after} with the Backend tab active, {other}: {otherError}");
+        await _ui.CloseAsync(other, ct).ConfigureAwait(false);
+        if (await _ui.StateAsync(config).ConfigureAwait(false) is not { IsOpen: true })
+        {
+            problems.Add($"{after} with the Backend tab active closed the config window");
+            return false;
+        }
+        if (await _ui.StepAsync(config, SettingsTabStep, ct).ConfigureAwait(false) is { } stepError)
+        {
+            problems.Add($"after {after} the config window does not answer ({SettingsTabStep}: {stepError})");
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Engine and instance type through the wizard controller (the same path as its buttons).</summary>
+    private async Task SwitchModeAsync(TTSBackends engine, AlltalkInstanceType mode, CancellationToken ct)
+    {
+        await _onFramework(() =>
+        {
+            _wizard.ChooseEngine(engine);
+            _wizard.ChooseMode(mode);
+        }).ConfigureAwait(false);
+        await _ui.SettleAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> SettingsStepAsync(string step, List<string> problems, CancellationToken ct)
+    {
+        if (await _ui.StepAsync(OwnedWindowIds.Config, step, ct).ConfigureAwait(false) is not { } error) return true;
+        problems.Add($"{step}: {error}");
+        return false;
+    }
+
+    private async Task<OwnedWindowState?> SettingsStateAsync(string when, List<string> problems)
+    {
+        var state = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
+        if (state is not { IsOpen: true })
+        {
+            problems.Add($"the config window closed ({when})");
+            return null;
+        }
+        Seen(state);
+        return state;
+    }
+}
