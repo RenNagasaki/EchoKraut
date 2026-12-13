@@ -1,3 +1,4 @@
+using Echokraut.Services;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -66,6 +67,7 @@ public sealed unsafe partial class NativeConfigWindow
             MaxListOptions = 5,
             Options = new List<string>(_pkgLanguageLabels),
         };
+        _dropDowns.Register(this, DropDownNames.PackageLanguage, languageDropDown);
         languageDropDown.SelectedOption = _pkgLanguageLabels[0];
         languageDropDown.LabelNode.String = _pkgLanguageLabels[0];
         // Reading the dropdown inside its own callback crashes; the index is applied next frame.

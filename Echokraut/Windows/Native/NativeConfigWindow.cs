@@ -14,6 +14,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.Services;
+using Echotools.UI;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
@@ -210,6 +211,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // The window manager's OpenCharacterFor: the Talk toolbar path, run by the E2E toolbar action.
     private readonly Action<VoiceMessage?> _openCharacterFor;
     private readonly TimeProvider _time;
+    private readonly DropDownRegistry _dropDowns;
 
     private bool _collisionListStale;
 
@@ -248,6 +250,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         Action<string> showGameVoiceCharacterSearch,
         Action<CharacterTarget, MainWindowOpener> openCharacter,
         Action<VoiceMessage?> openCharacterFor,
+        DropDownRegistry dropDowns,
         TimeProvider? time = null)
     {
         _config = config;
@@ -284,6 +287,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _showGameVoiceCharacterSearch = showGameVoiceCharacterSearch;
         _openCharacter = openCharacter;
         _openCharacterFor = openCharacterFor;
+        _dropDowns = dropDowns;
         _time = time ?? TimeProvider.System;
         _volumeDebounce = new VolumeDebounce(_time);
 
@@ -374,6 +378,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        _dropDowns.Forget(this);
         // The window object outlives a close, its nodes do not: every list below is new and empty again.
         ResetListBuildState();
         var pos  = ContentStartPosition;
@@ -509,6 +514,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     private void ShowTopPanel(int index)
     {
+        if (index != _activeTopTab) _dropDowns.CollapseOpen(this);
         _activeTopTab = index;
 
         SetVisible(_settingsOverview, false);
@@ -718,6 +724,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // EchokrauTTS Local/Remote sections (extracted to keep this method's complexity down).
         var showEkLocal = isEk && isLocal;
         var showEkRemote = isEk && isRemote;
+        if (_prevShowEkLocal && !showEkLocal) _dropDowns.CollapseOpen(this);
         var ekLayoutChanged = UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
 
         // Recalculate backend panel layout when visibility changes
@@ -847,6 +854,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var currentBackend = _config.BackendSelection.ToString();
 
         _backendDropDown = new StringDropDownNode { Size = new Vector2(w, 24), Options = backends };
+        _dropDowns.Register(this, DropDownNames.Backend, _backendDropDown);
         _backendDropDown.SelectedOption = currentBackend;
         _backendDropDown.LabelNode.String = currentBackend;
 
@@ -907,14 +915,18 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _remoteSectionContent, () => _remoteExpanded, v => _remoteExpanded = v);
 
         // EchokrauTTS engine sections (parallel to AllTalk; shown when EchokrauTTS is selected).
-        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled,
+        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled,
             openEngineStorage: _openEngineStorage);
         _ekRemoteNodes = NativeEchokrauTtsBuilder.BuildRemoteInstance(w, _config);
         _ekRemoteNodes.TestConnectionButton.OnClick = () => TestConnection();
 
         _ekLocalSectionContent = _ekLocalNodes.AllNodes;
         _ekLocalSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS local instance"), w,
-            _ekLocalSectionContent, () => _ekLocalExpanded, v => _ekLocalExpanded = v);
+            _ekLocalSectionContent, () => _ekLocalExpanded, v =>
+            {
+                if (_ekLocalExpanded && !v) _dropDowns.CollapseOpen(this);
+                _ekLocalExpanded = v;
+            });
 
         _ekRemoteSectionContent = _ekRemoteNodes.AllNodes;
         _ekRemoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS remote connection"), w,

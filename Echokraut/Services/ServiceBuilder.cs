@@ -422,6 +422,9 @@ public static class ServiceBuilder
         // Own native windows: the window manager reports/handles them, the E2E self-reload closes them first.
         container.RegisterFactory<IOwnedWindowsService>(_ => new OwnedWindowsService());
 
+        // Every dropdown of the own windows and the Talk toolbar, so open ones can be found and collapsed.
+        container.RegisterFactory<Echotools.UI.DropDownRegistry>(_ => new Echotools.UI.DropDownRegistry());
+
         // One test run at a time: /ektest and the E2E run share the gate.
         container.RegisterFactory<SelfTest.ISelfTestRunGate>(_ => new SelfTest.SelfTestRunGate());
 

@@ -6,6 +6,7 @@ using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -306,6 +307,30 @@ public class CharacterPageViewTests
 
         Assert.Equal(new[] { "None", "Male", "Female (game)" }, genders.Labels);
         Assert.Equal(Genders.Male, genders.ValueFor("Male"));
+    }
+
+    [Fact]
+    public void IdentityOptions_GermanClient_LabelsAreTranslatedAndMapBack()
+    {
+        using (Loc.Override(ClientLanguage.German))
+        {
+            var races = CharacterPageView.IdentityOptions(NpcRaces.Miqote);
+            var genders = CharacterPageView.IdentityOptions(Genders.Male);
+
+            Assert.Equal("Unbekannt", races.Labels[0]);
+            Assert.Contains("Au Ra", races.Labels);
+            Assert.Equal("Miqo'te " + Loc.S(CharacterPageView.GameMarkLabel), races.LabelFor(NpcRaces.Miqote));
+            Assert.Equal(NpcRaces.AuRa, races.ValueFor("Au Ra"));
+            Assert.Equal(new[] { "Keine", "M\u00e4nnlich " + Loc.S(CharacterPageView.GameMarkLabel), "Weiblich" }, genders.Labels);
+            Assert.Equal(Genders.Female, genders.ValueFor("Weiblich"));
+        }
+    }
+
+    [Fact]
+    public void IdentityOptions_EveryRaceAndGenderHasATranslation()
+    {
+        LocAssert.Translated(System.Enum.GetNames<NpcRaces>());
+        LocAssert.Translated(System.Enum.GetNames<Genders>());
     }
 
     [Fact]

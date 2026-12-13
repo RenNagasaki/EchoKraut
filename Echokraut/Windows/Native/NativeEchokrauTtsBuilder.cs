@@ -11,6 +11,8 @@ using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echokraut.Localization;
 using Echokraut.Services;
+using Echotools.UI;
+using Echokraut.Windows.E2eUi;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
@@ -102,6 +104,9 @@ public static class NativeEchokrauTtsBuilder
         // nodes when its layout is recalculated — so track the last state and re-flow on flip instead
         // of leaving a gap (or recalculating every frame).
         private bool? _prevUpdateButtonShown;
+        internal DropDownRegistry DropDowns = null!;
+        internal object Owner = null!;
+        private (bool Pocket, bool OmniVoice)? _shownEngineScope;
         public TextButtonNode StartButton = null!;
         public TextButtonNode StopButton = null!;
         /// <summary>The Start/Stop guards of the last <see cref="Update"/>; the buttons dispatch through <see cref="EngineStartStop"/> with it.</summary>
@@ -143,6 +148,32 @@ public static class NativeEchokrauTtsBuilder
             if (node != OmniVoiceStatusLabel) return applies;
             var statusShown = _omniVoiceStatusShown.BeginFrame();
             return applies && statusShown;
+        }
+
+        /// <summary>
+        /// The E2E sweep cases of this section's dropdowns for the calling window: a case for each dropdown the
+        /// configured engine shows (<see cref="IsShownFor"/>), a skip with the reason for the others and for all of
+        /// them while the section itself is not shown (not EchokrauTTS local).
+        /// </summary>
+        internal void AddSweepCases(E2eSweepSteps steps, Configuration config, Func<bool> navigate, params DropDownSwitch[] switches)
+        {
+            var sectionShown = config.BackendSelection == TTSBackends.EchokrauTTS
+                               && config.ActiveInstanceType == AlltalkInstanceType.Local;
+            var engine = config.EchokrauTts.TtsBackendArg;
+            foreach (var (name, node) in new[]
+                     {
+                         (DropDownNames.Engine, EngineDropDown), (DropDownNames.PocketLayers, PocketLayersDropDown),
+                         (DropDownNames.PocketSteps, PocketStepsDropDown), (DropDownNames.OmniVoiceSteps, OmniVoiceStepsDropDown),
+                     })
+            {
+                if (!sectionShown)
+                    steps.SkipDropDown(name, node,
+                        $"EchokrauTTS local section not shown ({config.BackendSelection}, {config.ActiveInstanceType})");
+                else if (!IsShownFor(node, config))
+                    steps.SkipDropDown(name, node, $"engine {engine} does not show it");
+                else
+                    steps.DropDownCase(name, node, navigate, switches);
+            }
         }
 
         /// <summary>Changes exactly when the set of engine options on screen changes.</summary>
@@ -194,6 +225,7 @@ public static class NativeEchokrauTtsBuilder
 
         public void Update(Configuration config, IEchokrauTtsInstanceService instance, bool batchActive = false)
         {
+            CollapseOnEngineScopeChange(config);
             var (pathValid, validationMsg) = NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot);
             var statusLine = StatusLine(pathValid, validationMsg, ShowLaunchFailure ? instance.LaunchFailure : null);
             ValidationLabel.IsVisible = statusLine != null;
@@ -223,6 +255,17 @@ public static class NativeEchokrauTtsBuilder
             Dim(StartButton, Status.StartEnabled);
             Dim(StopButton, Status.StopEnabled);
             UpdateEngineStorageButton(config);
+        }
+
+        /// <summary>A switched engine hides the option dropdowns of the old one: collapse them on that transition.</summary>
+        private void CollapseOnEngineScopeChange(Configuration config)
+        {
+            var engine = config.EchokrauTts.TtsBackendArg;
+            (bool Pocket, bool OmniVoice) scope = (EngineOptionScope.AppliesTo(EngineOptionGroup.Pocket, engine),
+                                                   EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine));
+            if (_shownEngineScope is { } shown && ((shown.Pocket && !scope.Pocket) || (shown.OmniVoice && !scope.OmniVoice)))
+                DropDowns.CollapseOpen(Owner);
+            _shownEngineScope = scope;
         }
 
         /// <summary>Same re-flow discipline as the test-install button: re-flow the row only on a flip.</summary>
@@ -425,6 +468,7 @@ public static class NativeEchokrauTtsBuilder
         => TtsEngineAvailability.ForConfig(instance.AvailableEngines, config.EchokrauTts,
             instance.LatestWrapperVersion, instance.ClientLanguageCode, listUnavailableEngines, Loc.S);
 
+    /// <param name="dropDowns">Every dropdown built here is registered for <paramref name="owner"/>, the calling window.</param>
     /// <param name="listUnavailableEngines">
     /// See <see cref="TtsEngineAvailability.Build"/>: the Backend tab lists engines a newer wrapper
     /// would bring (the update button is next to them), the first-time wizard does not.
@@ -432,13 +476,15 @@ public static class NativeEchokrauTtsBuilder
     /// <param name="setInstallRoot">The wizard passes its controller's action; null = write the config directly (Backend tab).</param>
     /// <param name="startInstall">The wizard passes its controller's action; null = stop + install on the thread pool here.</param>
     /// <param name="openEngineStorage">Backend tab: opens the engine storage window; null (wizard) = no button at all.</param>
-    public static LocalInstanceNodes BuildLocalInstance(float width, Configuration config,
+    public static LocalInstanceNodes BuildLocalInstance(DropDownRegistry dropDowns, object owner, float width, Configuration config,
         IEchokrauTtsInstanceService instance, bool cudaAvailable, bool listUnavailableEngines = true,
         Action<string>? setInstallRoot = null, Action? startInstall = null, bool showLaunchFailure = true,
         Action? openEngineStorage = null)
     {
         var nodes = new LocalInstanceNodes
         {
+            DropDowns = dropDowns,
+            Owner = owner,
             CudaAvailable = cudaAvailable,
             ListUnavailableEngines = listUnavailableEngines,
             ShowLaunchFailure = showLaunchFailure,
@@ -528,6 +574,7 @@ public static class NativeEchokrauTtsBuilder
             Size = new Vector2(width, 24),
             Options = nodes.EngineOptions.Select(o => o.Label).ToList(),
         };
+        dropDowns.Register(owner, DropDownNames.Engine, nodes.EngineDropDown);
         nodes.EngineDropDown.SelectedOption = currentEngine;
         nodes.EngineDropDown.LabelNode.String = currentEngine;
         nodes.EngineDropDown.OnOptionSelected = option =>
@@ -583,6 +630,7 @@ public static class NativeEchokrauTtsBuilder
             Size = new Vector2(width, 24),
             Options = layerOptions.Select(o => o.Label).ToList(),
         };
+        dropDowns.Register(owner, DropDownNames.PocketLayers, nodes.PocketLayersDropDown);
         nodes.PocketLayersDropDown.SelectedOption = currentLayers;
         nodes.PocketLayersDropDown.LabelNode.String = currentLayers;
 
@@ -593,6 +641,7 @@ public static class NativeEchokrauTtsBuilder
             TextColor = LabelColor,
         };
         nodes.PocketStepsDropDown = new StringDropDownNode { Size = new Vector2(width, 24) };
+        dropDowns.Register(owner, DropDownNames.PocketSteps, nodes.PocketStepsDropDown);
         IReadOnlyList<PocketOption> stepOptions = [];
         void ShowSteps()
         {
@@ -626,7 +675,7 @@ public static class NativeEchokrauTtsBuilder
             instance.SetPocketDecodeSteps(picked.Value); // persists + restarts if running
         };
 
-        BuildOmniVoiceSteps(nodes, config, instance, width);
+        BuildOmniVoiceSteps(dropDowns, owner, nodes, config, instance, width);
 
         // Custom data (already-prepared model + voice samples). The model zip lands in
         // echokrautts/models/echokraut_custom (auto-detected by the active engine), the voices zip is
@@ -721,7 +770,7 @@ public static class NativeEchokrauTtsBuilder
     /// OmniVoice diffusion steps (8/16/32) with the status line under it. A pick persists and restarts a
     /// running instance on the thread pool: the restart blocks on the wrapper's /shutdown.
     /// </summary>
-    private static void BuildOmniVoiceSteps(LocalInstanceNodes nodes, Configuration config,
+    private static void BuildOmniVoiceSteps(DropDownRegistry dropDowns, object owner, LocalInstanceNodes nodes, Configuration config,
         IEchokrauTtsInstanceService instance, float width)
     {
         nodes.OmniVoiceStepsCaption = new TextNode
@@ -736,6 +785,7 @@ public static class NativeEchokrauTtsBuilder
             Size = new Vector2(width, 24),
             Options = nodes.OmniVoiceStepOptions.Select(o => o.Label).ToList(),
         };
+        dropDowns.Register(owner, DropDownNames.OmniVoiceSteps, nodes.OmniVoiceStepsDropDown);
         nodes.ShowOmniVoiceSteps(
             PocketOptionLabels.LabelOf(nodes.OmniVoiceStepOptions, config.EchokrauTts.OmniVoiceStepsEffective));
         nodes.OmniVoiceStepsDropDown.OnOptionSelected = option =>

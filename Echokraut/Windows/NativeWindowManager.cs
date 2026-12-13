@@ -8,6 +8,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.Services;
+using Echotools.UI;
 using Echokraut.Windows.Native;
 using KamiToolKit;
 
@@ -34,6 +35,7 @@ public class NativeWindowManager : IWindowManager
     private readonly IBatchModeService _batchMode;
     private readonly IAudioPackageService _audioPackages;
     private readonly OwnedAddonFocusGuard _focusGuard;
+    private readonly DropDownRegistry _dropDowns;
     private static readonly System.TimeSpan DisposeCloseWait = System.TimeSpan.FromSeconds(1);
 
     public bool IsFirstTimeOpen => _firstTimeWindow.IsOpen;
@@ -60,6 +62,7 @@ public class NativeWindowManager : IWindowManager
         _npcData = services.GetService<INpcDataService>();
         _dialogState = services.GetService<IDialogStateService>();
         var addonTalk = services.GetService<IAddonTalkHelper>();
+        _dropDowns = services.GetService<DropDownRegistry>();
 
         _dialogController = new DialogTalkController(
             config,
@@ -72,7 +75,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<ILogService>(),
             services.GetService<INpcDataService>(),
             services.GetService<IEchokrautIpc>(),
-            _dialogState);
+            _dialogState,
+            _dropDowns);
 
         _textViewWindow = new NativeTextViewWindow
         {
@@ -90,7 +94,8 @@ public class NativeWindowManager : IWindowManager
             gameVoiceLookup,
             clientState,
             services.GetService<ILogService>(),
-            showFullText)
+            showFullText,
+            _dropDowns)
         {
             InternalName = OwnedWindowIds.GameVoiceCharacterDetail,
             Title = Loc.S("Game voice characters"),
@@ -156,7 +161,8 @@ public class NativeWindowManager : IWindowManager
             OpenGameVoiceCharacter,
             ShowGameVoiceCharacterSearch,
             OpenCharacter,
-            OpenCharacterFor)
+            OpenCharacterFor,
+            _dropDowns)
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Echokraut"),
@@ -173,7 +179,8 @@ public class NativeWindowManager : IWindowManager
             services.GetService<IBackendService>(),
             framework,
             services.GetService<IBatchModeService>(),
-            _wizard)
+            _wizard,
+            _dropDowns)
         {
             InternalName = OwnedWindowIds.FirstTime,
             Title = Loc.S("First Time Setup"),
@@ -198,7 +205,8 @@ public class NativeWindowManager : IWindowManager
             gameVoiceCharacters,
             () => OpenMain(MainWindowOpener.GameDataToolsConfigButton),
             OpenCharactersList,
-            ToggleGameVoiceCharacters)
+            ToggleGameVoiceCharacters,
+            _dropDowns)
         {
             InternalName = OwnedWindowIds.GameDataTools,
             Title = Loc.S("Game Data Tools"),
@@ -219,8 +227,14 @@ public class NativeWindowManager : IWindowManager
         _ownedWindows.ProbeRequested += OnProbe;
         _framework.Update += OnFrameworkUpdate;
         _focusGuard = new OwnedAddonFocusGuard(addonLifecycle, framework, services.GetService<ILogService>(),
-            OwnedAddonPointers, new NativeFocusState());
+            OwnedAddonPointers, new NativeFocusState(),
+            addon => WindowAt(addon) is { } w ? _dropDowns.CollapseOpen(w) : null,
+            addon => { if (WindowAt(addon) is { } w) _dropDowns.Forget(w); });
     }
+
+    /// <summary>The own window whose live native addon is at <paramref name="addon"/>, else null. Framework thread.</summary>
+    private unsafe KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? WindowAt(nint addon) =>
+        OwnedWindows().FirstOrDefault(w => w is not null && (nint)(FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)w == addon);
 
     /// <summary>
     /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): window state + visible texts, open/close/move,
@@ -231,10 +245,17 @@ public class NativeWindowManager : IWindowManager
         probe.Handled = true;
         try
         {
-            if (probe.Kind == OwnedWindowProbeKind.Snapshot)
+            var (target, routeError) = OwnedWindowProbeRoute.Of(probe.Kind, probe.WindowId);
+            if (routeError != null) { probe.Error = routeError; return; }
+            if (target == OwnedWindowProbeTarget.AllWindows)
             {
                 var screen = (Vector2)FFXIVClientStructs.FFXIV.Component.GUI.AtkStage.Instance()->ScreenSize;
                 probe.Windows = OwnedWindows().Where(w => w != null).Select(w => Snapshot(w!, screen)).ToList();
+                return;
+            }
+            if (target == OwnedWindowProbeTarget.Talk)
+            {
+                OnTalkProbe(probe);
                 return;
             }
 
@@ -252,14 +273,30 @@ public class NativeWindowManager : IWindowManager
                     else if (!window.IsOpen) window.Open();
                     break;
                 case OwnedWindowProbeKind.Close:
+                {
+                    var nodes = DropDownNodes(window);
                     SafeClose(window);
+                    probe.DropDowns = ReadDropDowns(window, nodes);
+                    break;
+                }
+                case OwnedWindowProbeKind.CloseCallback:
+                {
+                    var native = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
+                    if (native == null || !window.IsOpen) { probe.Error = $"{probe.WindowId} is not open"; break; }
+                    var nodes = DropDownNodes(window);
+                    native->Close(true);
+                    probe.DropDowns = ReadDropDowns(window, nodes);
+                    break;
+                }
+                case OwnedWindowProbeKind.DropDowns:
+                    probe.DropDowns = ReadDropDowns(window, DropDownNodes(window));
                     break;
                 case OwnedWindowProbeKind.Move:
                     if (!window.IsOpen) probe.Error = $"{probe.WindowId} is not open";
                     else window.SetWindowPosition(probe.Position);
                     break;
                 case OwnedWindowProbeKind.SweepSteps:
-                    probe.Steps = window is E2eUi.IE2eSweepable s && window.IsOpen ? s.SweepSteps().Names : [];
+                    if (window is E2eUi.IE2eSweepable s && window.IsOpen) FillSweepSteps(probe, s.SweepSteps());
                     break;
                 case OwnedWindowProbeKind.Controls:
                     probe.Controls = window is E2eUi.IE2eSweepable c && window.IsOpen ? c.SweepSteps().Controls : [];
@@ -277,6 +314,46 @@ public class NativeWindowManager : IWindowManager
             probe.Error = $"{ex.GetType().Name}: {ex.Message}";
         }
     }
+
+    /// <summary>The Talk toolbar (owner <see cref="DialogTalkController"/>, addon = the game's Talk). Framework thread.</summary>
+    private unsafe void OnTalkProbe(OwnedWindowsProbe probe)
+    {
+        E2eUi.IE2eSweepable toolbar = _dialogController;
+        var addon = _dialogController.TalkAddon;
+        switch (probe.Kind)
+        {
+            case OwnedWindowProbeKind.DropDowns:
+                var nodes = addon != null ? toolbar.SweepSteps().DropDowns : new Dictionary<string, E2eUi.ISweepDropDown>();
+                probe.DropDowns = E2eUi.DropDownNativeProbe.Read(OwnedWindowIds.Talk, _dropDowns, _dialogController, nodes, addon,
+                    addon != null && addon->IsVisible);
+                break;
+            case OwnedWindowProbeKind.SweepSteps:
+                FillSweepSteps(probe, toolbar.SweepSteps());
+                break;
+            case OwnedWindowProbeKind.RunStep:
+                if (!toolbar.SweepSteps().Run(probe.Step ?? "")) probe.Error = $"{OwnedWindowIds.Talk} has no step {probe.Step}";
+                break;
+        }
+    }
+
+    private static void FillSweepSteps(OwnedWindowsProbe probe, E2eUi.E2eSweepSteps steps)
+    {
+        probe.Steps = steps.Names;
+        probe.DropDownCases = steps.DropDownCases;
+        probe.Skips = steps.Skips;
+    }
+
+    /// <summary>The window's dropdown nodes, read only while its addon is alive (a dead addon's nodes are freed).</summary>
+    private static unsafe IReadOnlyDictionary<string, E2eUi.ISweepDropDown> DropDownNodes(
+        KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window) =>
+        window is E2eUi.IE2eSweepable s && (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window != null
+            ? s.SweepSteps().DropDowns
+            : new Dictionary<string, E2eUi.ISweepDropDown>();
+
+    private unsafe OwnedWindowDropDowns ReadDropDowns(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window,
+        IReadOnlyDictionary<string, E2eUi.ISweepDropDown> nodes) =>
+        E2eUi.DropDownNativeProbe.Read(window.InternalName, _dropDowns, window, nodes,
+            (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window, window.IsOpen);
 
     private static unsafe OwnedWindowState Snapshot(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon window, Vector2 screen)
     {
@@ -518,8 +595,10 @@ public class NativeWindowManager : IWindowManager
     {
         if (addon == null) return;
         var native = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)addon;
-        if (native != null) _focusGuard.ClearFor((nint)native);
-        try { if (addon.IsOpen) addon.Close(); } catch { }
+        // CloseDevOnlyWindows runs every frame: a closed window gets no collapse or focus cleanup.
+        if (native == null || !addon.IsOpen) return;
+        _focusGuard.ClearFor((nint)native);
+        try { addon.Close(); } catch { }
     }
 
     private static void SafeDispose(KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? addon)

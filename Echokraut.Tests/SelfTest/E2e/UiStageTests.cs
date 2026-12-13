@@ -96,8 +96,8 @@ public class UiStageTests : IDisposable
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
     private IReadOnlyList<EchokrautVoice> _voiceList = [];
 
-    private UiStage Stage(string dll, Func<string, Task<bool>>? process = null) => new(
-        new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
+    private UiStage Stage(string dll, Func<string, Task<bool>>? process = null, IOwnedWindowsService? windows = null) => new(
+        new E2eUiDriver(windows ?? _windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(200)),
         process ?? Process, () => _registered, _config, _wizard, _changelog, _ek.Object,
         new E2eSelfReload(_ek.Object, _at.Object, _config, dll, (_, _) => Task.FromResult(false),
@@ -130,7 +130,7 @@ public class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "search", "panel-ends", "voice-pack", "audio-package"];
+        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -144,14 +144,15 @@ public class UiStageTests : IDisposable
         return s;
     }
 
-    private async Task<E2eStageReport> RunPart(string part, E2eState? state = null, Func<string, Task<bool>>? process = null)
+    private async Task<E2eStageReport> RunPart(string part, E2eState? state = null, Func<string, Task<bool>>? process = null,
+        IOwnedWindowsService? windows = null)
     {
         var dll = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".dll");
         File.WriteAllText(dll, "");
         try
         {
             state ??= OnlyPart(part);
-            await Stage(dll, process).RunAsync(new E2eContext(state, () => { }, _ => { }), CancellationToken.None);
+            await Stage(dll, process, windows).RunAsync(new E2eContext(state, () => { }, _ => { }), CancellationToken.None);
             return state.ResultOf(UiStage.PartId(part))!;
         }
         finally
@@ -2551,5 +2552,438 @@ public class UiStageTests : IDisposable
     {
         Assert.Null(UiStage.HomeProblem(ConfigState("Playback", "What is voiced", "Last spoken line")));
         Assert.Equal("Home is not shown ('Last spoken line' missing)", UiStage.HomeProblem(ConfigState("What is voiced")));
+    }
+
+    // ── dropdown-close ──────────────────────────────────────────────────────
+
+    /// <summary>What a faulty build leaves behind after a switch or close of an open dropdown.</summary>
+    private enum Leak { None, Open, Slots, Collision, NotClosed }
+
+    /// <summary>
+    /// The window manager's side of the dropdown probes: windows with registered dropdowns, declared cases and skips; an
+    /// open dropdown takes both free focus slots and puts its collision node on the root, a switch or close collapses it
+    /// unless <see cref="Fault"/> says otherwise (per case, path and round = the n-th call of that path for that case).
+    /// </summary>
+    private sealed class DropDownRig
+    {
+        public sealed class Win
+        {
+            public bool Open;
+            public List<string> Registered = [];
+            public List<OwnedWindowDropDownCase> Cases = [];
+            public List<OwnedWindowDropDownSkip> Skips = [];
+            public readonly List<string> OpenNow = [];
+            public HashSet<string> OpensHidden = [];
+            public HashSet<string> RefusesOpen = [];
+            public HashSet<string> OpensNothing = [];
+            public int LeftSlots;
+            public int LeftCollision;
+            public const int BaseSlots = 1;
+
+            public OwnedWindowDropDowns State(string id) => new(id, Registered, OpenNow.ToList(),
+                OpenNow.Where(OpensHidden.Contains).ToList(), Open ? BaseSlots + 2 * OpenNow.Count + LeftSlots : -1,
+                OpenNow.Count + LeftCollision, Open);
+        }
+
+        public readonly Dictionary<string, Win> Windows = new();
+        public readonly OwnedWindowsService Service = new();
+        public readonly List<string> Events = [];
+        public Func<string, string, int, Leak> Fault = (_, _, _) => Leak.None;
+        private readonly Dictionary<(string, string), int> _calls = new();
+
+        public bool TalkVisible;
+        public readonly Win Talk = new();
+        /// <summary>Talk hides after this many dropdown reads once its dropdown is open; null = never.</summary>
+        public int? TalkHidesAfter;
+        public bool TalkHideLeavesOpen;
+        public Action? OnTalkRead;
+
+        public DropDownRig()
+        {
+            foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.GameDataTools,
+                         OwnedWindowIds.GameVoiceCharacters, OwnedWindowIds.GameVoiceCharacterDetail })
+                Windows[id] = new Win();
+            Service.ProbeRequested += Handle;
+        }
+
+        public Win this[string id] => Windows[id];
+
+        /// <summary>One case with these switches, registered.</summary>
+        public void Case(string window, string name, params string[] switches)
+        {
+            this[window].Registered.Add(name);
+            this[window].Cases.Add(new OwnedWindowDropDownCase(name, switches));
+        }
+
+        public void Skip(string window, string name, string reason)
+        {
+            this[window].Registered.Add(name);
+            this[window].Skips.Add(new OwnedWindowDropDownSkip(name, reason));
+        }
+
+        private Leak Next(string name, string path)
+        {
+            var call = _calls.GetValueOrDefault((name, path)) + 1;
+            _calls[(name, path)] = call;
+            return Fault(name, path, call);
+        }
+
+        private static void Apply(Win w, string name, Leak leak)
+        {
+            if (leak != Leak.Open) w.OpenNow.Remove(name);
+            if (leak == Leak.Slots) w.LeftSlots += 2;
+            if (leak == Leak.Collision) w.LeftCollision += 1;
+        }
+
+        private void OpenWindow(Win w, string id)
+        {
+            // The window is rebuilt in OnSetup: nothing of the old nodes is left.
+            w.Open = true;
+            w.OpenNow.Clear();
+            w.LeftSlots = 0;
+            w.LeftCollision = 0;
+            Events.Add($"open {id}");
+        }
+
+        private void Handle(OwnedWindowsProbe p)
+        {
+            p.Handled = true;
+            if (p.Kind == OwnedWindowProbeKind.Snapshot)
+            {
+                p.Windows = Windows.Select(entry => new OwnedWindowState(entry.Key, entry.Value.Open, entry.Value.Open,
+                    new Vector2(100, 100), new Vector2(400, 300), new Vector2(1920, 1080), [])).ToList();
+                return;
+            }
+            if (p.WindowId == OwnedWindowIds.Talk)
+            {
+                HandleTalk(p);
+                return;
+            }
+            var w = Windows[p.WindowId!];
+            switch (p.Kind)
+            {
+                case OwnedWindowProbeKind.Open: OpenWindow(w, p.WindowId!); break;
+                case OwnedWindowProbeKind.Close:
+                case OwnedWindowProbeKind.CloseCallback:
+                    if (p.Kind == OwnedWindowProbeKind.CloseCallback && !w.Open) { p.Error = $"{p.WindowId} is not open"; break; }
+                    var open = w.OpenNow.FirstOrDefault();
+                    var leak = open != null ? Next(open, p.Kind.ToString()) : Leak.None;
+                    if (open != null) Apply(w, open, leak);
+                    var stays = leak == Leak.NotClosed;
+                    p.DropDowns = w.State(p.WindowId!) with { AddonVisible = stays };
+                    if (!stays)
+                    {
+                        w.Open = false;
+                        w.OpenNow.Clear();
+                    }
+                    Events.Add($"close {p.WindowId}");
+                    break;
+                case OwnedWindowProbeKind.DropDowns: p.DropDowns = w.State(p.WindowId!); break;
+                case OwnedWindowProbeKind.SweepSteps:
+                    p.DropDownCases = w.Cases;
+                    p.Skips = w.Skips;
+                    p.Steps = w.Cases.SelectMany(c => new[] { DropDownSteps.Open(c.Name), DropDownSteps.Close(c.Name) }).ToList();
+                    break;
+                case OwnedWindowProbeKind.RunStep: p.Error = Run(w, p.WindowId!, p.Step!); break;
+            }
+        }
+
+        private string? Run(Win w, string id, string step)
+        {
+            if (!w.Open) return $"{id} is not open";
+            if (id == OwnedWindowIds.GameVoiceCharacters && step == UiStage.OpenFirstGameVoiceDetailStep)
+            {
+                OpenWindow(this[OwnedWindowIds.GameVoiceCharacterDetail], OwnedWindowIds.GameVoiceCharacterDetail);
+                return null;
+            }
+            if (DropDownSteps.NameOf(step) is { } name)
+            {
+                if (step == DropDownSteps.Close(name)) { w.OpenNow.Remove(name); return null; }
+                if (w.RefusesOpen.Contains(name)) return $"step {step} refused";
+                if (!w.OpensNothing.Contains(name) && !w.OpenNow.Contains(name)) w.OpenNow.Add(name);
+                return null;
+            }
+            var (switched, switchId) = DropDownSteps.ParseSwitch(step);
+            if (switched == null) return $"no step {step}";
+            Apply(w, switched, Next(switched, switchId!));
+            return null;
+        }
+
+        private void HandleTalk(OwnedWindowsProbe p)
+        {
+            switch (p.Kind)
+            {
+                case OwnedWindowProbeKind.DropDowns:
+                    OnTalkRead?.Invoke();
+                    if (TalkVisible && Talk.OpenNow.Count > 0 && TalkHidesAfter != null && --TalkHidesAfter <= 0)
+                    {
+                        TalkVisible = false;
+                        if (!TalkHideLeavesOpen) Talk.OpenNow.Clear();
+                    }
+                    Talk.Open = TalkVisible;
+                    p.DropDowns = Talk.State(OwnedWindowIds.Talk);
+                    break;
+                case OwnedWindowProbeKind.SweepSteps:
+                    p.DropDownCases = Talk.Cases;
+                    p.Skips = Talk.Skips;
+                    break;
+                case OwnedWindowProbeKind.RunStep:
+                    if (DropDownSteps.NameOf(p.Step!) is not { } name) { p.Error = $"Talk has no step {p.Step}"; break; }
+                    if (p.Step == DropDownSteps.Open(name)) Talk.OpenNow.Add(name);
+                    else Talk.OpenNow.Remove(name);
+                    break;
+                default:
+                    p.Error = $"Talk answers only DropDowns, SweepSteps and RunStep, not {p.Kind}";
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Every window with the minimum cases of the E2E config (engine xtts: no engine option dropdown), one switch each.</summary>
+    private static DropDownRig MinimumRig()
+    {
+        var rig = new DropDownRig();
+        foreach (var name in new[] { DropDownNames.Backend, DropDownNames.Engine, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
+                     DropDownNames.CharactersShow, DropDownNames.CharactersQuests, DropDownNames.PageVoice, DropDownNames.PageRace,
+                     DropDownNames.PageGender })
+            rig.Case(OwnedWindowIds.Config, name, DropDownSwitchIds.TopTab);
+        rig.Skip(OwnedWindowIds.Config, DropDownNames.OmniVoiceSteps, "engine xtts does not show it");
+        rig.Case(OwnedWindowIds.FirstTime, DropDownNames.Engine, DropDownSwitchIds.WizardBack);
+        rig.Case(OwnedWindowIds.GameDataTools, DropDownNames.QuestType);
+        rig.Case(OwnedWindowIds.GameVoiceCharacterDetail, DropDownNames.ContextLanguage, DropDownSwitchIds.DetailTab);
+        return rig;
+    }
+
+    private static DropDownRig TalkRig()
+    {
+        var rig = MinimumRig();
+        rig.TalkVisible = true;
+        rig.Talk.Registered.Add(DropDownNames.TalkVoice);
+        rig.Talk.Cases.Add(new OwnedWindowDropDownCase(DropDownNames.TalkVoice, []));
+        return rig;
+    }
+
+    private Task<E2eStageReport> RunDropDownClose(DropDownRig rig) => RunPart("dropdown-close", windows: rig.Service);
+
+    [Fact]
+    public async Task DropDownClose_EveryCaseThreeRounds_OtherWindowAfterEveryClose_DetailListsSkips_Pass()
+    {
+        var rig = MinimumRig();
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains($"{OwnedWindowIds.Config}: 9 cases checked (backend, engine, reset-target, package-language, characters:show, "
+                        + "characters:quests, page-voice, page-race, page-gender), 27 switches run, 3 rounds, skipped omnivoice-steps "
+                        + "(engine xtts does not show it)", r.Detail);
+        Assert.Contains($"{OwnedWindowIds.FirstTime}: 1 cases checked (engine), 3 switches run, 3 rounds", r.Detail);
+        Assert.Contains($"{OwnedWindowIds.GameDataTools}: 1 cases checked (quest-type), 0 switches run, 3 rounds", r.Detail);
+        Assert.Contains($"{OwnedWindowIds.GameVoiceCharacterDetail}: 1 cases checked (context-language), 3 switches run, 3 rounds", r.Detail);
+        Assert.EndsWith(UiStage.TalkNoAddon + ".", r.Detail);
+        // 12 cases x 3 rounds x 2 close paths, each followed by the other own window of that window.
+        var expectedOther = new Dictionary<string, string>
+        {
+            [OwnedWindowIds.Config] = OwnedWindowIds.GameVoiceCharacters,
+            [OwnedWindowIds.FirstTime] = OwnedWindowIds.GameVoiceCharacters,
+            [OwnedWindowIds.GameDataTools] = OwnedWindowIds.GameVoiceCharacters,
+            [OwnedWindowIds.GameVoiceCharacterDetail] = OwnedWindowIds.Config,
+        };
+        var followed = 0;
+        for (var i = 0; i + 1 < rig.Events.Count; i++)
+        {
+            var parts = rig.Events[i].Split(' ');
+            if (parts[0] == "close" && expectedOther.TryGetValue(parts[1], out var other) && rig.Events[i + 1] == $"open {other}") followed++;
+        }
+        Assert.Equal(12 * UiStage.DropDownCloseRounds * 2, followed);
+    }
+
+    [Fact]
+    public async Task DropDownClose_RegisteredWithoutCaseOrSkip_FailsNamingIt()
+    {
+        var rig = MinimumRig();
+        rig[OwnedWindowIds.Config].Registered.Add("a");
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"{OwnedWindowIds.Config}: registered without case or skip: a (", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_WindowChecksFewerThanItsMinimum_FailsNamingTheMissingOne()
+    {
+        var rig = MinimumRig();
+        var tools = rig[OwnedWindowIds.GameDataTools];
+        tools.Cases.Clear();
+        tools.Skips.Add(new OwnedWindowDropDownSkip(DropDownNames.QuestType, "hidden"));
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"{OwnedWindowIds.GameDataTools}: checks 0 of its 1 minimum dropdowns, not quest-type (skipped: hidden) (", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_Round1SwitchAndRound2CloseCallbackFail_BothCollected()
+    {
+        var rig = MinimumRig();
+        rig.Fault = (name, path, round) =>
+            name == DropDownNames.Backend
+            && ((path == DropDownSwitchIds.TopTab && round == 1) || (path == nameof(OwnedWindowProbeKind.CloseCallback) && round == 2))
+                ? Leak.Open
+                : Leak.None;
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        const string config = OwnedWindowIds.Config;
+        Assert.StartsWith(
+            $"{config} round 1 switch top-tab: backend still open; {config} round 1 switch top-tab: 3 focus slots used, 1 before opening backend; "
+            + $"{config} round 1 switch top-tab: 1 focus collision node(s) still on the window root; "
+            + $"{config} round 2 close callback: backend still open; {config} round 2 close callback: 3 focus slots used, 1 before opening backend; "
+            + $"{config} round 2 close callback: 1 focus collision node(s) still on the window root (", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_SlotsAboveBaseline_CollisionOnRoot_OpenedHidden_CouldNotOpen_WindowNotClosed_AllFail()
+    {
+        var rig = MinimumRig();
+        var config = rig[OwnedWindowIds.Config];
+        config.OpensHidden.Add(DropDownNames.ResetTarget);
+        config.RefusesOpen.Add(DropDownNames.PageVoice);
+        config.OpensNothing.Add(DropDownNames.PageRace);
+        rig.Fault = (name, path, round) => (name, path, round) switch
+        {
+            (DropDownNames.Backend, DropDownSwitchIds.TopTab, 1) => Leak.Slots,
+            (DropDownNames.Engine, DropDownSwitchIds.TopTab, 1) => Leak.Collision,
+            (DropDownNames.CharactersShow, nameof(OwnedWindowProbeKind.Close), 1) => Leak.NotClosed,
+            _ => Leak.None,
+        };
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        const string id = OwnedWindowIds.Config;
+        Assert.Contains($"{id} round 1 switch top-tab: 3 focus slots used, 1 before opening backend;", r.Detail);
+        Assert.DoesNotContain("backend still open", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: 1 focus collision node(s) still on the window root;", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: reset-target opened hidden;", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: could not open page-voice (step dropdown:page-voice:open refused);", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: could not open page-race;", r.Detail);
+        Assert.Contains($"{id} round 1 SafeClose: window not closed;", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_TalkHidesWithTheDropDownOpen_NothingLeft_Pass()
+    {
+        var rig = TalkRig();
+        rig.TalkHidesAfter = 3;
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("talk: talk-voice open while Talk hid, nothing left open, focus slots back to 1.", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_TalkHidesButTheDropDownStaysOpen_Fails()
+    {
+        var rig = TalkRig();
+        rig.TalkHidesAfter = 2;
+        rig.TalkHideLeavesOpen = true;
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("talk: after Talk hid: talk-voice still open; talk: after Talk hid: 1 focus collision node(s) still on the window root (",
+            r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_TalkNeverHides_NotCheckableAfterTheWait_DropDownClosedAgain()
+    {
+        var rig = TalkRig();
+        rig.OnTalkRead = () => _time.Advance(TimeSpan.FromSeconds(10));
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("talk: not checkable: Talk did not hide within 60 s.", r.Detail);
+        Assert.Empty(rig.Talk.OpenNow);
+    }
+
+    [Fact]
+    public async Task DropDownClose_TalkNotShown_NotCheckable()
+    {
+        var rig = MinimumRig();
+        rig.Talk.Registered.Add(DropDownNames.TalkVoice);
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("talk: not checkable (no Talk addon).", r.Detail);
+    }
+
+    [Fact]
+    public void DropDownClose_RunsRightAfterSweep_AfterCharacters()
+    {
+        var ids = Stage("x.dll").PartIds.ToList();
+
+        Assert.Equal(ids.IndexOf("sweep") + 1, ids.IndexOf("dropdown-close"));
+        Assert.True(ids.IndexOf("characters") < ids.IndexOf("dropdown-close"));
+    }
+
+    [Fact]
+    public void Timeout_IncludesTheDropDownCloseBudget()
+    {
+        // 18 cases x 3 rounds x (5 x 1 s + 2 x (2 s + 2 x 1 s)) + 3 x 5 x 8 s + 60 s.
+        Assert.Equal(TimeSpan.FromSeconds(18 * 3 * 13 + 120 + 60), UiStage.DropDownCloseBudget);
+        // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 1 min 90 ms + the budget.
+        Assert.Equal(TimeSpan.FromMinutes(39) + TimeSpan.FromMilliseconds(110) + UiStage.DropDownCloseBudget, Stage("x.dll").Timeout);
+    }
+
+    [Fact]
+    public async Task Sweep_NoCharacterMapped_PageDropDownStepsSkippedWithThePageSteps_Pass()
+    {
+        var chars = CharactersOnConfig([], () => { });
+        var config = _windows[OwnedWindowIds.Config];
+        config.Items = chars.Items;
+        foreach (var name in UiStage.CharacterPageDropDowns)
+        {
+            config.Guarded[DropDownSteps.Open(name)] = () => config.Run(NativeConfigWindow.CharacterPageStep) == null;
+            config.Steps[DropDownSteps.Close(name)] = () => { };
+        }
+        OtherSweptWindows();
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("10 steps over 4 windows + details", r.Detail);
+    }
+
+    [Fact]
+    public async Task Sweep_CharacterMapped_PageDropDownStepsRun_Pass()
+    {
+        var chars = CharactersOnConfig([SeededNpc, "Npc000"], () => { });
+        var config = _windows[OwnedWindowIds.Config];
+        config.Items = chars.Items;
+        var opened = new List<string>();
+        foreach (var name in UiStage.CharacterPageDropDowns)
+        {
+            config.Guarded[DropDownSteps.Open(name)] = () =>
+            {
+                if (config.Run(NativeConfigWindow.CharacterPageStep) != null) return false;
+                opened.Add(name);
+                return true;
+            };
+            config.Steps[DropDownSteps.Close(name)] = () => { };
+        }
+        OtherSweptWindows();
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("25 steps over 4 windows + details", r.Detail);
+        Assert.Equal(UiStage.CharacterPageDropDowns, opened);
     }
 }

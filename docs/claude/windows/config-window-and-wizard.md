@@ -9,6 +9,7 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - "Ready" is the only success token from `CheckReady` (both engines) — anything else counts as failure. `TestConnection` routes to the active engine's remote result label.
 - The wizard re-flows its list whenever a child's visibility or height changed (`ListLayoutSignature` over `_list.Nodes`): `VerticalListNode` places only visible children, so a node shown or resized after the last re-flow keeps a stale Y. The former key (step, mode, engine, `LayoutKey`) missed a change and put the OmniVoice steps dropdown over the version line (E2E 20261204-222358). The Engine tab still re-flows on `LayoutKey`. The install progress bar reads the active engine's install service.
 - Step 2 summary (`BuildFinishSummary(instanceType, isEk)`) is rebuilt every frame from live config / install / test state; shows the chosen engine for Local/Remote.
+- Dropdown switch point: `OnUpdate` keeps `_shownBlock` (step, EchokrauTTS-local block); a change collapses the wizard's open dropdowns (`_dropDowns.CollapseOpen(this)`, reset in `OnSetup`). E2E case: navigate = the engine settings step (part `ui:dropdown-close` calls `ChooseMode` with the config's own mode only when the wizard stands on step 0), switch `wizard-back`.
 
 ## Main window shell (plan `2026-12-12-ui-main-shell`)
 `NativeConfigWindow` is the main window, title "Echokraut" (`OwnedWindowIds.Config` unchanged). Top tabs come from
@@ -22,6 +23,14 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 
 Panel index 2 (old Phonetics tab) is unused: the pronunciation list is a Settings drill-down page. The window has no
 bottom icon row (the content area runs to the window's bottom edge).
+
+### Dropdown switch points (plan 2026-12-13-dropdown-collapse-on-hide)
+Every main window dropdown is registered in `DropDownRegistry` (`Echokraut/Windows/CLAUDE.md`). `_dropDowns.CollapseOpen(this)`
+runs on the transition only: `ShowTopPanel` (tab change; covers `SelectTop`, `OpenAt`, tab rebuilds), `ShowSettingsPage`
+(page change while Settings is shown), EK local section fold, Engine tab EK local block hidden (`_prevShowEkLocal` ->
+false: Local/Remote/None or AllTalk/EchokrauTTS switch), the builder's engine-scope change, the Characters switch points
+(`characters-page.md`). E2E switches: `top-tab` (all), `open-at-home` (`backend`), `settings-next`/`settings-back`
+(`reset-target`, `package-language`), `ek-local-collapse` (EK local dropdowns).
 
 ### Opening at a tab
 - `OpenAt(tab, resetSettingsPage)` (framework thread): closed = store `_pendingTopTab` and `Open()`, so `OnSetup`

@@ -111,3 +111,9 @@ BUG FIXES
   (for example Game Data Tools, then the Voice Clip Manager). The game kept
   the keyboard focus on a part of the settings window that no longer existed.
   Echokraut now clears such focus leftovers before the game uses them.
+
+[Windows] No game crash when a window is closed or a page is switched while a dropdown is open
+  Closing an Echokraut window, switching its tab or page, or the dialogue box
+  disappearing while one of its dropdowns was open could crash the game.
+  Echokraut now closes open dropdowns first. A dialogue that ends while the
+  voice dropdown is open no longer keeps its paused voice.

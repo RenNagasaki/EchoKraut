@@ -7,7 +7,7 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 
 | Area | File |
 |---|---|
-| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract, native window teardown gotcha (moved verbatim 2026-12-11) | `docs/claude/windows/kamitoolkit.md` |
+| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract, native window teardown gotcha (moved verbatim 2026-12-11), open dropdowns at hide/close (`DropDownRegistry`, collapse and switch points) | `docs/claude/windows/kamitoolkit.md` |
 | `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
 | First-Time Setup wizard, main window shell (tabs, openers, Home), Settings overview + section pages, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
 | Characters tab: list + character page, immediate writes, shared batch, openers | `docs/claude/windows/characters-page.md` |
@@ -20,6 +20,14 @@ Short rules from the moved files that apply everywhere in this layer:
 - Any construction-time KTK op (Enable/Open/node mutation) must run on the framework thread (`kamitoolkit.md`).
 - Variable-height lists: one truncated line per row, the full text through `NativeTextViewWindow` (`recycled-lists.md`). Echokraut uses no `PaginationBar`.
 - Every new `NativeAddon` must be yielded by `NativeWindowManager.OwnedWindows()`, popups included, or clicks in it skip dialogue (`dialog-talk-controller.md`).
+- **Every new dropdown is registered** in the one DI `Echotools.UI.DropDownRegistry` right after creation
+  (`Register(this, name, node)`; owner = the window, builder dropdowns: the calling window, Talk toolbar:
+  `DialogTalkController`); the window calls `_dropDowns.Forget(this)` as the FIRST line of `OnSetup`. Its sweep declares
+  `DropDownCase(name, node, navigate, switches)` with every switch that hides it, or `SkipDropDown(name, node, reason)`.
+  A switch point (hides the dropdown while the window stays open) calls `_dropDowns.CollapseOpen(this)` on the
+  transition only, never per frame. Collapse points (hide, close, finalize) are central in `OwnedAddonFocusGuard`:
+  never add a local collapse helper. `Echokraut.Tests/Architecture/DropDownRegistrationTests.cs` fails on a dropdown
+  creation without `Register(` in the same method (15 sites today). Why and the list: `kamitoolkit.md` > Open dropdowns.
 - **E2E stage `ui` (B5)**: a window with tabs, dropdowns, pages or harmless buttons implements `E2eUi.IE2eSweepable`
   (`Windows/E2eUi/E2eSweepSteps.cs`) and lists them as named steps — **only steps without a side effect** (tab, dropdown
   open/close but never a pick, `list:<name>:end|start`, a `text:<list>:open-first` full-text popup, a button that only shows or tests). A tab step does what the click does:

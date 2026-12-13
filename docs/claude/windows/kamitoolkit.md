@@ -112,3 +112,44 @@ Upstream sorted its namespaces into `Core`/`UI`/`Services`/`Internal`; Echotools
   name. A new own window needs nothing extra as long as it is listed in `OwnedWindows()`.
 - **Don't `Thread.Sleep` in `Plugin.Dispose`** to wait for closes — `Plugin.Dispose` typically runs on the framework thread, so sleeping it deadlocks the very tasks we're waiting for.
 
+
+## Open dropdowns at hide and close (`DropDownRegistry`, plan 2026-12-13-dropdown-collapse-on-hide)
+KamiToolKit `DropDownNode<T>` teardown facts (pin `ed99707`, `UI/Nodes/ComponentNode/DropDownNode.cs`):
+- `Uncollapse` reattaches `PopupContainerNode` and the full-window `DropDownFocusCollisionNode` to the addon's
+  `RootNode` and fills both `AdditionalFocusableNodes` slots (`SetFocusable`). Only `Collapse()` moves them back
+  below the dropdown and clears the slots.
+- `Collapse()` (and `Uncollapse`) is a no-op while the node is disabled (`IsEnabled` = native `NodeFlags.Enabled`,
+  not the `NodeState` cache): a dropdown disabled while open stays open.
+- `IsCollapsed` is set before `ReattachNode`, so it reads true even if the reattach throws.
+- `Dispose` skips `ClearFocusable` on the native destructor path: a dropdown finalized open leaves its slots filled.
+- Own windows have `RespectCloseAll = false`, so X and Escape go through the addon's Hide (`OnHide`, lifecycle
+  PreHide). `Hide2` passes without `OnHide` (out of scope, nothing hooks it).
+- **Pitfall: an own addon finalized with an open dropdown crashes the game** (red-first E2E run 20261213-030250,
+  T2b build without collapse code): crash inside `ui:dropdown-close` in `AtkEventManager.ClearEvents <-
+  AtkResNode.Finalizer <- ... <- KamiToolKit NativeAddon.Finalizer`, the leftover popup/collision nodes on the root.
+  Same cause as the v0.20.0.0 crash (main window closed with the engine dropdown open), other path.
+
+Registry: `Echotools.UI.DropDownRegistry` (one instance through `ServiceBuilder`, framework thread only, owners by
+reference). `Register` per owner and name (same name replaces: windows rebuild nodes on every open), `Forget(owner)`,
+`Open(owner)`, `CollapseOpen(owner)` (every open entry; a disabled one is enabled, collapsed, re-disabled; failures are
+reported per name, the rest still run). Registration rules: `Echokraut/Windows/CLAUDE.md` short rules.
+
+Collapse points (central, never local helpers):
+- `OwnedAddonFocusGuard` (delegates from `NativeWindowManager`: addon pointer -> own window -> registry) collapses an own
+  addon's open dropdowns BEFORE its focus cleanup on PreHide, on PreFinalize (then `Forget`), and in `ClearFor` (so
+  `SafeClose` and the hot-reload `Dispose` collapse on the framework thread). Foreign addons: nothing. Failures are
+  logged as warnings.
+- `SafeClose` runs `ClearFor` + `Close()` only for an open window with a native addon (`CloseDevOnlyWindows` calls it
+  every frame).
+- Talk toolbar: `TalkDropDownCollapse` (Talk PreHide + PreFinalize) and `DialogTalkController.DisposeNodes`
+  (`CollapseOpen(this)` before `Forget(this)`): `dialog-talk-controller.md`.
+
+Switch points (`_dropDowns.CollapseOpen(this)` on the transition only): `NativeConfigWindow.ShowTopPanel` on a tab
+change (covers `SelectTop`, `OpenAt`, tab rebuilds), `ShowSettingsPage` on a page change while Settings is shown,
+Characters level switch (`ShowCharactersList`, `OpenCharacterPage` for another character or from the list,
+`OpenCharacterAt`),
+character page Advanced closed, EK local section folded, Engine tab EK local block hidden (`showEkLocal` true -> false),
+engine scope change in `NativeEchokrauTtsBuilder.LocalInstanceNodes.Update`, wizard step / EK-local block change,
+game-voice character detail `ShowTab` and subject change, Game Data Tools harvest section fold (`quest-type`), Talk row
+switch-off (`ShowExtraOptionsInDialogue`). Kept direct `node.Collapse(false)`: E2E close steps
+(`dropdown:<name>:close`), `ProcessBackendSelection`, `E2eSweepSteps.Pick`, Talk pick / outside click / disabled voice.

@@ -108,4 +108,109 @@ public class E2eSweepStepsTests
         Assert.Empty(steps.Controls);
         Assert.Empty(steps.Names);
     }
+    private sealed class FakeDropDown(List<string> calls) : ISweepDropDown
+    {
+        public void Open() => calls.Add("open");
+        public void Close() => calls.Add("close");
+        public nint Node => 0;
+        public nint FocusCollisionNode => 0;
+    }
+
+    [Fact]
+    public void DropDownCase_OpenRunsNavigateBeforeTheOpen_CloseCollapses()
+    {
+        var calls = new List<string>();
+        var steps = new E2eSweepSteps().DropDownCase("engine", new FakeDropDown(calls),
+            () => { calls.Add("navigate"); return true; }, []);
+
+        Assert.True(steps.Run("dropdown:engine:open"));
+        Assert.True(steps.Run("dropdown:engine:close"));
+
+        Assert.Equal(["navigate", "open", "close"], calls);
+        Assert.Equal(["dropdown:engine:open", "dropdown:engine:close"], steps.Names);
+    }
+
+    [Fact]
+    public void DropDownCase_RefusedNavigate_RefusesTheStepAndLeavesTheDropDownClosed()
+    {
+        var calls = new List<string>();
+        var steps = new E2eSweepSteps().DropDownCase("page-voice", new FakeDropDown(calls), () => false, []);
+
+        Assert.False(steps.Run("dropdown:page-voice:open"));
+        Assert.Empty(calls);
+    }
+
+    [Fact]
+    public void DropDownCase_Switches_AreRunnableButNotListed_AndDeclaredInTheCase()
+    {
+        var calls = new List<string>();
+        var steps = new E2eSweepSteps().DropDownCase("characters:show", new FakeDropDown(calls), () => true,
+        [
+            DropDownSwitch.Of("top-tab", () => calls.Add("top-tab")),
+            new DropDownSwitch("open-other-character", () => false),
+        ]);
+
+        Assert.True(steps.Run("switch:characters:show:top-tab"));
+        Assert.False(steps.Run("switch:characters:show:open-other-character"));
+
+        Assert.Equal(["top-tab"], calls);
+        Assert.Equal(["dropdown:characters:show:open", "dropdown:characters:show:close"], steps.Names);
+        var declared = Assert.Single(steps.DropDownCases);
+        Assert.Equal("characters:show", declared.Name);
+        Assert.Equal(["top-tab", "open-other-character"], declared.Switches);
+        Assert.Equal(["characters:show"], steps.DropDowns.Keys);
+    }
+
+    [Fact]
+    public void SkipDropDown_IsListedWithItsReason_AndHasNoStep()
+    {
+        var calls = new List<string>();
+        var steps = new E2eSweepSteps().SkipDropDown("omnivoice-steps", new FakeDropDown(calls), "engine xtts does not show it");
+
+        Assert.Equal([new OwnedWindowDropDownSkip("omnivoice-steps", "engine xtts does not show it")], steps.Skips);
+        Assert.Empty(steps.Names);
+        Assert.Empty(steps.DropDownCases);
+        Assert.False(steps.Run("dropdown:omnivoice-steps:open"));
+        Assert.Empty(calls);
+        Assert.Equal(["omnivoice-steps"], steps.DropDowns.Keys);
+    }
+
+    [Fact]
+    public void DropDownCase_NoNode_DeclaresNothing()
+    {
+        var steps = new E2eSweepSteps().DropDownCase("engine", null, () => true, []);
+
+        Assert.Empty(steps.Names);
+        Assert.Empty(steps.DropDownCases);
+    }
+
+    [Theory]
+    [InlineData("characters:quests")]
+    [InlineData("engine")]
+    public void DropDownStepNames_RoundTripThroughTheParser_AlsoWithAColonInTheName(string name)
+    {
+        Assert.Equal(name, DropDownSteps.NameOf(DropDownSteps.Open(name)));
+        Assert.Equal(name, DropDownSteps.NameOf(DropDownSteps.Close(name)));
+        Assert.Equal((name, "top-tab"), DropDownSteps.ParseSwitch(DropDownSteps.Switch(name, "top-tab")));
+    }
+
+    [Theory]
+    [InlineData("tab:characters")]
+    [InlineData("dropdown::open")]
+    [InlineData("dropdown:engine")]
+    [InlineData("pick:quest-type:3")]
+    public void DropDownStepNames_OtherSteps_HaveNoName(string step)
+    {
+        Assert.Null(DropDownSteps.NameOf(step));
+        Assert.Equal((null, null), DropDownSteps.ParseSwitch(step));
+    }
+
+    [Theory]
+    [InlineData("switch:engine")]
+    [InlineData("switch:engine:")]
+    [InlineData("switch::top-tab")]
+    public void ParseSwitch_Malformed_IsNull(string step)
+    {
+        Assert.Equal((null, null), DropDownSteps.ParseSwitch(step));
+    }
 }

@@ -33,7 +33,7 @@ namespace Echokraut.Windows.Native;
 /// Buttons are always visible; unavailable actions are shown at reduced alpha.
 /// Uses PreReceiveEvent to cancel dialogue advance when a button is clicked.
 /// </summary>
-public sealed unsafe class DialogTalkController : IDisposable
+public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepable
 {
     private const float EnabledAlpha  = 1.0f;
     private const float DisabledAlpha = 0.4f;
@@ -52,6 +52,10 @@ public sealed unsafe class DialogTalkController : IDisposable
     private Func<Vector2, bool>? _isInsideOwnedWindow;
 
     private readonly AddonController _talkController;
+    private readonly DropDownRegistry _dropDowns;
+    private readonly TalkDropDownCollapse _hideCollapse;
+    // The Talk addon the toolbar is attached to, between OnAttach and OnDetach (probe Talk only).
+    private AtkUnitBase* _talkAddon;
 
     private readonly IDialogStateService _dialogState;
     private SimpleImageNode? _background;
@@ -119,8 +123,10 @@ public sealed unsafe class DialogTalkController : IDisposable
         ILogService log,
         INpcDataService npcData,
         IEchokrautIpc ipc,
-        IDialogStateService dialogState)
+        IDialogStateService dialogState,
+        DropDownRegistry dropDowns)
     {
+        _dropDowns = dropDowns;
         _log = log;
         _dialogState = dialogState;
         _config = config;
@@ -148,6 +154,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _framework.RunOnFrameworkThread(() => _talkController.Enable());
 
         _addonLifecycle.RegisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
+        _hideCollapse = new TalkDropDownCollapse(addonLifecycle, dropDowns, this, OnCollapsedByHide);
 
         // Publish toolbar hit-test via IPC so cooperators (e.g. Echosync) can filter clicks
         // meant for our buttons. PreventOriginal alone isn't enough — listener order across
@@ -168,6 +175,7 @@ public sealed unsafe class DialogTalkController : IDisposable
     public void Dispose()
     {
         _addonLifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
+        _hideCollapse.Dispose();
         _ipc.SetClickInToolbarCheck(null);
         _talkController.Dispose();
         DisposeNodes();
@@ -189,6 +197,9 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private void DisposeNodes()
     {
+        var collapsed = _dropDowns.CollapseOpen(this);
+        if (collapsed.Collapsed.Count > 0 || collapsed.Failed.Count > 0) OnCollapsedByHide(collapsed);
+        _dropDowns.Forget(this);
         _background?.Dispose();
         _background = null;
         _layout?.Dispose();
@@ -255,6 +266,7 @@ public sealed unsafe class DialogTalkController : IDisposable
 
     private void OnAttach(AtkUnitBase* addon)
     {
+        _talkAddon = addon;
         // Hover highlight + tooltip are wired on each button's ImageNode (not the wrapping
         // ComponentNode). Reasons:
         // - DynamicIconButtonNode gives ImageNode RespondToMouse/HasCollision/EmitsEvents in
@@ -277,6 +289,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         _autoAdvanceCheckbox.OnChecked = OnAutoAdvanceClick;
 
         _voiceDropDown = new StringDropDownNode { Size = new Vector2(185, 24), MaxListOptions = 8, Options = [], Position = new Vector2(0, 5) };
+        _dropDowns.Register(this, DropDownNames.TalkVoice, _voiceDropDown);
 
         var settingsTooltipText = Loc.S("Open character in Echokraut");
         _settingsButton = new DynamicIconButtonNode { Size = new Vector2(28, 28), Position = new Vector2(0, 2) };
@@ -299,11 +312,7 @@ public sealed unsafe class DialogTalkController : IDisposable
             _dropDownIsOpen = true;
             OnDropDownOpened();
         };
-        _voiceDropDown.OnCollapsed = () =>
-        {
-            _dropDownIsOpen = false;
-            _suppressNextAdvance = true;
-        };
+        _voiceDropDown.OnCollapsed = () => DropDownState = DropDownState.AfterClickCollapse();
 
         const int padding = 10;
         const int overlap = 52;
@@ -426,6 +435,7 @@ public sealed unsafe class DialogTalkController : IDisposable
         var visible = _config.ShowExtraOptionsInDialogue;
         if (_lastRowVisible != visible)
         {
+            if (!visible) CollapseForRowHide(msg);
             _layout!.IsVisible = visible;
             if (_background != null) _background.IsVisible = visible;
             _lastRowVisible = visible;
@@ -611,7 +621,28 @@ public sealed unsafe class DialogTalkController : IDisposable
         }
     }
 
-    private void OnDetach(AtkUnitBase* addon) => DisposeNodes();
+    private void OnDetach(AtkUnitBase* addon)
+    {
+        _talkAddon = null;
+        DisposeNodes();
+    }
+
+    /// <summary>The Talk addon while the toolbar is attached to it, else null. Framework thread (probe <c>Talk</c>).</summary>
+    internal AtkUnitBase* TalkAddon => _talkAddon;
+
+    /// <summary>
+    /// E2E probe <c>Talk</c>: the toolbar's voice dropdown as a case (opened like a click: the paused-audio handling of
+    /// <c>OnUncollapsed</c> runs). No switch: the only switch point, the row's visibility, follows a setting.
+    /// </summary>
+    E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
+    {
+        var steps = new E2eUi.E2eSweepSteps();
+        if (_voiceDropDown == null) return steps;
+        if (!_config.ShowExtraOptionsInDialogue)
+            return steps.SkipDropDown(DropDownNames.TalkVoice, _voiceDropDown, "toolbar row hidden (ShowExtraOptionsInDialogue off)");
+        return steps.DropDownCase(DropDownNames.TalkVoice, _voiceDropDown,
+            () => _talkAddon != null && _talkAddon->IsVisible && _layout is { IsVisible: true });
+    }
 
     private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
     {
@@ -669,6 +700,47 @@ public sealed unsafe class DialogTalkController : IDisposable
         // Per-instance mute (CharacterInstance.IsMuted, keyed by ENpcBase ID).
         // Distinct from Edit NPC's "Enabled" toggle, which disables the whole character context.
         => DialogMuteControl.IsChecked(_dialogState.CurrentVoiceMessage, _npcData.IsDialogueMuted);
+
+    private TalkDropDownState DropDownState
+    {
+        get => new(_dropDownIsOpen, _suppressNextAdvance, _pausedForDropDown);
+        set => (_dropDownIsOpen, _suppressNextAdvance, _pausedForDropDown) =
+            (value.IsOpen, value.SuppressNextAdvance, value.PausedForDropDown);
+    }
+
+    /// <summary>
+    /// The Talk addon hid or finalized with the dropdown open (Q1 of plan 2026-12-13-dropdown-collapse-on-hide): the
+    /// collapse's OnCollapsed armed the click suppression, which is undone here, and paused audio is stopped.
+    /// </summary>
+    private void OnCollapsedByHide(DropDownCollapseResult result)
+    {
+        var hide = DropDownState.AfterHideCollapse();
+        DropDownState = hide.State;
+        foreach (var failure in result.Failed)
+            _log.Warning(nameof(OnCollapsedByHide), $"Talk dropdown {failure.Name} not collapsed: {failure.Reason}",
+                         new EKEventId(0, TextSource.None));
+        if (!hide.StopPausedAudio) return;
+        var msg = _dialogState.CurrentVoiceMessage;
+        if (msg != null) _lipSync.TryStopLipSync(msg);
+        _audioPlayback.StopPlaying(msg);
+    }
+
+    /// <summary>
+    /// ShowExtraOptionsInDialogue switched off with the dropdown open (developer decision 2026-12-13): the dialogue box
+    /// stays, so the click suppression the collapse armed is undone and paused audio resumes.
+    /// </summary>
+    private void CollapseForRowHide(VoiceMessage? msg)
+    {
+        if (_dropDowns.Open(this).Count == 0) return;
+        var result = _dropDowns.CollapseOpen(this);
+        foreach (var failure in result.Failed)
+            _log.Warning(nameof(CollapseForRowHide), $"Talk dropdown {failure.Name} not collapsed: {failure.Reason}",
+                         new EKEventId(0, TextSource.None));
+        var hide = DropDownState.AfterRowHideCollapse();
+        DropDownState = hide.State;
+        _dropDownWasOpen = false;
+        if (hide.ResumePausedAudio && msg != null) _audioPlayback.ResumePlaying(msg);
+    }
 
     private void OnDropDownOpened()
     {

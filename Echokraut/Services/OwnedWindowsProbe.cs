@@ -22,6 +22,94 @@ public static class OwnedWindowIds
     public const string EngineStorage = "EKEngineStorage";
     /// <summary>"Remove engine?" popup, opened only from a row of the engine storage window.</summary>
     public const string EngineStorageConfirm = "EKEngineStorageConfirm";
+    /// <summary>
+    /// The game's Talk addon with the toolbar of <c>DialogTalkController</c>: no own window, but a probe target for
+    /// <see cref="OwnedWindowProbeKind.DropDowns"/>, <see cref="OwnedWindowProbeKind.SweepSteps"/> and <see cref="OwnedWindowProbeKind.RunStep"/>.
+    /// </summary>
+    public const string Talk = "Talk";
+}
+
+/// <summary>
+/// Names under which every dropdown Echokraut owns is registered in <c>Echotools.UI.DropDownRegistry</c> and declared
+/// as a sweep case (<c>dropdown:&lt;name&gt;:open|close</c>, <c>switch:&lt;name&gt;:&lt;id&gt;</c>). Names may contain ':'.
+/// </summary>
+public static class DropDownNames
+{
+    public const string Backend = "backend";
+    public const string Engine = "engine";
+    public const string PocketLayers = "pocket-layers";
+    public const string PocketSteps = "pocket-steps";
+    public const string OmniVoiceSteps = "omnivoice-steps";
+    public const string ResetTarget = "reset-target";
+    public const string PackageLanguage = "package-language";
+    public const string CharactersShow = "characters:show";
+    public const string CharactersQuests = "characters:quests";
+    public const string PageVoice = "page-voice";
+    public const string PageRace = "page-race";
+    public const string PageGender = "page-gender";
+    public const string QuestType = "quest-type";
+    public const string ContextLanguage = "context-language";
+    public const string TalkVoice = "talk-voice";
+}
+
+/// <summary>Ids of the declared switch steps (<see cref="DropDownSteps.Switch"/>): each hides the dropdown while its window stays open.</summary>
+public static class DropDownSwitchIds
+{
+    /// <summary>Main window: another top tab.</summary>
+    public const string TopTab = "top-tab";
+    /// <summary>Main window: the <c>OpenAt(Home)</c> route of an open window.</summary>
+    public const string OpenAtHome = "open-at-home";
+    public const string SettingsNext = "settings-next";
+    public const string SettingsBack = "settings-back";
+    /// <summary>Characters list: the first row's page (level switch).</summary>
+    public const string CharacterPage = "character-page";
+    /// <summary>Character page: Back to the list (level switch).</summary>
+    public const string CharacterBack = "character-back";
+    /// <summary>
+    /// Characters: the page of another character through the opener the Talk toolbar's "Edit character" uses
+    /// (<c>OpenCharacterAt</c>); applied in the window's next <c>OnUpdate</c>, once the list is loaded.
+    /// </summary>
+    public const string OpenOtherCharacter = "open-other-character";
+    /// <summary>Character page: the Advanced section closed.</summary>
+    public const string AdvancedClosed = "advanced-closed";
+    /// <summary>Engine tab: the EchokrauTTS local section collapsed.</summary>
+    public const string EkLocalCollapse = "ek-local-collapse";
+    /// <summary>First-Time wizard: its Back step.</summary>
+    public const string WizardBack = "wizard-back";
+    /// <summary>Game-voice character detail: another tab.</summary>
+    public const string DetailTab = "detail-tab";
+}
+
+/// <summary>Step names of the dropdown cases and their parser (the name between the fixed prefix and suffix may contain ':').</summary>
+public static class DropDownSteps
+{
+    public const string Prefix = "dropdown:";
+    public const string OpenSuffix = ":open";
+    public const string CloseSuffix = ":close";
+    public const string SwitchPrefix = "switch:";
+
+    public static string Open(string name) => Prefix + name + OpenSuffix;
+    public static string Close(string name) => Prefix + name + CloseSuffix;
+    public static string Switch(string name, string id) => $"{SwitchPrefix}{name}:{id}";
+
+    /// <summary>The dropdown name of an open or close step; null for any other step.</summary>
+    public static string? NameOf(string step)
+    {
+        if (!step.StartsWith(Prefix, StringComparison.Ordinal)) return null;
+        foreach (var suffix in new[] { OpenSuffix, CloseSuffix })
+            if (step.EndsWith(suffix, StringComparison.Ordinal) && step.Length > Prefix.Length + suffix.Length)
+                return step[Prefix.Length..^suffix.Length];
+        return null;
+    }
+
+    /// <summary>Name and id of a switch step (ids carry no ':', names may); (null, null) for any other step.</summary>
+    public static (string? Name, string? Id) ParseSwitch(string step)
+    {
+        if (!step.StartsWith(SwitchPrefix, StringComparison.Ordinal)) return (null, null);
+        var rest = step[SwitchPrefix.Length..];
+        var colon = rest.LastIndexOf(':');
+        return colon > 0 && colon < rest.Length - 1 ? (rest[..colon], rest[(colon + 1)..]) : (null, null);
+    }
 }
 
 /// <summary>
@@ -135,7 +223,63 @@ public enum OwnedWindowProbeKind
     /// search field as <c>type:&lt;name&gt;=&lt;text&gt;</c>.
     /// </summary>
     Controls,
+    /// <summary>The dropdown state of one window (<see cref="OwnedWindowsProbe.DropDowns"/>); also answered for <see cref="OwnedWindowIds.Talk"/>.</summary>
+    DropDowns,
+    /// <summary>
+    /// The game's close path (window X button, Escape): <c>AtkUnitBase.Close(true)</c> on the live addon, which fires
+    /// the addon's close callback first. Like <see cref="Close"/> (the plugin's SafeClose path) it fills
+    /// <see cref="OwnedWindowsProbe.DropDowns"/> with the state read right after the call.
+    /// </summary>
+    CloseCallback,
 }
+
+/// <summary>Where a probe goes: every own window (snapshot), the Talk toolbar, or one own window.</summary>
+public enum OwnedWindowProbeTarget { AllWindows, Talk, Window }
+
+/// <summary>Routing of a probe before the window lookup (the Talk addon is no own window).</summary>
+public static class OwnedWindowProbeRoute
+{
+    public static (OwnedWindowProbeTarget Target, string? Error) Of(OwnedWindowProbeKind kind, string? windowId)
+    {
+        if (kind == OwnedWindowProbeKind.Snapshot) return (OwnedWindowProbeTarget.AllWindows, null);
+        if (!string.Equals(windowId, OwnedWindowIds.Talk, StringComparison.Ordinal)) return (OwnedWindowProbeTarget.Window, null);
+        return kind is OwnedWindowProbeKind.DropDowns or OwnedWindowProbeKind.SweepSteps or OwnedWindowProbeKind.RunStep
+            ? (OwnedWindowProbeTarget.Talk, null)
+            : (OwnedWindowProbeTarget.Talk, $"{OwnedWindowIds.Talk} answers only DropDowns, SweepSteps and RunStep, not {kind}");
+    }
+}
+
+/// <summary>
+/// What the native node tree says about one registered dropdown: <see cref="Shown"/> = the dropdown node and every
+/// ancestor carry <c>NodeFlags.Visible</c>; <see cref="CollisionOnRoot"/> = its full-window focus collision node
+/// hangs on the addon's root node, or is visible with a non-zero size (a never opened dropdown has neither).
+/// </summary>
+public readonly record struct DropDownNativeState(bool Shown, bool CollisionOnRoot);
+
+/// <summary>
+/// The dropdowns of one window (probe <see cref="OwnedWindowProbeKind.DropDowns"/>, <see cref="OwnedWindowProbeKind.Close"/>,
+/// <see cref="OwnedWindowProbeKind.CloseCallback"/>). <see cref="OpenHidden"/>: open, but not shown (or nothing known about
+/// its node). <see cref="FocusSlotsUsed"/>: non-null <c>AdditionalFocusableNodes</c> of the live addon, -1 without one.
+/// <see cref="CollisionOnRoot"/>: registered dropdowns whose focus collision node is still on the addon root.
+/// <see cref="AddonVisible"/>: the addon is shown; after a close probe true means "window not closed".
+/// </summary>
+public sealed record OwnedWindowDropDowns(string WindowId, IReadOnlyList<string> Registered, IReadOnlyList<string> Open,
+    IReadOnlyList<string> OpenHidden, int FocusSlotsUsed, int CollisionOnRoot, bool AddonVisible)
+{
+    public static OwnedWindowDropDowns From(string windowId, IReadOnlyList<string> registered, IReadOnlyList<string> open,
+        IReadOnlyDictionary<string, DropDownNativeState> native, int focusSlotsUsed, bool addonVisible) =>
+        new(windowId, registered, open,
+            open.Where(n => !native.TryGetValue(n, out var s) || !s.Shown).ToList(),
+            focusSlotsUsed,
+            registered.Count(n => native.TryGetValue(n, out var s) && s.CollisionOnRoot),
+            addonVisible);
+}
+
+/// <summary>A dropdown the window declares as a sweep case: its open/close steps and the ids of its switch steps.</summary>
+public sealed record OwnedWindowDropDownCase(string Name, IReadOnlyList<string> Switches);
+
+/// <summary>A registered dropdown the window does not show in the current config, with the reason.</summary>
+public sealed record OwnedWindowDropDownSkip(string Name, string Reason);
 
 /// <summary>Kind of an <see cref="OwnedWindowControl"/>.</summary>
 public enum OwnedWindowControlKind { Pick, Slider, Input, Button, List }
@@ -276,4 +420,13 @@ public sealed class OwnedWindowsProbe
     public IReadOnlyList<OwnedWindowState> Windows { get; set; } = [];
     public IReadOnlyList<string> Steps { get; set; } = [];
     public IReadOnlyList<OwnedWindowControl> Controls { get; set; } = [];
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.DropDowns"/>, <c>Close</c>, <c>CloseCallback</c>: the window's dropdown state.</summary>
+    public OwnedWindowDropDowns? DropDowns { get; set; }
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.SweepSteps"/>: the declared dropdown cases.</summary>
+    public IReadOnlyList<OwnedWindowDropDownCase> DropDownCases { get; set; } = [];
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.SweepSteps"/>: registered dropdowns not shown now; never in <see cref="Steps"/>.</summary>
+    public IReadOnlyList<OwnedWindowDropDownSkip> Skips { get; set; } = [];
 }

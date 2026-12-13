@@ -27,6 +27,31 @@ internal interface IE2eVerbatimTexts
     IReadOnlySet<nint> VerbatimRoots();
 }
 
+/// <summary>One declared switch of a dropdown case: <see cref="Run"/> false = refused (nothing to switch to).</summary>
+internal sealed record DropDownSwitch(string Id, Func<bool> Run)
+{
+    public static DropDownSwitch Of(string id, Action run) => new(id, () => { run(); return true; });
+}
+
+/// <summary>What a sweep case needs from a dropdown; the probe reads the two native node pointers.</summary>
+internal interface ISweepDropDown
+{
+    void Open();
+    void Close();
+    /// <summary>The dropdown's own native node (0 once disposed).</summary>
+    nint Node { get; }
+    /// <summary>Its full-window <c>DropDownFocusCollisionNode</c> (0 once disposed).</summary>
+    nint FocusCollisionNode { get; }
+}
+
+internal sealed class SweepDropDown<T>(DropDownNode<T> node) : ISweepDropDown
+{
+    public void Open() => node.Uncollapse(false);
+    public void Close() => node.Collapse(false);
+    public nint Node => node;
+    public nint FocusCollisionNode => node.DropDownFocusCollisionNode;
+}
+
 /// <summary>Ordered name → action list with helpers for the node kinds the sweep presses.</summary>
 internal sealed class E2eSweepSteps
 {
@@ -34,6 +59,9 @@ internal sealed class E2eSweepSteps
     private readonly List<(string Name, Func<bool> Run)> _actions = [];
     private readonly List<(Func<OwnedWindowControl> Control, Func<string, bool> Run)> _controls = [];
     private readonly List<(string Prefix, Func<string, bool> Run)> _commands = [];
+    private readonly List<OwnedWindowDropDownCase> _cases = [];
+    private readonly List<OwnedWindowDropDownSkip> _skips = [];
+    private readonly Dictionary<string, ISweepDropDown> _dropDowns = new(StringComparer.Ordinal);
 
     public const string PickPrefix = "pick:";
     public const string SlidePrefix = "slide:";
@@ -82,14 +110,48 @@ internal sealed class E2eSweepSteps
         return this;
     }
 
-    /// <summary>Open and close as two steps (the sweep looks at the open list in between); never selects.</summary>
-    public E2eSweepSteps DropDown<T>(string name, DropDownNode<T>? node)
+    /// <summary>
+    /// A registered dropdown as a sweep case: <c>dropdown:&lt;name&gt;:open</c> runs <paramref name="navigate"/> (brings the
+    /// window to where the dropdown is shown, by setting state, never toggling; false = cannot, the step is refused)
+    /// and then opens it; <c>dropdown:&lt;name&gt;:close</c> collapses it; never selects. Each switch is a runnable but
+    /// unlisted step <c>switch:&lt;name&gt;:&lt;id&gt;</c> that hides the dropdown while the window stays open.
+    /// </summary>
+    public E2eSweepSteps DropDownCase<T>(string name, DropDownNode<T>? node, Func<bool> navigate, params DropDownSwitch[] switches) =>
+        DropDownCase(name, node == null ? null : new SweepDropDown<T>(node), navigate, switches);
+
+    internal E2eSweepSteps DropDownCase(string name, ISweepDropDown? dropDown, Func<bool> navigate, IReadOnlyList<DropDownSwitch> switches)
     {
-        if (node == null) return this;
-        Add($"dropdown:{name}:open", () => node.Uncollapse(false));
-        Add($"dropdown:{name}:close", () => node.Collapse(false));
+        if (dropDown == null) return this;
+        Guarded(DropDownSteps.Open(name), () =>
+        {
+            if (!navigate()) return false;
+            dropDown.Open();
+            return true;
+        });
+        Add(DropDownSteps.Close(name), dropDown.Close);
+        foreach (var s in switches) GuardedAction(DropDownSteps.Switch(name, s.Id), s.Run);
+        _cases.Add(new OwnedWindowDropDownCase(name, switches.Select(s => s.Id).ToList()));
+        _dropDowns[name] = dropDown;
         return this;
     }
+
+    /// <summary>A registered dropdown the current config does not show: listed in <see cref="Skips"/>, no step at all.</summary>
+    public E2eSweepSteps SkipDropDown<T>(string name, DropDownNode<T>? node, string reason) =>
+        SkipDropDown(name, node == null ? null : new SweepDropDown<T>(node), reason);
+
+    internal E2eSweepSteps SkipDropDown(string name, ISweepDropDown? dropDown, string reason)
+    {
+        _skips.Add(new OwnedWindowDropDownSkip(name, reason));
+        if (dropDown != null) _dropDowns[name] = dropDown;
+        return this;
+    }
+
+    public IReadOnlyList<OwnedWindowDropDownCase> DropDownCases => _cases;
+
+    public IReadOnlyList<OwnedWindowDropDownSkip> Skips => _skips;
+
+    /// <summary>The nodes of every case and skip by name, for the probe's native read.</summary>
+    internal IReadOnlyDictionary<string, ISweepDropDown> DropDowns => _dropDowns;
 
     /// <summary>
     /// A dropdown whose pick has no lasting effect (a view filter, a value only the next button press reads, a field

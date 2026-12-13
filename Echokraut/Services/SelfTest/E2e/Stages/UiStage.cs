@@ -108,14 +108,18 @@ public sealed partial class UiStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
-    // The two OmniVoice parts (three language rounds, status and no-restart waits), the voice pack and the audio package.
+    // The two OmniVoice parts (three language rounds, status and no-restart waits), the voice pack and the audio package;
+    // part dropdown-close: per case 3 rounds x (open + each switch + 2 closes with absent wait + other window open/close).
     public override TimeSpan Timeout => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
-        + (_reload?.StageTimeout ?? TimeSpan.Zero);
+        + DropDownCloseBudget + (_reload?.StageTimeout ?? TimeSpan.Zero);
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
     /// <summary>A part; <paramref name="Dev"/> = it needs a dev-only window or the Logs tab, so developer mode is on while it runs.</summary>
     private sealed record Part(string Id, Func<E2eContext, CancellationToken, Task<SelfTestResult>> Run, bool Dev = false);
+
+    /// <summary>The part ids in run order.</summary>
+    internal IReadOnlyList<string> PartIds => Parts().Select(p => p.Id).ToList();
 
     private IEnumerable<Part> Parts() =>
     [
@@ -134,6 +138,8 @@ public sealed partial class UiStage : E2eStage
         new("characters", CharactersAsync),
         // After the parts that seed the lists: the Characters page steps need a mapped character.
         new("sweep", SweepAsync, Dev: true),
+        // After sweep and characters: the character page cases need the seeded character.
+        new("dropdown-close", DropDownCloseAsync, Dev: true),
         new("clamp", ClampAsync, Dev: true),
         new("loc", (_, _) => Task.FromResult(LocResult())),
         new("lang", LangAsync, Dev: true),

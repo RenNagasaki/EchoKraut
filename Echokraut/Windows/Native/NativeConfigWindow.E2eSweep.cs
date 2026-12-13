@@ -1,3 +1,4 @@
+using Echokraut.Services;
 using System.Linq;
 using Echokraut.Helper.Functional;
 using Echokraut.Windows.E2eUi;
@@ -54,8 +55,8 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 
     /// <summary>Characters list: the recycled list (control + end/start steps) and its two filter dropdowns (open/close).</summary>
     public const string CharactersListName = "characters";
-    public const string CharactersShowDropDown = "characters:show";
-    public const string CharactersQuestsDropDown = "characters:quests";
+    public const string CharactersShowDropDown = DropDownNames.CharactersShow;
+    public const string CharactersQuestsDropDown = DropDownNames.CharactersQuests;
 
     /// <summary>Opens the first listed character's page; refused while the list has no row.</summary>
     public const string CharacterPageStep = "page:characters/page";
@@ -133,7 +134,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     internal const string PackageImportControl = "package-import";
 
     /// <summary>Dropdown name of the OmniVoice diffusion steps (steps <c>dropdown:omnivoice-steps:open/close</c>).</summary>
-    public const string OmniVoiceStepsDropDown = "omnivoice-steps";
+    public const string OmniVoiceStepsDropDown = DropDownNames.OmniVoiceSteps;
 
     E2eSweepSteps IE2eSweepable.SweepSteps()
     {
@@ -159,18 +160,20 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.Slide("global-volume", _globalVolumeSlider)
             .Slide(ThreeDRangeControl, _threeDRangeSlider);
         steps.Pick(ResetTargetControl, _resetTargetDropDown);
+        steps.DropDownCase(DropDownNames.ResetTarget, _resetTargetDropDown, () => ShowSettingsPageForSweep(SettingsPageView.Reset),
+            SettingsPageSwitches());
         if (liveGen) AddPhoneticsSweep(steps);
 
         steps.Add(EngineTabStep, () => SelectTop(DeveloperModeView.BackendTab));
-        steps.DropDown("backend", _backendDropDown);
+        steps.DropDownCase(DropDownNames.Backend, _backendDropDown, ShowEngineTabForSweep, TopTabSwitch(),
+            DropDownSwitch.Of(DropDownSwitchIds.OpenAtHome, () => OpenAt(DeveloperModeView.HomeTab, false)));
         // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
         steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
         var backendPanel = _backendPanel;
         if (backendPanel != null) steps.Add(EngineScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
-        steps.DropDown("engine", _ekLocalNodes?.EngineDropDown);
-        // Only while the engine shows it: opening a hidden dropdown would draw its list over the panel.
-        if (EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, _config.EchokrauTts.TtsBackendArg))
-            steps.DropDown(OmniVoiceStepsDropDown, _ekLocalNodes?.OmniVoiceStepsDropDown);
+        // Only the dropdowns the engine shows get a case: opening a hidden one would draw its list over the panel.
+        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEkLocalForSweep, TopTabSwitch(),
+            DropDownSwitch.Of(DropDownSwitchIds.EkLocalCollapse, CollapseEkLocalSection));
         if (backendPanel != null) steps.Add(EngineScrollStartStep, () => backendPanel.ScrollPosition = 0);
         steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
         AddWrapperActions(steps);
@@ -241,11 +244,12 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     {
         steps.Add(CharactersTabStep, SelectCharactersTab);
         steps.List(CharactersListName, CharactersListScroll());
-        steps.Add($"dropdown:{CharactersShowDropDown}:open", OpenShowDropDown);
-        steps.Add($"dropdown:{CharactersShowDropDown}:close", CloseCharacterFilterDropDowns);
-        steps.Add($"dropdown:{CharactersQuestsDropDown}:open", OpenQuestsDropDown);
-        steps.Add($"dropdown:{CharactersQuestsDropDown}:close", CloseCharacterFilterDropDowns);
+        steps.DropDownCase(CharactersShowDropDown, _charShowDropDown, ShowCharactersLevelForSweep, CharacterListSwitches());
+        steps.DropDownCase(CharactersQuestsDropDown, _charQuestsDropDown, ShowCharactersLevelForSweep, CharacterListSwitches());
         steps.Guarded(CharacterPageStep, ShowCharacterPageForSweep);
+        steps.DropDownCase(DropDownNames.PageVoice, _pageVoiceDropDown, ShowCharacterPageForSweep, CharacterPageSwitches());
+        steps.DropDownCase(DropDownNames.PageRace, _pageRaceDropDown, ShowAdvancedForSweep, CharacterAdvancedSwitches());
+        steps.DropDownCase(DropDownNames.PageGender, _pageGenderDropDown, ShowAdvancedForSweep, CharacterAdvancedSwitches());
         steps.Guarded(CharacterBackStep, BackToCharactersForSweep);
         steps.Guarded(CharacterPreviousStep, PreviousCharacterForSweep);
         steps.Guarded(CharacterNextStep, NextCharacterForSweep);
@@ -274,11 +278,44 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     }
 
     private void AddSettingsPageStep(E2eSweepSteps steps, string id) =>
-        steps.Add(SettingsPageStep(id), () =>
-        {
-            SelectTop(DeveloperModeView.SettingsTab);
-            ShowSettingsPage(id);
-        });
+        steps.Guarded(SettingsPageStep(id), () => ShowSettingsPageForSweep(id));
+
+    private bool ShowSettingsPageForSweep(string id)
+    {
+        SelectTop(DeveloperModeView.SettingsTab);
+        ShowSettingsPage(id);
+        return true;
+    }
+
+    private bool ShowEngineTabForSweep()
+    {
+        SelectTop(DeveloperModeView.BackendTab);
+        return true;
+    }
+
+    /// <summary>Engine tab with the EchokrauTTS local section expanded (set, never toggled back).</summary>
+    private bool ShowEkLocalForSweep()
+    {
+        SelectTop(DeveloperModeView.BackendTab);
+        if (_ekLocalSectionToggle == null) return false;
+        if (!_ekLocalExpanded) _ekLocalSectionToggle.OnClick();
+        return true;
+    }
+
+    private void CollapseEkLocalSection()
+    {
+        if (_ekLocalExpanded) _ekLocalSectionToggle?.OnClick();
+    }
+
+    /// <summary>Every main window dropdown sits on a tab other than Home.</summary>
+    private DropDownSwitch TopTabSwitch() => DropDownSwitch.Of(DropDownSwitchIds.TopTab, () => SelectTop(DeveloperModeView.HomeTab));
+
+    private DropDownSwitch[] SettingsPageSwitches() =>
+    [
+        TopTabSwitch(),
+        DropDownSwitch.Of(DropDownSwitchIds.SettingsNext, () => ShowSettingsNeighbor(1)),
+        DropDownSwitch.Of(DropDownSwitchIds.SettingsBack, ShowSettingsBack),
+    ];
 
     private static void AddClickableButton(E2eSweepSteps steps, string name, TextButtonNode? button, System.Action click)
     {
@@ -324,7 +361,9 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     /// path; Export/Import only as actions, never swept: both start a job.</summary>
     private void AddAudioPackageControls(E2eSweepSteps steps)
     {
-        steps.Pick("package-language", _pkgLanguageDropDown);
+        steps.Pick(DropDownNames.PackageLanguage, _pkgLanguageDropDown);
+        steps.DropDownCase(DropDownNames.PackageLanguage, _pkgLanguageDropDown, () => ShowSettingsPageForSweep(SettingsPageView.Storage),
+            SettingsPageSwitches());
         steps.Type(PackagePathField, _pkgPathInput);
         steps.Button(PackageExportControl, _pkgExportButton);
         steps.Button(PackageImportControl, _pkgImportButton);

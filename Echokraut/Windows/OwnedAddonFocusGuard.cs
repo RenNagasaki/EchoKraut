@@ -8,6 +8,7 @@ using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
+using Echotools.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Echokraut.Windows;
@@ -22,6 +23,9 @@ public interface IFocusState
 /// <summary>
 /// Keeps the game's focus state free of disposed nodes of own addons and of own addons that close
 /// (plan 2026-12-12-e2e-focus-crash). Pointers are read at event time: popups exist only after their parent made them.
+/// Before an own addon hides, closes or finalizes, its open dropdowns are collapsed first (plan
+/// 2026-12-13-dropdown-collapse-on-hide): an open dropdown keeps its popup and collision node on the addon root and
+/// in the focus slots, which crashes the game when the addon is finalized.
 /// </summary>
 public sealed class OwnedAddonFocusGuard : IDisposable
 {
@@ -33,15 +37,22 @@ public sealed class OwnedAddonFocusGuard : IDisposable
     private readonly ILogService _log;
     private readonly Func<IEnumerable<nint>> _ownAddons;
     private readonly IFocusState _focusState;
+    private readonly Func<nint, DropDownCollapseResult?> _collapseDropDowns;
+    private readonly Action<nint> _forgetDropDowns;
 
+    /// <param name="collapseDropDowns">Collapses the open dropdowns of the own addon at that pointer; null when no window owns it.</param>
+    /// <param name="forgetDropDowns">Forgets the dropdowns of the own addon at that pointer (its nodes go away).</param>
     public OwnedAddonFocusGuard(IAddonLifecycle lifecycle, IFramework framework, ILogService log,
-        Func<IEnumerable<nint>> ownAddons, IFocusState focusState)
+        Func<IEnumerable<nint>> ownAddons, IFocusState focusState,
+        Func<nint, DropDownCollapseResult?> collapseDropDowns, Action<nint> forgetDropDowns)
     {
         _lifecycle = lifecycle;
         _framework = framework;
         _log = log;
         _ownAddons = ownAddons;
         _focusState = focusState;
+        _collapseDropDowns = collapseDropDowns;
+        _forgetDropDowns = forgetDropDowns;
         _lifecycle.RegisterListener(AddonEvent.PreOpen, OnLifecycle);
         _lifecycle.RegisterListener(AddonEvent.PreHide, OnLifecycle);
         _lifecycle.RegisterListener(AddonEvent.PreFinalize, OnLifecycle);
@@ -49,18 +60,18 @@ public sealed class OwnedAddonFocusGuard : IDisposable
 
     public void Dispose() => _lifecycle.UnregisterListener(OnLifecycle);
 
-    /// <summary>Removes every focus reference to the own addon before it closes. Any thread.</summary>
+    /// <summary>Collapses the own addon's open dropdowns, then removes every focus reference to it, before it closes. Any thread.</summary>
     public void ClearFor(nint addon)
     {
         if (addon == 0) return;
         if (_framework.IsInFrameworkUpdateThread)
         {
-            Clean(addon, true, "close");
+            CollapseThenClean(addon, "close");
             return;
         }
         try
         {
-            if (!_framework.RunOnFrameworkThread(() => Clean(addon, true, "close")).Wait(OffThreadWait))
+            if (!_framework.RunOnFrameworkThread(() => CollapseThenClean(addon, "close")).Wait(OffThreadWait))
                 _log.Warning(nameof(ClearFor), $"focus cleanup for 0x{addon:X} did not finish within {OffThreadWait.TotalSeconds} s",
                              new EKEventId(0, TextSource.None));
         }
@@ -80,12 +91,43 @@ public sealed class OwnedAddonFocusGuard : IDisposable
                 Clean(addon, false, type.ToString());
                 break;
             case AddonEvent.PreHide:
-                Clean(addon, true, type.ToString());
+                CollapseThenClean(addon, type.ToString());
                 break;
             case AddonEvent.PreFinalize:
-                if (OwnAddons().Contains(addon)) Clean(addon, true, type.ToString());
+                if (!OwnAddons().Contains(addon)) break;
+                try { CollapseThenClean(addon, type.ToString()); }
+                finally { _forgetDropDowns(addon); }
                 break;
         }
+    }
+
+    private void CollapseThenClean(nint addon, string reason)
+    {
+        CollapseOpenDropDowns(addon, reason);
+        Clean(addon, true, reason);
+    }
+
+    private void CollapseOpenDropDowns(nint addon, string reason)
+    {
+        if (addon == 0 || !OwnAddons().Contains(addon)) return;
+        DropDownCollapseResult? result;
+        try
+        {
+            result = _collapseDropDowns(addon);
+        }
+        catch (Exception ex)
+        {
+            _log.Warning(nameof(CollapseOpenDropDowns), $"{reason} 0x{addon:X}: dropdown collapse failed: {ex.Message}",
+                         new EKEventId(0, TextSource.None));
+            return;
+        }
+        if (result == null) return;
+        foreach (var failure in result.Failed)
+            _log.Warning(nameof(CollapseOpenDropDowns), $"{reason} 0x{addon:X}: dropdown {failure.Name} not collapsed: {failure.Reason}",
+                         new EKEventId(0, TextSource.None));
+        if (result.Collapsed.Count > 0)
+            _log.Debug(nameof(CollapseOpenDropDowns), $"{reason} 0x{addon:X}: collapsed {string.Join(", ", result.Collapsed)}",
+                       new EKEventId(0, TextSource.None));
     }
 
     private void Clean(nint addon, bool addonIsClosing, string reason)

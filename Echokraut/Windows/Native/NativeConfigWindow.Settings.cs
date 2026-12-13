@@ -1,3 +1,4 @@
+using Echokraut.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -130,8 +131,10 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
     /// </summary>
     private void ShowSettingsPage(string? id)
     {
+        var changed = id != _settingsPage;
         _settingsPage = id;
         if (_activeTopTab != DeveloperModeView.SettingsTab) return;
+        if (changed) _dropDowns.CollapseOpen(this);
 
         SetVisible(_settingsOverview, id == null);
         SetVisible(_settingsPageHeader, id != null);
@@ -497,6 +500,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
             Size = new Vector2(halfW, 28),
             Options = new List<string>(_resetTargetLabels),
         };
+        _dropDowns.Register(this, DropDownNames.ResetTarget, dropDown);
         dropDown.SelectedOption = _resetTargetLabels[(int)_resetTarget];
         dropDown.LabelNode.String = _resetTargetLabels[(int)_resetTarget];
         // Reading the dropdown inside its own callback crashes; the pick is applied next frame.

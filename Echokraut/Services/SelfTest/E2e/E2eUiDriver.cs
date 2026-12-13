@@ -97,6 +97,37 @@ public sealed class E2eUiDriver
         return null;
     }
 
+    /// <summary>The window's dropdown state (probe <see cref="OwnedWindowProbeKind.DropDowns"/>); also for <see cref="OwnedWindowIds.Talk"/>.</summary>
+    public async Task<E2eDropDownRead> DropDownsAsync(string id) =>
+        ReadDropDowns(await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.DropDowns, id)).ConfigureAwait(false));
+
+    /// <summary>
+    /// Closes the window through <paramref name="kind"/> (<see cref="OwnedWindowProbeKind.Close"/> = the plugin's SafeClose
+    /// path, <see cref="OwnedWindowProbeKind.CloseCallback"/> = the game's) and returns the dropdown state read right
+    /// after the call; does not wait for the window to be finalized.
+    /// </summary>
+    public async Task<E2eDropDownRead> CloseReadingDropDownsAsync(string id, OwnedWindowProbeKind kind)
+    {
+        if (kind is not (OwnedWindowProbeKind.Close or OwnedWindowProbeKind.CloseCallback))
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "only Close or CloseCallback");
+        return ReadDropDowns(await SendAsync(new OwnedWindowsProbe(kind, id)).ConfigureAwait(false));
+    }
+
+    /// <summary>The dropdown cases and skips the window declares now (probe <see cref="OwnedWindowProbeKind.SweepSteps"/>).</summary>
+    public async Task<E2eDropDownCases> DropDownCasesAsync(string id)
+    {
+        var probe = await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.SweepSteps, id)).ConfigureAwait(false);
+        return probe.Error != null ? new E2eDropDownCases([], [], probe.Error) : new E2eDropDownCases(probe.DropDownCases, probe.Skips, null);
+    }
+
+    internal static E2eDropDownRead ReadDropDowns(OwnedWindowsProbe probe)
+    {
+        if (probe.Error != null) return new E2eDropDownRead(null, probe.Error);
+        return probe.DropDowns == null
+            ? new E2eDropDownRead(null, $"{probe.WindowId}: no dropdown state in the {probe.Kind} answer")
+            : new E2eDropDownRead(probe.DropDowns, null);
+    }
+
     public async Task<string?> MoveAsync(string id, Vector2 position, CancellationToken ct)
     {
         var probe = await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.Move, id, position)).ConfigureAwait(false);
@@ -107,3 +138,10 @@ public sealed class E2eUiDriver
 
     public Task SettleAsync(CancellationToken ct) => _settle > TimeSpan.Zero ? Task.Delay(_settle, ct) : Task.CompletedTask;
 }
+
+/// <summary>A dropdown state read through a probe: <see cref="State"/> null when the probe failed, <see cref="Error"/> says why.</summary>
+public sealed record E2eDropDownRead(OwnedWindowDropDowns? State, string? Error);
+
+/// <summary>The dropdown cases and skips a window declares; <see cref="Error"/> set when the probe failed.</summary>
+public sealed record E2eDropDownCases(IReadOnlyList<OwnedWindowDropDownCase> Cases, IReadOnlyList<OwnedWindowDropDownSkip> Skips,
+    string? Error);

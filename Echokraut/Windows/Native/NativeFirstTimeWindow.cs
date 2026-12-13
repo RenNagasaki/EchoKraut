@@ -9,7 +9,9 @@ using Echotools.Logging.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echokraut.Services;
+using Echotools.UI;
 using Echotools.UI.Nodes;
+using Echokraut.Windows.E2eUi;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
 using KamiToolKit.UI.Nodes;
@@ -103,7 +105,10 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     // and Step-1 content appears pushed way down. Re-flow only when the children's
     // visibility or heights changed (ListLayoutSignature).
     private ScrollingListNode? _list;
+    private readonly DropDownRegistry _dropDowns;
     private int? _lastVisibilitySignature;
+    // Step and EchokrauTTS-local block of the last applied frame; a change hides the block a dropdown sits in.
+    private (int Step, bool EkLocal)? _shownBlock;
 
     // Install progress bar pinned at the very top of the window. Driven by
     // IEchokrauTtsInstanceService.CurrentInstallStatus / CurrentInstallProgress (AllTalk has no
@@ -118,7 +123,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         IBackendService backend,
         IFramework framework,
         IBatchModeService batchMode,
-        IFirstTimeWizardController wizard)
+        IFirstTimeWizardController wizard,
+        DropDownRegistry dropDowns)
     {
         _config = config;
         _alltalkInstance = alltalkInstance;
@@ -127,12 +133,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         _framework = framework;
         _batchMode = batchMode;
         _wizard = wizard;
+        _dropDowns = dropDowns;
     }
 
     protected override void OnFinalize(AtkUnitBase* addon) => _wizard.ReportWindowOpen(false);
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        _dropDowns.Forget(this);
+        _shownBlock = null;
         _wizard.ReportWindowOpen(true);
 
         var pos = ContentStartPosition;
@@ -231,7 +240,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // EchokrauTTS local + remote instance (shown when BackendSelection == EchokrauTTS)
         // Wizard: only the engines the release being installed actually contains. Nothing here can
         // unlock a newer one, so a blocked entry would be dead weight (Backend tab shows them).
-        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(w, _config, _echokrauTtsInstance,
+        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance,
             _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false,
             setInstallRoot: _wizard.SetInstallRoot, startInstall: () => _ = _wizard.StartInstall(),
             showLaunchFailure: false);
@@ -310,7 +319,12 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         ScreenClampHelper.ClampToScreen(addon, Size);
+        ApplyStepState();
+    }
 
+    /// <summary>Visibility, dimming and layout of the current step; every frame, and right after an E2E step change.</summary>
+    private void ApplyStepState()
+    {
         var step = _wizard.Step;
         // Engine-aware: the mode/summary/gates follow the ACTIVE engine's InstanceType, not
         // AllTalk's (BLK-1 / GAP-3). `isEk` selects which engine's Step-1 sections show.
@@ -323,6 +337,10 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // mid-harvest to reconfigure). Lock the choice / install / test buttons in that
         // case — same reasoning as the main config window's mode switcher.
         var batchActive = _batchMode.IsActive;
+
+        var shownBlock = (step, isEk && isLocal);
+        if (_shownBlock is { } lastBlock && lastBlock != shownBlock) _dropDowns.CollapseOpen(this);
+        _shownBlock = shownBlock;
 
         // ── Step 0 visibility ────────────────────────────────────────────
         var s0 = step == 0;
@@ -482,11 +500,28 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
             steps.Add(ScrollEndStep, () => list.ScrollPosition = int.MaxValue);
             steps.Add(ScrollStartStep, () => list.ScrollPosition = 0);
         }
-        // Only while shown (step 1, EchokrauTTS local, its engine): opening a hidden dropdown draws its list over the page.
-        if (_ekLocalNodes?.EngineDropDown is { IsVisible: true } engine) steps.DropDown("engine", engine);
-        if (_ekLocalNodes?.OmniVoiceStepsDropDown is { IsVisible: true } omniVoice)
-            steps.DropDown(NativeConfigWindow.OmniVoiceStepsDropDown, omniVoice);
+        // Only the dropdowns the engine shows get a case: opening a hidden one draws its list over the page.
+        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEngineSettingsForSweep,
+            DropDownSwitch.Of(DropDownSwitchIds.WizardBack, BackForSweep));
         return steps;
+    }
+
+    /// <summary>
+    /// Step 1 (the engine settings) through the controller's Back, never <c>ChooseMode</c> (it saves the config; the E2E
+    /// config already has its mode). Refused on step 0. The step's visibility is applied at once, not next frame.
+    /// </summary>
+    private bool ShowEngineSettingsForSweep()
+    {
+        while (_wizard.Step > 1) _wizard.Back();
+        if (_wizard.Step != 1) return false;
+        ApplyStepState();
+        return true;
+    }
+
+    private void BackForSweep()
+    {
+        _wizard.Back();
+        ApplyStepState();
     }
 
     private void TestConnection()

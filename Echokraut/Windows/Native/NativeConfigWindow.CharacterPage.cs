@@ -167,6 +167,7 @@ public sealed unsafe partial class NativeConfigWindow
         {
             Size = new Vector2(PageLeftWidth, 24), Position = new Vector2(x, y + 20), MaxListOptions = 8, Options = [],
         };
+        _dropDowns.Register(this, DropDownNames.PageVoice, _pageVoiceDropDown);
         _pageVoiceDropDown.OnOptionSelected = OnPageVoicePicked;
 
         _pageVolumeLabel = Label(Loc.S("Volume"), PageLeftWidth);
@@ -197,9 +198,11 @@ public sealed unsafe partial class NativeConfigWindow
         };
         _pageRaceLabel = Label(Loc.S("Race"), 80);
         _pageRaceDropDown = new StringDropDownNode { Size = new Vector2(PageLeftWidth - 84, 24), MaxListOptions = 8, Options = [] };
+        _dropDowns.Register(this, DropDownNames.PageRace, _pageRaceDropDown);
         _pageRaceDropDown.OnOptionSelected = OnPageRacePicked;
         _pageGenderLabel = Label(Loc.S("Gender"), 80);
         _pageGenderDropDown = new StringDropDownNode { Size = new Vector2(PageLeftWidth - 84, 24), MaxListOptions = 8, Options = [] };
+        _dropDowns.Register(this, DropDownNames.PageGender, _pageGenderDropDown);
         _pageGenderDropDown.OnOptionSelected = OnPageGenderPicked;
     }
 
@@ -376,6 +379,7 @@ public sealed unsafe partial class NativeConfigWindow
     private void LayoutPageLeft(bool dev)
     {
         if (_pageLayout == (dev, _pageAdvanced)) return;
+        if (_pageLayout is { Advanced: true } && !_pageAdvanced) _dropDowns.CollapseOpen(this);
         _pageLayout = (dev, _pageAdvanced);
         var x = _topContentPos.X;
         var y = _pageLeftTop + 172;
@@ -388,8 +392,6 @@ public sealed unsafe partial class NativeConfigWindow
         }
         PlaceIdentityRow(_pageRaceLabel, _pageRaceDropDown, x, y + 30);
         PlaceIdentityRow(_pageGenderLabel, _pageGenderDropDown, x, y + 60);
-        if (!_pageAdvanced) CollapseDropDown(_pageRaceDropDown);
-        if (!_pageAdvanced) CollapseDropDown(_pageGenderDropDown);
         _collisionListStale = true;
     }
 
@@ -403,13 +405,6 @@ public sealed unsafe partial class NativeConfigWindow
 
     private string AdvancedToggleText() => $"{(_pageAdvanced ? "[-]" : "[+]")} {Loc.S("Advanced")}";
 
-    private void CollapsePageDropDowns()
-    {
-        CollapseDropDown(_pageVoiceDropDown);
-        CollapseDropDown(_pageRaceDropDown);
-        CollapseDropDown(_pageGenderDropDown);
-    }
-
     // ── Open, navigate ───────────────────────────────────────────────────────
 
     /// <summary>Shows <paramref name="row"/>; previous/next walk <paramref name="rows"/> as it is now. False when the character is gone.</summary>
@@ -418,11 +413,11 @@ public sealed unsafe partial class NativeConfigWindow
         FlushPageVolume();
         if (CharacterListView.Canonical(row, MappedFor(row)) == null) return false;
         var sameCharacter = _pageRow?.CharacterId == row.CharacterId;
+        if (!sameCharacter || !_charOnPage) _dropDowns.CollapseOpen(this);
         _pageRow = row;
         _pageRows = rows.ToList();
         _pageNpcSource = null;
         _pageNpc = null;
-        CollapsePageDropDowns();
         ResetPageMirror();
         if (!sameCharacter)
         {
@@ -440,8 +435,6 @@ public sealed unsafe partial class NativeConfigWindow
         if (!_charOnPage)
         {
             _charOnPage = true;
-            CollapseDropDown(_charShowDropDown);
-            CollapseDropDown(_charQuestsDropDown);
             ApplyCharacterLevelVisibility();
         }
         return true;

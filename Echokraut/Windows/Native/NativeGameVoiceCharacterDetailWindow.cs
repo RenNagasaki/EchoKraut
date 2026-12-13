@@ -16,6 +16,8 @@ using Echokraut.Services;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
+using Echotools.UI;
+using Echokraut.Windows.E2eUi;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
@@ -36,6 +38,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     private const int NpcSearchMax = 200;
     private const int NameLookupMax = 200;
     private static readonly string[] TabIds = ["character", "npc-ids", "names", "tokens", "context-names", "splits"];
+    private const int ContextTab = 4;
     private static readonly string[] TabLabels = ["Character", "NPC ids", "Names", "Tokens", "Context names", "Splits"];
     private static readonly ClientLanguage[] AllLanguages =
         [ClientLanguage.English, ClientLanguage.German, ClientLanguage.French, ClientLanguage.Japanese];
@@ -47,6 +50,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
     private readonly Action<string, string> _showFullText;
     private readonly TimeProvider _time;
     private readonly Action _onChanged;
+    private readonly DropDownRegistry _dropDowns;
 
     // Subject: set by ShowCharacter (possibly from another window's click), applied in OnUpdate.
     private volatile string? _characterId;
@@ -122,8 +126,10 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
         IClientState clientState,
         ILogService log,
         Action<string, string> showFullText,
+        DropDownRegistry dropDowns,
         TimeProvider? timeProvider = null)
     {
+        _dropDowns = dropDowns;
         _characters = characters;
         _lookup = lookup;
         _clientState = clientState;
@@ -168,8 +174,9 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
             .List("token-pick", _tokenPickList.ScrollView)
             .List("context-names", _contextList.ScrollView)
             .Add(E2eUi.E2eSweepSteps.TextOpenFirstStep("token-pick"), OpenFirstTokenSamples)
-            .DropDown("context-language", _contextLanguageDropDown)
-            .Pick("context-language", _contextLanguageDropDown)
+            .DropDownCase(DropDownNames.ContextLanguage, _contextLanguageDropDown, ShowContextTabForSweep,
+                DropDownSwitch.Of(DropDownSwitchIds.DetailTab, () => SelectTab(0)))
+            .Pick(DropDownNames.ContextLanguage, _contextLanguageDropDown)
             .Type("npc-search", _npcSearchInput)
             .Type("token-search", _tokenSearchInput)
             .Command(OwnedWindowActions.GameVoiceTokenShowAllPrefix, value => SetShowAllTokens(value == "on"));
@@ -177,6 +184,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        _dropDowns.Forget(this);
         // The window object outlives a close, its nodes do not: inputs are new and empty, lists need rows again.
         foreach (var nodes in _tabNodes) nodes.Clear();
         foreach (var lists in _tabLists) lists.Clear();
@@ -242,6 +250,12 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
         _tabLists[tab].Add(list.SetVisible);
     }
 
+    private bool ShowContextTabForSweep()
+    {
+        SelectTab(ContextTab);
+        return true;
+    }
+
     private void SelectTab(int index)
     {
         _tabBar?.SelectTab(Loc.S(TabLabels[index]));
@@ -250,6 +264,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
 
     private void ShowTab(int index)
     {
+        if (index != _activeTab) _dropDowns.CollapseOpen(this);
         _activeTab = index;
         ApplyTabVisibility();
         if (index == 3 && _tokenInfos == null) _dirty = true;
@@ -367,7 +382,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
 
     private void BuildContextTab(float x, float y, float w, float bottom)
     {
-        const int tab = 4;
+        const int tab = ContextTab;
         var third = (w - 16) / 3;
         Place(tab, Label(Loc.S("Name"), third), x, y);
         Place(tab, Label(Loc.S("Language"), third), x + third + 8, y);
@@ -375,6 +390,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
         y += 20;
         Place(tab, Input(Loc.S("Name"), third, 60, "", v => _ctxName = v), x, y);
         _contextLanguageDropDown = new StringDropDownNode { Size = new Vector2(third, 26), Options = [] };
+        _dropDowns.Register(this, DropDownNames.ContextLanguage, _contextLanguageDropDown);
         var anyLabel = Loc.S("Any");
         _contextLanguageDropDown.Options = new List<string> { anyLabel }.Concat(GameVoiceCharacterEdits.Languages).ToList();
         _contextLanguageDropDown.SelectedOption = anyLabel;
@@ -451,6 +467,7 @@ public sealed unsafe class NativeGameVoiceCharacterDetailWindow : NativeAddon, E
         }
 
         var subjectChanged = _subjectChanged;
+        if (subjectChanged) _dropDowns.CollapseOpen(this);
         if (subjectChanged || _dirty)
         {
             _subjectChanged = false;

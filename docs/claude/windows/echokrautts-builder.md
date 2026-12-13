@@ -65,3 +65,14 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
   `InstallCustomDataRow` and `InstallRow`: a stored custom URL still changes installs while its inputs are hidden.
 - The "Install only custom data" and Install Test handlers re-check their predicate (dimming and hiding do not block
   a stale click). Start/Stop and "Engines and disk space..." are not dev-only.
+
+## Dropdown registration and engine-scope switch point (plan 2026-12-13-dropdown-collapse-on-hide)
+- `BuildLocalInstance(DropDownRegistry dropDowns, object owner, ...)` (and the private dropdown builders) take the
+  registry and the calling window as owner and register `engine`, `pocket-layers`, `pocket-steps`, `omnivoice-steps`
+  right after creation; the window's `Forget(this)` in `OnSetup` covers them. `BuildRemoteInstance` has no dropdown.
+- Engine-scope change is a switch point: `LocalInstanceNodes.Update` -> `CollapseOnEngineScopeChange` collapses the
+  owner's open dropdowns when the Pocket or OmniVoice group goes from shown to hidden (not in `ShowSteps`, which
+  hides nothing).
+- E2E: `LocalInstanceNodes.AddSweepCases(steps, config, navigate, switches)` declares a `DropDownCase` per dropdown the
+  configured engine shows (`IsShownFor`), a `SkipDropDown` with the reason for the others and for all four while the
+  section is not shown (not EchokrauTTS local).

@@ -191,7 +191,7 @@ public static class CharacterPageView
         var values = Enum.GetValues<TEnum>().OrderBy(v => Convert.ToInt64(v, CultureInfo.InvariantCulture)).ToList();
         var mark = Loc.S(GameMarkLabel);
         var labels = values
-            .Select(v => EqualityComparer<TEnum>.Default.Equals(v, gameValue) ? $"{v} {mark}" : v.ToString())
+            .Select(v => EqualityComparer<TEnum>.Default.Equals(v, gameValue) ? $"{Loc.S(v.ToString())} {mark}" : Loc.S(v.ToString()))
             .ToList();
         return new IdentityOptions<TEnum>(values, labels);
     }

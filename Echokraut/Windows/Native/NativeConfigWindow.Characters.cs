@@ -1,3 +1,4 @@
+using Echokraut.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -116,6 +117,7 @@ public sealed unsafe partial class NativeConfigWindow
             Position = new Vector2(cx, y + 2),
             Options = showOptions,
         };
+        _dropDowns.Register(this, DropDownNames.CharactersShow, _charShowDropDown);
         SetDropDownSilent(_charShowDropDown, showOptions[_charShowPlayers ? 1 : 0]);
         _charShowDropDown.OnOptionSelected = _charPendingShow.Store;
         cx += CharShowDropDownWidth + 8;
@@ -129,6 +131,7 @@ public sealed unsafe partial class NativeConfigWindow
             MaxListOptions = 8,
             Options = CharacterListView.QuestFilters.Select(f => Loc.S(f.LabelKey)).ToList(),
         };
+        _dropDowns.Register(this, DropDownNames.CharactersQuests, _charQuestsDropDown);
         SetDropDownSilent(_charQuestsDropDown, Loc.S(CharacterListView.QuestFilterKey(_charQuestType)));
         _charQuestsDropDown.OnOptionSelected = _charPendingQuests.Store;
 
@@ -243,11 +246,7 @@ public sealed unsafe partial class NativeConfigWindow
     {
         if (_charSectionShown == visible) return;
         _charSectionShown = visible;
-        if (!visible)
-        {
-            FlushPageVolume();
-            CollapseCharacterDropDowns();
-        }
+        if (!visible) FlushPageVolume();
         ApplyCharacterLevelVisibility();
         if (!visible) return;
         if (!_charBuilt) RequestCharacterBuild(toTop: true);
@@ -269,18 +268,6 @@ public sealed unsafe partial class NativeConfigWindow
         _collisionListStale = true;
     }
 
-    private void CollapseCharacterDropDowns()
-    {
-        CollapseDropDown(_charShowDropDown);
-        CollapseDropDown(_charQuestsDropDown);
-        CollapsePageDropDowns();
-    }
-
-    private static void CollapseDropDown(StringDropDownNode? node)
-    {
-        if (node is { IsCollapsed: false }) node.Collapse(false);
-    }
-
     /// <summary>A dropdown value set without its callback (the KTK pattern: option + label).</summary>
     private static void SetDropDownSilent(StringDropDownNode? node, string label)
     {
@@ -294,8 +281,8 @@ public sealed unsafe partial class NativeConfigWindow
     {
         FlushPageVolume();
         if (!_charOnPage) return;
+        _dropDowns.CollapseOpen(this);
         _charOnPage = false;
-        CollapsePageDropDowns();
         ApplyCharacterLevelVisibility();
         MarkCharactersDirty();
     }
@@ -319,6 +306,8 @@ public sealed unsafe partial class NativeConfigWindow
     /// </summary>
     internal void OpenCharacterAt(CharacterTarget target, int tab)
     {
+        // The target resets the list filters and switches the level next frame.
+        _dropDowns.CollapseOpen(this);
         _charPendingTarget = target;
         OpenAt(tab, false);
     }

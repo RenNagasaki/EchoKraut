@@ -12,6 +12,8 @@ using Echotools.Logging.Enums;
 using Echokraut.Localization;
 using Echokraut.Services;
 using Echotools.Logging.Services;
+using Echotools.UI;
+using Echokraut.Windows.E2eUi;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
@@ -63,8 +65,9 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     /// (plan › C1) — each only sets what the next button press reads.
     /// </summary>
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps() => new E2eUi.E2eSweepSteps()
-        .DropDown("quest-type", _questTypeDropDown)
-        .Pick("quest-type", _questTypeDropDown)
+        // No tab or page hides it; its section fold collapses it, but the open popup covers the fold, so no declared switch.
+        .DropDownCase(DropDownNames.QuestType, _questTypeDropDown, () => true)
+        .Pick(DropDownNames.QuestType, _questTypeDropDown)
         // Collapsed by default: a stage that reads inside it expands it first (view state only).
         .Action(AssignToggleStep, _assignToggle?.OnClick)
         // The maintenance walk (stage game-voice, part assign-window): its own buttons, the stage owns the outcome.
@@ -121,6 +124,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
     private string _terminalStatus = string.Empty;
     private bool _terminalStatusDirty;
     private readonly object _statusLock = new();
+    private readonly DropDownRegistry _dropDowns;
 
     public NativeGameDataToolsWindow(
         IDialogHarvestService dialogHarvest,
@@ -131,8 +135,10 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         IGameVoiceCharacterService gameVoiceCharacters,
         Action openMainWindow,
         Action openCharactersList,
-        Action toggleGameVoiceCharacters)
+        Action toggleGameVoiceCharacters,
+        DropDownRegistry dropDowns)
     {
+        _dropDowns = dropDowns;
         _gameVoiceCharacters = gameVoiceCharacters;
         _toggleGameVoiceCharacters = toggleGameVoiceCharacters;
         _dialogHarvest = dialogHarvest;
@@ -160,6 +166,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
 
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
+        _dropDowns.Forget(this);
         var pos = ContentStartPosition;
         var size = ContentSize;
         var w = size.X;
@@ -205,6 +212,7 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
             MaxListOptions = 8,
             Options = new System.Collections.Generic.List<string>(_questTypeLabels),
         };
+        _dropDowns.Register(this, DropDownNames.QuestType, _questTypeDropDown);
         _questTypeDropDown.SelectedOption = _questTypeLabels[0];
         _questTypeDropDown.LabelNode.String = _questTypeLabels[0];
         _questTypeDropDown.OnOptionSelected = selected => _pendingQuestTypeSelection = Array.IndexOf(_questTypeLabels, selected);
@@ -213,8 +221,14 @@ public sealed unsafe class NativeGameDataToolsWindow : NativeAddon, E2eUi.IE2eSw
         harvestRow.AddNode(_harvestButton);
         harvestRow.AddNode(_questTypeDropDown);
 
-        CreateCollapsibleSection(list, Loc.S("Quest Dialog Harvest"), w, false,
+        var harvestToggle = CreateCollapsibleSection(list, Loc.S("Quest Dialog Harvest"), w, false,
             [questDesc, harvestRow]);
+        var foldHarvest = harvestToggle.OnClick;
+        harvestToggle.OnClick = () =>
+        {
+            if (harvestRow.IsVisible) _dropDowns.CollapseOpen(this);
+            foldHarvest?.Invoke();
+        };
 
         list.AddNode(Separator(w));
 

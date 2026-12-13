@@ -138,7 +138,11 @@ manager, clip detail or NPC edit window. Harvesting is not triggered here (Game 
   `ListNode`s are hidden through `SetRecycledListVisible` (a hidden `ListNode` keeps `HasCollision` and swallows clicks).
 - Every level, visibility or layout change (Advanced section, developer button) sets `_collisionListStale`; the window
   re-flows once in `OnUpdate`.
-- Dropdowns are added last so their open lists draw over the rest; open dropdowns are collapsed on a level or tab change.
+- Dropdowns are added last so their open lists draw over the rest. All five (`characters:show`, `characters:quests`,
+  `page-voice`, `page-race`, `page-gender`) are registered in `DropDownRegistry`; switch points call
+  `_dropDowns.CollapseOpen(this)`: `ShowCharactersList` (Back), `OpenCharacterPage` for another character or from the
+  list, `OpenCharacterAt` (opener target), Advanced closed (`LayoutPageLeft`), and the top tab change (`ShowTopPanel`).
+  No local collapse helpers (`kamitoolkit.md` > Open dropdowns).
 - Write-on-change caches (`_charButtonText`, `_charProgressShown`, page mirror keys and texts) and the level are reset in
   `OnSetup`, else the new nodes are never written (the cache still holds the value of the old nodes).
 - Measuring `TextNode`s (label and Source widths) are disposed at once, never attached.
@@ -155,4 +159,6 @@ Steps (`tab:characters`, `list:characters:end|start`, `page:characters/page`, Ba
 fields through `E2eSweepSteps.ReadOnly`) and stage actions are registered in `NativeConfigWindow.E2eSweep.cs` and
 implemented in `NativeConfigWindow.CharactersE2e.cs`. Page steps are `Guarded` (refused while the list has no row, the group toggle also until the groups are loaded);
 `LevelScrollView` shows the right level before a list scroll. The set actions run the page's own pending-pick / slider
-path, never the service directly. Details: `docs/claude/services/e2e-run-ui.md`.
+path, never the service directly. Dropdown cases for part `ui:dropdown-close`: list dropdowns switch `top-tab`,
+`character-page`, `open-other-character`; page dropdowns `top-tab`, `character-back`, `open-other-character`, race/gender
+also `advanced-closed`. Details: `docs/claude/services/e2e-run-ui.md`.

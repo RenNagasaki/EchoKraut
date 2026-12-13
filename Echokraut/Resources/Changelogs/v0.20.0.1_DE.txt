@@ -120,3 +120,10 @@ FEHLERBEHEBUNGEN
   Spieldaten-Werkzeuge, dann der Voice Clip Manager). Das Spiel hielt den
   Tastaturfokus auf einem Teil des Einstellungsfensters, den es nicht mehr gab.
   Echokraut raeumt solche Fokusreste jetzt weg, bevor das Spiel sie benutzt.
+
+[Fenster] Kein Spielabsturz mehr, wenn ein Fenster geschlossen oder die Seite gewechselt wird, waehrend eine Auswahlliste offen ist
+  Ein Echokraut-Fenster zu schliessen, seinen Tab oder seine Seite zu wechseln
+  oder das Verschwinden des Dialogfensters, waehrend eine seiner Auswahllisten
+  offen war, konnte das Spiel abstuerzen lassen. Echokraut schliesst offene
+  Auswahllisten jetzt vorher. Endet ein Dialog bei offener Stimmenauswahl,
+  bleibt seine angehaltene Stimme nicht mehr haengen.

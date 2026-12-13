@@ -51,4 +51,48 @@ public class OwnedWindowsServiceTests
         Assert.Null(probe.Error);
         Assert.Equal(["tab:x"], probe.Steps);
     }
+    [Theory]
+    [InlineData(OwnedWindowProbeKind.DropDowns)]
+    [InlineData(OwnedWindowProbeKind.Close)]
+    [InlineData(OwnedWindowProbeKind.CloseCallback)]
+    public void Probe_DropDownState_ReachesTheCallerUnchanged(OwnedWindowProbeKind kind)
+    {
+        var s = new OwnedWindowsService();
+        var state = new OwnedWindowDropDowns(OwnedWindowIds.Config, ["backend", "engine"], ["engine"], ["engine"], 2, 1, false);
+        s.ProbeRequested += p => { p.Handled = true; p.DropDowns = state; };
+        var probe = new OwnedWindowsProbe(kind, OwnedWindowIds.Config);
+
+        s.Probe(probe);
+
+        Assert.Null(probe.Error);
+        Assert.Equal(OwnedWindowIds.Config, probe.DropDowns!.WindowId);
+        Assert.Equal(2, probe.DropDowns.FocusSlotsUsed);
+        Assert.Equal(1, probe.DropDowns.CollisionOnRoot);
+        Assert.False(probe.DropDowns.AddonVisible);
+        Assert.Equal(["backend", "engine"], probe.DropDowns.Registered);
+        Assert.Equal(["engine"], probe.DropDowns.Open);
+        Assert.Equal(["engine"], probe.DropDowns.OpenHidden);
+    }
+
+    [Fact]
+    public void Probe_SweepSteps_CarriesCasesAndSkips()
+    {
+        var s = new OwnedWindowsService();
+        s.ProbeRequested += p =>
+        {
+            p.Handled = true;
+            p.Steps = ["dropdown:talk-voice:open", "dropdown:talk-voice:close"];
+            p.DropDownCases = [new OwnedWindowDropDownCase("talk-voice", [])];
+            p.Skips = [new OwnedWindowDropDownSkip("omnivoice-steps", "engine xtts does not show it")];
+        };
+        var probe = new OwnedWindowsProbe(OwnedWindowProbeKind.SweepSteps, OwnedWindowIds.Talk);
+
+        s.Probe(probe);
+
+        Assert.Equal(["dropdown:talk-voice:open", "dropdown:talk-voice:close"], probe.Steps);
+        var declared = Assert.Single(probe.DropDownCases);
+        Assert.Equal("talk-voice", declared.Name);
+        Assert.Empty(declared.Switches);
+        Assert.Equal([new OwnedWindowDropDownSkip("omnivoice-steps", "engine xtts does not show it")], probe.Skips);
+    }
 }

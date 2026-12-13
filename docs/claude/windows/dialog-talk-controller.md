@@ -58,3 +58,18 @@ it **skips dialogue lines**:
   next dialogue (the same happened after every line that finished playing). Measured with temporary logging.
 - The toolbar reads `DialogMuteControl` (`Helper/Functional/`), keyed by `VoiceMessage.NpcBaseId`, which
   `VoiceMessageProcessor` sets when it builds the message. Never read `SpeakerObj` for toolbar state.
+
+## Toolbar dropdown through the registry (plan 2026-12-13-dropdown-collapse-on-hide)
+- `_voiceDropDown` is registered as `talk-voice` with owner = the `DialogTalkController` (why: `kamitoolkit.md` >
+  Open dropdowns). `DisposeNodes` starts with `CollapseOpen(this)`, then `Forget(this)`: KamiToolKit's
+  `AddonController` runs its Talk PreFinalize listener (the node disposal) before any other listener.
+- `TalkDropDownCollapse` (created and disposed by the controller) listens to Talk PreHide + PreFinalize and collapses the
+  owner's open dropdowns. Flags go through the pure `TalkDropDownState` (`TalkDropDownCollapse.cs`, tested in
+  `TalkDropDownCollapseTests`):
+  - pick / outside click (`OnCollapsed`): `AfterClickCollapse` = closed, `_suppressNextAdvance` true (unchanged).
+  - Talk hide / finalize / `DisposeNodes` (`OnCollapsedByHide`): `AfterHideCollapse` = all flags false (the next
+    dialogue's first click advances); audio paused for the dropdown is stopped, lip sync too (Q1, 2026-12-13).
+  - Talk row switch-off (`ShowExtraOptionsInDialogue` off while open, `CollapseForRowHide`): `AfterRowHideCollapse` =
+    all flags false, the dialogue box stays, so paused audio RESUMES (developer decision 2026-12-13).
+- E2E: `SweepSteps` declares `DropDownCase("talk-voice", ...)`, or `SkipDropDown` while the row is hidden; the probe
+  target `OwnedWindowIds.Talk` answers `DropDowns`/`SweepSteps`/`RunStep` (`docs/claude/services/e2e-run-ui.md`).

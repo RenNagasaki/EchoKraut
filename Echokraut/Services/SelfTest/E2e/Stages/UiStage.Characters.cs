@@ -28,12 +28,16 @@ public sealed partial class UiStage
     /// <summary>A speaker no character carries: the toolbar route must open the list searching for it.</summary>
     internal const string UnknownSpeaker = "zzEkE2E unknown speaker";
 
+    /// <summary>The page's dropdowns: their open steps show the page first and refuse without a listed character.</summary>
+    internal static readonly string[] CharacterPageDropDowns = [DropDownNames.PageVoice, DropDownNames.PageRace, DropDownNames.PageGender];
+
     /// <summary>The page's steps: skipped by the sweep while the list has no row.</summary>
     internal static readonly string[] CharacterPageSteps =
     [
         CharacterPageStep, NativeConfigWindow.CharacterBackStep, NativeConfigWindow.CharacterPreviousStep,
         NativeConfigWindow.CharacterNextStep, NativeConfigWindow.CharacterToggleFirstGroupStep, NativeConfigWindow.CharacterAdvancedStep,
         E2eSweepSteps.ListEndStep(ClipsList), E2eSweepSteps.ListStartStep(ClipsList), NativeConfigWindow.CharacterClipsOpenFirstStep,
+        .. CharacterPageDropDowns.SelectMany(d => new[] { DropDownSteps.Open(d), DropDownSteps.Close(d) }),
     ];
 
     /// <summary>The page steps that need a clip row: skipped by the sweep when the first character has no clip.</summary>
@@ -45,7 +49,10 @@ public sealed partial class UiStage
     /// sweep repeats them while they refuse.
     /// </summary>
     internal static readonly string[] CharacterRetriedSteps =
-        [CharacterPageStep, NativeConfigWindow.CharacterToggleFirstGroupStep, NativeConfigWindow.CharacterClipsOpenFirstStep];
+    [
+        CharacterPageStep, NativeConfigWindow.CharacterToggleFirstGroupStep, NativeConfigWindow.CharacterClipsOpenFirstStep,
+        .. CharacterPageDropDowns.Select(DropDownSteps.Open),
+    ];
 
     /// <summary>View toggles the sweep runs twice, so the view is back for the next step (a collapsed group has no clip row).</summary>
     internal static readonly string[] CharacterToggleSteps =

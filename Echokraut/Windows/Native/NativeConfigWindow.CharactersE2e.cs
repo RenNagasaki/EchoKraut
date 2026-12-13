@@ -1,3 +1,4 @@
+using Echokraut.Services;
 using System;
 using System.Globalization;
 using System.Linq;
@@ -34,23 +35,61 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void ShowPageForSweep() => ShowCharacterPageForSweep();
 
-    private void OpenShowDropDown()
+    private bool ShowCharactersLevelForSweep()
     {
         ShowCharactersListForSweep();
-        _charShowDropDown?.Uncollapse(false);
+        return true;
     }
 
-    private void OpenQuestsDropDown()
+    /// <summary>A shown page with its Advanced section open (set, never toggled back).</summary>
+    private bool ShowAdvancedForSweep()
     {
-        ShowCharactersListForSweep();
-        _charQuestsDropDown?.Uncollapse(false);
+        if (!ShowCharacterPageForSweep()) return false;
+        SetPageAdvancedForSweep(true);
+        return true;
     }
 
-    private void CloseCharacterFilterDropDowns()
+    private void SetPageAdvancedForSweep(bool open)
     {
-        CollapseDropDown(_charShowDropDown);
-        CollapseDropDown(_charQuestsDropDown);
+        _pageAdvanced = open;
+        LayoutPageLeft(DeveloperModeView.ShowsDevControls(_config));
     }
+
+    private DropDownSwitch[] CharacterListSwitches() =>
+    [
+        TopTabSwitch(),
+        new(DropDownSwitchIds.CharacterPage, ShowCharacterPageForSweep),
+        new(DropDownSwitchIds.OpenOtherCharacter, OpenOtherCharacterForSweep),
+    ];
+
+    private DropDownSwitch[] CharacterPageSwitches() =>
+    [
+        TopTabSwitch(),
+        new(DropDownSwitchIds.CharacterBack, BackToCharactersForSweep),
+        new(DropDownSwitchIds.OpenOtherCharacter, OpenOtherCharacterForSweep),
+    ];
+
+    private DropDownSwitch[] CharacterAdvancedSwitches() =>
+    [
+        .. CharacterPageSwitches(),
+        DropDownSwitch.Of(DropDownSwitchIds.AdvancedClosed, () => SetPageAdvancedForSweep(false)),
+    ];
+
+    /// <summary>
+    /// The Talk toolbar's "Edit character" path for a listed character other than the shown one (the window manager's
+    /// OpenCharacterFor, then <c>OpenCharacterAt</c>); refused without such a row.
+    /// </summary>
+    private bool OpenOtherCharacterForSweep()
+    {
+        var shown = ShownCharacter;
+        var row = _charFiltered.FirstOrDefault(r => shown == null || r.CharacterId != shown.CharacterId);
+        if (row == null || CharacterListView.Canonical(row, MappedFor(row)) is not { } speaker) return false;
+        OpenToolbarCharacter(speaker);
+        return true;
+    }
+
+    private void OpenToolbarCharacter(NpcMapData speaker) =>
+        _openCharacterFor(new VoiceMessage { Speaker = speaker, Language = speaker.Language });
 
     /// <summary>Selects the tab and shows a page: the shown one, else the first listed character's. False for an empty list.</summary>
     private bool ShowCharacterPageForSweep()
@@ -89,8 +128,7 @@ public sealed unsafe partial class NativeConfigWindow
     private bool ToggleAdvancedForSweep()
     {
         if (!ShowCharacterPageForSweep()) return false;
-        _pageAdvanced = !_pageAdvanced;
-        LayoutPageLeft(DeveloperModeView.ShowsDevControls(_config));
+        SetPageAdvancedForSweep(!_pageAdvanced);
         return true;
     }
 
@@ -184,7 +222,7 @@ public sealed unsafe partial class NativeConfigWindow
         var speaker = _npcData.MappedNpcs.FirstOrDefault(n => n.Name == name && n.Language == language)
                       ?? _npcData.MappedPlayers.FirstOrDefault(n => n.Name == name && n.Language == language)
                       ?? new NpcMapData(ObjectKind.EventNpc) { Name = name, Language = language };
-        _openCharacterFor(new VoiceMessage { Speaker = speaker, Language = language });
+        OpenToolbarCharacter(speaker);
         return true;
     }
 }

@@ -109,7 +109,7 @@ EchokrautLocalInstaller.Tests/ — xUnit tests for the installer
 KamiToolKit/             — Git submodule (DO NOT EDIT)
 Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI components
   Logging/               — ILogService, EchoEventId, TextSource
-  UI/                    — Reusable native UI nodes (PaginationBar is unused by Echokraut: recycled lists instead)
+  UI/                    — Native UI nodes; DropDownRegistry collapses a window's open dropdowns (PaginationBar unused)
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
                            standalone UI builds against echotools' own KamiToolKit submodule
 OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)
