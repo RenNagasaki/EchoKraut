@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Echokraut.Helper.Functional;
 using Echokraut.Windows.E2eUi;
 using Echokraut.Windows.Native;
 
@@ -65,9 +66,8 @@ public sealed partial class UiStage
     internal static bool ShowsPageOf(OwnedWindowState? state, string name) =>
         state != null && state.Texts.Any(t => t.Text.StartsWith(name + " - ", StringComparison.Ordinal));
 
-    /// <summary>The page's position text, e.g. "1 / 121".</summary>
-    internal static string PositionText(int position, int count) =>
-        string.Create(CultureInfo.InvariantCulture, $"{position} / {count}");
+    /// <summary>The page's position text for the one-based <paramref name="position"/>, e.g. "1 / 121".</summary>
+    internal static string PositionText(int position, int count) => WrapNavigation.PositionText(position - 1, count);
 
     /// <summary>Runs <paramref name="step"/> again while the window refuses it (it waits for data loaded off the frame thread).</summary>
     private async Task<string?> RetriedStepAsync(string window, string step, CancellationToken ct)

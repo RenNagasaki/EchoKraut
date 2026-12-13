@@ -17,7 +17,7 @@
     → `echokrautts/samples` (the AllTalk install flow is gone since 0.20.0.0). It skips the download when the engine's `CustomVoicesUrl` is set.
   - Empty `VoicePackUrl` = pack not published yet → warn + no-op (never fails an install).
   - Zip-slip guarded: entries resolving outside the target folder are skipped with a warning.
-- **UI**: Voices tab "[+] Voice pack" (`NativeConfigWindow.VoicePack.cs`, own progress bar; moved out of
+- **UI**: Voices › Voice sources › "Voice pack" (`NativeConfigWindow.VoicePack.cs`, own progress bar; moved out of
   Game Data Tools, no developer mode needed). `VoicePackTarget.For(config)` picks the ACTIVE engine's local
   voice folder (wiped), else `<LocalSaveLocation>/Voices/`; a non-empty engine folder asks first
   (`EKVoicePackConfirm`). Success remaps the voices and rebuilds the voice list. Details:

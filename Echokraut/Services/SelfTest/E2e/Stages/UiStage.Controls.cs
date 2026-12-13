@@ -346,7 +346,7 @@ public sealed partial class UiStage
         if (_seed == null) return SelfTestResult.Skip("No list seed wired.");
         if (_voiceKey() is not { Length: > 0 } voice) return SelfTestResult.Fail("no enabled voice for the seeded characters.");
         await EnsureSeededAsync(ctx, voice).ConfigureAwait(false);
-        (string Tab, string List, int AtLeast, bool GameVoiceAbove)[] lists =
+        (string Tab, string List, int AtLeast, bool VoicesLevels)[] lists =
         [
             (VoicesTab, VoicesList, VoicesAtLeast, true),
             (PronunciationPage, PhoneticsList, E2eListSeed.Phonetics, false),
@@ -355,7 +355,7 @@ public sealed partial class UiStage
         const string window = OwnedWindowIds.Config;
         var problems = new List<string>();
         var seen = new List<string>();
-        foreach (var (tab, list, atLeast, gameVoiceAbove) in lists)
+        foreach (var (tab, list, atLeast, voicesLevels) in lists)
         {
             await CloseAllAsync(ct).ConfigureAwait(false);
             if (list == CharactersList && await NarrowCharactersAsync(ct).ConfigureAwait(false) is { } narrowError)
@@ -367,8 +367,8 @@ public sealed partial class UiStage
             if (await _ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) { problems.Add(openError); continue; }
             if (await _ui.StepAsync(window, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{tab}: {tabError}"); continue; }
             async Task<int?> Rows() => (await ListAsync(window, list, c => c.Max >= atLeast).ConfigureAwait(false))?.Max;
-            var rows = gameVoiceAbove
-                ? await WithGameVoiceCollapsedAsync(window, Rows, ct).ConfigureAwait(false)
+            var rows = voicesLevels
+                ? await WithVoicesListAsync(window, Rows, ct).ConfigureAwait(false)
                 : await Rows().ConfigureAwait(false);
             if (rows == null || rows < atLeast)
                 problems.Add($"{list} after reopening the window shows {(rows is > 0 ? $"{rows} rows" : "no rows")}, it has at least {atLeast}");
@@ -405,8 +405,8 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Recycled list scrolled to its end (the last name shown, the first one gone) and back to row 0, with the
-    /// game-voice section folded so the list is visible. Expected names: <c>_voices()</c> in the list's order.
+    /// Recycled list scrolled to its end (the last name shown, the first one gone) and back to row 0, on the Voices
+    /// tab's list level. Expected names: <c>_voices()</c> in the list's order.
     /// </summary>
     internal async Task<string?> VoiceListWalkAsync(string window, string? tab, int atLeast, List<string> problems, CancellationToken ct)
     {
@@ -416,7 +416,7 @@ public sealed partial class UiStage
             if (tab != null && await _ui.StepAsync(window, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{window} {tab}: {tabError}"); return null; }
             var names = _voices().Select(v => v.VoiceName).OrderBy(n => n).ToList();
             if (names.Count == 0) { problems.Add("no voice to expect in the list"); return null; }
-            return await WithGameVoiceCollapsedAsync(window,
+            return await WithVoicesListAsync(window,
                 () => WalkListAsync(window, VoicesList, atLeast, (names[0], names[^1]), E2eUiChecks.ShowsName, 1, problems, ct), ct).ConfigureAwait(false);
         }
         finally
@@ -604,22 +604,13 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Runs <paramref name="body"/> with the Voices tab's game-voice section folded (expanded, it hides the voice list)
-    /// and expands it again afterwards when it was expanded. The window must be open on the Voices tab.
+    /// Runs <paramref name="body"/> on the Voices tab's list level (a voice page or the voice sources page hides the
+    /// list): the voice sources Back step selects the tab and shows the list from any level.
     /// </summary>
-    private async Task<T> WithGameVoiceCollapsedAsync<T>(string window, Func<Task<T>> body, CancellationToken ct)
+    private async Task<T> WithVoicesListAsync<T>(string window, Func<Task<T>> body, CancellationToken ct)
     {
-        var state = await _ui.StateAsync(window).ConfigureAwait(false);
-        var folded = state != null && Header(state, ExpandedMark, GameVoiceTitle) != null
-            && await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false) == null;
-        try
-        {
-            return await body().ConfigureAwait(false);
-        }
-        finally
-        {
-            if (folded) await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
-        }
+        await _ui.StepAsync(window, Windows.Native.NativeConfigWindow.VoiceSourcesBackStep, ct).ConfigureAwait(false);
+        return await body().ConfigureAwait(false);
     }
 
     private static readonly TimeSpan ListWait = TimeSpan.FromSeconds(8);

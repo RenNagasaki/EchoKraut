@@ -136,6 +136,8 @@ public sealed partial class UiStage : E2eStage
         new("lists", ListsAsync, Dev: true),
         new("reopen-lists", ReopenListsAsync),
         new("characters", CharactersAsync),
+        // On the list seed: the character sample button is judged on the seeded character.
+        new("voice-page", VoicePageAsync),
         // After the parts that seed the lists: the Characters page steps need a mapped character.
         new("sweep", SweepAsync, Dev: true),
         // After sweep and characters: the character page cases need the seeded character.

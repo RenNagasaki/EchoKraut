@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,18 +14,16 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Voices tab › "Voice pack": the curated, freely-licensed voice pack download (moved out of Game Data Tools so it
-/// needs no developer mode). Same shape as the game-voice panel: expanded it covers the voice list, and expanding one
-/// of the two collapses the other. Own progress bar and status line; the target comes from <see cref="VoicePackTarget"/>.
+/// Voices tab › voice sources page › "Voice pack": the curated, freely-licensed voice pack download (moved out of Game
+/// Data Tools so it needs no developer mode). Its own panel above the game voice panel, as high as its controls
+/// (<c>NativeConfigWindow.VoiceSources.cs</c>). Own progress bar and status line; the target comes from <see cref="VoicePackTarget"/>.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
     /// <summary>Terminal status of a failed run; Game Data Tools' "see logs" points to a log only developers have.</summary>
     internal const string PlayerStatusFailed = "Failed - details in the Dalamud log (/xllog).";
 
-    private TextButtonNode? _vpToggle;
     private ScrollingListNode? _vpPanel;
-    private bool _vpExpanded;
     private TextNode? _vpTargetLabel;
     private string _vpTargetText = "";
     private TextButtonNode? _vpButton;
@@ -44,16 +44,16 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>The "replace the voices?" popup while open; part of the dialogue-advance hit test.</summary>
     internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? VoicePackConfirmWindow => _vpConfirmWindow;
 
-    private void SetupVoicePackPanel()
+    /// <summary>The panel at <paramref name="position"/>, its height the sum of its controls (it never scrolls).</summary>
+    private void SetupVoicePackPanel(Vector2 position, float w)
     {
-        var w = _contentWidth;
-        _vpToggle = Button(VoicePackToggleText(), w / 2, ToggleVoicePackPanel);
-        _vpPanel = Panel(_topContentPos + new Vector2(0, VoicesToggleRowHeight),
-            _topContentSize - new Vector2(0, VoicesToggleRowHeight));
-        BuildVoicePackSection(_vpPanel, w - ScrollbarWidth);
+        _vpPanel = Panel(position, new Vector2(w, 0));
+        var nodes = BuildVoicePackSection(_vpPanel, w - ScrollbarWidth);
+        _vpPanel.Size = new Vector2(w, nodes.Sum(n => n.Height) + _vpPanel.ItemSpacing * (nodes.Count - 1));
+        _vpPanel.RecalculateLayout();
     }
 
-    private void BuildVoicePackSection(ScrollingListNode list, float w)
+    private List<NodeBase> BuildVoicePackSection(ScrollingListNode list, float w)
     {
         var description = WrappedLabel(
             Loc.S("Download a curated set of freely-licensed reference voices (male, female and " +
@@ -66,45 +66,14 @@ public sealed unsafe partial class NativeConfigWindow
         _vpTargetLabel.IsVisible = false;
         _vpRunningShown = null;
         _vpButton = Button(Loc.S("Download Voice Pack"), 220, OnVoicePackClick);
-        _vpProgress = new StatusProgressBar { Size = new Vector2(w, 24) };
+        _vpProgress = new StatusProgressBar { Size = new Vector2(w, StatusProgressBarHeight) };
         _vpProgress.ActionText = Loc.S("Idle");
         _vpProgress.SetProgress(0f, string.Empty);
         _vpStatusLabel = Label("", w);
 
-        list.AddNode(description);
-        list.AddNode(_vpTargetLabel);
-        list.AddNode(_vpButton);
-        list.AddNode(_vpProgress);
-        list.AddNode(_vpStatusLabel);
-    }
-
-    private void AddVoicePackNodes()
-    {
-        if (_vpToggle != null) AddNode(_vpToggle);
-        if (_vpPanel != null) AddNode(_vpPanel);
-    }
-
-    private string VoicePackToggleText() => $"{(_vpExpanded ? "[-]" : "[+]")} {Loc.S("Voice pack")}";
-
-    private void ToggleVoicePackPanel()
-    {
-        _vpExpanded = !_vpExpanded;
-        if (_vpToggle != null) _vpToggle.String = VoicePackToggleText();
-        if (_vpExpanded && _gvExpanded)
-        {
-            _gvExpanded = false;
-            if (_gvToggle != null) _gvToggle.String = GameVoiceToggleText();
-        }
-        ShowVoiceSelectionSection(_activeTopTab == DeveloperModeView.VoicesTab);
-        _vpPanel?.RecalculateLayout();
-    }
-
-    /// <summary>Called when the game-voice panel expands: only one panel covers the voice list.</summary>
-    private void CollapseVoicePackPanel()
-    {
-        if (!_vpExpanded) return;
-        _vpExpanded = false;
-        if (_vpToggle != null) _vpToggle.String = VoicePackToggleText();
+        List<NodeBase> nodes = [description, _vpTargetLabel, _vpButton, _vpProgress, _vpStatusLabel];
+        foreach (var node in nodes) list.AddNode(node);
+        return nodes;
     }
 
     private void OnVoicePackClick()

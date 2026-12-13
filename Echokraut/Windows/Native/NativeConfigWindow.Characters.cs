@@ -280,6 +280,7 @@ public sealed unsafe partial class NativeConfigWindow
     private void ShowCharactersList()
     {
         FlushPageVolume();
+        _charSample?.StopIfOwn();
         if (!_charOnPage) return;
         _dropDowns.CollapseOpen(this);
         _charOnPage = false;

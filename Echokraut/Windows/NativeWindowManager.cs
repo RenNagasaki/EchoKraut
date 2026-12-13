@@ -156,6 +156,7 @@ public class NativeWindowManager : IWindowManager
             ToggleGameDataTools,
             ShowWhatsNew,
             services.GetService<ICharacterEditService>(),
+            services.GetService<IVoiceEditService>(),
             gameVoiceCharacters,
             gameVoiceLookup,
             OpenGameVoiceCharacter,
@@ -431,7 +432,6 @@ public class NativeWindowManager : IWindowManager
         yield return _gameDataToolsWindow;
         yield return _changelogWindow;
         yield return _textViewWindow;
-        yield return _configWindow.VoiceConfigWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
         yield return _configWindow.VoicePackConfirmWindow;
         yield return _configWindow.CharactersConfirmWindow;

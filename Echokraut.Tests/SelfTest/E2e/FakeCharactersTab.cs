@@ -59,6 +59,9 @@ internal sealed class FakeCharactersTab
     public bool DevButtonAlways;
     public bool GameVoiceActionAlways;
     public bool ToolbarIgnoresUnknown;
+    /// <summary>The page's sample button is enabled with live generation even when no voice is assigned.</summary>
+    public bool SampleIgnoresVoice;
+    public Func<bool> LiveGen = () => true;
     public Func<int, string>? PopupText;
 
     public bool ShowPlayers;
@@ -117,6 +120,8 @@ internal sealed class FakeCharactersTab
         window.Extra.Add(() => ReadOnly(NativeConfigWindow.CharacterGenderControl, f => f.Gender));
         window.Extra.Add(() => ReadOnly(NativeConfigWindow.CharacterVolumeControl, f => f.Volume.ToString(CultureInfo.InvariantCulture)));
         window.Extra.Add(() => ReadOnly(NativeConfigWindow.CharacterEnabledControl, f => f.Enabled ? "on" : "off"));
+        window.Extra.Add(() => new OwnedWindowControl(NativeConfigWindow.CharacterSampleControl, OwnedWindowControlKind.Button, [],
+            "Play voice sample", 0, 1, PageName != null && LiveGen() && (SampleIgnoresVoice || Of(PageName).Voice != "(none)") ? 1 : 0));
 
         window.Commands[OwnedWindowActions.EditCharacterPrefix] = name => Npcs.Contains(name) && OpenPage(name, false);
         window.Commands[OwnedWindowActions.ToolbarCharacterPrefix] = Toolbar;

@@ -12,17 +12,20 @@ namespace Echokraut.Windows.Native;
 
 /// <summary>
 /// What every row of the Voices list needs from the window, passed through
-/// <c>ListNode.NodeReferenceData</c> because the list creates its rows with <c>new()</c>.
+/// <c>ListNode.NodeReferenceData</c> because the list creates its rows with <c>new()</c>. The callbacks take the
+/// voice's backend key; <see cref="PendingVolume"/> is the slider value still waiting in the window's debounce.
 /// </summary>
 internal sealed record VoiceListRowContext(
     string NarratorKey,
     string NarratorText,
-    Action Save,
-    Action<EchokrautVoice> Configure);
+    Action<string, bool> SetEnabled,
+    Action<string, int> SetVolume,
+    Func<string, int?> PendingVolume,
+    Action<string> Configure);
 
 /// <summary>
 /// One recycled row of the Voices list: enabled checkbox, name (with the narrator mark), read-only note,
-/// volume slider and a Configure button. The list reuses the row for whatever voice scrolls into it, so
+/// volume slider and a Configure button (opens the voice page). The list reuses the row for whatever voice scrolls into it, so
 /// every handler acts on the current <see cref="ListItemNode{T}.ItemData"/>, never on a captured voice.
 /// </summary>
 internal sealed class VoiceListRowNode : ListItemNode<EchokrautVoice>, IListItemNode
@@ -78,7 +81,7 @@ internal sealed class VoiceListRowNode : ListItemNode<EchokrautVoice>, IListItem
             : VoiceListView.Label(itemData, context.NarratorKey, context.NarratorText);
         noteLabel.String = itemData.Note ?? "";
         enabledCheck.SetValueSilent(itemData.IsEnabled);
-        volumeSlider.SetValueSilent(VoiceListView.ToSlider(itemData.Volume));
+        volumeSlider.SetValueSilent(context?.PendingVolume(itemData.BackendVoice) ?? VoiceListView.ToSlider(itemData.Volume));
     }
 
     protected override void OnSizeChanged()
@@ -101,20 +104,18 @@ internal sealed class VoiceListRowNode : ListItemNode<EchokrautVoice>, IListItem
     private void OnEnabledChanged(bool enabled)
     {
         if (ItemData is not { } voice || ReferenceData is not VoiceListRowContext context) return;
-        voice.IsEnabled = enabled;
-        context.Save();
+        context.SetEnabled(voice.BackendVoice, enabled);
     }
 
     private void OnVolumeChanged(int value)
     {
         if (ItemData is not { } voice || ReferenceData is not VoiceListRowContext context) return;
-        voice.Volume = VoiceListView.FromSlider(value);
-        context.Save();
+        context.SetVolume(voice.BackendVoice, value);
     }
 
     private void OnConfigure()
     {
         if (ItemData is not { } voice || ReferenceData is not VoiceListRowContext context) return;
-        context.Configure(voice);
+        context.Configure(voice.BackendVoice);
     }
 }

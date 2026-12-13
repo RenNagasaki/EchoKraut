@@ -158,6 +158,22 @@ public static class OwnedWindowActions
     public const string ToolbarCharacterPrefix = "action:toolbar-character";
     public static string ToolbarCharacter(string speakerName) => $"{ToolbarCharacterPrefix}:{speakerName}";
 
+    /// <summary>
+    /// Main window, Voices tab: opens the page of the voice with that backend key from the list with the search
+    /// cleared (previous/next walk the whole list); refused for a key the list does not hold.
+    /// </summary>
+    public const string VoicePageOpenPrefix = "action:voice-page-open";
+    public static string VoicePageOpen(string backendKey) => $"{VoicePageOpenPrefix}:{backendKey}";
+
+    /// <summary>
+    /// Voice page: <c>&lt;field&gt;=&lt;value&gt;</c> through the page's own handler, then the debounces are flushed so the
+    /// value is stored. Fields <c>enabled</c>, <c>random</c>, <c>narrator</c>, <c>adult</c>, <c>child</c>, <c>elder</c>,
+    /// <c>all-races</c>, <c>gender:&lt;Genders&gt;</c>, <c>race:&lt;NpcRaces&gt;</c> (true/false), <c>note</c> (text) and
+    /// <c>volume</c> (0-200). Refused without a shown voice page or for an unknown field or value.
+    /// </summary>
+    public const string VoicePageSetPrefix = "action:voice-page-set";
+    public static string VoicePageSet(string field, string value) => $"{VoicePageSetPrefix}:{field}={value}";
+
     /// <summary>Game Data Tools › Assign game voices: Load report, Assign, Export for the repo.</summary>
     public const string AssignLoad = "action:gva-load";
     public const string AssignAssign = "action:gva-assign";

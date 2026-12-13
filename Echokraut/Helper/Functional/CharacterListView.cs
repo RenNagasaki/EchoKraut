@@ -83,13 +83,7 @@ public static class CharacterListView
     /// character is not in the list, null for an empty list.
     /// </summary>
     public static CharacterRow? Neighbor(IReadOnlyList<CharacterRow> rows, int currentId, int delta)
-    {
-        if (rows.Count == 0) return null;
-        var index = IndexOf(rows, currentId);
-        if (index < 0) return rows[0];
-        var next = ((index + delta) % rows.Count + rows.Count) % rows.Count;
-        return rows[next];
-    }
+        => WrapNavigation.Neighbor(rows, IndexOf(rows, currentId), delta);
 
     public static int IndexOf(IReadOnlyList<CharacterRow> rows, int characterId)
     {
@@ -99,10 +93,12 @@ public static class CharacterListView
     }
 
     /// <param name="index">Zero-based position in the list; negative when the character is not in it.</param>
-    public static string PositionText(int index, int count)
-        => index < 0 || index >= count
-            ? string.Create(CultureInfo.InvariantCulture, $"- / {count}")
-            : string.Create(CultureInfo.InvariantCulture, $"{index + 1} / {count}");
+    public static string PositionText(int index, int count) => WrapNavigation.PositionText(index, count);
+
+    /// <summary>Two rows are the same character when their ids match (the row's counters may differ after a reload).</summary>
+    public static readonly IEqualityComparer<CharacterRow> ByCharacterId = EqualityComparer<CharacterRow>.Create(
+        (a, b) => a?.CharacterId == b?.CharacterId,
+        row => row.CharacterId.GetHashCode());
 
     public static (int Saved, int Total) Totals(IEnumerable<CharacterRow> rows)
     {

@@ -93,7 +93,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** Clicking around on a page during a dialogue never advances it (in game once by eye, checklist `ui-click-no-advance`)
 - [ ] **W** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary with voiceless NPCs (in game once by eye; the batch runner is unit-tested)
 - [ ] **W** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (in game once by eye)
-- [ ] **W** Dragging the volume and pressing next at once stores the volume for the first character only (unit-tested `VolumeDebounce`; in game once by eye)
+- [ ] **W** Dragging the volume and pressing next at once stores the volume for the first character only (unit-tested `KeyedDebounce`; in game once by eye)
 - [ ] **W** Screenshots of list and page in DE/FR/JA: no cut-off labels (`ui:lang` reads the texts; layout once by eye)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
@@ -420,7 +420,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 
 ## 8. Game Data Tools
 > From 0.20.0.1 Game Data Tools open only with developer mode (Settings -> Developer). The voice pack download moved to
-> Voices -> "[+] Voice pack", audio packages to the Audio package group on Settings -> Storage and sharing; Player Name Cleanup is gone.
+> Voices -> "Voice sources" -> "Voice pack", audio packages to the Audio package group on Settings -> Storage and sharing; Player Name Cleanup is gone.
 
 - [x] Dialog-Harvest läuft
   - E2E `20261125-223048` (`scenarios:harvest`, nur Nicht-Quest-Dialoge): 27 247 Zeilen in 143 s (DE)

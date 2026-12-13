@@ -62,13 +62,10 @@ public static class SettingsPageView
     /// </summary>
     public static string OverviewNeighbor(string? current, int direction, bool liveGen)
     {
-        var sections = OverviewSections(liveGen);
-        var index = -1;
-        for (var i = 0; i < sections.Count; i++)
-            if (sections[i].Id == current) index = i;
-        if (index < 0) return direction >= 0 ? sections[0].Id : sections[^1].Id;
-        var step = direction >= 0 ? 1 : -1;
-        return sections[(index + step + sections.Count) % sections.Count].Id;
+        var ids = OverviewSections(liveGen).Select(s => s.Id).ToList();
+        var index = ids.IndexOf(current ?? "");
+        if (index < 0) return direction >= 0 ? ids[0] : ids[^1];
+        return WrapNavigation.Neighbor(ids, index, direction >= 0 ? 1 : -1)!;
     }
 
     /// <summary>The section a drill-down page belongs to, null for a section page or the overview.</summary>

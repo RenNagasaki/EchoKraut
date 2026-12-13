@@ -13,7 +13,7 @@ namespace Echokraut.Tests.SelfTest.E2e;
 /// Developer with developer mode; a vanished tab falls back to Home), Home, the Characters tab (<see cref="FakeCharactersTab"/>), the Developer tab with its Game
 /// Data Tools button, the Settings overview (titles + summaries), one page per section with Back / Previous / Next, the
 /// pronunciation drill-down, each page's controls with its last one inside the clip only while the page is scrolled to its
-/// end, the Engine tab, the Voices panels and the command route. The fault fields break one rule each.
+/// end, the Engine tab, the Voices tab (list labels, voice sources page with its two titled panels; list rows and voice page through <see cref="WithVoicePage"/>) and the command route. The fault fields break one rule each.
 /// Page contents are written out here (English), independent of the stage's tables.
 /// </summary>
 internal sealed class FakeConfigWindow
@@ -48,9 +48,8 @@ internal sealed class FakeConfigWindow
     public bool AtEnd;
     public bool HomeAtEnd;
     public bool EkLocalExpanded;
-    public bool GameVoiceExpanded;
-    public bool VoicePackExpanded;
-    public bool VoicesPanelAtEnd;
+    public bool VoiceSourcesShown;
+    public bool VoiceSourcesAtEnd;
     public bool VoicePackDone;
     public string PackageOutput = "No package operation run yet.";
     public readonly List<string> StepsRun = [];
@@ -67,7 +66,8 @@ internal sealed class FakeConfigWindow
     /// <summary>The page or tab panel whose last control is never inside the clip, the one that does not draw its last control.</summary>
     public string? CutOffPage;
     public string? MissingLastPage;
-    public bool VoicesPanelCutOff;
+    /// <summary>The voice sources panel ("Voice pack" or "Game voice reference") whose "Idle" stays outside the clip.</summary>
+    public string? VoiceSourcesCutOff;
     public bool HeaderOnOverview;
     /// <summary>Summaries written once when the window opens, never refreshed.</summary>
     public bool StaleSummaries;
@@ -82,6 +82,9 @@ internal sealed class FakeConfigWindow
 
     /// <summary>The Characters tab; its steps select the tab first.</summary>
     public readonly FakeCharactersTab Characters;
+
+    /// <summary>The Voices list and voice page; null until <see cref="WithVoicePage"/> (the list level then shows only its labels).</summary>
+    public FakeVoicesTab? Voices;
 
     public FakeConfigWindow(FakeWindows windows, Configuration config)
     {
@@ -108,10 +111,10 @@ internal sealed class FakeConfigWindow
         Step("section:ek-local:toggle", () => EkLocalExpanded = !EkLocalExpanded);
         Step(NativeConfigWindow.EngineScrollEndStep, () => { });
         Step(NativeConfigWindow.EngineScrollStartStep, () => { });
-        Step(NativeConfigWindow.GameVoiceToggleStep, () => GameVoiceExpanded = !GameVoiceExpanded);
-        Step(NativeConfigWindow.VoicePackToggleStep, () => VoicePackExpanded = !VoicePackExpanded);
-        Step(NativeConfigWindow.ScrollVoicesPanelEndStep, () => VoicesPanelAtEnd = true);
-        Step(NativeConfigWindow.ScrollVoicesPanelStartStep, () => VoicesPanelAtEnd = false);
+        Step(NativeConfigWindow.VoiceSourcesStep, () => ShowVoiceSources(true));
+        Step(NativeConfigWindow.VoiceSourcesBackStep, () => ShowVoiceSources(false));
+        Step(NativeConfigWindow.VoiceSourcesScrollEndStep, () => { ShowVoiceSources(true); VoiceSourcesAtEnd = true; });
+        Step(NativeConfigWindow.VoiceSourcesScrollStartStep, () => { ShowVoiceSources(true); VoiceSourcesAtEnd = false; });
         Step(NativeConfigWindow.DeveloperGameDataToolsControl, () => OpenGameDataTools?.Invoke());
         Step(NativeConfigWindow.HomeDialogueExpectStep(true), () => { });
         Step(NativeConfigWindow.HomeDialogueExpectStep(false), () => { });
@@ -121,10 +124,12 @@ internal sealed class FakeConfigWindow
             Page = null;
             AtEnd = false;
             HomeAtEnd = false;
+            VoiceSourcesShown = false;
+            VoiceSourcesAtEnd = false;
             _homeDialogueAtOpen = _config.VoiceDialogue;
             _summariesAtOpen = Sections(true).ToDictionary(s => s.Id, s => SettingsPageView.Summary(s.Id, _config, LiveGen));
         };
-        Characters = new FakeCharactersTab(windows, window, () => Tab = CharactersTab, () => Dev);
+        Characters = new FakeCharactersTab(windows, window, () => Tab = CharactersTab, () => Dev) { LiveGen = () => LiveGen };
         window.Offers = Offers;
         window.Items = Items;
         window.Controls = () =>
@@ -161,6 +166,23 @@ internal sealed class FakeConfigWindow
         if (target.ResetSettingsPage) Page = null;
     }
 
+    /// <summary>Adds the Voices list and voice page over <paramref name="voices"/> (the test's DB oracle).</summary>
+    public FakeVoicesTab WithVoicePage(Func<IReadOnlyList<EchokrautVoice>> voices) =>
+        Voices = new FakeVoicesTab(_window, _config, voices, () =>
+        {
+            Tab = VoicesTab;
+            VoiceSourcesShown = false;
+            VoiceSourcesAtEnd = false;
+        }, () => LiveGen);
+
+    private void ShowVoiceSources(bool shown)
+    {
+        Tab = VoicesTab;
+        if (Voices != null) Voices.PageKey = null;
+        VoiceSourcesShown = shown;
+        if (!shown) VoiceSourcesAtEnd = false;
+    }
+
     private void Step(string name, Action run) => _window.Steps[name] = () => { StepsRun.Add(name); run(); };
 
     private IReadOnlyList<(string Id, string LabelKey)> Sections(bool liveGen) => SettingsPageView.OverviewSections(liveGen || ChatAlways);
@@ -188,6 +210,8 @@ internal sealed class FakeConfigWindow
         if (step == NativeConfigWindow.SettingsBackStep) return ShownPage() != null;
         if (step == NativeConfigWindow.SettingsPageStep(SettingsPageView.Chat)) return LiveGen || ChatAlways;
         if (step == NativeConfigWindow.PronunciationPageStep) return LiveGen;
+        if (step is NativeConfigWindow.VoiceSourcesStep or NativeConfigWindow.VoiceSourcesBackStep
+            or NativeConfigWindow.VoiceSourcesScrollEndStep or NativeConfigWindow.VoiceSourcesScrollStartStep) return LiveGen;
         return true;
     }
 
@@ -314,14 +338,23 @@ internal sealed class FakeConfigWindow
 
     private void AddVoices(Action<string, bool> add)
     {
-        add($"{(GameVoiceExpanded ? "[-]" : "[+]")} Game voice reference", true);
-        if (GameVoiceExpanded)
-            foreach (var label in new[] { "Check the best clips with Whisper (slower, better)",
-                         "Also detect voice-actor changes (suggestions for the maintainers, best with XTTS)" })
-                if (DevShown(label)) add(label, true);
+        if (!VoiceSourcesShown)
+        {
+            foreach (var text in Voices?.Texts() ?? ["Search...", "Voice sources", "En", "Voice Name", "Note", "Volume"]) add(text, true);
+            return;
+        }
+        add("Back", true);
+        add("Voice sources", true);
         if (DevShown("Game voice characters...")) add("Game voice characters...", true);
-        add($"{(VoicePackExpanded ? "[-]" : "[+]")} Voice pack", true);
-        if (VoicePackExpanded && VoicePackDone) add("Done", true);
-        if (VoicePackExpanded || GameVoiceExpanded) add("Idle", VoicesPanelAtEnd && !VoicesPanelCutOff);
+        add("Voice pack", true);
+        add("Download Voice Pack", true);
+        if (VoicePackDone) add("Done", true);
+        add("Idle", VoiceSourcesCutOff != "Voice pack");
+        add("Game voice reference", true);
+        add("Build index", true);
+        foreach (var label in new[] { "Check the best clips with Whisper (slower, better)",
+                     "Also detect voice-actor changes (suggestions for the maintainers, best with XTTS)" })
+            if (DevShown(label)) add(label, true);
+        add("Idle", VoiceSourcesAtEnd && VoiceSourcesCutOff != "Game voice reference");
     }
 }

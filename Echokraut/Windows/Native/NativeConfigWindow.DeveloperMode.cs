@@ -1,10 +1,8 @@
-using System.Numerics;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes;
 using KamiToolKit.UI.Nodes.ComponentNode;
-using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
@@ -51,30 +49,12 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void ApplyDevControls(bool dev)
     {
-        LayoutVoicesToggleRow(dev);
+        LayoutVoiceSourcesHeader(dev);
 
         SetVisible(_gvAsrCheck, dev);
         SetVisible(_gvDetectCheck, dev);
         _gvPanel?.RecalculateLayout();
 
         ApplySettingsNodeConditions();
-    }
-
-    /// <summary>
-    /// The Voices tab's toggle row: "Game voice reference" and "Voice pack" share the width; with developer mode the
-    /// "Game voice characters..." button takes its own width at the right end.
-    /// </summary>
-    private void LayoutVoicesToggleRow(bool dev)
-    {
-        if (_gvToggle == null || _vpToggle == null || _gvCharactersButton == null) return;
-        const float gap = 4f;
-        var charactersW = dev ? _gvCharactersButton.Width + gap : 0f;
-        var toggleW = (_contentWidth - charactersW - gap) / 2;
-
-        _gvToggle.Size = new Vector2(toggleW, _gvToggle.Height);
-        _gvToggle.Position = _topContentPos;
-        _vpToggle.Size = new Vector2(toggleW, _vpToggle.Height);
-        _vpToggle.Position = _topContentPos + new Vector2(toggleW + gap, 0);
-        _gvCharactersButton.Position = _topContentPos + new Vector2(_contentWidth - _gvCharactersButton.Width, 0);
     }
 }

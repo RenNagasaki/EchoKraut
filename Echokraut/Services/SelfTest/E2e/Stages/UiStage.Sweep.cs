@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Dalamud.Game;
 using Echokraut.Enums;
 using Echokraut.Localization;
+using Echokraut.Windows.Native;
 
 namespace Echokraut.Services.SelfTest.E2e.Stages;
 
@@ -66,9 +67,11 @@ public sealed partial class UiStage
         var steps = await _ui.StepsAsync(id).ConfigureAwait(false);
         if (steps.Count == 0) problems.Add($"{id} offers no sweep step");
         // The page steps need a listed character (and a clip); the list loads off the frame thread after the open.
-        IReadOnlySet<string> skipped = id == OwnedWindowIds.Config && steps.Contains(CharacterPageStep)
-            ? await CharacterSweepSkipsAsync(notes, problems, ct).ConfigureAwait(false)
-            : new HashSet<string>();
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
+        if (id == OwnedWindowIds.Config && steps.Contains(CharacterPageStep))
+            skipped.UnionWith(await CharacterSweepSkipsAsync(notes, problems, ct).ConfigureAwait(false));
+        if (id == OwnedWindowIds.Config && steps.Contains(NativeConfigWindow.VoicePageStep))
+            skipped.UnionWith(await VoiceSweepSkipsAsync(notes, ct).ConfigureAwait(false));
         var done = 0;
         foreach (var step in steps.Where(s => !skipped.Contains(s)))
         {
@@ -94,6 +97,22 @@ public sealed partial class UiStage
                 problems.Add($"{id} {step} (back): {backError}");
         }
         return done;
+    }
+
+    /// <summary>The voice page steps open the first listed voice; with no voice listed they are skipped with a note.</summary>
+    internal static readonly string[] VoicePageSteps =
+    [
+        NativeConfigWindow.VoicePageStep, NativeConfigWindow.VoiceBackStep, NativeConfigWindow.VoicePreviousStep,
+        NativeConfigWindow.VoiceNextStep,
+    ];
+
+    private async Task<IReadOnlySet<string>> VoiceSweepSkipsAsync(List<string> notes, CancellationToken ct)
+    {
+        await _ui.StepAsync(OwnedWindowIds.Config, NativeConfigWindow.VoiceSourcesBackStep, ct).ConfigureAwait(false);
+        if (await ListAsync(OwnedWindowIds.Config, VoicesList).ConfigureAwait(false) is { Max: > 0 })
+            return new HashSet<string>(StringComparer.Ordinal);
+        notes.Add("Voices page steps skipped: no voice listed");
+        return VoicePageSteps.ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>

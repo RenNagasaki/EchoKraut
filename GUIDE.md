@@ -401,9 +401,20 @@ the first. The open page stays open when you switch to another tab and back.
 
 All voices in one list that you scroll through with the mouse wheel or the scrollbar. The
 **Search** box matches the voice name and its note. Each row lets you switch the voice on or
-off, set its **Volume**, or **Configure** it (allowed races/genders, note, "Use as narrator
-voice"); the narrator voice is marked "(Narrator)". Per-character settings (voice, volume, on/off)
-live on the character's page on the [Characters tab](#characters-tab).
+off and set its **Volume**; the narrator voice is marked "(Narrator)". Per-character settings
+(voice, volume, on/off) live on the character's page on the [Characters tab](#characters-tab).
+
+**Configure** opens the voice's own page in the same window. Left: enabled, use as random NPC
+voice, use as narrator voice, adult / child / elder voice, a note and the volume, plus **Play voice
+sample** (it turns into **Stop** while the sample plays). Right: the allowed genders and races, each
+with a reset button. Every change is saved at once, there is no Save button. **Back** returns to
+the list; the arrows step to the previous or next voice of the (searched) list and wrap around.
+
+**Voice sources** (next to the search) opens a page with the **Voice pack** download (curated,
+freely-licensed voices for your engine's voice folder; it asks before replacing existing voices)
+and the opt-in **Game voice reference** for EchokrauTTS (voiced lines of the same NPC from your own
+game install, in memory only) with its index build. With developer mode the page also shows the
+Whisper and voice-actor options and the **Game voice characters...** button.
 
 ### Pronunciation list (Settings → Text)
 

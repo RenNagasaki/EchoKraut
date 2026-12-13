@@ -71,19 +71,12 @@ public sealed partial class UiStage
         var steps = await _ui.StepsAsync(config).ConfigureAwait(false);
         if (steps.Contains(VoicesTab))
         {
-            await _ui.StepAsync(config, VoicesTab, ct).ConfigureAwait(false);
-            foreach (var (title, toggle) in new[]
-                     {
-                         (GameVoiceTitle, NativeConfigWindow.GameVoiceToggleStep),
-                         (VoicePackTitle, NativeConfigWindow.VoicePackToggleStep),
-                     })
-            {
-                var expanded = await ExpandSectionAsync(title, toggle, ct).ConfigureAwait(false);
-                await JudgePanelEndAsync(title, NativeConfigWindow.ScrollVoicesPanelEndStep, NativeConfigWindow.ScrollVoicesPanelStartStep,
-                    [Loc.S("Idle")], problems, ct).ConfigureAwait(false);
-                checkedPanels.Add(title);
-                if (expanded) await _ui.StepAsync(config, toggle, ct).ConfigureAwait(false);
-            }
+            await JudgePanelEndAsync(Loc.S("Voice sources"), NativeConfigWindow.VoiceSourcesScrollEndStep,
+                NativeConfigWindow.VoiceSourcesScrollStartStep, [], problems, ct,
+                (state, _) => VoiceSourcesEndProblems(state) is { Count: > 0 } bands ? string.Join("; ", bands) : null).ConfigureAwait(false);
+            checkedPanels.Add(Loc.S(VoicePackTitle));
+            checkedPanels.Add(Loc.S(GameVoiceTitle));
+            await _ui.StepAsync(config, NativeConfigWindow.VoiceSourcesBackStep, ct).ConfigureAwait(false);
         }
         else if (_config.HasLiveGeneration) problems.Add("the config window offers no Voices tab");
 
@@ -207,6 +200,33 @@ public sealed partial class UiStage
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, "no Settings page"),
     };
 
+    /// <summary>
+    /// The voice sources page scrolled to its end: each panel's last control ("Idle") judged on its own, inside the band
+    /// between its fixed title and the next title (voice pack) or the window bottom (game voice), drawn in its clip.
+    /// The other panel's "Idle" does not count, so a cut-off panel cannot pass on its neighbour's line.
+    /// </summary>
+    internal static IReadOnlyList<string> VoiceSourcesEndProblems(OwnedWindowState state)
+    {
+        var idle = Loc.S("Idle");
+        var vpTitle = state.Texts.FirstOrDefault(t => t.Text == Loc.S(VoicePackTitle));
+        var gvTitle = state.Texts.FirstOrDefault(t => t.Text == Loc.S(GameVoiceTitle));
+        if (vpTitle == null || gvTitle == null)
+            return [$"the voice sources page does not show its titles '{Loc.S(VoicePackTitle)}' and '{Loc.S(GameVoiceTitle)}'"];
+
+        var problems = new List<string>();
+        foreach (var (title, top, bottom) in new[]
+                 {
+                     (vpTitle.Text, vpTitle.Rect.Bottom, gvTitle.ScreenY),
+                     (gvTitle.Text, gvTitle.Rect.Bottom, state.Position.Y + state.Size.Y),
+                 })
+        {
+            var inBand = state.Texts.Where(t => t.Text == idle && t.ScreenY >= top && t.ScreenY < bottom).ToList();
+            if (inBand.Count == 0) problems.Add($"{title} does not show its last control '{idle}'");
+            else if (!inBand.Any(t => t.InClip)) problems.Add($"{title} scrolled to its end cuts its last control '{idle}' off");
+        }
+        return problems;
+    }
+
     internal static string? PanelEndProblem(OwnedWindowState state, string panel, string lastText)
     {
         if (!state.Shows(lastText)) return $"{panel} does not show its last control '{lastText}'";
@@ -229,8 +249,7 @@ public sealed partial class UiStage
         const string config = OwnedWindowIds.Config;
         const string confirm = NativeConfigWindow.VoicePackConfirmId;
         if (await _ui.OpenAsync(config, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
-        if (await _ui.StepAsync(config, VoicesTab, ct).ConfigureAwait(false) is { } tabError) return SelfTestResult.Fail(tabError);
-        var expanded = await ExpandSectionAsync(VoicePackTitle, NativeConfigWindow.VoicePackToggleStep, ct).ConfigureAwait(false);
+        if (await _ui.StepAsync(config, NativeConfigWindow.VoiceSourcesStep, ct).ConfigureAwait(false) is { } tabError) return SelfTestResult.Fail(tabError);
         var problems = new List<string>();
         try
         {
@@ -271,7 +290,7 @@ public sealed partial class UiStage
         {
             if (await _ui.StateAsync(confirm).ConfigureAwait(false) is { IsOpen: true })
                 await _ui.CloseAsync(confirm, CancellationToken.None).ConfigureAwait(false);
-            if (expanded) await _ui.StepAsync(config, NativeConfigWindow.VoicePackToggleStep, CancellationToken.None).ConfigureAwait(false);
+            await _ui.StepAsync(config, NativeConfigWindow.VoiceSourcesBackStep, CancellationToken.None).ConfigureAwait(false);
         }
 
         async Task<string?> AskAsync()

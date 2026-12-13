@@ -17,7 +17,8 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   `pick:<name>:<index>` (Uncollapse → `SelectedOption` → the window's `OnOptionSelected` → `RefreshLabel` → Collapse, the
   path of a click), `slide:<name>=<value>` (`Value` setter + `OnValueUpdate`, like a drag), `type:<name>=<text>` (component
   text + `OnInputReceived`), `Command(prefix, Action<string>)` for clicks with an argument
-  (`OwnedWindowActions.EditCharacter(name)` / `ToolbarCharacter(name)` / `CharacterSet*` on the main window). Parser: `E2eSweepSteps.ParseControlStep` (unit-tested).
+  (`OwnedWindowActions.EditCharacter(name)` / `ToolbarCharacter(name)` / `CharacterSet*` / `VoicePageOpen(key)` /
+  `VoicePageSet(field, value)` on the main window). Parser: `E2eSweepSteps.ParseControlStep` (unit-tested).
 - What may be a control: a pick only where it has no lasting effect (Characters Show / Quests filters, GDT quest type /
   package language). The character page writes at once: its fields are read through read-only controls
   (`character-voice` label, `character-race`/`character-gender` enum name, `character-volume` "0".."200",
@@ -47,8 +48,8 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   `E2eOptions` `LogSource:None:JumpToBottom` in `touchedOptions`, up to 3 end steps because the run keeps logging). Full
   text: `text:clips:open-first` -> popup `OwnedWindowIds.TextView` body equals the stored clip text
   (`E2eUiChecks.FullTextProblem`); `text:developer:open-first` -> first line `HH:mm:ss  <title>`, second not empty
-  (`LogEntryTextProblem`). The Voices parts fold the game-voice section for the walk and unfold it again
-  (`WithGameVoiceCollapsedAsync`). All waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. Characters
+  (`LogEntryTextProblem`). The Voices parts read the list on its level (`WithVoicesListAsync`:
+  `button:voice-sources:back` shows it from any level). All waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. Characters
   Quests filter (`characters-quests`, List totals of `characters`) between seeded count and "All". The seed stays for `ui:search`, which removes it. Cleanup knows
   `phonetic:<original>`; character removal shared in `SelfTestTraces.RemoveCharactersNamed`.
 - `ui:lang` (C2): `Loc.Override(lang)` (internal, restores on dispose; a reload resets it via `Loc.Init`) for every other
@@ -72,8 +73,8 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   again. Fails on a text only the first snapshot has, on a tab-1..5 label/placeholder, or on a missing `Display
   name`/`Comment`. With the opt-in off run 20261206-022651 did not reproduce the overlap the developer saw.
 - `ui:reopen-lists`: every seeded list closed and reopened, then only its tab or page: Voices, pronunciation
-  (`page:settings/pronunciation`) and Characters (`tab:characters`) read their List control total (`ListAsync`; game-voice
-  section folded for the Voices read); each must show at least its seeded rows without a search. Before the Characters
+  (`page:settings/pronunciation`) and Characters (`tab:characters`) read their List control total (`ListAsync`; Voices on the
+  list level); each must show at least its seeded rows without a search. Before the Characters
   reopen `NarrowCharactersAsync` types `CharactersTerm` and picks a Quests filter, then closes: the reopened window must
   start the tab with empty filters (`OnSetup`; the VCM kept them until 2026-12-06).
 - `ui:characters` (after `reopen-lists`, on the list seed): Back keeps the list's first visible row (list at its end,
@@ -82,6 +83,28 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   changes the clip rows 111 -> 1 -> 111; `action:toolbar-character:<Echokraut Selftest 002>` shows its page,
   `action:toolbar-character:<UiStage.UnknownSpeaker>` the list with the search set to that name and 0 rows. Every wait for
   a page or rows goes through `SettledAsync` (pages open after the rows load off the frame thread).
+- Voices tab ids (plan 2026-12-13-ui-voices-page; constants `NativeConfigWindow.E2eSweep.cs`, steps `.VoicesE2e.cs`):
+  `tab:voices`, list `voices` (end/start show the list level first), `type:voice-search`, `page:voices/page` (first
+  filtered voice, refused on an empty list), `button:voices:back|previous|next` (open the first voice's page when none is
+  shown), `button:voices:sources`, `button:voice-sources:back` (tab + list from any level), `scroll:voice-sources:end|start`
+  (both panels). Read-only controls `voice-page-header|position|key|enabled|random|narrator|adult|child|elder|all-races|
+  note|volume|genders|races` (checkboxes "on"/"off", volume "0".."200", genders/races enum names in list order,
+  comma-joined); buttons `button:voices:sample`, `button:characters:sample` (state only, never clicked). Stage commands
+  `action:voice-page-open:<key>` (search cleared, previous/next over the whole list) and `action:voice-page-set:<field>=<value>`
+  (enabled, random, narrator, adult, child, elder, note, volume, `gender:<G>`, `race:<R>`, all-races; the page's own
+  handlers, debounces flushed; refused without a shown page). The sweep skips the page steps with a note when no voice is
+  listed (`VoiceSweepSkipsAsync`).
+- `ui:voice-page` (`UiStage.VoicePage.cs`, after `characters`, before `sweep`, no developer mode; skipped without live
+  generation or with fewer than 2 voices): first enabled voice of `_voices()` (sorted by name like the list) opened with
+  `action:voice-page-open` = header `VoiceListView.Label` (resolved narrator) and position "i / N"; from the first voice
+  previous = last ("N / N"), next = first ("1 / N"). Originals (use as random, `NarratorVoice`) go into marks
+  `ui-voice-page-key|random|narrator` before any change; a restarted stage restores from them first. `set:random=<flipped>`
+  read back from a fresh `_voices()` (DB) and the reopened page; `set:narrator=true` = header and the list row (search
+  typed to the name) carry "(Narrator)"; restore in `finally` (original "" = `narrator=false` on that voice, another key
+  X = open X + `narrator=true`), checked against oracle and config. `button:voices:sample` enabled == live generation;
+  `button:characters:sample` on `Echokraut Selftest 001`'s page == live generation && a voice in `character-voice`. Back
+  after `list:voices:end` + `page:voices/page` keeps `Min`; `button:voices:sources` shows both panel titles, its Back the
+  list ("Voice Name" header, no title).
 - Sweep: the `text:<list>:open-first` steps open the full-text popup; after each the sweep waits for it, counts its texts as
   seen (part `loc`; the body is verbatim) and closes it. Main window: before its steps `CharacterSweepSkipsAsync` opens the
   first row's page (waits for `characters` rows); no row = every page step skipped, no clip = `group:characters:toggle-first`
@@ -135,7 +158,7 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
 - `ui:dev-off` (first part): mode off, then: the main window offers no `tab:developer` and no Button control
   `button:developer:game-data-tools`; per page/tab the dev controls
   (`UiStage.ConfigDevControls`: `page:settings/reset` "Reload remote mappings", `page:settings/storage` alias variants,
-  Voices game-voice Whisper / voice-actor checkboxes with the panel expanded, "Game voice characters...") not shown and
+  Whisper / voice-actor checkboxes and "Game voice characters..." on the voice sources page, left with its Back) not shown and
   `page:settings/developer` (titled "Developer mode" since the relabel) shows the checkbox "Developer mode" as a second text
   beside the same page title (each page left with `page:settings/back`); Engine tab with the EK local section expanded: `SectionProblems` empty, none of `BuilderDevLabels`, the
   custom-data hint exactly when `CustomDataHintShown`; probe `Open` of each dev-only window answers `"<id> needs developer
@@ -152,7 +175,7 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
 - Last, the Settings layout (`UiStage.SettingsLayout.cs`, below).
 
 **Part order and the list seed** (`UiStage.Parts`): `lists` seeds (`EnsureSeededAsync`, mark `ui-seed`); `reopen-lists`,
-`characters`, `sweep`, `clamp`, `loc`, `lang` and `panel-ends` run on the seed, so the Characters page steps, its labels and
+`characters`, `voice-page`, `sweep`, `clamp`, `loc`, `lang` and `panel-ends` run on the seed, so the Characters page steps, its labels and
 its panel end are really checked (an E2E config after reset maps no character); `search` comes last on the seed and removes
 it, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`.
 
@@ -164,9 +187,10 @@ Three parts before `:changelog`, in this order, with `search` between `panel-end
   (`list:home:end|start`, footer hint "/ek opens this window - /ekt toggles voicing"), Developer (tool row "Game Data
   Tools" and the last log option "Clear logs"); then `CharactersEndsAsync`: the Characters list at its end shows "Generate
   all missing" and the clip counter (`CharacterListView.TotalsFormat`, `CounterProblem`) inside the panel, the first row's
-  page shows "Delete saved" and its clip list reaches its last row (no mapped character = page noted as not checked); then the game-voice and voice-pack
-  panels of the Voices tab and the EchokrauTTS local section (`scroll:voices-panel:*`, `scroll:engine:*`): its last
-  control must be shown `InClip` (`PanelEndProblem`). Last controls of the pages in one table, `UiStage.SettingsPageLastControl`
+  page shows "Delete saved" and its clip list reaches its last row (no mapped character = page noted as not checked); then the voice sources page
+  (`scroll:voice-sources:end`): each panel's "Idle" judged in its own band, title to next title / window bottom
+  (`VoiceSourcesEndProblems`, so a cut panel cannot pass on its neighbour's line), and the EchokrauTTS local section
+  (`scroll:engine:*`): its last control must be shown `InClip` (`PanelEndProblem`). Last controls of the pages in one table, `UiStage.SettingsPageLastControl`
   (dialogue "Streaming generation ...", bubbles "Use camera as 3D sound source", chat "Voice cross-world linkshells", 3d
   "Audible range" (label of the range row), text the "Pronunciation list" button (without live generation "Remove
   punctuation ..."), storage the audio package status "No package operation run yet." (so this part runs before the
@@ -192,7 +216,8 @@ Three parts before `:changelog`, in this order, with `search` between `panel-end
   `E2eBackendTab.TabStep`, before every Engine-panel step, also for stages `engine` and `wrapper-mixed`), controls `3d-range` (slider) and `reset-target` (pick).
   Removed: `tab:settings/<sub>`, `section:reset-data:toggle`, `section:import-export:toggle`, the General/Storage scroll
   steps, the sliders `dialogue-3d|chat-3d|bubbles-3d`; with the main shell (2026-12-12) `tab:backend`, `tab:logs*`,
-  `tab:phonetics`, `scroll:backend:*`, `text:logs:open-first`, `page:settings/help`, `button:game-data-tools`.
+  `tab:phonetics`, `scroll:backend:*`, `text:logs:open-first`, `page:settings/help`, `button:game-data-tools`; with the
+  Voices page (2026-12-13) the two folding toggles of the Voices tab and their panel scroll steps.
 - Page/back rule: a part that needs a control on a section page first runs `page:settings/<id>` and at its end
   `page:settings/back`, so the next part finds the overview (a reopened window starts there anyway).
 - Layout checks, end of `ui:dev-off` (`SettingsLayoutAsync`): after open + `tab:settings` (the window opens on Home) the overview shows every section title and its

@@ -393,8 +393,8 @@ public sealed partial class GameVoiceStage
         if (await ui.OpenAsync(window, ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
         try
         {
-            foreach (var step in new[] { Windows.Native.NativeConfigWindow.VoicesTabStep, Windows.Native.NativeConfigWindow.GameVoiceToggleStep })
-                if (await ui.StepAsync(window, step, ct).ConfigureAwait(false) is { } stepError) return SelfTestResult.Fail($"{step}: {stepError}");
+            const string sources = Windows.Native.NativeConfigWindow.VoiceSourcesStep;
+            if (await ui.StepAsync(window, sources, ct).ConfigureAwait(false) is { } stepError) return SelfTestResult.Fail($"{sources}: {stepError}");
             var started = DateTime.UtcNow;
             OwnedWindowControl? button = null;
             while (DateTime.UtcNow - started < ButtonWait)
@@ -405,14 +405,14 @@ public sealed partial class GameVoiceStage
             }
             var problems = new List<string>();
             var waited = (long)(DateTime.UtcNow - started).TotalMilliseconds;
-            if (button == null) return SelfTestResult.Fail("the Voices tab offers no build button");
-            if (button.Value != 1) problems.Add($"'{button.Selected}' still unusable {ButtonWait.TotalSeconds:0} s after opening the tab (availability {_gameVoice.Availability})");
+            if (button == null) return SelfTestResult.Fail("the voice sources page offers no build button");
+            if (button.Value != 1) problems.Add($"'{button.Selected}' still unusable {ButtonWait.TotalSeconds:0} s after opening the voice sources page (availability {_gameVoice.Availability})");
 
             var outdated = await _gameVoice.CountOutdatedTokensAsync(_lines.Language).ConfigureAwait(false);
             var hint = GameVoiceIndexHint.Text(outdated, enabled: true);
             if (await ui.WaitForAsync(window, w => w.Shows(hint), ButtonWait, ct).ConfigureAwait(false) == null)
                 problems.Add($"hint '{hint}' not shown");
-            await ui.StepAsync(window, Windows.Native.NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
+            await ui.StepAsync(window, Windows.Native.NativeConfigWindow.VoiceSourcesBackStep, ct).ConfigureAwait(false);
             return FromProblems(problems, $"after the reload, no line spoken: build button usable after {waited} ms, hint '{hint}'");
         }
         finally

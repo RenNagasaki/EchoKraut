@@ -59,9 +59,9 @@ public sealed partial class UiStage
     [
         (NativeConfigWindow.SettingsPageStep(SettingsPageView.Reset), "Reload remote mappings"),
         (NativeConfigWindow.SettingsPageStep(SettingsPageView.Storage), "Auto-generate shareable alias variants for player-name dialog"),
-        (VoicesTab, "Check the best clips with Whisper (slower, better)"),
-        (VoicesTab, "Also detect voice-actor changes (suggestions for the maintainers, best with XTTS)"),
-        (VoicesTab, "Game voice characters..."),
+        (NativeConfigWindow.VoiceSourcesStep, "Check the best clips with Whisper (slower, better)"),
+        (NativeConfigWindow.VoiceSourcesStep, "Also detect voice-actor changes (suggestions for the maintainers, best with XTTS)"),
+        (NativeConfigWindow.VoiceSourcesStep, "Game voice characters..."),
     ];
 
     /// <summary>The EchokrauTTS local section's developer controls (custom data and the test install).</summary>
@@ -168,20 +168,19 @@ public sealed partial class UiStage
         {
             if (!steps.Contains(tab))
             {
-                if (tab != VoicesTab) problems.Add($"{mode} the config window offers no {tab}");
+                if (tab != NativeConfigWindow.VoiceSourcesStep) problems.Add($"{mode} the config window offers no {tab}");
                 continue;
             }
             if (await _ui.StepAsync(config, tab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{mode} {tab}: {tabError}"); continue; }
             var page = IsSettingsPageStep(tab);
             var scrolled = tab == DeveloperPageStep
                 && await _ui.StepAsync(config, NativeConfigWindow.ScrollSettingsEndStep, ct).ConfigureAwait(false) == null;
-            var expanded = tab == VoicesTab
-                && await ExpandSectionAsync(GameVoiceTitle, NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
             var state = await _ui.StateAsync(config).ConfigureAwait(false);
             if (state is not { IsOpen: true }) { problems.Add($"{mode} the config window closed after {tab}"); break; }
             Seen(state);
             problems.AddRange(DevControlProblems(state, tab, dev));
-            if (expanded) await _ui.StepAsync(config, NativeConfigWindow.GameVoiceToggleStep, ct).ConfigureAwait(false);
+            if (tab == NativeConfigWindow.VoiceSourcesStep)
+                await _ui.StepAsync(config, NativeConfigWindow.VoiceSourcesBackStep, ct).ConfigureAwait(false);
             if (scrolled) await _ui.StepAsync(config, NativeConfigWindow.ScrollSettingsStartStep, ct).ConfigureAwait(false);
             if (page) await _ui.StepAsync(config, NativeConfigWindow.SettingsBackStep, ct).ConfigureAwait(false);
         }
@@ -234,14 +233,6 @@ public sealed partial class UiStage
             return clicked && opened ? null : $"the Game Data Tools button {(clicked ? "did not open the window" : "refused the click")}";
         if (clicked) return "the Game Data Tools button took a click without live generation";
         return opened ? "Game Data Tools opened without live generation" : null;
-    }
-
-    /// <summary>Expands the config window's section <paramref name="title"/> when it is collapsed; true when this call expanded it.</summary>
-    private async Task<bool> ExpandSectionAsync(string title, string toggleStep, CancellationToken ct)
-    {
-        var state = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
-        return state != null && Header(state, CollapsedMark, title) != null
-            && await _ui.StepAsync(OwnedWindowIds.Config, toggleStep, ct).ConfigureAwait(false) == null;
     }
 
     /// <summary>The dev controls of <paramref name="tab"/> shown exactly in developer mode; the Developer mode page always shows the checkbox.</summary>

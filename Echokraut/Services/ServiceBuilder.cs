@@ -278,7 +278,12 @@ public static class ServiceBuilder
             c.GetService<IGameObjectService>(),
             configuration,
             c.GetService<INpcDataService>(),
-            c.GetService<IDialogStateService>()));
+            c.GetService<IVoiceMessageQueue>()));
+
+        container.RegisterFactory<IVoiceEditService>(c => new VoiceEditService(
+            c.GetService<ILogService>(),
+            c.GetService<INpcDataService>(),
+            configuration));
 
         container.RegisterFactory<IVoiceMessageProcessor>(c => new VoiceMessageProcessor(
             c.GetService<ILogService>(),

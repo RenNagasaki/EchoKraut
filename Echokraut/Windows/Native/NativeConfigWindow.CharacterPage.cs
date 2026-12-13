@@ -27,7 +27,7 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// The Characters tab, level 2: one character's page. Every change is stored at once through
 /// <see cref="ICharacterEditService"/> (dropdown picks are stored by the callback and applied in <c>OnUpdate</c>; the
-/// volume goes through <see cref="VolumeDebounce"/> and is flushed before the shown character changes). The page
+/// volume goes through <see cref="KeyedDebounce{TKey, TValue}"/> and is flushed before the shown character changes). The page
 /// re-resolves the canonical <see cref="NpcMapData"/> by identity whenever the mapped list changed, so code-driven
 /// changes show; a character that is gone returns the tab to the list. Clip groups come from
 /// <see cref="IVoiceClipManagerService.LoadClipGroups"/> off the frame thread.
@@ -51,6 +51,7 @@ public sealed unsafe partial class NativeConfigWindow
     private SliderNode? _pageVolumeSlider;
     private TextNode? _pageVolumeText;
     private CheckboxNode? _pageEnabledCheck;
+    private VoiceSampleButton? _charSample;
     private TextNode? _pageGameVoiceLabel;
     private TextButtonNode? _pageGameVoiceButton;
     private TextButtonNode? _pageAdvancedToggle;
@@ -83,7 +84,7 @@ public sealed unsafe partial class NativeConfigWindow
     private readonly PendingPick _pagePendingVoice = new();
     private readonly PendingPick _pagePendingRace = new();
     private readonly PendingPick _pagePendingGender = new();
-    private readonly VolumeDebounce _volumeDebounce;
+    private readonly KeyedDebounce<CharacterRow, float> _volumeDebounce;
 
     private bool _pageAdvanced;
     private (bool Dev, bool Advanced)? _pageLayout;
@@ -163,9 +164,12 @@ public sealed unsafe partial class NativeConfigWindow
         _pageLeftTop = y;
         _pageVoiceLabel = Label(Loc.S("Voice"), PageLeftWidth);
         _pageVoiceLabel.Position = new Vector2(x, y);
+        _charSample = new VoiceSampleButton(new VoiceSampleController(_voiceTest, _npcData, ShownCharacterVoiceKey), 120);
+        var dropDownW = PageLeftWidth - _charSample.Node.Width - 4;
+        _charSample.Node.Position = new Vector2(x + dropDownW + 4, y + 20);
         _pageVoiceDropDown = new StringDropDownNode
         {
-            Size = new Vector2(PageLeftWidth, 24), Position = new Vector2(x, y + 20), MaxListOptions = 8, Options = [],
+            Size = new Vector2(dropDownW, 24), Position = new Vector2(x, y + 20), MaxListOptions = 8, Options = [],
         };
         _dropDowns.Register(this, DropDownNames.PageVoice, _pageVoiceDropDown);
         _pageVoiceDropDown.OnOptionSelected = OnPageVoicePicked;
@@ -285,7 +289,7 @@ public sealed unsafe partial class NativeConfigWindow
         NodeBase?[] nodes =
         [
             _pageBackButton, _pagePrevButton, _pageHeaderText, _pageNextButton, _pagePositionText,
-            _pageVoiceLabel, _pageVolumeLabel, _pageVolumeSlider, _pageVolumeText, _pageEnabledCheck,
+            _pageVoiceLabel, _charSample?.Node, _pageVolumeLabel, _pageVolumeSlider, _pageVolumeText, _pageEnabledCheck,
             _pageGameVoiceLabel, _pageAdvancedToggle, _pageCountText, _pageGenerateButton, _pageDeleteButton,
             _pageProgress, _pageClipHeader, _pageClipHeaderSep,
         ];
@@ -414,6 +418,7 @@ public sealed unsafe partial class NativeConfigWindow
         if (CharacterListView.Canonical(row, MappedFor(row)) == null) return false;
         var sameCharacter = _pageRow?.CharacterId == row.CharacterId;
         if (!sameCharacter || !_charOnPage) _dropDowns.CollapseOpen(this);
+        if (!sameCharacter) _charSample?.StopIfOwn();
         _pageRow = row;
         _pageRows = rows.ToList();
         _pageNpcSource = null;
@@ -439,6 +444,9 @@ public sealed unsafe partial class NativeConfigWindow
         }
         return true;
     }
+
+    /// <summary>The backend key of the shown character's assigned voice; null for "(none)" or without a shown page.</summary>
+    private string? ShownCharacterVoiceKey() => ShownCharacter != null && PageNpc()?.voice is { Length: > 0 } voice ? voice : null;
 
     private IReadOnlyList<NpcMapData> MappedFor(CharacterRow row) => row.IsPlayer ? _npcData.MappedPlayers : _npcData.MappedNpcs;
 
@@ -575,6 +583,7 @@ public sealed unsafe partial class NativeConfigWindow
         RunPageClipAction();
         OpenPendingDeleteConfirm(row);
         UpdatePageButtons(liveGen);
+        _charSample?.Update(liveGen);
         UpdatePageRows();
         RecycledListHover.Update(_pageClipList);
     }

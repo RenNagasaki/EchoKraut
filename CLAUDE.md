@@ -64,7 +64,7 @@ Echokraut/
     LuabParser.cs        — Lua 5.1 bytecode parser for quest scripts
     LgbParser.cs         — LGB (Level Group Binary) territory file parser
     DialogHarvestService — Batch dialog harvester
-    VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (UI: Voices tab)
+    VoicePackService.cs  — Downloads the curated, freely-licensed voice pack (UI: Voices > Voice sources)
     AudioPackageService  — Export/import of *.ekpack audio packages (zip + manifest.json; UI: Settings > Storage and sharing)
     EchokrauTtsEngineStorageService — local engine list + uninstall (docs/claude/services/engine-uninstall.md)
   Windows/               — Native-only UI layer (KamiToolKit) → see Windows/CLAUDE.md
@@ -93,9 +93,9 @@ Echokraut/
     VoiceClipGenerationText — clip generation summary / per-clip reason texts (localized)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,
                            else the IsDefault-flagged Narrator.wav) — see docs/claude/services/voice-pack.md
-    VoiceListView        — Voices tab list logic: filter/sort, narrator label, slider mapping
+    VoiceListView / VoicePageView / WrapNavigation / KeyedDebounce - Voices list+page, wrap, debounce
     PhoneticsListView / LogListView / ClipRowView — logic of the other recycled lists
-    CharacterListView / CharacterPageView / CharacterTarget / PendingPick / DebounceView / VolumeDebounce - Characters tab, debounce
+    CharacterListView / CharacterPageView / CharacterTarget / PendingPick / DebounceView - Characters tab, debounce
     GameVoice/GameVoiceCharacter* — game-voice characters: id slug, edits fold, merge, validator, resolver, list view (docs/claude/services/game-voice-and-packages.md)
     RecycledListMath / OneLineText / TextViewChunks — scroll clamp, one-line row text, full-text popup chunks (all lists: docs/claude/windows/recycled-lists.md)
   Localization/          — Loc.cs with DE/FR/JP translations

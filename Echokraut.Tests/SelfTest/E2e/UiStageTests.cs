@@ -130,7 +130,7 @@ public class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
+        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -1066,23 +1066,22 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task VoiceListWalk_GameVoiceSectionExpanded_FoldedForTheWalkAndExpandedAgain()
+    public async Task VoiceListWalk_VoiceSourcesPageShown_WalksAfterBackToTheList()
     {
         var list = VoicesWindow(150, 10);
         var window = _windows[OwnedWindowIds.Config];
-        var expanded = true;
+        var sourcesShown = true;
         var rows = window.Items!;
-        var toggles = 0;
-        window.Steps[NativeConfigWindow.GameVoiceToggleStep] = () => { expanded = !expanded; toggles++; };
-        // Expanded, the section hides the voice list: only its header is shown.
-        window.Items = () => expanded ? [new OwnedWindowText("[-] Game voice reference", 200, 60, false)] : rows();
-        window.Controls = () => expanded ? [] : [list.Control("voices")];
+        window.Steps[NativeConfigWindow.VoiceSourcesBackStep] = () => sourcesShown = false;
+        // The voice sources page hides the voice list: only its title is shown.
+        window.Items = () => sourcesShown ? [new OwnedWindowText("Voice sources", 200, 60, false)] : rows();
+        window.Controls = () => sourcesShown ? [] : [list.Control("voices")];
 
-        var (_, problems) = await WalkVoices(101);
+        var (summary, problems) = await WalkVoices(101);
 
         Assert.Empty(problems);
-        Assert.True(expanded);
-        Assert.Equal(2, toggles);
+        Assert.False(sourcesShown);
+        Assert.Equal("voices 150 rows, end at row 140 (10 visible)", summary);
     }
 
     [Fact]
@@ -1655,6 +1654,182 @@ public class UiStageTests : IDisposable
         Assert.Equal($"the Characters list counts 1 rows, the seed alone has {E2eListSeed.Characters}.", r.Detail);
     }
 
+    // -- part voice-page --
+
+    private static EchokrautVoice NamedVoice(int i, bool enabled = true) =>
+        new() { voiceName = $"Voice{i:00}", BackendVoice = $"Voice{i:00}.wav", IsEnabled = enabled };
+
+    private static readonly string SampleCharacter = E2eListSeed.CharacterName(1);
+
+    /// <summary>15 voices (Voice00 disabled, so Voice01 is the part's voice at "2 / 15"), the list shows 10 rows.</summary>
+    private FakeVoicesTab VoicePageWindow(int count = 15)
+    {
+        _voiceList = Enumerable.Range(0, count).Select(i => NamedVoice(i, enabled: i != 0)).ToList();
+        var cfg = MainWindow();
+        cfg.Characters.Npcs = [SampleCharacter];
+        return cfg.WithVoicePage(() => _voiceList);
+    }
+
+    private EchokrautVoice VoiceAt(int i) => _voiceList[i];
+
+    private const string VoicePagePass =
+        "'Voice01' at 2 / 15; previous on the first voice -> Voice14 (15 / 15), next -> Voice00 (1 / 15); " +
+        "use as random on stored and shown after reopening; narrator mark in the header and the list row ('Voice01 (Narrator)'); " +
+        "put back; voice sample enabled, Echokraut Selftest 001's sample enabled (voice 'Voice A'); Back keeps row 5; " +
+        "voice sources shows both titles, Back shows the list.";
+
+    [Fact]
+    public void VoicePage_RunsAfterCharactersBeforeSweep()
+    {
+        var ids = Stage("x.dll").PartIds.ToList();
+
+        Assert.Equal(ids.IndexOf("characters") + 1, ids.IndexOf("voice-page"));
+        Assert.Equal(ids.IndexOf("voice-page") + 1, ids.IndexOf("sweep"));
+    }
+
+    [Fact]
+    public async Task VoicePage_HeaderWrapStoredWritesSamplesBackAndSources_Pass_EverythingPutBack()
+    {
+        var voices = VoicePageWindow();
+        var state = Seeded("voice-page");
+
+        var r = await RunPart("voice-page", state);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(VoicePagePass, r.Detail);
+        Assert.False(VoiceAt(1).UseAsRandom);
+        Assert.Equal("", _config.NarratorVoice);
+        Assert.Equal(
+            [("Voice01.wav", "random=true"), ("Voice01.wav", "narrator=true"), ("Voice01.wav", "random=false"), ("Voice01.wav", "narrator=false")],
+            voices.Sets);
+        Assert.DoesNotContain(UiStage.VoicePageKeyMark, state.Marks.Keys);
+        Assert.False(_windows[OwnedWindowIds.Config].Open);
+    }
+
+    [Fact]
+    public async Task VoicePage_PositionOffByOne_Fails()
+    {
+        VoicePageWindow().WrongPosition = true;
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("Voice01's page shows the position '1 / 15' instead of '2 / 15'; ", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePage_PreviousOnTheFirstVoiceDoesNotWrap_Fails()
+    {
+        VoicePageWindow().NoWrap = true;
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("previous on the first voice shows 'Voice00' instead of 'Voice14' (", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePage_RandomShownButNotStoredInTheVoiceList_Fails()
+    {
+        VoicePageWindow().RandomNotStored = true;
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("action:voice-page-set:random=true: the voice list (DB) holds use as random False instead of True (", r.Detail);
+        Assert.False(VoiceAt(1).UseAsRandom);
+    }
+
+    [Fact]
+    public async Task VoicePage_NarratorMarkMissing_Fails_RandomAndNarratorStillPutBack()
+    {
+        var voices = VoicePageWindow();
+        voices.NoNarratorMark = true;
+        var state = Seeded("voice-page");
+
+        var r = await RunPart("voice-page", state);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("action:voice-page-set:narrator=true: the page header shows 'Voice01' instead of 'Voice01 (Narrator)' (", r.Detail);
+        Assert.Contains("; put back; ", r.Detail);
+        Assert.False(VoiceAt(1).UseAsRandom);
+        Assert.Equal("", _config.NarratorVoice);
+        Assert.Equal([("Voice01.wav", "random=false"), ("Voice01.wav", "narrator=false")], voices.Sets.Skip(2));
+        Assert.DoesNotContain(UiStage.VoicePageKeyMark, state.Marks.Keys);
+    }
+
+    [Fact]
+    public async Task VoicePage_RestartedStage_PutsTheMarkedOriginalsBackFirst()
+    {
+        var voices = VoicePageWindow();
+        // A run that ended mid-part: Voice05 left with random off and as the narrator, originally random on and no narrator.
+        _config.NarratorVoice = "Voice05.wav";
+        var state = Seeded("voice-page");
+        state.Marks[UiStage.VoicePageKeyMark] = "Voice05.wav";
+        state.Marks[UiStage.VoicePageRandomMark] = "true";
+        state.Marks[UiStage.VoicePageNarratorMark] = "";
+
+        var r = await RunPart("voice-page", state);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal([("Voice05.wav", "random=true"), ("Voice05.wav", "narrator=false")], voices.Sets.Take(2));
+        Assert.True(VoiceAt(5).UseAsRandom);
+        Assert.False(VoiceAt(1).UseAsRandom);
+        Assert.Equal("", _config.NarratorVoice);
+        Assert.DoesNotContain(UiStage.VoicePageKeyMark, state.Marks.Keys);
+    }
+
+    [Fact]
+    public async Task VoicePage_NarratorWasAnotherVoice_ThatVoiceIsTheNarratorAgain()
+    {
+        var voices = VoicePageWindow();
+        _config.NarratorVoice = "Voice07.wav";
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal(VoicePagePass, r.Detail);
+        Assert.Equal("Voice07.wav", _config.NarratorVoice);
+        Assert.Equal(("Voice07.wav", "narrator=true"), voices.Sets[^1]);
+    }
+
+    [Fact]
+    public async Task VoicePage_CharacterSampleEnabledWithoutAVoice_Fails()
+    {
+        VoicePageWindow();
+        _cfg!.Characters.SampleIgnoresVoice = true;
+        _cfg.Characters.Of(SampleCharacter).Voice = "(none)";
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"{SampleCharacter}'s sample button is enabled with live generation True and voice '(none)' (", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePage_BackShowsTheListFromTheTop_Fails()
+    {
+        VoicePageWindow().BackToTop = true;
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("Back shows the voice list from row 0 instead of row 5 (", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePage_OneVoice_SkippedWithoutAnyChange()
+    {
+        var voices = VoicePageWindow(count: 1);
+        _voiceList = [NamedVoice(1)];
+
+        var r = await RunPart("voice-page", Seeded("voice-page"));
+
+        Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
+        Assert.Equal("The Voices list shows 1 voices, the voice page needs at least 2.", r.Detail);
+        Assert.Empty(voices.Sets);
+    }
+
     /// <summary>The sweep's other windows with one step each (the sweep fails a window without any).</summary>
     private void OtherSweptWindows()
     {
@@ -1769,7 +1944,8 @@ public class UiStageTests : IDisposable
         Assert.Contains("/ekdata", _commandsRun);
         Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
         Assert.False(_cfg!.EkLocalExpanded);
-        Assert.False(_cfg.GameVoiceExpanded);
+        Assert.False(_cfg.VoiceSourcesShown);
+        Assert.Contains(NativeConfigWindow.VoiceSourcesStep, _cfg.StepsRun);
         // Every page a part opened was left with Back before the next page or tab step.
         Assert.Contains(NativeConfigWindow.SettingsPageStep(SettingsPageView.Reset), _cfg.StepsRun);
         Assert.Contains(NativeConfigWindow.SettingsBackStep, _cfg.StepsRun);
@@ -1919,14 +2095,15 @@ public class UiStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains("Dialogue, NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data, Developer mode, Pronunciation list, " +
-                        "Home, Developer, Characters, Characters page, Game voice reference, Voice pack, EchokrauTTS local instance", r.Detail);
+                        "Home, Developer, Characters, Characters page, Voice pack, Game voice reference, EchokrauTTS local instance", r.Detail);
         foreach (var step in new[] { NativeConfigWindow.PronunciationPageStep, NativeConfigWindow.HomeTabStep, NativeConfigWindow.HomeScrollEndStep,
                      NativeConfigWindow.HomeScrollStartStep, NativeConfigWindow.CharactersTabStep, NativeConfigWindow.DeveloperTabStep })
             Assert.Contains(step, cfg.StepsRun);
         Assert.DoesNotContain(NativeConfigWindow.SettingsPageStep("help"), cfg.StepsRun);
         Assert.False(cfg.HomeAtEnd);
-        Assert.False(cfg.VoicePackExpanded);
-        Assert.False(cfg.GameVoiceExpanded);
+        Assert.False(cfg.VoiceSourcesShown);
+        Assert.False(cfg.VoiceSourcesAtEnd);
+        Assert.Contains(NativeConfigWindow.VoiceSourcesScrollEndStep, cfg.StepsRun);
         Assert.False(cfg.EkLocalExpanded);
         Assert.False(cfg.AtEnd);
         Assert.Null(cfg.Page);
@@ -2015,15 +2192,17 @@ public class UiStageTests : IDisposable
         Assert.Equal(expected + ".", r.Detail);
     }
 
-    [Fact]
-    public async Task PanelEnds_VoicesPanelLastControlCutOff_FailsNamingThePanel()
+    [Theory]
+    [InlineData("Voice pack")]
+    [InlineData("Game voice reference")]
+    public async Task PanelEnds_OnlyTheOtherVoiceSourcesPanelShowsIdle_FailsNamingThePanel(string cutOff)
     {
-        PackageWindows().VoicesPanelCutOff = true;
+        PackageWindows().VoiceSourcesCutOff = cutOff;
 
         var r = await RunPart("panel-ends");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("Voice pack scrolled to its end cuts its last control 'Idle' off", r.Detail);
+        Assert.Equal($"{cutOff} scrolled to its end cuts its last control 'Idle' off.", r.Detail);
     }
 
     /// <summary>
@@ -2085,7 +2264,8 @@ public class UiStageTests : IDisposable
         Assert.Contains("the voice list lists all 3", r.Detail);
         Assert.False(File.Exists(Path.Combine(folder, "Old.wav")));
         Assert.False(_windows[NativeConfigWindow.VoicePackConfirmId].Open);
-        Assert.False(_cfg.VoicePackExpanded);
+        Assert.Contains(NativeConfigWindow.VoiceSourcesStep, _cfg.StepsRun);
+        Assert.False(_cfg.VoiceSourcesShown);
     }
 
     [Fact]
@@ -2266,8 +2446,8 @@ public class UiStageTests : IDisposable
     [Theory]
     [InlineData("page:settings/reset", "Reload remote mappings")]
     [InlineData("page:settings/storage", "Auto-generate shareable alias variants for player-name dialog")]
-    [InlineData("tab:voices", "Game voice characters...")]
-    [InlineData("tab:voices", "Check the best clips with Whisper (slower, better)")]
+    [InlineData("button:voices:sources", "Game voice characters...")]
+    [InlineData("button:voices:sources", "Check the best clips with Whisper (slower, better)")]
     public async Task DevOff_ConfigDevControlWithoutTheMode_Fails(string tab, string label)
     {
         DevModeWindows(alwaysShown: (tab, label));

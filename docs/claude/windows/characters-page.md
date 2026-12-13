@@ -14,7 +14,7 @@ manager, clip detail or NPC edit window. Harvesting is not triggered here (Game 
 | Row views | `CharacterListRowNode.cs` (+ `CharacterListRowContext`), `CharacterClipRowNode.cs` (+ `CharacterClipRowContext`) |
 | Off-thread load, newest wins | `CharacterLoad<T>` (`CharacterLoad.cs`) |
 | Shared batch state | `CharacterBatchRunner` (`CharacterBatchRunner.cs`) |
-| Pure rules (tested) | `Helper/Functional/CharacterListView`, `CharacterPageView` (+ `PageRow`, `CharacterVoiceOptions`, `IdentityOptions<T>`, `PendingPick`), `CharacterTarget`, `VolumeDebounce`, `DebounceView`, `ClipRowView` |
+| Pure rules (tested) | `Helper/Functional/CharacterListView`, `CharacterPageView` (+ `PageRow`, `CharacterVoiceOptions`, `IdentityOptions<T>`, `PendingPick`), `CharacterTarget`, `KeyedDebounce<CharacterRow, float>` (comparer `CharacterListView.ByCharacterId`), `DebounceView`, `ClipRowView` |
 | Data | `DataClasses/CharacterRows.cs` (`CharacterRow`, `ClipFacts`, `ClipGroup`, `CharacterRowQuery`); services `IVoiceClipManagerService` (`LoadCharacterRows`, `LoadClipGroups`, `MissingClips`, `SavedClips`), `ICharacterEditService` |
 
 ## List (level 1)
@@ -50,7 +50,7 @@ manager, clip detail or NPC edit window. Harvesting is not triggered here (Game 
   `>` next, position "12 / 340" ("- / 340" when the character is not in the snapshot). Previous/next wrap; an id not in
   the snapshot goes to the first row (`CharacterListView.Neighbor`).
 - Left: voice dropdown (`CharacterPageView.VoiceOptions`: "(none)" first, voices `IsSelectable` for the EFFECTIVE gender,
-  race and body type plus the assigned voice, unique labels from `VoiceOptionList`), volume slider 0..200 % with text,
+  race and body type plus the assigned voice, unique labels from `VoiceOptionList`) with "Play voice sample" to its right (`voices-page.md` > Sample button; key = the assigned voice, none for "(none)"), volume slider 0..200 % with text,
   "Voice this character" (`IsEnabled`), game-voice line and developer button (see Game voice), "[+] Advanced" with race
   and gender dropdowns (`IdentityOptions<T>`: every enum value, the game's value marked "(game)").
 - Right: "Voice clips - saved / total", "Generate missing" (reads "Stop" while the batch runs) and "Delete saved" for all
@@ -89,7 +89,7 @@ manager, clip detail or NPC edit window. Harvesting is not triggered here (Game 
   written only when its value changed (mirror keys: voice options by id, `VoicesRevision`, effective gender/race, voice,
   body type; identity by id + effective race/gender). A dropdown is not refilled while it is open. A race/gender change
   or a voice list reload rebuilds the voice options.
-- **Volume** (`SliderNode` has no drag-end event): `VolumeDebounce` holds one pending value bound to the row it was dragged
+- **Volume** (`SliderNode` has no drag-end event): `KeyedDebounce` (keyed by character id) holds one pending value bound to the row it was dragged
   on, due after `DebounceView.VolumeDelay` (300 ms). `Set` for another row hands back the old row's value, which is
   written for that row. `FlushPageVolume` runs before EVERY change of the shown character: open another page,
   previous/next, Back, outside opener, character gone, tab change and `OnHide`. A pending value is never re-targeted.

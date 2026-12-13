@@ -47,9 +47,9 @@ it **skips dialogue lines**:
   `GetScaledWidth(true)`/`GetScaledHeight(true)`, with `Size * addon->Scale` as the fallback for the
   frames before it has measured itself (it reports 0 between open and first layout).
 - ⚠ **Every owned window has to be in the list, popups included.** `NativeWindowManager.OwnedWindows()`
-  is the single source of truth. `NativeVoiceConfigWindow` and the confirm popups are created on
+  is the single source of truth. The confirm popups are created on
   demand by their parent window, so the manager cannot hold a reference of its own — they are reached
-  through `NativeConfigWindow.VoiceConfigWindow` / `CharactersConfirmWindow` / `GameVoiceConfirmWindow`. A new
+  through `NativeConfigWindow.CharactersConfirmWindow` / `GameVoiceConfirmWindow` / `VoicePackConfirmWindow`. A new
   `NativeAddon` that is not yielded there is a dialogue-skipping bug waiting to be reported.
 
 ## Mute checkbox keys on `NpcBaseId`, never on `SpeakerObj` (fixed 2026-12-10)

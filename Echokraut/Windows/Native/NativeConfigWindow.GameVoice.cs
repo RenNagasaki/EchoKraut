@@ -19,23 +19,18 @@ using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
 
 /// <summary>
-/// Voices tab › collapsible "Game voice reference" at the top (plan <c>docs/plans/game-voice-reference.md</c> §5, F5, §6):
+/// Voices tab › voice sources page › "Game voice reference" (plan <c>docs/plans/game-voice-reference.md</c> §5, F5, §6):
 /// opt-in switch with dialog, "rank on conversation start", the remote hint, the live
 /// <see cref="IGameVoiceReferenceService.Availability"/>, the export/sync note and the
 /// "Build index" batch. The switch only ever turns on through the confirmed dialog.
 /// <para>Moved out of the Backend tab (2026-11-15): with one more control there, the last
 /// checkboxes/buttons of this section were no longer drawn (live, reproduced by removing one).
-/// Expanded, it takes the place of the voice list; collapsed, the list is back (user decision:
-/// no own tab, a collapsible area at the top of "Voices").</para>
+/// Its own panel below the voice pack panel on the voice sources page (<c>NativeConfigWindow.VoiceSources.cs</c>).</para>
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow
 {
-    /// <summary>Height of the toggle row ("Game voice reference", "Voice pack") above the voice list.</summary>
-    private const float VoicesToggleRowHeight = 28f;
-    private TextButtonNode? _gvToggle;
     private TextButtonNode? _gvCharactersButton;
     private ScrollingListNode? _gvPanel;
-    private bool _gvExpanded;
     private DateTime _gvLastProbeRequest = DateTime.MinValue;
     private CheckboxNode? _gvEnableCheck;
     private CheckboxNode? _gvRankCheck;
@@ -70,39 +65,18 @@ public sealed unsafe partial class NativeConfigWindow
     internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? GameVoiceConfirmWindow => _gvConfirmWindow;
 
     /// <summary>
-    /// Toggle + panel at the top of the Voices tab; the panel covers the voice list area. The game-voice characters
-    /// button shares the toggle's row instead of going into the panel: one more control there made the last ones vanish.
-    /// Positions and widths of the row: <see cref="LayoutVoicesToggleRow"/>.
+    /// The game voice panel of the voice sources page. The game-voice characters button sits in the page header instead
+    /// of the panel: one more control there made the last ones vanish (<see cref="LayoutVoiceSourcesHeader"/>).
     /// </summary>
-    private void SetupGameVoicePanel()
+    private void SetupGameVoicePanel(Vector2 position, Vector2 size)
     {
-        var w = _contentWidth;
         // Hidden nodes get no clicks, but the dev-only window must not open through a stale handler either.
         _gvCharactersButton = Button(Loc.S("Game voice characters..."), 180, () =>
         {
             if (DeveloperModeView.ShowsDevControls(_config)) _openGameVoiceCharacters();
         });
-        _gvToggle = Button(GameVoiceToggleText(), w / 2, ToggleGameVoicePanel);
-        _gvPanel = Panel(_topContentPos + new Vector2(0, VoicesToggleRowHeight), _topContentSize - new Vector2(0, VoicesToggleRowHeight));
-        BuildGameVoiceSection(_gvPanel, w - ScrollbarWidth);
-    }
-
-    private string GameVoiceToggleText() => $"{(_gvExpanded ? "[-]" : "[+]")} {Loc.S("Game voice reference")}";
-
-    private void ToggleGameVoicePanel()
-    {
-        _gvExpanded = !_gvExpanded;
-        if (_gvToggle != null) _gvToggle.String = GameVoiceToggleText();
-        if (_gvExpanded) CollapseVoicePackPanel();
-        ShowVoiceSelectionSection(_activeTopTab == DeveloperModeView.VoicesTab);
-        _gvPanel?.RecalculateLayout();
-    }
-
-    private void AddGameVoiceNodes()
-    {
-        if (_gvToggle != null) AddNode(_gvToggle);
-        if (_gvCharactersButton != null) AddNode(_gvCharactersButton);
-        if (_gvPanel != null) AddNode(_gvPanel);
+        _gvPanel = Panel(position, size);
+        BuildGameVoiceSection(_gvPanel, size.X - ScrollbarWidth);
     }
 
     private void BuildGameVoiceSection(ScrollingListNode list, float w)
@@ -130,7 +104,7 @@ public sealed unsafe partial class NativeConfigWindow
         _gvOutdatedLabel = WrappedLabel("", w);
         _gvBuildButton = Button(Loc.S("Build index for all voiced NPCs"), 260, StartGameVoiceIndexBuild);
         _gvCancelButton = Button(Loc.S("Cancel"), 120, () => _gvCts?.Cancel());
-        _gvProgress = new StatusProgressBar { Size = new Vector2(w, 24) };
+        _gvProgress = new StatusProgressBar { Size = new Vector2(w, StatusProgressBarHeight) };
         _gvProgress.ActionText = Loc.S("Idle");
         _gvProgress.SetProgress(0f, string.Empty);
 
@@ -315,9 +289,6 @@ public sealed unsafe partial class NativeConfigWindow
     private void UpdateGameVoice()
     {
         if (_gvEnableCheck == null) return;
-
-        // The button shares the toggle's row, so it follows the toggle's visibility (Voices tab only); dev-only.
-        SetVisible(_gvCharactersButton, _gvToggle?.IsVisible == true && DeveloperModeView.ShowsDevControls(_config));
 
         var enabled = _config.GameVoiceReferenceEnabled;
         var batchActive = _batchMode.IsActive;

@@ -1,10 +1,13 @@
 ﻿using System;
+using System.Linq;
 using Dalamud.Game;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Services.Queue;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 
@@ -20,9 +23,16 @@ internal class VoiceTestService : IVoiceTestService
     private readonly IGameObjectService _gameObjects;
     private readonly Configuration _config;
     private readonly INpcDataService _npcData;
+    private readonly IVoiceMessageQueue _queue;
 
-    private readonly IDialogStateService _dialogState;
-    public EchokrautVoice? TestingVoice { get; private set; }
+    // Written from the frame thread (Test/Stop/Refresh) and the playback loop (CurrentMessageChanged).
+    private readonly object _lock = new();
+    private EchokrautVoice? _testingVoice;
+    private VoiceMessage? _own;
+    private bool _ownPlaying;
+
+    public EchokrautVoice? TestingVoice { get { lock (_lock) return _testingVoice; } }
+    public string? TestingKey { get { lock (_lock) return _testingVoice?.BackendVoice; } }
     public bool IsPlaying => _audioPlayback.IsPlaying;
 
     public event Action? TestStateChanged;
@@ -36,7 +46,7 @@ internal class VoiceTestService : IVoiceTestService
         IGameObjectService gameObjects,
         Configuration config,
         INpcDataService npcData,
-        IDialogStateService dialogState)
+        IVoiceMessageQueue queue)
     {
         _log = log;
         _volumeService = volumeService;
@@ -46,13 +56,12 @@ internal class VoiceTestService : IVoiceTestService
         _gameObjects = gameObjects;
         _config = config;
         _npcData = npcData;
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
 
         _audioPlayback.CurrentMessageChanged += OnCurrentMessageChanged;
-        _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
-
     }
 
-    public bool IsTestingVoice(EchokrautVoice voice) => TestingVoice == voice;
+    public bool IsTestingVoice(EchokrautVoice voice) => VoicePageView.IsPlayingThis(TestingKey, voice.BackendVoice);
 
     public void TestVoice(EchokrautVoice voice)
     {
@@ -71,7 +80,6 @@ internal class VoiceTestService : IVoiceTestService
             _ = _backend.IsBackendReachableAsync();
 
         StopVoice();
-        TestingVoice = voice;
 
         var _baseId = _log.Start(nameof(TestVoice), TextSource.AddonTalk);
         var eventId = new EKEventId(_baseId.Id, _baseId.TextSource);
@@ -88,6 +96,7 @@ internal class VoiceTestService : IVoiceTestService
         };
 
         var text = GetTestText();
+        // Stamped after StopVoice: its queue clear bumps the epoch, and an older stamp is dropped as obsolete.
         var voiceMessage = new VoiceMessage
         {
             SpeakerObj = null,
@@ -98,18 +107,24 @@ internal class VoiceTestService : IVoiceTestService
             Language = _clientState.ClientLanguage,
             EventId = eventId,
             SpeakerFollowObj = _gameObjects.LocalPlayer,
-            Volume = volume
+            Volume = volume,
+            CancelEpoch = _queue.GetEpoch(TextSource.VoiceTest),
         };
 
         if (volume > 0)
         {
+            lock (_lock)
+            {
+                _testingVoice = voice;
+                _own = voiceMessage;
+                _ownPlaying = false;
+            }
             _backend.ProcessVoiceMessage(voiceMessage);
         }
         else
         {
             _log.Debug(nameof(TestVoice), "Skipping voice inference. Volume is 0", eventId);
             _log.End(nameof(TestVoice), eventId);
-            TestingVoice = null;
         }
 
         TestStateChanged?.Invoke();
@@ -117,20 +132,73 @@ internal class VoiceTestService : IVoiceTestService
 
     public void StopVoice()
     {
-        TestingVoice = null;
-        if (_dialogState.CurrentVoiceMessage != null)
-            _audioPlayback.StopPlaying(_dialogState.CurrentVoiceMessage);
-        _log.End(nameof(StopVoice), new EKEventId(0, TextSource.AddonTalk));
+        VoiceMessage? own;
+        bool playing;
+        lock (_lock)
+        {
+            own = _own;
+            playing = _ownPlaying;
+            Clear();
+        }
+        if (own == null) return;
+
+        if (playing)
+            _audioPlayback.StopPlaying(own);
+        else
+            _audioPlayback.ClearQueue(TextSource.VoiceTest);
+        _log.End(nameof(StopVoice), own.EventId);
         TestStateChanged?.Invoke();
     }
 
+    public void Refresh()
+    {
+        VoiceMessage? ended;
+        lock (_lock)
+        {
+            if (_own == null) return;
+            var state = OwnEntryState(_own);
+            // A cancelled or obsolete sample that already plays keeps sounding; its end arrives as CurrentMessageChanged.
+            var dropped = state == VoiceMessageState.Failed
+                          || (!_ownPlaying && (state == VoiceMessageState.Cancelled || _queue.IsObsolete(_own)));
+            if (!dropped) return;
+            ended = _own;
+            Clear();
+        }
+        _log.End(nameof(Refresh), ended.EventId);
+        TestStateChanged?.Invoke();
+    }
+
+    private VoiceMessageState? OwnEntryState(VoiceMessage own)
+    {
+        foreach (var state in new[] { VoiceMessageState.Failed, VoiceMessageState.Cancelled })
+            if (_queue.GetEntriesByState(state).Any(e => ReferenceEquals(e.Message, own)))
+                return state;
+        return null;
+    }
+
+    private void Clear()
+    {
+        _testingVoice = null;
+        _own = null;
+        _ownPlaying = false;
+    }
+
+    // Reported for Talk lines and samples when they start, null when a sample ends. Only one stream plays at a time,
+    // so anything reported after the own sample started means it is over; before that it is an NPC line.
     private void OnCurrentMessageChanged(VoiceMessage? message)
     {
-        if (message == null && TestingVoice != null)
+        lock (_lock)
         {
-            TestingVoice = null;
-            TestStateChanged?.Invoke();
+            if (_own == null) return;
+            if (ReferenceEquals(message, _own))
+            {
+                _ownPlaying = true;
+                return;
+            }
+            if (!_ownPlaying) return;
+            Clear();
         }
+        TestStateChanged?.Invoke();
     }
 
     private string GetTestText() => Constants.TestMessage(_clientState.ClientLanguage);

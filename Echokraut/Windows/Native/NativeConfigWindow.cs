@@ -201,6 +201,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // Home footer "What's new": the changelog window without the seen bookkeeping.
     private readonly Action _showWhatsNew;
     private readonly ICharacterEditService _characterEdit;
+    private readonly IVoiceEditService _voiceEdit;
     private readonly IGameVoiceCharacterService _gameVoiceCharacters;
     private readonly IGameVoiceCharacterLookup _gameVoiceLookup;
     // The game-voice line's developer button: the window manager owns the game-voice character windows.
@@ -244,6 +245,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         Action toggleGameDataTools,
         Action showWhatsNew,
         ICharacterEditService characterEdit,
+        IVoiceEditService voiceEdit,
         IGameVoiceCharacterService gameVoiceCharacters,
         IGameVoiceCharacterLookup gameVoiceLookup,
         Action<string> openGameVoiceCharacter,
@@ -281,6 +283,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _toggleGameDataTools = toggleGameDataTools;
         _showWhatsNew = showWhatsNew;
         _characterEdit = characterEdit;
+        _voiceEdit = voiceEdit;
         _gameVoiceCharacters = gameVoiceCharacters;
         _gameVoiceLookup = gameVoiceLookup;
         _openGameVoiceCharacter = openGameVoiceCharacter;
@@ -289,7 +292,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _openCharacterFor = openCharacterFor;
         _dropDowns = dropDowns;
         _time = time ?? TimeProvider.System;
-        _volumeDebounce = new VolumeDebounce(_time);
+        _volumeDebounce = new KeyedDebounce<CharacterRow, float>(DebounceView.VolumeDelay, _time, CharacterListView.ByCharacterId);
+        _voiceVolumeDebounce = new KeyedDebounce<string, float>(DebounceView.VolumeDelay, _time, StringComparer.OrdinalIgnoreCase);
+        _voiceNoteDebounce = new KeyedDebounce<string, string>(DebounceView.SearchDelay, _time, StringComparer.OrdinalIgnoreCase);
 
         _backend.VoicesMapped += OnVoicesMapped;
         _audioPlayback.CurrentMessageChanged += OnCurrentMessageChanged;
@@ -300,6 +305,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _db.VoiceClipLogged += OnCharacterClipsChanged;
         _audioPlayback.CurrentMessageChanged += OnCharacterPlaybackChanged;
         _gameVoiceCharacters.Changed += OnGameVoiceCharactersChanged;
+        _voiceEdit.VoiceChanged += OnVoiceEdited;
     }
 
     public override void Dispose()
@@ -313,6 +319,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _db.VoiceClipLogged -= OnCharacterClipsChanged;
         _audioPlayback.CurrentMessageChanged -= OnCharacterPlaybackChanged;
         _gameVoiceCharacters.Changed -= OnGameVoiceCharactersChanged;
+        _voiceEdit.VoiceChanged -= OnVoiceEdited;
+        DisposeSampleButtons();
         DisposeCharacters();
         DisposeGameVoice();
         DisposeVoicePack();
@@ -325,6 +333,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _vsVoicesNeedRebuild = true;
     }
 
+    /// <summary>Releases both "Play voice sample" controllers (their nodes belong to the window and go with it).</summary>
+    private void DisposeSampleButtons()
+    {
+        _vpgSample?.Dispose();
+        _vpgSample = null;
+        _charSample?.Dispose();
+        _charSample = null;
+    }
+
     // ── Recycled lists (Voices tab, pronunciation page, Developer tab) ────────
 
     /// <summary>
@@ -333,9 +350,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     /// </summary>
     private void ResetListBuildState()
     {
-        _vsVoicesBuilt = false;
-        _vsUnifiedFilter = "";
-        _vsBuiltFilter = "";
+        ResetVoicesState();
         ResetPhoneticsListState();
         ResetLogsListState();
         ResetCharactersState();
@@ -379,6 +394,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
         _dropDowns.Forget(this);
+        DisposeSampleButtons();
         // The window object outlives a close, its nodes do not: every list below is new and empty again.
         ResetListBuildState();
         var pos  = ContentStartPosition;
@@ -415,11 +431,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // The new nodes are all visible: the first OnUpdate applies the developer-mode visibility.
         _devControlsSnapshot = null;
 
-        // ── Voice Selection section ──────────────────────────────────────────
+        // ── Voices tab: list, voice page, voice sources page ─────────────────
         SetupVoiceSelection();
-        SetupGameVoicePanel();
-        SetupVoicePackPanel();
-        LayoutVoicesToggleRow(DeveloperModeView.ShowsDevControls(_config));
+        SetupVoicePage();
+        SetupVoiceSources();
+        ApplyVoicesLevelVisibility();
 
         // ── Pronunciation page (Settings > Text) ─────────────────────────────
         SetupPhonetics();
@@ -443,10 +459,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         AddSettingsNodes();
         AddNode(_backendPanel);
 
-        // Voice Selection nodes
+        // Voices tab nodes
         AddVoiceSelectionNodes();
-        AddGameVoiceNodes();
-        AddVoicePackNodes();
+        AddVoicePageNodes();
+        AddVoiceSourcesNodes();
 
         // Pronunciation page nodes
         AddPhoneticsNodes();
@@ -456,8 +472,14 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         AddLogsNodes();
     }
 
-    /// <summary>Closing the window stores a volume still waiting in the character page's debounce.</summary>
-    protected override void OnHide(AtkUnitBase* addon) => FlushPageVolume();
+    /// <summary>Closing the window stores the edits still waiting in a debounce and stops an own voice sample.</summary>
+    protected override void OnHide(AtkUnitBase* addon)
+    {
+        FlushPageVolume();
+        FlushVoiceEdits();
+        _vpgSample?.StopIfOwn();
+        _charSample?.StopIfOwn();
+    }
 
     /// <summary>
     /// Opens the window at <paramref name="tab"/> (the next <c>OnSetup</c> starts there, and every open starts the
@@ -514,7 +536,11 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     private void ShowTopPanel(int index)
     {
-        if (index != _activeTopTab) _dropDowns.CollapseOpen(this);
+        if (index != _activeTopTab)
+        {
+            _dropDowns.CollapseOpen(this);
+            StopSampleOfTab(_activeTopTab);
+        }
         _activeTopTab = index;
 
         SetVisible(_settingsOverview, false);
@@ -532,6 +558,13 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         ShowVoiceSelectionSection(index == DeveloperModeView.VoicesTab);
         ShowDeveloperToolRow(index == DeveloperModeView.DeveloperTab);
         ShowLogsSection(index == DeveloperModeView.DeveloperTab);
+    }
+
+    /// <summary>A real top tab change leaves the page of the old tab: its own voice sample stops.</summary>
+    private void StopSampleOfTab(int tab)
+    {
+        if (tab == DeveloperModeView.VoicesTab) _vpgSample?.StopIfOwn();
+        else if (tab == DeveloperModeView.CharactersTab) _charSample?.StopIfOwn();
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -653,6 +686,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         var dev = DeveloperModeView.ShowsDevControls(_config);
         if (_topTabsSnapshot != (liveGen, dev))
         {
+            if (!liveGen) ResetVoicesLevel();
             _topTabsSnapshot = (liveGen, dev);
             BuildTopTabs(liveGen, dev);
         }
@@ -745,7 +779,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         UpdateGameVoice();
         UpdateVoicePack();
         UpdateAudioPackage();
-        UpdateVoiceSelection();
+        UpdateVoiceSelection(liveGen);
         UpdatePhonetics();
         UpdateLogs();
     }

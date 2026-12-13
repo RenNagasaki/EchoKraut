@@ -110,7 +110,7 @@
   English, else the legacy single `VoicePackUrl` so an older `RemoteUrls.json` keeps working.
   Publishing a pack for a new language is one line in `RemoteUrls.json`, no plugin release.
   - The language is injected as `Func<ClientLanguage>`, not captured once: a manual re-download from
-    the Voices tab ("[+] Voice pack") may happen long after startup, and the user can switch client language
+    Voices › Voice sources may happen long after startup, and the user can switch client language
     in between.
   - The service logs which case applied. In a non-English client without its own pack the voices
     *will* sound English, and that is worth saying rather than leaving the user to guess.

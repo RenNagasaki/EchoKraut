@@ -48,6 +48,23 @@ MAJOR NEW FEATURES
     changes nothing.
   - Files Windows still holds open are deleted after "Restart EchokrauTTS".
 
+[Voices] Every voice gets its own page
+  "Configure" in the Voices tab now opens the voice's page in the same window
+  instead of a popup.
+
+  - Left: enabled, random NPC voice, narrator, adult/child/elder, note and
+    volume. Right: allowed genders and races. Every change is saved at once.
+  - Back returns to the list, the arrows step to the previous or next voice of
+    the (searched) list and wrap around.
+  - "Voice sources" next to the search opens the voice pack download and the
+    game voice reference on their own page; the list is no longer covered by
+    folded sections.
+
+[Voices] Hear a voice before you pick it
+  "Play voice sample" on a voice page and next to the voice dropdown of a
+  character page speaks a short sample; "Stop" ends it. It only ever stops
+  its own sample, never a running NPC line.
+
 
 ==============================================================================
 IMPROVEMENTS
@@ -65,7 +82,7 @@ IMPROVEMENTS
   asks you for logs or tests.
 
 [Voices] Voice pack and audio packages moved to where you use them
-  - The voice pack download now sits in the Voices tab ("[+] Voice pack").
+  - The voice pack download now sits in Voices -> "Voice sources".
     When the target folder already holds voices, Echokraut asks before it
     replaces them, and the voice list refreshes after the download.
   - Export and import of audio packages moved to Settings -> Storage and
@@ -117,3 +134,12 @@ BUG FIXES
   disappearing while one of its dropdowns was open could crash the game.
   Echokraut now closes open dropdowns first. A dialogue that ends while the
   voice dropdown is open no longer keeps its paused voice.
+
+[Voices] Voice settings are saved again
+  Changes to a voice (enabled, note, volume, allowed races and genders, child
+  or elder voice, random NPC voice) were lost after a restart; only the
+  narrator pick was kept. They are now saved at once and used right away.
+
+[Voices] Voice samples no longer go silent
+  After a clip of the Characters page had been stopped, every later voice
+  sample stayed silent and its button stuck on "Stop".

@@ -55,7 +55,7 @@ public sealed partial class UiStage
         try
         {
             if (await _ui.StepAsync(window, VoicesTab, ct).ConfigureAwait(false) is { } tabError) { problems.Add($"{VoicesTab}: {tabError}"); return null; }
-            return await WithGameVoiceCollapsedAsync(window, () => VoiceSearchTermsAsync(window, voices, term, problems, ct), ct).ConfigureAwait(false);
+            return await WithVoicesListAsync(window, () => VoiceSearchTermsAsync(window, voices, term, problems, ct), ct).ConfigureAwait(false);
         }
         finally
         {

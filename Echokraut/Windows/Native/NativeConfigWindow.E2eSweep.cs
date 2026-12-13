@@ -10,9 +10,9 @@ namespace Echokraut.Windows.Native;
 /// <summary>
 /// The main window's side-effect-free steps for the E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5):
 /// every tab (what a tab click does: radio visual + the tab's own callback), Home's two tab-switching buttons, every
-/// Settings page (the pronunciation drill-down included) and its Back/previous/next, the dropdowns opened and closed
-/// without a pick, end/start of the Home panel and of the recycled lists (Voices, pronunciation, one per log source)
-/// and the first log entry's full text. No step changes a setting; sliders and buttons are controls (plan › C1), which
+/// Settings page (the pronunciation drill-down included) and its Back/previous/next, the Characters and Voices levels
+/// (<c>.CharactersE2e.cs</c>, <c>.VoicesE2e.cs</c>), the dropdowns opened and closed without a pick, end/start of the Home
+/// panel and of the recycled lists (Voices, pronunciation, one per log source) and the first log entry's full text. No step changes a setting; sliders and buttons are controls (plan › C1), which
 /// only the stage's parts use.
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
@@ -115,9 +115,43 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string ThreeDRangeControl = "3d-range";
     public const string ResetTargetControl = "reset-target";
 
-    /// <summary>Scroll the expanded Voices-tab panel (game voice or voice pack) to its end / start.</summary>
-    public const string ScrollVoicesPanelEndStep = "scroll:voices-panel:end";
-    public const string ScrollVoicesPanelStartStep = "scroll:voices-panel:start";
+    /// <summary>Voices list: the recycled list (control + end/start steps) and its search field (control).</summary>
+    public const string VoicesListName = "voices";
+    public const string VoiceSearchControl = "voice-search";
+
+    /// <summary>Opens the first listed voice's page; refused while the list has no row.</summary>
+    public const string VoicePageStep = "page:voices/page";
+
+    /// <summary>Voice page header (each opens the first listed voice's page when no page is shown; refused without a voice).</summary>
+    public const string VoiceBackStep = "button:voices:back";
+    public const string VoicePreviousStep = "button:voices:previous";
+    public const string VoiceNextStep = "button:voices:next";
+
+    /// <summary>The list's "Voice sources" button, the sources page's Back and both of its panels scrolled to their end / start.</summary>
+    public const string VoiceSourcesStep = "button:voices:sources";
+    public const string VoiceSourcesBackStep = "button:voice-sources:back";
+    public const string VoiceSourcesScrollEndStep = "scroll:voice-sources:end";
+    public const string VoiceSourcesScrollStartStep = "scroll:voice-sources:start";
+
+    /// <summary>Read-only controls of the voice page fields (they write at once; changes go through the set action).</summary>
+    public const string VoicePageHeaderControl = "voice-page-header";
+    public const string VoicePagePositionControl = "voice-page-position";
+    public const string VoicePageKeyControl = "voice-page-key";
+    public const string VoicePageEnabledControl = "voice-page-enabled";
+    public const string VoicePageRandomControl = "voice-page-random";
+    public const string VoicePageNarratorControl = "voice-page-narrator";
+    public const string VoicePageAdultControl = "voice-page-adult";
+    public const string VoicePageChildControl = "voice-page-child";
+    public const string VoicePageElderControl = "voice-page-elder";
+    public const string VoicePageAllRacesControl = "voice-page-all-races";
+    public const string VoicePageNoteControl = "voice-page-note";
+    public const string VoicePageVolumeControl = "voice-page-volume";
+    public const string VoicePageGendersControl = "voice-page-genders";
+    public const string VoicePageRacesControl = "voice-page-races";
+
+    /// <summary>The "Play voice sample" buttons of the voice page and the character page (state only, never clicked).</summary>
+    public const string VoiceSampleControl = "button:voices:sample";
+    public const string CharacterSampleControl = "button:characters:sample";
 
     /// <summary>The voice pack's Download button (asks first when the engine voice folder has files) and the popup's confirm.</summary>
     public const string VoicePackDownloadStep = "action:voice-pack-download";
@@ -179,26 +213,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         AddWrapperActions(steps);
         AddAudioPackageControls(steps);
 
-        if (HasTab(DeveloperModeView.VoicesTab))
-        {
-            steps.Add(VoicesTabStep, () => SelectTop(DeveloperModeView.VoicesTab));
-            steps.List("voices", _vsVoiceListView);
-            steps.Type("voice-search", _vsUnifiedSearch);
-            // Game voice (top of the Voices tab): the build button's state is read after a reload (plan › C3).
-            steps.Action(GameVoiceToggleStep, ToggleGameVoicePanel);
-            steps.Button("gv-build", _gvBuildButton);
-            steps.Action(VoicePackToggleStep, ToggleVoicePackPanel);
-            steps.Button(VoicePackButtonControl, _vpButton);
-            steps.Add(ScrollVoicesPanelEndStep, () => ScrollVoicesPanels(int.MaxValue));
-            steps.Add(ScrollVoicesPanelStartStep, () => ScrollVoicesPanels(0));
-            steps.Action(VoicePackDownloadStep, OnVoicePackClick);
-            steps.GuardedAction(VoicePackConfirmStep, () =>
-            {
-                if (_vpConfirmWindow is not { IsOpen: true } confirm) return false;
-                confirm.RequestConfirm();
-                return true;
-            });
-        }
+        if (HasTab(DeveloperModeView.VoicesTab)) AddVoicesSweep(steps);
         if (!HasTab(DeveloperModeView.DeveloperTab)) return steps;
         steps.Add(DeveloperTabStep, () => SelectTop(DeveloperModeView.DeveloperTab));
         AddClickableButton(steps, DeveloperGameDataToolsControl, _gameDataToolsButton, OnGameDataToolsClick);
@@ -261,7 +276,8 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.Pick(CharactersShowControl, _charShowDropDown)
             .Pick(CharactersQuestsControl, _charQuestsDropDown)
             .Type(CharactersSearchControl, _charSearch)
-            .Button(CharactersGenerateAllControl, _charGenerateButton);
+            .Button(CharactersGenerateAllControl, _charGenerateButton)
+            .Button(CharacterSampleControl, _charSample?.Node);
         steps.ReadOnly(CharacterVoiceControl, ShownVoice, PageVoiceEnabled)
             .ReadOnly(CharacterRaceControl, ShownRace, PageIdentityEnabled)
             .ReadOnly(CharacterGenderControl, ShownGender, PageIdentityEnabled)
@@ -349,11 +365,6 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         }
     }
 
-    internal const string GameVoiceToggleStep = "section:game-voice:toggle";
-
-    /// <summary>Expands/collapses the Voices tab's voice-pack panel (a view state).</summary>
-    internal const string VoicePackToggleStep = "section:voice-pack:toggle";
-
     /// <summary>Probe <c>Controls</c>: the voice pack Download/Stop button (enabled state).</summary>
     internal const string VoicePackButtonControl = "voice-pack-download";
 
@@ -369,12 +380,6 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.Button(PackageImportControl, _pkgImportButton);
         steps.Action(PackageExportStep, OnPackageExportClick);
         steps.Action(PackageImportStep, OnPackageImportClick);
-    }
-
-    private void ScrollVoicesPanels(int position)
-    {
-        if (_gvPanel != null) _gvPanel.ScrollPosition = position;
-        if (_vpPanel != null) _vpPanel.ScrollPosition = position;
     }
 
     /// <summary>Probe <c>Controls</c>: the "Engines and disk space..." button (enabled state; visible text in the snapshot).</summary>

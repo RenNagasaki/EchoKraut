@@ -54,6 +54,24 @@ GROSSE NEUERUNGEN
   - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
     geloescht.
 
+[Stimmen] Jede Stimme bekommt ihre eigene Seite
+  "Konfigurieren" im Stimmen-Tab oeffnet jetzt die Seite der Stimme im selben
+  Fenster statt eines Popups.
+
+  - Links: aktiviert, zufaellige NPC-Stimme, Erzaehler, Erwachsene/Kind/Alt,
+    Notiz und Lautstaerke. Rechts: erlaubte Geschlechter und Rassen. Jede
+    Aenderung wird sofort gespeichert.
+  - Zurueck fuehrt zur Liste, die Pfeile springen zur vorherigen oder
+    naechsten Stimme der (gesuchten) Liste, am Ende wieder von vorn.
+  - "Stimmquellen" neben der Suche oeffnet den Stimmenpaket-Download und die
+    Spielstimmen-Referenz auf einer eigenen Seite; aufgeklappte Bereiche
+    verdecken die Liste nicht mehr.
+
+[Stimmen] Eine Stimme anhoeren, bevor du sie waehlst
+  "Stimmprobe abspielen" auf einer Stimmenseite und neben der Stimmenauswahl
+  einer Charakterseite spricht eine kurze Probe; "Stopp" beendet sie. Es
+  stoppt nur die eigene Probe, nie eine laufende NPC-Zeile.
+
 
 ==============================================================================
 VERBESSERUNGEN
@@ -72,7 +90,7 @@ VERBESSERUNGEN
   Tests bittet.
 
 [Stimmen] Stimmenpaket und Audiopakete dort, wo du sie brauchst
-  - Der Download des Stimmenpakets sitzt jetzt im Stimmen-Tab ("[+] Stimmenpaket").
+  - Der Download des Stimmenpakets sitzt jetzt unter Stimmen -> "Stimmquellen".
     Liegen im Zielordner schon Stimmen, fragt Echokraut vor dem Ersetzen nach,
     und die Stimmenliste aktualisiert sich nach dem Download.
   - Export und Import von Audiopaketen liegen jetzt unter Einstellungen ->
@@ -127,3 +145,13 @@ FEHLERBEHEBUNGEN
   offen war, konnte das Spiel abstuerzen lassen. Echokraut schliesst offene
   Auswahllisten jetzt vorher. Endet ein Dialog bei offener Stimmenauswahl,
   bleibt seine angehaltene Stimme nicht mehr haengen.
+
+[Stimmen] Stimmeinstellungen werden wieder gespeichert
+  Aenderungen an einer Stimme (aktiviert, Notiz, Lautstaerke, erlaubte Rassen
+  und Geschlechter, Kinder- oder Altenstimme, zufaellige NPC-Stimme) gingen
+  nach einem Neustart verloren; nur die Erzaehler-Wahl blieb. Sie werden jetzt
+  sofort gespeichert und gleich verwendet.
+
+[Stimmen] Stimmproben bleiben nicht mehr stumm
+  Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
+  weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".
