@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
+[Collection(LocOverrideCollection.Name)]
 public class CharacterPageViewTests
 {
     private static VoiceClipEntity Clip(int id) => new() { Id = id, OriginalText = $"Line {id}" };
