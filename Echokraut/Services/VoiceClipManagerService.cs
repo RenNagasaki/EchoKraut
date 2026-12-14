@@ -109,16 +109,10 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         var objectKind = character != null ? (ObjectKind)character.ObjectKind : ObjectKind.None;
         var language = (Dalamud.Game.ClientLanguage)voiceClip.Language;
 
-        // Reuse the live NpcDataService cache entry when available so EnsureFittingVoice's
-        // mutations land on the same NpcMapData instance the Edit window reads from. Building
-        // a fresh transient (the original behaviour) lost the auto-assigned voice for the
-        // user's view: Edit kept showing "(none)" and the next clip's BuildVoiceMessage
-        // started over from an empty resolvedVoice, retriggering the auto-pick on every dialog.
-        var liveCache = objectKind == ObjectKind.Pc ? _npcData.MappedPlayers : _npcData.MappedNpcs;
-        var npcData = liveCache.FirstOrDefault(n =>
-            n.Name == name && n.Gender == gender && n.Race == race && n.Language == language);
+        var cached = FindLiveEntry(voiceClip);
+        NpcMapData npcData;
 
-        if (npcData == null)
+        if (cached == null)
         {
             // No live entry yet — fall back to a transient. The voice resolution mirrors the
             // original: clip snapshot first (preserves history if regenerated under a specific
@@ -142,15 +136,13 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         else
         {
             // Body type can vary per clip even for the same character (a child line for an
-            // adult NPC, etc.). Don't write it back onto the shared cache entry — clone the
-            // surface for this message instead, but keep the voice/voiceList aliasing so
-            // EnsureFittingVoice still updates the cache.
+            // adult NPC, etc.), so the message gets its own copy and the shared cache entry
+            // keeps its body type. The character's voice wins over the clip snapshot; a character
+            // without a voice takes the clip's pinned one (regenerate-under-voice workflow).
+            if (string.IsNullOrEmpty(cached.voice) && !string.IsNullOrEmpty(voiceClip.VoiceKey))
+                cached.voice = voiceClip.VoiceKey;
+            npcData = cached.Copy();
             npcData.BodyType = bodyType;
-            // If the clip's own snapshot pins a specific voice (e.g. regenerate-under-voice
-            // workflow), prefer that for the message but don't overwrite the cache's current
-            // voice — only write back if the cache is empty so we still get a valid pick.
-            if (string.IsNullOrEmpty(npcData.voice) && !string.IsNullOrEmpty(voiceClip.VoiceKey))
-                npcData.voice = voiceClip.VoiceKey;
         }
 
         // Resolve voice list so Voice property can look up by BackendVoice
@@ -182,6 +174,25 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             NpcBaseId = (uint)Math.Max(0, voiceClip.NpcBaseId),
             FromClipManager = true,
         };
+    }
+
+    /// <summary>
+    /// The live NpcDataService cache entry of the clip's character, the instance the Edit window
+    /// reads from. A voice picked for a character without one must land here, or the next clip
+    /// would start over from an empty voice and re-pick on every generation.
+    /// </summary>
+    private NpcMapData? FindLiveEntry(VoiceClipEntity voiceClip)
+    {
+        var character = voiceClip.Character;
+        var name = character?.Name ?? "";
+        var race = character != null ? (NpcRaces)character.Race : NpcRaces.Unknown;
+        var gender = character != null ? (Genders)character.Gender : Genders.None;
+        var objectKind = character != null ? (ObjectKind)character.ObjectKind : ObjectKind.None;
+        var language = (Dalamud.Game.ClientLanguage)voiceClip.Language;
+
+        var liveCache = objectKind == ObjectKind.Pc ? _npcData.MappedPlayers : _npcData.MappedNpcs;
+        return liveCache.FirstOrDefault(n =>
+            n.Name == name && n.Gender == gender && n.Race == race && n.Language == language);
     }
 
     public void PlayVoiceClip(VoiceClipEntity voiceClip)
@@ -280,12 +291,22 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             var message = BuildVoiceMessage(voiceClip);
             eventId = message.EventId;
 
-            // Auto-assign / re-assign a voice if the current one doesn't fit the NPC
-            // (none assigned, voice disabled, gender/race/bodytype mismatch after a character edit, etc.).
+            // Auto-assign / re-assign a voice if the character's one doesn't fit
+            // (none assigned, voice disabled, gender/race mismatch after a character edit, etc.).
+            // It runs on the live cache entry, never on the per-message copy: the copy carries
+            // the clip's body type, and saving it would write that body type onto the character.
             // BackendService.EnsureFittingVoice handles character-side persistence; we mirror the
-            // resulting voice into the clip snapshot so future generations skip the lookup entirely.
-            if (message.Speaker != null && _backend.EnsureFittingVoice(message.Speaker, eventId))
-                _db.UpdateVoiceClipVoiceKey(voiceClip.Id, message.Speaker.voice ?? "");
+            // resulting voice into the message and the clip snapshot.
+            var speaker = message.Speaker;
+            if (speaker != null)
+            {
+                var character = FindLiveEntry(voiceClip) ?? speaker;
+                if (_backend.EnsureFittingVoice(character, eventId))
+                {
+                    speaker.voice = character.voice;
+                    _db.UpdateVoiceClipVoiceKey(voiceClip.Id, character.voice ?? "");
+                }
+            }
 
             if (string.IsNullOrEmpty(message.Speaker?.voice))
             {

@@ -154,3 +154,18 @@ BUG FIXES
 [Voices] Voice samples no longer go silent
   After a clip of the Characters page had been stopped, every later voice
   sample stayed silent and its button stuck on "Stop".
+
+[Dialogue] No more freeze when a dialogue starts
+  With many characters in the database (several thousand) the game could
+  freeze for several seconds whenever a dialogue started. Saving a character
+  now updates only that character instead of reloading all of them.
+
+[Bubbles] Speech bubbles are voiced again
+  NPC speech bubbles stayed silent, and unnamed bubble NPCs of a zone shared
+  one voice. Echokraut now reads the speaker in the game's own thread before
+  it works in the background.
+
+[Voices] NPCs keep their voice between lines
+  An NPC could get a new random voice on every line, even though its stored
+  voice fitted. A fitting stored voice is now kept, and a child line no
+  longer changes the voice or body type stored for its character.

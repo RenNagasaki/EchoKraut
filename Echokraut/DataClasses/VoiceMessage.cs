@@ -112,9 +112,10 @@ namespace Echokraut.DataClasses
         /// <summary>Built by the Voice Clip Manager (play/replay or regenerate), not by a live dialogue line.</summary>
         public bool FromClipManager { get; set; }
 
+        /// <summary>Safe on any thread: never calls into the game objects (their ToString reads the game).</summary>
         public string GetDebugInfo()
         {
-            return $"SpeakerFollowObj: {SpeakerFollowObj}, SpeakerObj: {SpeakerObj}, Speaker: {Speaker}, IsLastInDialogue: {IsLastInDialogue}, LoadedLocally: {LoadedLocally}, Source: {Source}, ChatType: {ChatType}, Language: {Language}";
+            return $"SpeakerFollowObj: {(SpeakerFollowObj != null ? "set" : "none")}, SpeakerObj: {(SpeakerObj != null ? "set" : "none")}, NpcBaseId: {NpcBaseId}, Speaker: {Speaker}, IsLastInDialogue: {IsLastInDialogue}, LoadedLocally: {LoadedLocally}, Source: {Source}, ChatType: {ChatType}, Language: {Language}";
         }
     }
 }

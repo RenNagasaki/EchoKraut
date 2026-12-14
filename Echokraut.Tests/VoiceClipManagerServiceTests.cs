@@ -149,6 +149,68 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
         Assert.Equal(new[] { true, true, true }, _sentToBackend.Select(m => m.FromClipManager));
     }
 
+    private NpcMapData CachedThancred(string voiceKey)
+    {
+        _npcData.SaveCharacter(new NpcMapData(ObjectKind.None)
+        {
+            Name = "Thancred", Race = NpcRaces.Hyur, RaceStr = "Hyur", Gender = Genders.Male,
+            BodyType = BodyType.Adult, Language = ClientLanguage.English, voice = voiceKey,
+        });
+        return _npcData.MappedNpcs.Single(n => n.Name == "Thancred");
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_ChildClipOfCachedAdult_MessageIsChild_CacheKeepsBodyTypeAndVoice()
+    {
+        var clip = Clip("Thancred", "Male_Hyur.wav");
+        clip.BodyType = (int)BodyType.Child;
+        var cached = CachedThancred("Male_Hyur.wav");
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        var sent = Assert.Single(_sentToBackend);
+        Assert.Equal(BodyType.Child, sent.Speaker.BodyType);
+        Assert.Equal("Male_Hyur.wav", sent.Speaker.voice);
+        Assert.Equal(BodyType.Adult, cached.BodyType);
+        Assert.Equal("Male_Hyur.wav", cached.voice);
+        Assert.Same(cached, _npcData.MappedNpcs.Single(n => n.Name == "Thancred"));
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_CachedEntryWithoutVoice_GetsThePick_MessageAndClipUseIt()
+    {
+        var clip = Clip("Thancred", "");
+        var cached = CachedThancred("");
+        _backend.Setup(b => b.EnsureFittingVoice(It.IsAny<NpcMapData>(), It.IsAny<EKEventId>()))
+            .Returns<NpcMapData, EKEventId>((n, _) =>
+            {
+                n.voice = "Picked.wav";
+                return true;
+            });
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal("Picked.wav", cached.voice);
+        Assert.Equal(BodyType.Adult, cached.BodyType);
+        Assert.Equal("Picked.wav", Assert.Single(_sentToBackend).Speaker.voice);
+        Assert.Equal("Picked.wav", _db.GetVoiceClips().Single(c => c.Id == clip.Id).VoiceKey);
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_CachedEntryWithoutVoice_ClipPinsVoice_CacheAndMessageUseTheClipVoice()
+    {
+        var clip = Clip("Thancred", "Pinned.wav");
+        var cached = CachedThancred("");
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal("Pinned.wav", cached.voice);
+        Assert.Equal("Pinned.wav", Assert.Single(_sentToBackend).Speaker.voice);
+    }
+
     [Fact]
     public async Task GenerateAllUnsaved_NoFittingVoice_CountedPerSpeaker_NothingSentToTheBackend()
     {

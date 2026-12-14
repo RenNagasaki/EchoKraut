@@ -61,8 +61,15 @@ public interface IBackendService
     /// Pure voice resolution: picks a voice for the given NPC from the supplied voice list
     /// without writing to the database, refreshing caches, or emitting log entries.
     /// Used by bulk operations (harvest) where the caller persists the result itself.
+    /// The stored key is resolved against <paramref name="voices"/>.
     /// </summary>
     EchokrautVoice? PickVoice(NpcMapData npcData, IList<EchokrautVoice> voices);
+
+    /// <summary>
+    /// The voice behind the entry's stored key, looked up in the current voice store (not the
+    /// entry's own <see cref="NpcMapData.Voices"/> list). Null for an empty or unknown key.
+    /// </summary>
+    EchokrautVoice? ResolveVoice(NpcMapData npcData);
 
     /// <summary>
     /// True iff the voice's race/gender/body-type constraints accept the NPC.
@@ -72,7 +79,8 @@ public interface IBackendService
 
     /// <summary>
     /// Ensures the NPC has a voice assigned that actually fits its race/gender/body-type. If the
-    /// current assignment is missing, disabled or no longer fits, re-picks via <see cref="PickVoice"/>
+    /// current assignment is missing (also: its key is not in the voice store), disabled or no
+    /// longer fits, re-picks via <see cref="PickVoice"/>
     /// and persists the new assignment to the character. Returns true if a change was made.
     /// </summary>
     bool EnsureFittingVoice(NpcMapData npcData, EKEventId eventId);

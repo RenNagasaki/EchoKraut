@@ -790,8 +790,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     /// <para>⚠ The three former Clear buttons used to do the whole job inside the ATK click handler, i.e. on
     /// the game's main thread: per character a recursive <c>Directory.Delete</c>, a
     /// <c>FindCharacter</c> query and a <c>DeleteCharacter</c> — and the latter runs
-    /// <c>SaveChanges()</c> <b>plus a full <c>RefreshCharacterCaches()</c></b> whenever
-    /// <c>BulkMode</c> is off. That is N cache rebuilds, N commits and N recursive directory
+    /// <c>SaveChanges()</c> <b>plus a cache update</b> (a full <c>RefreshCharacterCaches()</c> until
+    /// 2026-12) whenever <c>BulkMode</c> is off. That was N cache rebuilds, N commits and N recursive directory
     /// deletes without ever yielding a frame. It went unnoticed while N was "NPCs you actually
     /// met"; once the dialog harvest fills the database with tens of thousands of characters it
     /// freezes and then kills the game.</para>

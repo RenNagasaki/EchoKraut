@@ -95,7 +95,7 @@ namespace Echokraut.Services
                     {
                         var _baseId = _log.Start(nameof(OpenChatBubbleDetour), TextSource.AddonBubble);
         var eventId = new EKEventId(_baseId.Id, _baseId.TextSource);
-                        _log.Debug(nameof(OpenChatBubbleDetour), $"Found EntityId: {pActor->GetGameObjectId().ObjectId}", eventId);
+                        _log.Debug(nameof(OpenChatBubbleDetour), $"Found EntityId: {(pActor != null ? pActor->GetGameObjectId().ObjectId : 0)}", eventId);
                         var currentTime_mSec = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
                         var speakerName = SeString.Empty;
@@ -107,10 +107,8 @@ namespace Echokraut.Services
                         var text = MemoryHelper.ReadSeStringNullTerminated(pString);
                         var bubbleInfo = new SpeechBubbleInfo(text, currentTime_mSec, speakerName);
 
-                        // Capture native-pointer-derived data on the game thread *before* dispatching.
-                        // CreateObjectReference must run here while pActor is valid; the resulting
-                        // IGameObject wraps the pointer and is safe to access off-thread (returns
-                        // sentinel values once the actor despawns instead of crashing).
+                        // Dalamud throws "Not on main thread!" for any IGameObject read off this thread: the
+                        // speaker is captured here (CaptureSpeaker), the pipeline in Task.Run reads only the snapshot.
                         Dalamud.Game.ClientState.Objects.Types.IGameObject? actorObject = null;
                         var capturedText = text.ToString();
                         var capturedName = speakerName;
@@ -152,8 +150,9 @@ namespace Echokraut.Services
                         if (dispatch)
                         {
                             var lipsBaseId = pActor != null ? pActor->BaseId : 0;
+                            var snapshot = _voiceProcessor.CaptureSpeaker(actorObject, eventId);
                             _ = _lipSync.HoldGameLipsWhile(capturedName.TextValue, lipsBaseId, eventId,
-                                () => Task.Run(() => _voiceProcessor.ProcessSpeechAsync(eventId, actorObject, capturedName, capturedText)));
+                                () => Task.Run(() => _voiceProcessor.ProcessSpeechAsync(eventId, snapshot, actorObject, capturedName, capturedText)));
                         }
                     }
                 }

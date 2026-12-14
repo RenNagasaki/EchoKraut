@@ -167,3 +167,19 @@ FEHLERBEHEBUNGEN
 [Stimmen] Stimmproben bleiben nicht mehr stumm
   Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
   weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".
+
+[Dialog] Kein Einfrieren mehr beim Start eines Dialogs
+  Mit vielen Charakteren in der Datenbank (mehrere Tausend) konnte das Spiel
+  bei jedem Dialogstart einige Sekunden einfrieren. Beim Speichern eines
+  Charakters wird jetzt nur dieser aktualisiert statt alle neu zu laden.
+
+[Sprechblasen] Sprechblasen werden wieder vertont
+  NPC-Sprechblasen blieben stumm, und namenlose Sprechblasen-NPCs einer Zone
+  teilten sich eine Stimme. Echokraut liest den Sprecher jetzt im Spiel-Thread,
+  bevor es im Hintergrund weiterarbeitet.
+
+[Stimmen] NPCs behalten ihre Stimme von Zeile zu Zeile
+  Ein NPC konnte bei jeder Zeile eine neue zufaellige Stimme bekommen, obwohl
+  seine gespeicherte Stimme passte. Eine passende gespeicherte Stimme bleibt
+  jetzt, und eine Kinderzeile aendert Stimme oder Koerpertyp des Charakters
+  nicht mehr.

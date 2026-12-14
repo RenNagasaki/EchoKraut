@@ -425,4 +425,42 @@ public class TalkTextHelperTests
             "Hallo -PlayerName-!", "Abenteurerin", isMale: false);
         Assert.Equal("Hallo Abenteurerin!", result);
     }
+
+    // ── GetBubbleName ─────────────────────────────────────────────────────────
+
+    private static readonly MapParameters PlainMap = new(SizeFactor: 100, OffsetX: 0, OffsetY: 0);
+
+    [Fact]
+    public void GetBubbleName_WithMapAndPosition_IsZonePlusMapCoordinates()
+    {
+        var name = TalkTextHelper.GetBubbleName("Limsa Lominsa", PlainMap, new System.Numerics.Vector3(100, 5, -200));
+
+        // Formatted like the helper (current culture), so the test pins the form, not the separator.
+        Assert.Equal($"BB-Limsa Lominsa ({23.5f:F1}, {17.5f:F1})", name);
+    }
+
+    [Fact]
+    public void GetBubbleName_DistinctPositions_GiveDistinctNames()
+    {
+        var a = TalkTextHelper.GetBubbleName("Gridania", PlainMap, new System.Numerics.Vector3(0, 0, 0));
+        var b = TalkTextHelper.GetBubbleName("Gridania", PlainMap, new System.Numerics.Vector3(300, 0, 0));
+
+        Assert.Equal($"BB-Gridania ({21.5f:F1}, {21.5f:F1})", a);
+        Assert.NotEqual(a, b);
+    }
+
+    [Fact]
+    public void GetBubbleName_UsesTheMapScaleAndOffset()
+    {
+        var name = TalkTextHelper.GetBubbleName("Ul'dah", new MapParameters(200, -1024, 0), new System.Numerics.Vector3(1024, 0, 0));
+
+        Assert.Equal($"BB-Ul'dah ({11.25f:F1}, {11.25f:F1})", name);
+    }
+
+    [Fact]
+    public void GetBubbleName_WithoutPositionOrMap_IsZoneOnly()
+    {
+        Assert.Equal("BB-Limsa Lominsa", TalkTextHelper.GetBubbleName("Limsa Lominsa", PlainMap, null));
+        Assert.Equal("BB-Limsa Lominsa", TalkTextHelper.GetBubbleName("Limsa Lominsa", null, new System.Numerics.Vector3(1, 2, 3)));
+    }
 }

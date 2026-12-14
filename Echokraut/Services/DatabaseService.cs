@@ -738,8 +738,9 @@ public class DatabaseService : IDatabaseService
 
             _context.SaveChanges();
 
-            if (!BulkMode) RefreshCharacterCaches();
-            return existing ?? character;
+            var written = existing ?? character;
+            if (!BulkMode) RefreshCharacterCache(written.Id);
+            return written;
         }
     }
 
@@ -760,7 +761,7 @@ public class DatabaseService : IDatabaseService
             existing.RaceOverride = raceOverride;
             _context.SaveChanges();
 
-            if (!BulkMode) RefreshCharacterCaches();
+            if (!BulkMode) RefreshCharacterCache(characterId);
             return true;
         }
     }
@@ -774,7 +775,7 @@ public class DatabaseService : IDatabaseService
             {
                 _context.Characters.Remove(entity);
                 _context.SaveChanges();
-                if (!BulkMode) RefreshCharacterCaches();
+                if (!BulkMode) RefreshCharacterCache(characterId);
             }
         }
     }
@@ -811,7 +812,7 @@ public class DatabaseService : IDatabaseService
             };
             _context.CharacterContexts.Add(existing);
             _context.SaveChanges();
-            if (!BulkMode) RefreshCharacterCaches();
+            if (!BulkMode) RefreshCharacterCache(characterId);
             return existing;
         }
     }
@@ -842,7 +843,7 @@ public class DatabaseService : IDatabaseService
             }
 
             _context.SaveChanges();
-            if (!BulkMode) RefreshCharacterCaches();
+            if (!BulkMode) RefreshCharacterCache(characterId);
             return existing;
         }
     }
@@ -1643,6 +1644,46 @@ public class DatabaseService : IDatabaseService
             .ToList();
     }
 
+    /// <summary>
+    /// Re-reads one character and publishes new npc/player lists with it added, replaced or removed.
+    /// Caller holds <c>_writeLock</c>, so concurrent writers cannot drop each other's update.
+    /// </summary>
+    private void RefreshCharacterCache(int characterId)
+    {
+        var fresh = _context.Characters
+            .Include(c => c.Contexts)
+            .AsNoTracking()
+            .FirstOrDefault(c => c.Id == characterId);
+
+        _cachedNpcs = WithCharacter(_cachedNpcs, characterId, InContext(fresh, "npc"));
+        _cachedPlayers = WithCharacter(_cachedPlayers, characterId, InContext(fresh, "player"));
+    }
+
+    private static CharacterEntity? InContext(CharacterEntity? character, string contextType) =>
+        character != null && character.Contexts.Any(ctx => ctx.ContextType == contextType) ? character : null;
+
+    // Readers hold the published list without a lock, so it is never mutated: a change builds a copy.
+    // Order stays ascending by id, which is what the full reload yields.
+    private static List<CharacterEntity> WithCharacter(List<CharacterEntity> list, int characterId,
+        CharacterEntity? replacement)
+    {
+        var index = list.FindIndex(c => c.Id == characterId);
+        if (index < 0 && replacement == null) return list;
+
+        var copy = new List<CharacterEntity>(list);
+        if (index >= 0)
+        {
+            if (replacement == null) copy.RemoveAt(index);
+            else copy[index] = replacement;
+            return copy;
+        }
+
+        var insertAt = copy.FindIndex(c => c.Id > characterId);
+        if (insertAt < 0) copy.Add(replacement!);
+        else copy.Insert(insertAt, replacement!);
+        return copy;
+    }
+
     private void RefreshVoiceCache()
     {
         _cachedVoices = _context.Voices
@@ -1926,7 +1967,7 @@ public class DatabaseService : IDatabaseService
 
             // The npc / player list caches reference CharacterEntity by Id, so a deleted
             // character would leak into the VCM until the next plugin start without this.
-            RefreshCharacterCaches();
+            if (!BulkMode) RefreshCharacterCache(characterId);
             return true;
         }
     }

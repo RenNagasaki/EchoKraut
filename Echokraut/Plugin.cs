@@ -128,7 +128,7 @@ public partial class Plugin : IDalamudPlugin
         _e2e            = _services.GetService<Services.SelfTest.E2e.IE2eRunService>();
 
         var npcData = _services.GetService<INpcDataService>();
-        npcData.RefreshSelectables(_configuration.EchokrautVoices);
+        npcData.RefreshSelectables(npcData.GetEchokrautVoices());
 
         _soundHelper                    = _services.GetService<ISoundHelper>();
         _addonTalkHelper                = _services.GetService<IAddonTalkHelper>();

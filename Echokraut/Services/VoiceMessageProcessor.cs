@@ -9,6 +9,7 @@ using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -117,20 +118,83 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
     }
 
-    public async Task<bool> ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
+    public Task<bool> ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "")
-        => (await ProcessCoreAsync(eventId, speaker, speakerName, textValue, worldEnglish, selfTest: false).ConfigureAwait(false)).Queued != null;
+    {
+        SpeakerSnapshot snapshot;
+        try
+        {
+            // Chat without 3D voices the line as the local player: swap before the capture, the
+            // pipeline awaits the language detection and continues off the framework thread.
+            if (eventId.TextSource == TextSource.Chat && !_config.VoiceChatIn3D)
+                speaker = _gameObjects.LocalPlayer;
+            snapshot = CaptureSpeaker(speaker, eventId);
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(ProcessSpeechAsync), $"Error while reading the speaker: {ex}", eventId);
+            return Task.FromResult(false);
+        }
+
+        return ProcessSpeechAsync(eventId, snapshot, speaker, speakerName, textValue, worldEnglish);
+    }
+
+    public async Task<bool> ProcessSpeechAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,
+        SeString speakerName, string textValue, string worldEnglish = "")
+        => (await ProcessCoreAsync(eventId, snapshot, speaker, speakerName, textValue, worldEnglish, selfTest: false).ConfigureAwait(false)).Queued != null;
 
     public Task<SelfTestSpeech> ProcessSelfTestSpeechAsync(EKEventId eventId, string speakerName, string text)
-        => ProcessCoreAsync(eventId, null, speakerName, text, "", selfTest: true);
+    {
+        SpeakerSnapshot snapshot;
+        try
+        {
+            snapshot = CaptureSpeaker(null, eventId);
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(ProcessSelfTestSpeechAsync), $"Error while reading the local player: {ex}", eventId);
+            return Task.FromResult(new SelfTestSpeech(null, null, $"{ex.GetType().Name}: {ex.Message}"));
+        }
+
+        return ProcessCoreAsync(eventId, snapshot, null, speakerName, text, "", selfTest: true);
+    }
+
+    public SpeakerSnapshot CaptureSpeaker(IGameObject? speaker, EKEventId eventId)
+    {
+        var race = _characterData.GetSpeakerRace(eventId, speaker, out var raceStr, out var modelId);
+        var gender = _characterData.GetCharacterGender(eventId, speaker, race, out var modelBody);
+        var objectKind = speaker?.ObjectKind ?? ObjectKind.None;
+        var localPlayer = _gameObjects.LocalPlayer;
+
+        return new SpeakerSnapshot
+        {
+            ObjectKind = objectKind,
+            BaseId = speaker?.BaseId ?? 0,
+            Name = speaker?.Name.TextValue ?? "",
+            Position = speaker?.Position,
+            Race = race,
+            RaceStr = raceStr,
+            ModelId = modelId,
+            Gender = gender,
+            ModelBody = modelBody,
+            LocalPlayer = localPlayer,
+            LocalPlayerName = localPlayer?.Name.TextValue ?? "",
+            LocalPlayerIsMale = _gameObjects.LocalPlayerIsMale,
+            // Walks the object table on the framework thread for every line that can reach the
+            // alias lookup; chat and player lines never do (GetOrCreateNpcDataAsync).
+            SpawnedNpcBaseIds = eventId.TextSource != TextSource.Chat && objectKind != ObjectKind.Pc
+                ? _gameObjects.GetSpawnedNpcBaseIds()
+                : new HashSet<uint>(),
+        };
+    }
 
     /// <summary>
     /// The pipeline behind <see cref="ProcessSpeechAsync"/>. <paramref name="selfTest"/> marks the
     /// message (<see cref="VoiceMessage.IsSelfTest"/>: never saved to disk / Drive) and is otherwise
     /// the very same path, so the self-test proves what a real line goes through.
     /// </summary>
-    private async Task<SelfTestSpeech> ProcessCoreAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName,
-        string textValue, string worldEnglish, bool selfTest)
+    private async Task<SelfTestSpeech> ProcessCoreAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,
+        SeString speakerName, string textValue, string worldEnglish, bool selfTest)
     {
         // Stamped as early as possible — everything below can await, and the player may skip past
         // this line while we're still working on it. Whoever cancels the source bumps the epoch,
@@ -180,9 +244,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 if (!selfTest) AlreadySpoken?.Invoke(eventId);
                 return Stopped();
             }
-            var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language, speaker);
+            var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language);
             language = cleaned.Language;
-            speaker = cleaned.Speaker;
             var cleanText = cleaned.Text;
 
             if (string.IsNullOrWhiteSpace(cleanText))
@@ -195,7 +258,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // Step 3: Get or create NPC data. Never null — INpcDataService.GetAddCharacterMapData
             // returns the freshly-added `data` when it finds no existing mapping, so every path
             // yields a character. (There used to be a null check here; it could not fire.)
-            var npcData = await GetOrCreateNpcDataAsync(speaker, speakerName, cleanText, source, eventId, worldEnglish);
+            var npcData = await GetOrCreateNpcDataAsync(snapshot, speakerName, source, eventId, worldEnglish);
             resolvedSpeaker = npcData;
 
             // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
@@ -213,8 +276,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             var voiceMessage = new VoiceMessage
             {
                 SpeakerObj = speaker,
-                NpcBaseId = speaker?.BaseId ?? 0,
-                SpeakerFollowObj = is3d && speaker != null ? speaker : _gameObjects.LocalPlayer,
+                NpcBaseId = snapshot.BaseId,
+                SpeakerFollowObj = is3d && speaker != null ? speaker : snapshot.LocalPlayer,
                 Source = source,
                 Speaker = npcData,
                 Text = cleanText,
@@ -244,13 +307,13 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // window texts alone never vote for the row's own key.
             if (!selfTest)
             {
-                _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, originalText, source, language);
+                _lineSubmission.Report(npcData, snapshot.BaseId, originalText, source, language);
                 if (continuation.PagedRow is { } pagedRow)
-                    _lineSubmission.Report(npcData, speaker?.BaseId ?? 0, pagedRow, source, language, paged: true);
+                    _lineSubmission.Report(npcData, snapshot.BaseId, pagedRow, source, language, paged: true);
             }
 
             // Step 4: Check if NPC/voice is muted
-            if (IsNpcMuted(npcData, source, speaker, eventId))
+            if (IsNpcMuted(npcData, source, eventId))
             {
                 _log.End(nameof(ProcessSpeechAsync), eventId);
                 return Stopped();
@@ -270,7 +333,9 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 return Stopped();
             }
 
-            if (npcData.Voice != null && npcData.Voice.Volume == 0f && !onlyRequest && _config.HasLiveGeneration)
+            // The voice store, not npcData.Voice: that resolves against the entry's own, often empty, list.
+            var voice = _backend.ResolveVoice(npcData);
+            if (voice != null && voice.Volume == 0f && !onlyRequest && _config.HasLiveGeneration)
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Voice is muted: {npcData}", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
@@ -279,7 +344,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
             // Step 6: Calculate final volume
             var npcVolume = GetNpcVolume(npcData, source);
-            var finalVolume = _volume.GetVoiceVolume(eventId) * (npcData.Voice?.Volume ?? 1) * npcVolume;
+            var finalVolume = _volume.GetVoiceVolume(eventId) * (voice?.Volume ?? 1) * npcVolume;
             _log.Debug(nameof(ProcessSpeechAsync), $"Voice volume: {finalVolume}", eventId);
 
             if (finalVolume <= 0)
@@ -295,10 +360,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             _log.Debug(nameof(ProcessSpeechAsync), voiceMessage.GetDebugInfo(), eventId);
 
             // Log voice clip to database (regardless of mute/volume state)
-            LogVoiceClip(voiceMessage);
+            LogVoiceClip(voiceMessage, snapshot);
 
             // Step 8: Check if dialogue is muted
-            if (speaker != null && _db.GetMutedBaseIds().Contains(speaker.BaseId))
+            if (snapshot.BaseId != 0 && _db.GetMutedBaseIds().Contains(snapshot.BaseId))
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Skipping muted dialogue: {cleanText}", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
@@ -328,12 +393,12 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
     /// <summary>
     /// Result of <see cref="CleanTextAsync"/>. Chat lines can change the language (detected from
-    /// the text) and the speaker (redirected to the local player when 3D chat is off), which used
-    /// to travel back through <c>ref</c> parameters — impossible once the method is async.
+    /// the text), which used to travel back through a <c>ref</c> parameter — impossible once the
+    /// method is async.
     /// </summary>
-    private sealed record CleanedText(string? Text, Dalamud.Game.ClientLanguage Language, IGameObject? Speaker);
+    private sealed record CleanedText(string? Text, Dalamud.Game.ClientLanguage Language);
 
-    private async Task<CleanedText> CleanTextAsync(string textValue, TextSource source, EKEventId eventId, Dalamud.Game.ClientLanguage language, IGameObject? speaker)
+    private async Task<CleanedText> CleanTextAsync(string textValue, TextSource source, EKEventId eventId, Dalamud.Game.ClientLanguage language)
     {
         var cleanText = _textProcessing.StripAngleBracketedText(textValue);
         cleanText = _textProcessing.ReplaceSsmlTokens(cleanText);
@@ -348,11 +413,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // TryEnrichPlayerFromLodestoneAsync — that's why we hard-set ObjectKind.Pc for the
             // Chat source in GetOrCreateNpcDataAsync, so that enrichment branch fires.
             // SpeakerFollowObj already falls back to LocalPlayer when 3D audio is enabled but
-            // the speaker isn't on this map (see VoiceMessage construction below), so we don't
+            // the speaker isn't on this map (see VoiceMessage construction), so we don't
             // need to drop the message just because it came from a different zone.
-            if (!_config.VoiceChatIn3D)
-                speaker = _gameObjects.LocalPlayer;
-
             language = await _languageDetection.GetTextLanguage(cleanText, eventId).ConfigureAwait(false);
         }
 
@@ -376,10 +438,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         if (string.IsNullOrWhiteSpace(cleanText) || !cleanText.Any() || !_textProcessing.IsSpeakable(cleanText))
         {
             _log.Info(nameof(CleanTextAsync), $"Text not speakable: {cleanText}", eventId);
-            return new CleanedText(null, language, speaker);
+            return new CleanedText(null, language);
         }
 
-        return new CleanedText(cleanText, language, speaker);
+        return new CleanedText(cleanText, language);
     }
 
     /// <summary>
@@ -388,7 +450,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     /// <list type="number">
     /// <item>If the alias resolves to exactly one character row, return it.</item>
     /// <item>If multiple match, prefer the row whose <c>CharacterInstance.NpcBaseId</c>
-    ///     equals the live <paramref name="speaker"/>'s BaseId — that's a direct match
+    ///     equals the speaker's BaseId — that's a direct match
     ///     against the actually-spoken NPC and beats heuristics.</item>
     /// <item>Otherwise filter to characters physically present in the object table now
     ///     (anonymous "???" speakers always have their real ENpcBase spawned in the
@@ -401,14 +463,14 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     /// Returns <c>null</c> when no candidate survives. Callers leave the speaker name
     /// unchanged and fall through to existing "???"-handling in <c>AddonTalkHelper</c>.
     /// </summary>
-    private int? ResolveCharacterByAlias(string fakename, Dalamud.Game.ClientLanguage language, IGameObject? speaker, EKEventId eventId)
+    private int? ResolveCharacterByAlias(string fakename, Dalamud.Game.ClientLanguage language, SpeakerSnapshot snapshot, EKEventId eventId)
     {
         // BaseId is authoritative — when the live speaker has a known ENpcBase AND a
         // character_instance row exists for it, that character row beats any name-based
         // alias lookup (even an unambiguous single-candidate match). The alias map can
         // be missing the real speaker entirely; falling through to a wrong-but-popular
         // candidate is what caused dialogues to land under unrelated NPCs.
-        var fastPath = TryResolveByBaseId(speaker, language, fakename, eventId);
+        var fastPath = TryResolveByBaseId(snapshot.BaseId, language, fakename, eventId);
         if (fastPath.HasValue) return fastPath;
 
         var candidates = _db.FindCharacterIdsByAlias(fakename, (int)language);
@@ -419,7 +481,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         // the speaker's ENpcBase via their instance lists — slower than the direct lookup
         // but covers edge cases where the instance row hasn't been seen recently enough
         // to win the OrderBy in FindCharacterIdByNpcBaseId.
-        var speakerBaseId = speaker?.BaseId ?? 0u;
+        var speakerBaseId = snapshot.BaseId;
         if (speakerBaseId != 0)
         {
             foreach (var charId in candidates)
@@ -428,7 +490,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 if (instances.Any(i => (uint)i.NpcBaseId == speakerBaseId))
                 {
                     _log.Debug(nameof(ResolveCharacterByAlias),
-                        $"Alias '{fakename}' has {candidates.Count} candidates — picked {charId} via speaker.BaseId={speakerBaseId} match.",
+                        $"Alias '{fakename}' has {candidates.Count} candidates — picked {charId} via BaseId={speakerBaseId} match.",
                         eventId);
                     return charId;
                 }
@@ -436,7 +498,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
 
         // No BaseId match (or no speaker) — fall back to physical-presence filter.
-        var spawned = _gameObjects.GetSpawnedNpcBaseIds();
+        var spawned = snapshot.SpawnedNpcBaseIds;
         var present = candidates;
         if (spawned.Count > 0)
         {
@@ -474,9 +536,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     /// is the most reliable identifier we have. Returns <c>null</c> when speaker is
     /// missing/zero or no instance row matches.
     /// </summary>
-    private int? TryResolveByBaseId(IGameObject? speaker, Dalamud.Game.ClientLanguage language, string fakename, EKEventId eventId)
+    private int? TryResolveByBaseId(uint baseId, Dalamud.Game.ClientLanguage language, string fakename, EKEventId eventId)
     {
-        var baseId = speaker?.BaseId ?? 0u;
         if (baseId == 0) return null;
         var hit = _db.FindCharacterIdByNpcBaseId(baseId, (int)language);
         if (!hit.HasValue) return null;
@@ -486,7 +547,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         return hit;
     }
 
-    private async Task<NpcMapData> GetOrCreateNpcDataAsync(IGameObject? speaker, SeString speakerName, string cleanText, TextSource source, EKEventId eventId, string worldEnglish = "")
+    private async Task<NpcMapData> GetOrCreateNpcDataAsync(SpeakerSnapshot snapshot, SeString speakerName, TextSource source, EKEventId eventId, string worldEnglish = "")
     {
         var cleanSpeakerName = _textProcessing.NormalizePunctuation(speakerName.TextValue);
         // Chat senders are always Players. Without forcing this, off-map senders (speaker==null)
@@ -494,13 +555,13 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         // branch further down — leaving Race/Gender as Unknown indefinitely.
         var objectKind = source == TextSource.Chat
             ? ObjectKind.Pc
-            : speaker?.ObjectKind ?? ObjectKind.None;
+            : snapshot.ObjectKind;
         var npcData = new NpcMapData(objectKind);
 
         // Get character race and gender
-        npcData.Race = _characterData.GetSpeakerRace(eventId, speaker, out var raceStr, out var modelId);
-        npcData.RaceStr = raceStr;
-        npcData.Gender = _characterData.GetCharacterGender(eventId, speaker, npcData.Race, out var modelBody);
+        npcData.Race = snapshot.Race;
+        npcData.RaceStr = snapshot.RaceStr;
+        npcData.Gender = snapshot.Gender;
         npcData.Name = _textProcessing.CleanUpName(cleanSpeakerName);
         npcData.Language = _clientState.ClientLanguage;
         npcData.World = worldEnglish ?? "";
@@ -521,7 +582,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             npcData.Name = _jsonData.GetNpcName(npcData.Name);
             if (string.Equals(beforeJson, npcData.Name, StringComparison.OrdinalIgnoreCase))
             {
-                var resolvedCharId = ResolveCharacterByAlias(npcData.Name, npcData.Language, speaker, eventId);
+                var resolvedCharId = ResolveCharacterByAlias(npcData.Name, npcData.Language, snapshot, eventId);
                 if (resolvedCharId.HasValue)
                 {
                     var aliasChar = _db.FindCharacterById(resolvedCharId.Value);
@@ -538,18 +599,41 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
 
         if (npcData.Name == "PLAYER")
-            npcData.Name = _gameObjects.LocalPlayer?.Name.ToString() ?? "PLAYER";
+            npcData.Name = string.IsNullOrEmpty(snapshot.LocalPlayerName) ? "PLAYER" : snapshot.LocalPlayerName;
         else if (string.IsNullOrWhiteSpace(npcData.Name) && source == TextSource.AddonBubble)
-            npcData.Name = _textProcessing.GetBubbleName(_lumina.GetTerritory(), speaker, cleanText);
+            npcData.Name = _textProcessing.GetBubbleName(_lumina.GetTerritory(), snapshot.Position);
+
+        // Body type (child/elder/adult) before the lookup: a first-time NPC gets its first voice
+        // picked for it, instead of an adult pick that the fit check replaces.
+        BodyType? bodyType = snapshot.BaseId != 0 && source is TextSource.AddonBubble or TextSource.AddonTalk
+            ? _characterData.GetBodyType(eventId, snapshot.BaseId)
+            : null;
+        if (bodyType is { } newBodyType)
+            npcData.BodyType = newBodyType;
 
         // Get or add to database
         var resNpcData = _npcData.GetAddCharacterMapData(npcData, eventId, _backend);
         npcData = resNpcData;
 
+        var changed = false;
+        if (bodyType is { } correctedBodyType && npcData.BodyType != correctedBodyType)
+        {
+            npcData.BodyType = correctedBodyType;
+            changed = true;
+        }
+
+        // Update object kind if needed
+        if (npcData.ObjectKind != objectKind && objectKind != ObjectKind.None)
+        {
+            npcData.ObjectKind = objectKind;
+            changed = true;
+        }
+
         // Re-pick the voice if the cached assignment doesn't fit anymore (e.g. user edited race/gender
-        // via "Edit Character"). For first-time NPCs GetAddCharacterMapData already assigned a voice,
-        // EnsureFittingVoice short-circuits in that case.
-        _backend.EnsureFittingVoice(npcData, eventId);
+        // via "Edit Character", or the body type was corrected above). A re-pick saves the character.
+        var repicked = _backend.EnsureFittingVoice(npcData, eventId);
+        if (changed && !repicked)
+            _npcData.SaveCharacter(npcData);
 
         // For Player characters with a World but unknown Race/Gender (e.g. chat sender not currently visible),
         // kick off an async Lodestone enrichment. Fire-and-forget — the first message is processed with what we have;
@@ -561,38 +645,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             _ = TryEnrichPlayerFromLodestoneAsync(npcData, eventId);
         }
 
-        // Check body type (child/elder/adult)
-        var changed = false;
-        if (speaker != null && (source == TextSource.AddonBubble || source == TextSource.AddonTalk))
-        {
-            var npcBase = _lumina.GetENpcBase(speaker.BaseId, eventId);
-            var bodyType = npcBase?.BodyType switch
-            {
-                4 => BodyType.Child,
-                3 => BodyType.Elder,
-                _ => BodyType.Adult
-            };
-            if (npcData.BodyType != bodyType)
-            {
-                npcData.BodyType = bodyType;
-                changed = true;
-            }
-        }
-
-        // Update object kind if needed
-        if (npcData.ObjectKind != objectKind && objectKind != ObjectKind.None)
-        {
-            npcData.ObjectKind = objectKind;
-            changed = true;
-        }
-
-        if (changed)
-            _npcData.SaveCharacter(npcData);
-
         return npcData;
     }
 
-    private void LogVoiceClip(VoiceMessage message)
+    private void LogVoiceClip(VoiceMessage message, SpeakerSnapshot snapshot)
     {
         try
         {
@@ -612,23 +668,17 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 if (territory != null)
                 {
                     zoneName = territory.Value.PlaceName.Value.Name.ToString();
-                    if (message.SpeakerObj != null)
-                    {
-                        var pos = message.SpeakerObj.Position;
-                        var map = territory.Value.Map.Value;
-                        var sf = map.SizeFactor / 100.0f;
-                        mapX = 41.0f / sf * ((pos.X + map.OffsetX) * sf + 1024.0f) / 2048.0f + 1.0f;
-                        mapY = 41.0f / sf * ((pos.Z + map.OffsetY) * sf + 1024.0f) / 2048.0f + 1.0f;
-                    }
+                    if (snapshot.Position is { } pos && TalkTextHelper.MapParametersOf(territory) is { } map)
+                        (mapX, mapY) = TalkTextHelper.MapCoordinates(map, pos);
                 }
             }
             catch { /* Map coordinate calculation may fail for some territories */ }
 
             // Create or update character instance with location data
-            if (message.SpeakerObj != null && message.SpeakerObj.BaseId != 0)
-                _db.GetOrCreateInstance(character.Id, message.SpeakerObj.BaseId, zoneName, mapX, mapY);
+            if (snapshot.BaseId != 0)
+                _db.GetOrCreateInstance(character.Id, snapshot.BaseId, zoneName, mapX, mapY);
 
-            var npcBaseId = message.SpeakerObj != null ? (long)message.SpeakerObj.BaseId : 0;
+            var npcBaseId = (long)snapshot.BaseId;
 
             // Re-tokenise before persisting. The game hands us the line with the player's name
             // already substituted; storing it that way created a second, player-specific row
@@ -803,7 +853,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         }
     }
 
-    private bool IsNpcMuted(NpcMapData npcData, TextSource source, IGameObject? speaker, EKEventId eventId)
+    private bool IsNpcMuted(NpcMapData npcData, TextSource source, EKEventId eventId)
     {
         switch (source)
         {
