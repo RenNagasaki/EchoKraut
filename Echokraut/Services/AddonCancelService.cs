@@ -20,7 +20,7 @@ public class AddonCancelService : IAddonCancelService
         _log = log ?? throw new ArgumentNullException(nameof(log));
     }
 
-    public void Cancel(VoiceMessage? message, bool dialogClosed = false)
+    public void Cancel(VoiceMessage? message, TextSource source, bool dialogClosed = false)
     {
         var eventId = message?.EventId ?? new EKEventId(0, TextSource.None);
         _log.Info(nameof(Cancel), dialogClosed ? "Cancelling (dialog closed)" : "Cancelling (text advanced)", eventId);
@@ -31,9 +31,13 @@ public class AddonCancelService : IAddonCancelService
         // quickly, and 2 speaks up whenever the backend happens to be done with it).
         // ClearQueue also bumps the source's cancellation epoch, which covers the message that is
         // still being built right now and would otherwise enqueue after this flush.
-        var source = dialogClosed ? TextSource.AddonTalk : message?.Source ?? TextSource.AddonTalk;
         _audioPlayback.ClearQueue(source);
         _log.Debug(nameof(Cancel), $"Cleared {source} queue", eventId);
+        if (!dialogClosed && message != null && message.Source != source)
+        {
+            _audioPlayback.ClearQueue(message.Source);
+            _log.Debug(nameof(Cancel), $"Cleared {message.Source} queue", eventId);
+        }
 
         if (message != null)
         {

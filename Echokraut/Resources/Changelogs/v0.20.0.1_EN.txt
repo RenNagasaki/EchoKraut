@@ -175,3 +175,8 @@ BUG FIXES
   Clicking Auto-advance, Mute or the voice selection below a dialogue stopped
   the line and greyed out Play until the dialogue was closed. These clicks now
   leave the line playing.
+
+[Dialogue] No more stutter when a dialogue starts
+  The first dialogue after loading the plugin could hold the game for half a
+  second. Echokraut now prepares every line in the background; only reading the
+  speaker stays in the game's own frame.

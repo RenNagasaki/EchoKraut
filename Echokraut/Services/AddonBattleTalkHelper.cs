@@ -113,7 +113,7 @@ public class AddonBattleTalkHelper : IAddonBattleTalkHelper
 
         // Notify observers that the addon state was advanced
         if (!_configuration.VoiceBattleDialogQueued)
-            _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage, TextSource.AddonBattleTalk);
 
         text = _textProcessing.NormalizePunctuation(text);
 

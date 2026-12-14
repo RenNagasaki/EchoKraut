@@ -41,16 +41,19 @@ public class DialogStateTests
     }
 
     [Fact]
-    public void ClearResolvedSpeakers_ForgetsEveryone()
+    public void EndDialog_ForgetsEveryone_AndCountsTheDialog()
     {
         var state = NewState();
         state.MarkSpeakerResolved(1);
         state.MarkSpeakerResolved(2);
 
-        state.ClearResolvedSpeakers();
+        var before = state.DialogNumber;
+
+        state.EndDialog();
 
         Assert.False(state.WasSpeakerResolved(1));
         Assert.False(state.WasSpeakerResolved(2));
+        Assert.Equal(before + 1, state.DialogNumber);
     }
 
     [Fact]
@@ -76,7 +79,7 @@ public class DialogStateTests
         }
         work.Add(Task.Run(() =>
         {
-            for (var i = 0; i < 50; i++) state.ClearResolvedSpeakers();
+            for (var i = 0; i < 50; i++) state.EndDialog();
         }));
 
         // The assertion is that this completes at all — no exception from any worker.

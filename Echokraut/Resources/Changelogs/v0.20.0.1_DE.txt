@@ -188,3 +188,8 @@ FEHLERBEHEBUNGEN
   Ein Klick auf Auto-Weiter, Stumm oder die Stimmauswahl unter einem Dialog
   stoppte die Zeile und graute Abspielen aus, bis der Dialog geschlossen war.
   Die Zeile laeuft jetzt weiter.
+
+[Dialog] Kein Ruckler mehr beim Start eines Dialogs
+  Der erste Dialog nach dem Laden des Plugins konnte das Spiel eine halbe
+  Sekunde anhalten. Echokraut bereitet jede Zeile jetzt im Hintergrund vor; nur
+  das Auslesen des Sprechers bleibt im Spiel-Frame.

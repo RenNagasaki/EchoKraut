@@ -116,9 +116,4 @@ public class TextProcessingService : ITextProcessingService
     {
         return TalkTextHelper.StripWorldFromNames(message, out worldRowId);
     }
-
-    public string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, System.Numerics.Vector3? position)
-    {
-        return TalkTextHelper.GetBubbleName(territory, position);
-    }
 }

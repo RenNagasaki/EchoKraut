@@ -3,6 +3,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 
 namespace Echokraut.DataClasses;
 
@@ -10,7 +11,7 @@ namespace Echokraut.DataClasses;
 /// What the dialogue pipeline needs to know about a speaker, read from its game object on the
 /// framework thread by <c>IVoiceMessageProcessor.CaptureSpeaker</c>. Dalamud throws
 /// "Not on main thread!" for any game object read elsewhere, and the pipeline runs on the thread
-/// pool for bubbles (and after the language detection await for chat), so it reads only this.
+/// pool for every source, so it reads only this, game state (volume, zone) included.
 /// A class, not a record: a generated ToString would call into <see cref="LocalPlayer"/>.
 /// </summary>
 public sealed class SpeakerSnapshot
@@ -49,4 +50,13 @@ public sealed class SpeakerSnapshot
     /// reference only; its members are read by playback on the framework thread, never here.
     /// </summary>
     public IGameObject? LocalPlayer { get; init; }
+
+    /// <summary>The game's effective voice volume (master x voice bus, mute switches applied) at capture time.</summary>
+    public float GameVoiceVolume { get; init; } = 1f;
+
+    /// <summary>Place name of the current zone, null when the territory is unknown.</summary>
+    public string? ZoneName { get; init; }
+
+    /// <summary>Map parameters of the current zone for map coordinates, null when unavailable.</summary>
+    public MapParameters? Map { get; init; }
 }

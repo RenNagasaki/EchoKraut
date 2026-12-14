@@ -113,7 +113,7 @@ public unsafe class AddonSelectStringHelper : IAddonSelectStringHelper
         }
 
         // Notify observers that the addon state was advanced
-        _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
+        _cancelService.Cancel(_dialogState.CurrentVoiceMessage, TextSource.AddonSelectString);
 
         text = _textProcessing.NormalizePunctuation(text);
 

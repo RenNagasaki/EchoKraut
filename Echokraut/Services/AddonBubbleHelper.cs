@@ -108,7 +108,7 @@ namespace Echokraut.Services
                         var bubbleInfo = new SpeechBubbleInfo(text, currentTime_mSec, speakerName);
 
                         // Dalamud throws "Not on main thread!" for any IGameObject read off this thread: the
-                        // speaker is captured here (CaptureSpeaker), the pipeline in Task.Run reads only the snapshot.
+                        // speaker is captured here (CaptureSpeaker), the pipeline on the thread pool reads only the snapshot.
                         Dalamud.Game.ClientState.Objects.Types.IGameObject? actorObject = null;
                         var capturedText = text.ToString();
                         var capturedName = speakerName;
@@ -142,17 +142,14 @@ namespace Echokraut.Services
                             }
                         }
 
-                        // Push the heavy synchronous work (DB lookups, voice picking, SaveCharacter)
-                        // off the game thread. ProcessSpeechAsync → GetOrCreateNpcDataAsync is
-                        // declared async but has no real awaits, so it runs entirely on the calling
-                        // thread. In a busy area bubbles fire several times per second and the
-                        // accumulated DB I/O on the game thread freezes the client.
+                        // The snapshot is read here on the game thread; ProcessSpeechAsync moves the
+                        // heavy work (DB lookups, voice picking, SaveCharacter) to the thread pool itself.
                         if (dispatch)
                         {
                             var lipsBaseId = pActor != null ? pActor->BaseId : 0;
                             var snapshot = _voiceProcessor.CaptureSpeaker(actorObject, eventId);
                             _ = _lipSync.HoldGameLipsWhile(capturedName.TextValue, lipsBaseId, eventId,
-                                () => Task.Run(() => _voiceProcessor.ProcessSpeechAsync(eventId, snapshot, actorObject, capturedName, capturedText)));
+                                () => _voiceProcessor.ProcessSpeechAsync(eventId, snapshot, actorObject, capturedName, capturedText));
                         }
                     }
                 }

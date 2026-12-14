@@ -28,8 +28,8 @@ next box is spoken without it. Off by default (Settings › Dialogue).
   col 1 text) and `DefaultTalk` (3 boxes per row). Text through `GameSheetText.ExtractTextWithPlayerName`
   (moved out of `DialogHarvestService`, same placeholders as the harvest). The index is built once per
   language in the background (`Prepare`, also triggered by the first `Apply`); until then boxes pass through.
-- **Live**: `VoiceMessageProcessor.ProcessSpeechAsync` calls `Apply` **before the first await** (boxes
-  must arrive in display order). Live text is tokenised (`PlayerNameTokenizer`) before the tail lookup,
+- **Live**: `VoiceMessageProcessor.ProcessSpeechAsync` calls `Apply` in its synchronous prefix on the
+  caller, **before the switch to the thread pool** (boxes must arrive in display order). Live text is tokenised (`PlayerNameTokenizer`) before the tail lookup,
   the head gets `SubstitutePlaceholders`; a head that still has a placeholder (name unknown) is not
   appended. **Appending is stateless, stripping is stateful** (only the box right after a box that really
   got the head appended loses its start) — a stateless strip would silence text whenever the previous box

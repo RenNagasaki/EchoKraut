@@ -39,6 +39,15 @@ public interface IDialogStateService
     /// </summary>
     bool WasSpeakerResolved(int characterId);
 
-    /// <summary>Forgets every resolved speaker — called when the dialog closes.</summary>
-    void ClearResolvedSpeakers();
+    /// <summary>
+    /// The dialog closed: forgets every resolved speaker and counts up <see cref="DialogNumber"/>.
+    /// </summary>
+    void EndDialog();
+
+    /// <summary>
+    /// Counts closed dialogs. A line processed off the framework thread compares the value it saw at
+    /// its start, so a line of a dialog that has closed meanwhile neither becomes the current speaker
+    /// nor marks a resolved speaker of the next one.
+    /// </summary>
+    long DialogNumber { get; }
 }

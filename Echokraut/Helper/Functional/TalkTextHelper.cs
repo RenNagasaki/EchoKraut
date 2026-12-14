@@ -547,9 +547,6 @@ namespace Echokraut.Helper.Functional
             return playerName.TextValue;
         }
 
-        public static string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, Vector3? position)
-            => GetBubbleName(territory?.PlaceName.Value.Name.ToString() ?? "Unknown", MapParametersOf(territory), position);
-
         /// <summary>Name of an unnamed bubble speaker: zone plus map coordinates when both map and position are known.</summary>
         public static string GetBubbleName(string zoneName, MapParameters? map, Vector3? position)
         {
