@@ -9,12 +9,12 @@ summary: Echokraut ist ein kostenloses, inoffizielles Dalamud-Plugin für Final 
 - **3D-Chat und Sprechblasen:** Chatnachrichten und NPC-Sprechblasen erklingen im 3D-Raum, du hörst also nur Sprecher in deiner Nähe.
 - **Automatisches Weiterschalten:** Der Dialog geht von selbst weiter, wenn die Zeile fertig gesprochen ist, sodass unvertonte Zwischensequenzen wie vertonte laufen.
 - **Automatische Stimmenzuordnung:** NPCs bekommen eine Stimme nach Namen, dann nach Volk und Geschlecht, zuletzt die Erzählerstimme.
-- **Zwei TTS-Engines:** EchokrauTTS und AllTalk_TTS laufen auf deinem Rechner, auf einem anderen Rechner oder gar nicht im Modus nur Audiodateien.
+- **Zwei TTS-Engines:** EchokrauTTS und das ältere AllTalk_TTS laufen auf deinem Rechner, auf einem anderen Rechner oder gar nicht im Modus nur Audiodateien.
 - **Native Spieloberfläche:** Jedes Fenster ist ein natives Fenster im FFXIV-Stil, übersetzt auf Englisch, Deutsch, Französisch und Japanisch.
 
 ## details
 
-Echokraut ist ein kostenloses, inoffizielles Drittanbieter-Plugin für das Plugin-Framework Dalamud und steht in keiner Verbindung zu Square Enix. Die Sprache kommt von einer TTS-Engine deiner Wahl: EchokrauTTS, die Standard-Engine und für Echokraut gebaut, oder AllTalk_TTS, jeweils im Modus Lokal, Remote oder nur Audiodateien.
+Echokraut ist ein kostenloses, inoffizielles Drittanbieter-Plugin für das Plugin-Framework Dalamud und steht in keiner Verbindung zu Square Enix. Die Sprache kommt von EchokrauTTS, für Echokraut gebaut, im Modus Lokal, Remote oder nur Audiodateien. Bestehende AllTalk_TTS-Einrichtungen laufen weiter; AllTalk wird nur angeboten, solange es deine Engine ist, und der Wechsel zu EchokrauTTS ist endgültig.
 
 Die meisten lokalen Sub-Engines wollen eine Nvidia-GPU unter Windows oder eine AMD-GPU unter Linux mit 6 GB VRAM oder mehr. EchokrauTTS bringt außerdem die CPU-Sub-Engine MOSS mit, die die Grafikkarte dem Spiel überlässt, bei geringerer Audioqualität, und im Remote-Modus erzeugt ein anderer Rechner die Sprache.
 

@@ -123,37 +123,46 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private TextInputNode? _gdShareLinkInput;
     private TextButtonNode? _gdDownloadNowButton;
 
-    // Backend — deferred dropdown selection (same crash-safe pattern as DialogTalkController)
+    // Engine selector: deferred dropdown selection (same crash-safe pattern as DialogTalkController).
+    // Shown only while it has a choice (EngineChoiceView); otherwise the plain engine line replaces it.
     private StringDropDownNode? _backendDropDown;
+    private TTSBackends? _backendOptionsFor;
     private string? _pendingBackendSelection;
+    private TextNode? _engineLine;
+    private bool? _prevSelectorShown;
+    private NativeConfirmWindow? _engineSwitchConfirm;
 
     // Set from the (background) connection-test continuation, processed on the main thread in
     // OnUpdate: after a successful reconnect we must remap voices + refresh selectables so mapped
     // NPCs pick up a non-stale selectable list (see TestConnection).
     private volatile bool _pendingRemapAfterConnect;
+    private sealed record PendingRemoteTest(int Generation, bool IsEk, string Text);
+    private PendingRemoteTest? _pendingRemoteTest;
+    private int _setupGeneration;
 
-    // Alltalk controls
-    // Mode switcher — 3 mutually-exclusive buttons (Local / Remote / None) replacing the
-    // old 3-checkbox group. Selected button stays at full alpha; unselected ones dim. Click
-    // any to switch InstanceType live; the rest of the panel reacts via OnUpdate.
     private TextButtonNode? _modeLocalBtn;
     private TextButtonNode? _modeRemoteBtn;
     private TextButtonNode? _modeNoneBtn;
     private HorizontalListNode? _modeSwitcherRow;
     private NativeAlltalkBuilder.LocalInstanceNodes? _atLocalNodes;
     private NativeAlltalkBuilder.RemoteInstanceNodes? _atRemoteNodes;
-    // EchokrauTTS engine sections (shown when BackendSelection == EchokrauTTS).
+    private NodeBase[]? _atLocalContent;
+    private NodeBase[]? _atRemoteContent;
+    // EchokrauTTS engine blocks (shown when BackendSelection == EchokrauTTS).
     private NativeEchokrauTtsBuilder.LocalInstanceNodes? _ekLocalNodes;
     private NativeEchokrauTtsBuilder.RemoteInstanceNodes? _ekRemoteNodes;
-    private NodeBase[]? _ekLocalSectionContent;
-    private TextButtonNode? _ekLocalSectionToggle;
-    private bool _ekLocalExpanded;
-    private NodeBase[]? _ekRemoteSectionContent;
-    private TextButtonNode? _ekRemoteSectionToggle;
-    private bool _ekRemoteExpanded;
+    private NodeBase[]? _ekLocalContent;
+    private NodeBase[]? _ekRemoteContent;
     private bool _prevShowEkLocal, _prevShowEkRemote;
-    // Engine shown in the expanded EK local section (null = collapsed/hidden); see UpdateEchokrauTtsSections.
+    // Layout key of the shown EK local block (null = hidden); see UpdateEchokrauTtsSections.
     private string? _prevEkLocalLayoutKey;
+    private string? _prevAtLocalRowsKey;
+    // One header per block kind, shared by both engines; the local one carries the engine state on its right.
+    private HorizontalListNode? _localHeaderRow;
+    private TextNode? _localHeaderStatus;
+    private TextNode? _remoteHeader;
+    private (string Text, EngineStatusColor Color)? _localHeaderShown;
+    private long _localHeaderDue;
     // Streaming (Settings > Dialogue) and Reload voices (Settings > Reset Data) used to live in the
     // Backend tab's "Service options" section; both dim in None mode and during a batch.
     private CheckboxNode? _atStreamingCheck;
@@ -161,21 +170,6 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // Audio Files Only: one line under the mode switcher that points to Settings > Storage and sharing.
     private TextNode? _noneModeHint;
     private bool? _prevShowNoneHint;
-    // Collapsible section toggle buttons + content arrays for per-frame visibility control.
-    // Expanded state is tracked explicitly per section instead of derived from
-    // contentNodes[0].IsVisible — OnUpdate also writes IsVisible to hide whole sections in
-    // off-modes, so the IsVisible bit is no longer a reliable expanded-state proxy. Without
-    // explicit tracking, switching None→Local left the Local toggle reading "[-]" while its
-    // content was force-hidden, with the post-advanced (Start-Stop) row visible and
-    // the section essentials missing — clicking the toggle then "did nothing visually" since
-    // the arrow was already "[-]".
-    private TextButtonNode? _localSectionToggle;
-    private NodeBase[]? _localSectionContent;
-    private bool _localExpanded = true;             // built with startCollapsed=false
-    private string? _prevAtLocalRowsKey;
-    private TextButtonNode? _remoteSectionToggle;
-    private NodeBase[]? _remoteSectionContent;
-    private bool _remoteExpanded = true;            // built with startCollapsed=false
 
     // Track previous backend visibility state to recalculate layout only on change
     private bool _prevShowLocal;
@@ -325,6 +319,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         DisposeGameVoice();
         DisposeVoicePack();
         DisposeAudioPackage();
+        DisposeEngineSwitchConfirm();
         base.Dispose();
     }
 
@@ -419,15 +414,20 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         BuildHome();
         BuildCharacters();
         BuildSettings();
+        _setupGeneration++;
+        _pendingRemoteTest = null;
         _backendPanel = BuildBackendPanel(_topContentPos, _topContentSize);
-        // OnSetup re-runs on every (re)open with a fresh, fully-expanded backend panel, but the
-        // per-frame section-visibility recalc is transition-gated on these instance fields, which
-        // survive close/reopen. Reset them so the first post-open OnUpdate sees a transition and
-        // compacts the layout — otherwise the active section (EchokrauTTS is added last) stays
-        // pushed below the viewport by the now-hidden sections above it and appears to vanish.
+        // OnSetup re-runs on every (re)open with a fresh backend panel whose nodes are all visible, but
+        // the per-frame visibility recalc is transition-gated on these instance fields, which survive
+        // close/reopen. Reset them so the first post-open OnUpdate sees a transition and compacts the
+        // layout; otherwise the active block stays pushed below the viewport by the hidden ones above it.
         _prevShowLocal = _prevShowRemote = _prevShowEkLocal = _prevShowEkRemote = false;
         _prevShowNoneHint = null;
+        _prevSelectorShown = null;
         _prevEkLocalLayoutKey = null;
+        _prevAtLocalRowsKey = null;
+        _localHeaderShown = null;
+        _localHeaderDue = 0;
         // The new nodes are all visible: the first OnUpdate applies the developer-mode visibility.
         _devControlsSnapshot = null;
 
@@ -621,6 +621,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
             _pendingRemapAfterConnect = false;
             Task.Run(() => _backend.RefreshBackend());
         }
+        ApplyPendingRemoteTest();
 
         var enabled = _config.Enabled;
         Dim(_hideUiCheck,             enabled);
@@ -657,21 +658,19 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         Dim(_voiceBubblesInCityCheck, _config.VoiceBubble);
         Dim(_voiceSourceCamCheck,     _config.VoiceBubble);
 
-        // Engine + instance-type — visibility and state. Mode (Local/Remote/None) follows the
-        // ACTIVE engine; which engine's Local/Remote section is shown follows BackendSelection.
+        // Engine + instance-type: visibility and state. Mode (Local/Remote/None) follows the
+        // ACTIVE engine; which engine's Local/Remote block is shown follows BackendSelection.
         var isAlltalk = _config.BackendSelection == TTSBackends.Alltalk;
         var isEk      = _config.BackendSelection == TTSBackends.EchokrauTTS;
         var instanceType = _config.ActiveInstanceType;
         var isLocal   = instanceType == AlltalkInstanceType.Local;
         var isRemote  = instanceType == AlltalkInstanceType.Remote;
         var isNone    = instanceType == AlltalkInstanceType.None;
-        var installing = isEk && _echokrauTtsInstance.Installing;
-        // Batch lock — harvest / voice pack download / (future) import / export. While any
-        // such operation is in flight, every backend-affecting widget (mode switcher, install
-        // controls, backend dropdown, reload buttons, etc.) is dimmed so the run isn't
-        // disturbed mid-flight. Use-XYZ playback toggles stay interactive (per user spec).
+        // Batch lock: harvest / voice pack download / import / export. While any such operation is in
+        // flight, every backend-affecting widget is dimmed so the run isn't disturbed mid-flight.
+        // Use-XYZ playback toggles stay interactive (per user spec).
         var batchActive = _batchMode.IsActive;
-        var modeLocked = installing || batchActive;
+        var modeLocked = ModeLocked();
 
         // The voice pack download writes under the local save root: no moving target while a batch runs.
         Dim(_localPathInput,          (_config.SaveToLocal || _config.LoadFromLocalFirst) && !batchActive);
@@ -707,45 +706,41 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         Dim(_gameDataToolsButton, liveGen);
 
-        // Mode switcher — the SELECTED button is the dimmed one: dimming now really disables
-        // (NodeState), and the mode you are already in is the one with nothing left to do.
-        // Highlighting it the other way round would disable exactly the buttons you switch with.
-        // All three lock while an install is in progress (a mid-install switch would race on
-        // alltalkFolder) AND while a batch op (harvest / voice-pack download) runs — switching
-        // modes would change which backend the op talks to mid-flight.
-        Dim(_modeLocalBtn,  !modeLocked && !isLocal);
-        Dim(_modeRemoteBtn, !modeLocked && !isRemote);
-        Dim(_modeNoneBtn,   !modeLocked && !isNone);
+        // Mode switcher: the selected mode is highlighted and stays enabled (its click is a no-op).
+        // All three lock while an install is in progress (a mid-install switch would race on the
+        // install folder) AND while a batch op runs: switching modes would change which backend the
+        // op talks to mid-flight.
+        ApplyChoiceState(_modeLocalBtn,  isLocal,  !modeLocked);
+        ApplyChoiceState(_modeRemoteBtn, isRemote, !modeLocked);
+        ApplyChoiceState(_modeNoneBtn,   isNone,   !modeLocked);
 
-        // Backend dropdown — must not flip mid-batch.
-        Dim(_backendDropDown, !batchActive);
+        var selectorChanged = UpdateEngineSelector(batchActive);
         // Streaming dims when there's no backend to stream from (None mode) OR during batch.
         // Reload-Voices same: no backend to reload from in None, and would race a running batch.
         Dim(_atStreamingCheck,    liveGen && !batchActive);
         Dim(_atReloadVoicesButton, liveGen && !batchActive);
 
-        // Show/hide entire collapsible sections based on instance type.
         var showLocal   = isAlltalk && isLocal;
         var showRemote  = isAlltalk && isRemote;
+        var showEkLocal = isEk && isLocal;
+        var showEkRemote = isEk && isRemote;
+        SetVisible(_localHeaderRow, showLocal || showEkLocal);
+        SetVisible(_remoteHeader, showRemote || showEkRemote);
+        UpdateLocalHeaderStatus(liveGen, (showLocal || showEkLocal) && _activeTopTab == DeveloperModeView.BackendTab);
 
-        // Local section: toggle button + content. Content visibility = section shown × expanded.
-        // Single-source-of-truth for expanded state lives in _localExpanded (mirrored by toggle text).
-        SetVisible(_localSectionToggle, showLocal);
         var atRows = showLocal && _atLocalNodes != null ? _atLocalNodes.Rows(_config) : null;
-        if (_localSectionContent != null && _atLocalNodes != null)
-            foreach (var n in _localSectionContent)
-                SetVisible(n, atRows != null && _localExpanded && _atLocalNodes.IsShownFor(n, atRows, _config));
+        if (_atLocalContent != null && _atLocalNodes != null)
+            foreach (var n in _atLocalContent)
+                SetVisible(n, atRows != null && _atLocalNodes.IsShownFor(n, atRows, _config));
         if (showLocal) _atLocalNodes?.Update(_config, _alltalkInstance, batchActive);
-        var atRowsKey = atRows == null || !_localExpanded ? null : string.Join(",", atRows);
+        var atRowsKey = atRows == null ? null : string.Join(",", atRows);
         var atRowsChanged = atRowsKey != _prevAtLocalRowsKey;
         _prevAtLocalRowsKey = atRowsKey;
 
-        // Remote section: toggle button + content
-        SetVisible(_remoteSectionToggle, showRemote);
-        if (_remoteSectionContent != null)
-            foreach (var n in _remoteSectionContent) SetVisible(n, showRemote && _remoteExpanded);
-        // Lock remote URL editing + test-connection button during batch — same rationale
-        // as the install controls: the running backend would see the URL flip mid-flight.
+        if (_atRemoteContent != null)
+            foreach (var n in _atRemoteContent) SetVisible(n, showRemote);
+        // Lock remote URL editing + test-connection button during batch: the running backend would
+        // see the URL flip mid-flight.
         if (showRemote && _atRemoteNodes != null)
         {
             Dim(_atRemoteNodes.BaseUrlInput,        !batchActive);
@@ -755,14 +750,12 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // None mode is engine-independent: the hint shows whenever the active instance type is None.
         var noneHintChanged = UpdateNoneModeHint(isNone);
 
-        // EchokrauTTS Local/Remote sections (extracted to keep this method's complexity down).
-        var showEkLocal = isEk && isLocal;
-        var showEkRemote = isEk && isRemote;
         if (_prevShowEkLocal && !showEkLocal) _dropDowns.CollapseOpen(this);
         var ekLayoutChanged = UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
 
         // Recalculate backend panel layout when visibility changes
-        if (ekLayoutChanged || atRowsChanged || noneHintChanged || showLocal != _prevShowLocal || showRemote != _prevShowRemote
+        if (ekLayoutChanged || atRowsChanged || noneHintChanged || selectorChanged
+            || showLocal != _prevShowLocal || showRemote != _prevShowRemote
             || showEkLocal != _prevShowEkLocal || showEkRemote != _prevShowEkRemote)
         {
             _prevShowLocal = showLocal;
@@ -882,22 +875,21 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private ScrollingListNode BuildBackendPanel(Vector2 pos, Vector2 size)
     {
         var w    = size.X;
+        var rowW = w - ScrollbarWidth;
         var list = Panel(pos, size);
 
-        var backends       = Enum.GetValues<TTSBackends>().Select(b => b.ToString()).ToList();
-        var currentBackend = _config.BackendSelection.ToString();
-
-        _backendDropDown = new StringDropDownNode { Size = new Vector2(w, 24), Options = backends };
+        var current = _config.BackendSelection;
+        _backendDropDown = new StringDropDownNode { Size = new Vector2(w, 24) };
         _dropDowns.Register(this, DropDownNames.Backend, _backendDropDown);
-        _backendDropDown.SelectedOption = currentBackend;
-        _backendDropDown.LabelNode.String = currentBackend;
+        ShowBackendOptions(current);
 
         // Capture in OnOptionSelected (fires before UpdateLabel crash); process next frame.
         _backendDropDown.OnOptionSelected = option => _pendingBackendSelection = option;
 
-        // Mode switcher — 3 buttons styled like FTU Step 0's choices. Click switches
-        // InstanceType live; OnUpdate then dims the inactive buttons and toggles which
-        // section (Local / Remote / None) is shown below.
+        _engineLine = Label($"{Loc.S("Engine")}: {EngineChoiceView.Label(TTSBackends.EchokrauTTS)}", rowW);
+
+        // Mode switcher: 3 buttons styled like FTU Step 0's choices. Click switches InstanceType live;
+        // OnUpdate then highlights the selected one and toggles which block (Local / Remote / None) is shown.
         //
         // Width = longest localized label + 36 chrome, applied uniformly. Earlier the
         // row was stretched to full panel width with `(w-8)/3` per button, which both
@@ -914,59 +906,131 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // Measuring only, never attached: without this every OnSetup leaked one node, which
         // KamiToolKit force-disposes at unload ("not disposed safely").
         sample.Dispose();
-        _modeLocalBtn = ModeButton(Loc.S("Local TTS"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.Local));
-        _modeRemoteBtn = ModeButton(Loc.S("Remote Server"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.Remote));
-        _modeNoneBtn = ModeButton(Loc.S("Audio Files Only"), modeBtnW, () => SetActiveInstanceType(AlltalkInstanceType.None));
+        _modeLocalBtn = ModeButton(Loc.S("Local TTS"), modeBtnW, () => OnModeClick(AlltalkInstanceType.Local));
+        _modeRemoteBtn = ModeButton(Loc.S("Remote Server"), modeBtnW, () => OnModeClick(AlltalkInstanceType.Remote));
+        _modeNoneBtn = ModeButton(Loc.S("Audio Files Only"), modeBtnW, () => OnModeClick(AlltalkInstanceType.None));
         _modeSwitcherRow = new HorizontalListNode { Size = new Vector2(w, 30), ItemSpacing = 4 };
         _modeSwitcherRow.AddNode(_modeLocalBtn);
         _modeSwitcherRow.AddNode(_modeRemoteBtn);
         _modeSwitcherRow.AddNode(_modeNoneBtn);
 
-        // Local instance (shared builder)
-        _atLocalNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance);
-
-        // Remote instance (shared builder)
-        _atRemoteNodes = NativeAlltalkBuilder.BuildRemoteInstance(w, _config, _backend);
-        _atRemoteNodes.TestConnectionButton.OnClick = () => TestConnection();
-
         // Height follows the text of the current language; UpdateNoneModeHint measures it once shown.
         _noneModeHint = Label(
             Loc.S(NoneModeHint),
-            w - ScrollbarWidth);
+            rowW);
         _noneModeHint.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
-        _noneModeHint.Size = new Vector2(w - ScrollbarWidth, 36);
+        _noneModeHint.Size = new Vector2(rowW, 36);
 
         list.AddNode(_backendDropDown);
+        list.AddNode(_engineLine);
         list.AddNode(_modeSwitcherRow);
         list.AddNode(_noneModeHint);
 
-        _localSectionContent = _atLocalNodes.AllNodes;
-        _localSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("Local instance"), w,
-            _localSectionContent, () => _localExpanded, v => _localExpanded = v);
+        _localHeaderRow = BuildLocalHeaderRow(rowW);
+        list.AddNode(_localHeaderRow);
 
-        _remoteSectionContent = _atRemoteNodes.AllNodes;
-        _remoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("Remote connection"), w,
-            _remoteSectionContent, () => _remoteExpanded, v => _remoteExpanded = v);
+        // AllTalk (legacy, only while it is the current engine) and EchokrauTTS share the header above.
+        _atLocalNodes = NativeAlltalkBuilder.BuildLocalInstance(w, _config, _alltalkInstance);
+        _atLocalContent = _atLocalNodes.AllNodes;
+        foreach (var n in _atLocalContent) list.AddNode(n);
 
-        // EchokrauTTS engine sections (parallel to AllTalk; shown when EchokrauTTS is selected).
         _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled,
             openEngineStorage: _openEngineStorage);
+        _ekLocalContent = _ekLocalNodes.AllNodes;
+        foreach (var n in _ekLocalContent) list.AddNode(n);
+
+        _remoteHeader = SectionHeader(Loc.S("Remote connection"), rowW);
+        list.AddNode(_remoteHeader);
+
+        _atRemoteNodes = NativeAlltalkBuilder.BuildRemoteInstance(w, _config, _backend);
+        _atRemoteNodes.TestConnectionButton.OnClick = () => TestConnection();
+        _atRemoteContent = _atRemoteNodes.AllNodes;
+        foreach (var n in _atRemoteContent) list.AddNode(n);
+
         _ekRemoteNodes = NativeEchokrauTtsBuilder.BuildRemoteInstance(w, _config);
         _ekRemoteNodes.TestConnectionButton.OnClick = () => TestConnection();
-
-        _ekLocalSectionContent = _ekLocalNodes.AllNodes;
-        _ekLocalSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS local instance"), w,
-            _ekLocalSectionContent, () => _ekLocalExpanded, v =>
-            {
-                if (_ekLocalExpanded && !v) _dropDowns.CollapseOpen(this);
-                _ekLocalExpanded = v;
-            });
-
-        _ekRemoteSectionContent = _ekRemoteNodes.AllNodes;
-        _ekRemoteSectionToggle = CreateTrackedCollapsibleSection(list, Loc.S("EchokrauTTS remote connection"), w,
-            _ekRemoteSectionContent, () => _ekRemoteExpanded, v => _ekRemoteExpanded = v);
+        _ekRemoteContent = _ekRemoteNodes.AllNodes;
+        foreach (var n in _ekRemoteContent) list.AddNode(n);
 
         return list;
+    }
+
+    private static TextNode SectionHeader(string text, float width)
+    {
+        var node = Label(text, width);
+        node.FontSize = 14;
+        node.Size = new Vector2(width, 22);
+        return node;
+    }
+
+    /// <summary>
+    /// "Local instance" with the engine state right-aligned in the rest of the row: the label is sized to its measured
+    /// text, so a long state is cut with an ellipsis and never overlaps the label in any language.
+    /// </summary>
+    private HorizontalListNode BuildLocalHeaderRow(float width)
+    {
+        var text = Loc.S("Local instance");
+        var label = SectionHeader(text, width);
+        var labelW = MathF.Min(width, label.GetTextDrawSize(text).X + 8);
+        label.Size = new Vector2(labelW, 22);
+
+        _localHeaderStatus = Label(string.Empty, MathF.Max(1, width - labelW - 4));
+        _localHeaderStatus.Size = new Vector2(MathF.Max(1, width - labelW - 4), 22);
+        _localHeaderStatus.AlignmentType = AlignmentType.Right;
+        _localHeaderStatus.AddTextFlags(TextFlags.Ellipsis);
+
+        var row = new HorizontalListNode { Size = new Vector2(width, 22), ItemSpacing = 4 };
+        row.AddNode(label);
+        row.AddNode(_localHeaderStatus);
+        return row;
+    }
+
+    /// <summary>
+    /// The engine state of Home (<see cref="EngineStatusView"/>, with the cached reachability) on the local header:
+    /// refreshed at Home's interval while the Engine tab shows a local block, the node written only on a change.
+    /// </summary>
+    private void UpdateLocalHeaderStatus(bool liveGen, bool localShown)
+    {
+        if (!localShown || _localHeaderStatus == null) return;
+        var now = Environment.TickCount64;
+        if (now < _localHeaderDue) return;
+        _localHeaderDue = now + HomeStatusRefreshMs;
+        var status = EngineStatusView.For(HomeStatusInput(liveGen));
+        var shown = (status.StateText, status.Color);
+        if (_localHeaderShown == shown) return;
+        _localHeaderShown = shown;
+        _localHeaderStatus.String = status.StateText;
+        _localHeaderStatus.TextColor = EngineStatusView.Rgba(status.Color);
+    }
+
+    /// <summary>
+    /// The engine selector while it has a choice, else the plain engine line; options follow the current engine,
+    /// rebuilt only while the dropdown is collapsed. True when the panel needs a re-flow.
+    /// </summary>
+    private bool UpdateEngineSelector(bool batchActive)
+    {
+        var current = _config.BackendSelection;
+        if (_backendDropDown is { IsCollapsed: true } && _backendOptionsFor != current) ShowBackendOptions(current);
+        // Must not flip mid-batch.
+        Dim(_backendDropDown, !batchActive);
+
+        var shown = EngineChoiceView.SelectorShown(current);
+        if (_prevSelectorShown == shown) return false;
+        if (_prevSelectorShown == true && !shown) _dropDowns.CollapseOpen(this);
+        _prevSelectorShown = shown;
+        SetVisible(_backendDropDown, shown);
+        SetVisible(_engineLine, !shown);
+        return true;
+    }
+
+    private void ShowBackendOptions(TTSBackends current)
+    {
+        if (_backendDropDown == null) return;
+        _backendOptionsFor = current;
+        _backendDropDown.Options = EngineChoiceView.Offered(current).Select(EngineChoiceView.Label).ToList();
+        var label = EngineChoiceView.Label(current);
+        _backendDropDown.SelectedOption = label;
+        _backendDropDown.LabelNode.String = label;
     }
 
     /// <summary>Shows the Audio Files Only line on a transition; true when the Backend panel needs a re-flow.</summary>
@@ -988,31 +1052,38 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         return true;
     }
 
-    /// <summary>Per-frame visibility + state for the EchokrauTTS Local/Remote sections.</summary>
-    /// <returns>True when the engine-dependent part of the local section changed (engine switched,
-    /// or the section was just expanded — its toggle shows every node and re-flows before the
-    /// engine filter runs), so the caller re-flows the panel.</returns>
+    /// <summary>Per-frame visibility + state for the EchokrauTTS Local/Remote blocks.</summary>
+    /// <returns>True when the shown part of the local block changed (<see cref="NativeEchokrauTtsBuilder.LocalInstanceNodes.LayoutKey"/>:
+    /// engine, Advanced fold, status and developer rows), so the caller re-flows the panel.</returns>
     private bool UpdateEchokrauTtsSections(bool showEkLocal, bool showEkRemote, bool batchActive)
     {
-        SetVisible(_ekLocalSectionToggle, showEkLocal);
-        var localShown = showEkLocal && _ekLocalExpanded;
-        if (_ekLocalSectionContent != null && _ekLocalNodes != null)
-            foreach (var n in _ekLocalSectionContent)
-                SetVisible(n, localShown && _ekLocalNodes.IsShownFor(n, _config));
+        if (_ekLocalContent != null && _ekLocalNodes != null)
+            foreach (var n in _ekLocalContent)
+                SetVisible(n, showEkLocal && _ekLocalNodes.IsShownFor(n, _config));
         if (showEkLocal) _ekLocalNodes?.Update(_config, _echokrauTtsInstance, batchActive);
-        var layoutKey = localShown ? _ekLocalNodes?.LayoutKey(_config) : null;
+        var layoutKey = showEkLocal ? _ekLocalNodes?.LayoutKey(_config) : null;
         var layoutChanged = layoutKey != _prevEkLocalLayoutKey;
         _prevEkLocalLayoutKey = layoutKey;
 
-        SetVisible(_ekRemoteSectionToggle, showEkRemote);
-        if (_ekRemoteSectionContent != null)
-            foreach (var n in _ekRemoteSectionContent) SetVisible(n, showEkRemote && _ekRemoteExpanded);
+        if (_ekRemoteContent != null)
+            foreach (var n in _ekRemoteContent) SetVisible(n, showEkRemote);
         if (showEkRemote && _ekRemoteNodes != null)
         {
             Dim(_ekRemoteNodes.BaseUrlInput,         !batchActive);
             Dim(_ekRemoteNodes.TestConnectionButton, !batchActive);
         }
         return layoutChanged;
+    }
+
+    /// <summary>A mode switch would race an install (install folder) or a batch op (backend it talks to).</summary>
+    private bool ModeLocked() =>
+        _batchMode.IsActive || (_config.BackendSelection == TTSBackends.EchokrauTTS && _echokrauTtsInstance.Installing);
+
+    /// <summary>The mode buttons' handler: the selected mode has nothing to do, and a locked switcher refuses.</summary>
+    private void OnModeClick(AlltalkInstanceType type)
+    {
+        if (!EngineChoiceView.ClickApplies(_config.ActiveInstanceType == type) || ModeLocked()) return;
+        SetActiveInstanceType(type);
     }
 
     /// <summary>
@@ -1024,11 +1095,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _ = _backend.SwitchInstanceTypeAsync(type, null, new EKEventId(0, TextSource.Backend));
 
     /// <summary>
-    /// Build a mode-switcher button styled to look like a small radio. <b>The selected mode is the
-    /// dimmed one</b> — dimming disables (see <c>NodeState</c>), and the mode already active has
-    /// nothing left to do, while the others stay bright and clickable. Applied per frame in
-    /// OnUpdate since InstanceType is the source of truth and may flip from the FTU window or
-    /// another code path; `NodeState` only writes on an actual change, so that costs nothing.
+    /// Build a mode-switcher button styled to look like a small radio. Its look (selected highlighted,
+    /// all dimmed while locked) is applied per frame in OnUpdate through
+    /// <see cref="NativeNodeFactory.ApplyChoiceState"/>, since InstanceType is the source of truth and may
+    /// flip from the FTU window or another code path; it only writes on an actual change.
     ///
     /// Width is fixed at the caller-provided value — no auto-grow. The 3-button row is sized
     /// to fit the panel; auto-growing past it would push the third button outside the
@@ -1045,52 +1115,121 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
     private void TestConnection()
     {
-        // Route the result to whichever remote section is active — the Alltalk and EchokrauTTS
-        // remote sections each have their own result label but share this handler.
+        // Route the result to whichever remote block is active: AllTalk and EchokrauTTS each have
+        // their own result label but share this handler.
         var isEk = _config.BackendSelection == TTSBackends.EchokrauTTS;
         var resultLabel = isEk ? _ekRemoteNodes?.ConnectionResultLabel : _atRemoteNodes?.ConnectionResultLabel;
         if (resultLabel == null) return;
-        resultLabel.String = "Testing...";
+        resultLabel.String = RemoteTestText.Testing;
+        var generation = _setupGeneration;
 
         _backend.CheckReady(new EKEventId(0, TextSource.None)).ContinueWith(t =>
         {
-            resultLabel.String = t.IsFaulted
-                ? $"Error: {t.Exception?.InnerException?.Message}"
-                : $"Result: {t.Result}";
+            var answered = t.IsCompletedSuccessfully;
+            var (success, text) = RemoteTestText.FromAnswer(answered ? t.Result : null, t.Exception);
+            Volatile.Write(ref _pendingRemoteTest, new PendingRemoteTest(generation, isEk, text));
 
             // If the backend was unreachable at startup, MapVoices never ran and every mapped NPC
             // still holds a stale/empty selectable list — so persisted voice keys can't resolve and
             // generation warns "No voice assigned". A successful (re)connect must remap voices +
             // refresh selectables; defer to the main thread (RefreshBackend touches the DB, the NPC
             // lists, and fires VoicesMapped/UI events).
-            if (!t.IsFaulted)
+            if (success)
                 _pendingRemapAfterConnect = true;
         });
     }
 
+    /// <summary>Writes the remote test text on the framework thread; a result from before the last <c>OnSetup</c> is dropped.</summary>
+    private void ApplyPendingRemoteTest()
+    {
+        if (Interlocked.Exchange(ref _pendingRemoteTest, null) is not { } test || test.Generation != _setupGeneration) return;
+        var label = test.IsEk ? _ekRemoteNodes?.ConnectionResultLabel : _atRemoteNodes?.ConnectionResultLabel;
+        if (label != null) label.String = test.Text;
+    }
+
     /// <summary>
-    /// Applies a backend selection deferred from the ATK event context.
-    /// Safe to call from OnUpdate — no restriction on managed/native calls here.
+    /// Applies an engine selector pick deferred from the ATK event context (safe in OnUpdate). The label goes back to
+    /// the current engine: a not-offered or unchanged pick does nothing, a switch away from AllTalk asks first and the
+    /// selector is hidden once it ran.
     /// </summary>
     private void ProcessBackendSelection(string option)
     {
-        if (Enum.TryParse<TTSBackends>(option, out var backend))
+        var current = _config.BackendSelection;
+        if (_backendDropDown != null)
         {
-            // SwitchEngine flushes the queue, copies voices old→new, persists the selection, and
-            // reconnects the backend. No-op when already on that engine. Off-thread because the
-            // reconnect blocks on the new engine's voice-list request (and the voice copy is file
-            // I/O) — the dropdown updates below stay on the frame thread, where ATK needs them.
-            Task.Run(() => _voiceSync.SwitchEngine(backend));
+            try
+            {
+                var label = EngineChoiceView.Label(current);
+                _backendDropDown.SelectedOption = label;
+                _backendDropDown.LabelNode.String = label;
+                if (!_backendDropDown.IsCollapsed) _backendDropDown.Collapse(false);
+            }
+            catch { /* ReattachNode may crash; dropdown state will recover on next open */ }
         }
 
-        if (_backendDropDown == null || _backendDropDown.IsCollapsed) return;
-        try
+        foreach (var engine in EngineChoiceView.Offered(current))
+            if (EngineChoiceView.Label(engine) == option)
+                RequestEngine(engine);
+    }
+
+    /// <summary>An engine switch would race an install or a batch op.</summary>
+    private bool EngineSwitchBlocked() => _batchMode.IsActive || _echokrauTtsInstance.Installing;
+
+    /// <summary>
+    /// The pick path of the engine selector (also the E2E action): refused for the current engine, a not-offered one
+    /// or while a batch/install runs; a switch away from AllTalk opens the confirm instead of switching.
+    /// </summary>
+    private bool RequestEngine(TTSBackends target)
+    {
+        var current = _config.BackendSelection;
+        if (target == current || !EngineChoiceView.IsOffered(target, current) || EngineSwitchBlocked()) return false;
+        if (EngineChoiceView.NeedsConfirm(current, target))
         {
-            _backendDropDown.SelectedOption = option;
-            _backendDropDown.LabelNode.String = option;
-            _backendDropDown.Collapse(false);
+            OpenEngineSwitchConfirm(target);
+            return true;
         }
-        catch { /* ReattachNode may crash; dropdown state will recover on next open */ }
+        SwitchEngine(target);
+        return true;
+    }
+
+    private void OpenEngineSwitchConfirm(TTSBackends target)
+    {
+        _engineSwitchConfirm?.Dispose();
+        _engineSwitchConfirm = new NativeConfirmWindow(
+            [Loc.S("Switch from AllTalk to EchokrauTTS?"),
+             Loc.S("After the switch, AllTalk can no longer be selected as the engine.")],
+            Loc.S("Switch"), Loc.S("Cancel"),
+            () =>
+            {
+                // The world may have moved while the popup was open.
+                var current = _config.BackendSelection;
+                if (IsOpen && !EngineSwitchBlocked() && current == TTSBackends.Alltalk
+                    && EngineChoiceView.IsOffered(target, current))
+                    SwitchEngine(target);
+            },
+            () => { })
+        {
+            InternalName = EngineSwitchConfirmId,
+            Title = Loc.S("Switch from AllTalk to EchokrauTTS?"),
+            Size = new Vector2(520, 240),
+        };
+        _engineSwitchConfirm.Open();
+    }
+
+    /// <summary>
+    /// SwitchEngine flushes the queue, copies voices old→new, persists the selection, and reconnects the backend.
+    /// Off-thread because the reconnect blocks on the new engine's voice-list request (and the voice copy is file I/O).
+    /// </summary>
+    private void SwitchEngine(TTSBackends target) => Task.Run(() => _voiceSync.SwitchEngine(target));
+
+    /// <summary>The engine switch popup while open; part of the dialogue-advance hit test.</summary>
+    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
+
+    private void DisposeEngineSwitchConfirm()
+    {
+        _engineSwitchConfirm?.Close();
+        _engineSwitchConfirm?.Dispose();
+        _engineSwitchConfirm = null;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -1115,50 +1254,5 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         };
         node.OnValueUpdate = v => onChange(v / 100.0f);
         return node;
-    }
-
-
-
-
-
-
-
-    /// <summary>
-    /// Adds a collapsible section to a ScrollingListNode using a TextButtonNode toggle.
-    /// Uses component events (no CollisionNode), so it works inside nested containers.
-    /// Returns the toggle button so the caller can position it.
-    /// </summary>
-
-    /// <summary>
-    /// Variant of <see cref="CreateCollapsibleSection"/> for sections whose visibility is
-    /// also driven externally (e.g. backend mode-switcher hiding the entire Local/Remote/None
-    /// section). The expanded state is tracked via the supplied getter/setter so OnUpdate can
-    /// compute content visibility as <c>showSection &amp;&amp; expanded</c> without falling
-    /// back to <c>contentNodes[0].IsVisible</c> — that proxy desyncs as soon as OnUpdate
-    /// force-hides the section, leaving the toggle text reading "[-]" while content is gone.
-    ///
-    /// Initial visibility of the content nodes is left to the caller's OnUpdate pass.
-    /// </summary>
-    private static TextButtonNode CreateTrackedCollapsibleSection(
-        ScrollingListNode list, string title, float width, NodeBase[] contentNodes,
-        Func<bool> getExpanded, Action<bool> setExpanded)
-    {
-        var arrow = getExpanded() ? "[-]" : "[+]";
-        TextButtonNode? toggle = null;
-        toggle = new TextButtonNode { Size = new Vector2(width, 24), String = $"{arrow} {title}" };
-        toggle.OnClick = () =>
-        {
-            var expanded = !getExpanded();
-            setExpanded(expanded);
-            foreach (var n in contentNodes) n.IsVisible = expanded;
-            toggle!.String = expanded ? $"[-] {title}" : $"[+] {title}";
-            list.RecalculateLayout();
-        };
-
-        list.AddNode(toggle);
-        foreach (var n in contentNodes)
-            list.AddNode(n);
-
-        return toggle;
     }
 }

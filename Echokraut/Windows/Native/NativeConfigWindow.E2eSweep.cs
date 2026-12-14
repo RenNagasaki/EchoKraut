@@ -1,3 +1,4 @@
+using Echokraut.Enums;
 using Echokraut.Services;
 using System.Linq;
 using Echokraut.Helper.Functional;
@@ -17,7 +18,7 @@ namespace Echokraut.Windows.Native;
 /// </summary>
 public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
 {
-    /// <summary>Scrolls the Engine tab (Backend panel) to its end / start (a view state, like the section toggle).</summary>
+    /// <summary>Scrolls the Engine tab (Backend panel) to its end / start (a view state, like the Advanced fold).</summary>
     public const string EngineScrollEndStep = "scroll:engine:end";
     public const string EngineScrollStartStep = "scroll:engine:start";
 
@@ -157,6 +158,9 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string VoicePackDownloadStep = "action:voice-pack-download";
     public const string VoicePackConfirmStep = "action:voice-pack-confirm";
 
+    /// <summary>Internal name of the Engine tab's "Switch from AllTalk to EchokrauTTS?" popup (closing it = Cancel).</summary>
+    public const string EngineSwitchConfirmId = "EKEngineSwitchConfirm";
+
     /// <summary>Internal name of the voice pack's "Replace the voices?" popup (closing it = Cancel).</summary>
     public const string VoicePackConfirmId = "EKVoicePackConfirm";
 
@@ -199,17 +203,24 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         if (liveGen) AddPhoneticsSweep(steps);
 
         steps.Add(EngineTabStep, () => SelectTop(DeveloperModeView.BackendTab));
-        steps.DropDownCase(DropDownNames.Backend, _backendDropDown, ShowEngineTabForSweep, TopTabSwitch(),
-            DropDownSwitch.Of(DropDownSwitchIds.OpenAtHome, () => OpenAt(DeveloperModeView.HomeTab, false)));
-        // A view state, no setting: the stage expands the collapsed section to read it and folds it back.
-        steps.Add("section:ek-local:toggle", _ekLocalSectionToggle?.OnClick);
+        if (EngineChoiceView.SelectorShown(_config.BackendSelection))
+            steps.DropDownCase(DropDownNames.Backend, _backendDropDown, ShowEngineTabForSweep, TopTabSwitch(),
+                DropDownSwitch.Of(DropDownSwitchIds.OpenAtHome, () => OpenAt(DeveloperModeView.HomeTab, false)));
+        else
+            steps.SkipDropDown(DropDownNames.Backend, _backendDropDown, "only EchokrauTTS is offered");
+        // View states, no setting: the stage opens the Advanced fold to read it and closes it again.
+        if (_ekLocalNodes is { } ekLocal)
+            steps.Add(NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedOpenStep,
+                ekLocal.FoldStep(true, EkLocalBlockShown, ApplyEkLocalLayoutNow));
         var backendPanel = _backendPanel;
         if (backendPanel != null) steps.Add(EngineScrollEndStep, () => backendPanel.ScrollPosition = int.MaxValue);
         // Only the dropdowns the engine shows get a case: opening a hidden one would draw its list over the panel.
-        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEkLocalForSweep, TopTabSwitch(),
-            DropDownSwitch.Of(DropDownSwitchIds.EkLocalCollapse, CollapseEkLocalSection));
+        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEkLocalForSweep, ApplyEkLocalLayoutNow, TopTabSwitch());
         if (backendPanel != null) steps.Add(EngineScrollStartStep, () => backendPanel.ScrollPosition = 0);
-        steps.Add("section:ek-local:toggle-back", _ekLocalSectionToggle?.OnClick);
+        if (_ekLocalNodes is { } ekLocalBack)
+            steps.Add(NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedCloseStep,
+                ekLocalBack.FoldStep(false, EkLocalBlockShown, ApplyEkLocalLayoutNow));
+        AddEngineChoiceActions(steps);
         AddWrapperActions(steps);
         AddAudioPackageControls(steps);
 
@@ -309,18 +320,53 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         return true;
     }
 
-    /// <summary>Engine tab with the EchokrauTTS local section expanded (set, never toggled back).</summary>
+    /// <summary>Engine tab; the dropdown cases of the EchokrauTTS local block are declared only while it is shown.</summary>
     private bool ShowEkLocalForSweep()
     {
         SelectTop(DeveloperModeView.BackendTab);
-        if (_ekLocalSectionToggle == null) return false;
-        if (!_ekLocalExpanded) _ekLocalSectionToggle.OnClick();
-        return true;
+        return _ekLocalNodes != null;
     }
 
-    private void CollapseEkLocalSection()
+    private bool EkLocalBlockShown() =>
+        _config.BackendSelection == TTSBackends.EchokrauTTS && _config.ActiveInstanceType == AlltalkInstanceType.Local;
+
+    /// <summary>Applies the EchokrauTTS blocks' visibility and re-flows the panel now, not next frame (E2E fold steps).</summary>
+    private void ApplyEkLocalLayoutNow()
     {
-        if (_ekLocalExpanded) _ekLocalSectionToggle?.OnClick();
+        var isEk = _config.BackendSelection == TTSBackends.EchokrauTTS;
+        var showEkLocal = EkLocalBlockShown();
+        var showEkRemote = isEk && _config.ActiveInstanceType == AlltalkInstanceType.Remote;
+        if (!UpdateEchokrauTtsSections(showEkLocal, showEkRemote, _batchMode.IsActive)) return;
+        _collisionListStale = true;
+        _backendPanel?.RecalculateLayout();
+    }
+
+    /// <summary>
+    /// Clicks with a side effect, never swept: the engine selector's pick of EchokrauTTS (opens the switch confirm
+    /// while AllTalk is current), the confirm's Confirm (closing the popup = Cancel) and the selected mode button's
+    /// click (a no-op by rule).
+    /// </summary>
+    private void AddEngineChoiceActions(E2eSweepSteps steps)
+    {
+        steps.GuardedAction(Services.OwnedWindowActions.EngineRequestEchokrauTts, () => RequestEngine(TTSBackends.EchokrauTTS));
+        steps.GuardedAction(Services.OwnedWindowActions.EngineSwitchConfirm, () =>
+        {
+            if (_engineSwitchConfirm is not { IsOpen: true } confirm) return false;
+            confirm.RequestConfirm();
+            return true;
+        });
+        steps.GuardedAction(Services.OwnedWindowActions.ModeClickSelected, () =>
+        {
+            var selected = _config.ActiveInstanceType switch
+            {
+                AlltalkInstanceType.Local => _modeLocalBtn,
+                AlltalkInstanceType.Remote => _modeRemoteBtn,
+                _ => _modeNoneBtn,
+            };
+            if (selected is not { IsVisible: true }) return false;
+            selected.OnClick?.Invoke();
+            return true;
+        });
     }
 
     /// <summary>Every main window dropdown sits on a tab other than Home.</summary>

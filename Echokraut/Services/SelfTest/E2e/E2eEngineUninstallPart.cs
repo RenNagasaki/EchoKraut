@@ -57,7 +57,8 @@ public sealed class E2eEngineUninstallPart
             return SelfTestResult.Skip(rootProblem);
 
         var backendBefore = (await _health(ct).ConfigureAwait(false))?.backend;
-        var opened = await _tab.OpenAsync(expand: true, ct).ConfigureAwait(false);
+        // The "Engines and disk space..." button sits in the start/stop row, outside the Advanced fold.
+        var opened = await _tab.OpenAsync(expand: false, ct).ConfigureAwait(false);
         if (opened.Error != null) return SelfTestResult.Fail($"Backend tab: {opened.Error}");
         try
         {
@@ -69,7 +70,6 @@ public sealed class E2eEngineUninstallPart
                 await _ui.CloseAsync(OwnedWindowIds.EngineStorageConfirm, CancellationToken.None).ConfigureAwait(false);
             if (await _ui.StateAsync(OwnedWindowIds.EngineStorage).ConfigureAwait(false) is { IsOpen: true })
                 await _ui.CloseAsync(OwnedWindowIds.EngineStorage, CancellationToken.None).ConfigureAwait(false);
-            await _tab.FoldBackAsync(opened.Expanded, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

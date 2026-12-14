@@ -77,6 +77,8 @@ Echokraut/
     DeveloperModeView    — developer mode rule: dev-only windows, main window tabs, dev controls
     MainWindowRoute      — main window opener → tab, open/switch/close
     EngineStatusView     — engine status + Start/Stop guards (Home, Engine)
+    EngineChoiceView     — engine selector rules (AllTalk only while current, switch confirm) + choice button look
+    RemoteTestText       — localized remote connection test result (wizard + Engine page)
     HomeView             — Home texts, last spoken line rules
     ConfigCheckboxSync   — shared config checkbox, one write per change
     VoiceEntityMapper    — VoiceEntity ↔ EchokrautVoice

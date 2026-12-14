@@ -198,6 +198,16 @@ public static class E2eUiChecks
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
 
+    /// <summary>The start of the Info line <c>BackendService.SwitchInstanceTypeAsync</c> writes for <paramref name="engine"/>.</summary>
+    public static string InstanceTypePrefix(Echokraut.Enums.TTSBackends engine) => $"{engine} instance type:";
+
+    /// <summary>How many of <paramref name="added"/> Backend log entries are a mode switch of <paramref name="engine"/>.</summary>
+    public static int InstanceTypeLines(IEnumerable<Echotools.Logging.DataClasses.LogMessage> added, Echokraut.Enums.TTSBackends engine)
+    {
+        var prefix = InstanceTypePrefix(engine);
+        return added.Count(m => m.Message?.StartsWith(prefix, StringComparison.Ordinal) == true);
+    }
+
     /// <summary>
     /// Mixed state 2 (installer too old to pass the OmniVoice steps): the change of <paramref name="target"/> steps must not
     /// restart the engine. Proof: an Info entry of the change naming "not restarting" among <paramref name="added"/> log

@@ -2,7 +2,7 @@ using System;
 
 namespace Echokraut.Helper.Functional;
 
-/// <summary>The engine-specific option groups of the EchokrauTTS local instance section.</summary>
+/// <summary>The engine-specific option groups of the EchokrauTTS local block (inside its Advanced fold).</summary>
 public enum EngineOptionGroup
 {
     /// <summary>Not tied to an engine — always shown.</summary>

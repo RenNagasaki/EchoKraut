@@ -224,12 +224,12 @@ public sealed partial class UiStage
         return true;
     }
 
-    /// <summary>Engine and instance type through the wizard controller (the same path as its buttons).</summary>
+    /// <summary>Engine (restored, never chosen: AllTalk is not offered on an EchokrauTTS config) and instance type through the wizard controller.</summary>
     private async Task SwitchModeAsync(TTSBackends engine, AlltalkInstanceType mode, CancellationToken ct)
     {
         await _onFramework(() =>
         {
-            _wizard.ChooseEngine(engine);
+            _wizard.RestoreEngine(engine);
             _wizard.ChooseMode(mode);
         }).ConfigureAwait(false);
         await _ui.SettleAsync(ct).ConfigureAwait(false);

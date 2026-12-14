@@ -2,6 +2,30 @@
 
 Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over the 15k budget). Does not load by itself — read it before working in this area.
 
+## Node order and Advanced fold (`LocalInstanceNodes`)
+- `AllNodes` order: install path, validation, engine description, TTS model caption + dropdown, `InstallRow`,
+  `VersionLabel`, `StartStopRow`, auto-start, `CustomDataHintLabel`, `AdvancedToggle`, then the fold: response cache,
+  GPU options (only with CUDA, left out of `AllNodes` otherwise), Pocket and OmniVoice captions/dropdowns, OmniVoice
+  status, custom model URL, custom voices URL, `InstallCustomDataRow`. The callers add the nodes in this order (Engine
+  tab below its "Local instance" header, wizard step 1).
+- `AdvancedToggle` ("[+] Advanced" / "[-] Advanced", width = longest of both in every language) folds the response
+  cache, the engine options and the developer custom data rows; the custom data hint stays outside, so a stored custom
+  URL is visible with the fold closed. Built collapsed, and both windows rebuild the builder in `OnSetup`, so every open
+  starts closed. `SetAdvanced(expanded)` is set-style (no-op when unchanged); closing collapses the owner's open
+  dropdowns first (`DropDowns.CollapseOpen(Owner)`).
+- `LocalNodeRole` (`RoleOf(node)`): `Plain`, `Version`, `CustomDataHint`, `Advanced` (response cache + every node with
+  an `EngineOptionGroup`), `CustomData` (developer only, in the fold). `InFold(role)` = Advanced or CustomData.
+- Visibility: `EngineScopeShown(node, config)` = engine scope and developer rules only (version row, custom data,
+  hint, `EngineOptionScope`), no fold, no status latch; used by the E2E sweep cases. `IsShownFor(node, config)` =
+  `ShownFor(role, group, config, AdvancedExpanded)` = `EngineScopeShown` AND (not in the fold OR fold open), plus the
+  OmniVoice status latch. Windows AND `IsShownFor` into their block visibility.
+- `LayoutKey` includes the fold flag: `ComposeLayoutKey(engine, statusShown, versionShown, devMode, customHintShown,
+  advancedExpanded)` = `"{engine}|{statusShown && advancedExpanded}|{versionShown}|{devMode}|{customHintShown}|{advancedExpanded}"`
+  (the status is masked while the fold is closed, so a hidden node triggers no re-flow).
+- E2E fold steps `section:ek-advanced:open` / `section:ek-advanced:close` (`AdvancedOpenStep` / `AdvancedCloseStep`),
+  built by `FoldStep(expanded, blockShown, apply)`: a no-op success while the block is not shown, else `SetAdvanced`
+  plus the window's `apply` (visibility + re-flow at once).
+
 ## EchokrauTTS wrapper Update button (`NativeEchokrauTtsBuilder`)
 - `InstallRow` holds Install/Reinstall, the dev-only test-install button and the **wrapper button**; the version label
   is its own full-width line right below (`AllNodes`, shown through `IsShownFor`/`LayoutKey` = `VersionRowShown`).
@@ -32,15 +56,12 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - FP16 → XTTS, Qwen checkboxes → `qwen*`, Pocket captions/dropdowns → `pocket`; the mapping is
   `Helper/Functional/EngineOptionScope`. Both callers (Engine tab, wizard) AND
   `LocalInstanceNodes.IsShownFor(node, config)` into their own visibility, and re-flow when
-  `LayoutKey(config)` (engine id plus status-line visibility, see OmniVoice below) changes. The Engine tab also re-flows the frame after the
-  section is expanded: its toggle shows every node and re-flows before the engine filter runs.
+  `LayoutKey(config)` changes (see Node order and Advanced fold).
 - A new engine option: add its node to `GroupOf` (and a group to `EngineOptionScope` if needed).
-- `ComposeLayoutKey(engine, statusShown, versionShown, devMode, customHintShown)` is the full key today
-  (`"{engine}|{statusShown}|{versionShown}|{devMode}|{customHintShown}"`).
 - **OmniVoice steps (2026-12-03):** caption + `StringDropDownNode` (8/16/32 via `OmniVoiceStepsText.Options`) +
   status label (`OmniVoiceStepsText.Status`, two lines, WordWrap) in `EngineOptionGroup.OmniVoice`, built always
-  (no CUDA condition, like Pocket). The status label is shown only with a non-empty text, so `LayoutKey` is
-  `"{engine}|{statusShown}"`. Because the windows call `IsShownFor` BEFORE the builder's `Update`, the shown flag
+  (no CUDA condition, like Pocket). The status label is shown only with a non-empty text, so `LayoutKey` carries
+  its shown flag. Because the windows call `IsShownFor` BEFORE the builder's `Update`, the shown flag
   goes through `FrameLatch` (`Update` stages, `IsShownFor` of the status label begins the frame, `LayoutKey` reads
   the applied value): visibility and re-flow switch on the same frame. The pick runs `SetOmniVoiceSteps` in
   `Task.Run` (restart blocks on `/shutdown`), is refused while starting/stopping, and a collapsed dropdown
@@ -53,16 +74,16 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - Visibility `EngineStorageButtonShown(config) => LocalInstall`, applied with the flip discipline of the
   test-install button (`StartStopRow.UpdateLayout()` only on a change). The click re-checks the predicate.
 - The callback opens, never toggles: a second click (or the E2E step `action:engine-storage-open`) must not
-  close the window. `StartStopRow` is the last node of `AllNodes`; after the KamiToolKit "last controls
-  vanish" bug, check in game that Start, Stop and this button stay visible after any change here.
+  close the window. After the KamiToolKit "last controls vanish" bug, check in game that Start, Stop and this
+  button stay visible after any change here.
 
 ## Developer-only nodes (`NativeEchokrauTtsBuilder`, plan `2026-12-11-ui-developer-mode`)
 - Predicates on `LocalInstanceNodes`, all from `DeveloperModeView.ShowsDevControls`:
   `CustomDataShown(config)` (custom model URL, custom voices URL, `InstallCustomDataRow`),
   `TestInstallShown(available, config)` (test zip present AND developer mode),
   `CustomDataHintShown(config)` (mode off AND a custom model or voices URL is stored).
-- `CustomDataHintLabel` ("Custom model/voice data is set (developer mode).") sits in `AllNodes` between
-  `InstallCustomDataRow` and `InstallRow`: a stored custom URL still changes installs while its inputs are hidden.
+- `CustomDataHintLabel` ("Custom model/voice data is set (developer mode).") sits outside the Advanced fold, after
+  auto-start: a stored custom URL still changes installs while its inputs are hidden. The custom data rows are in the fold.
 - The "Install only custom data" and Install Test handlers re-check their predicate (dimming and hiding do not block
   a stale click). Start/Stop and "Engines and disk space..." are not dev-only.
 
@@ -73,6 +94,10 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 - Engine-scope change is a switch point: `LocalInstanceNodes.Update` -> `CollapseOnEngineScopeChange` collapses the
   owner's open dropdowns when the Pocket or OmniVoice group goes from shown to hidden (not in `ShowSteps`, which
   hides nothing).
-- E2E: `LocalInstanceNodes.AddSweepCases(steps, config, navigate, switches)` declares a `DropDownCase` per dropdown the
-  configured engine shows (`IsShownFor`), a `SkipDropDown` with the reason for the others and for all four while the
-  section is not shown (not EchokrauTTS local).
+- Closing the Advanced fold is a switch point too (`SetAdvanced(false)`).
+- E2E: `LocalInstanceNodes.AddSweepCases(steps, config, navigate, apply, switches)` declares a `DropDownCase` per
+  dropdown the configured engine shows (`EngineScopeShown`: the fold state never decides it, `SweepDecision`), a
+  `SkipDropDown` with the reason for the others and for all four while the block is not shown (not EchokrauTTS local).
+  A fold dropdown (Pocket, OmniVoice) gets a navigate that also opens the fold and applies the layout, and the extra
+  switch `ek-advanced-collapse` (`DropDownSwitchIds.EkAdvancedCollapse`: fold closed + apply); the TTS model dropdown
+  (`engine`) is outside the fold.

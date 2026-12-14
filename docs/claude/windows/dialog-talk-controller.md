@@ -49,7 +49,8 @@ it **skips dialogue lines**:
 - ⚠ **Every owned window has to be in the list, popups included.** `NativeWindowManager.OwnedWindows()`
   is the single source of truth. The confirm popups are created on
   demand by their parent window, so the manager cannot hold a reference of its own — they are reached
-  through `NativeConfigWindow.CharactersConfirmWindow` / `GameVoiceConfirmWindow` / `VoicePackConfirmWindow`. A new
+  through `NativeConfigWindow.CharactersConfirmWindow` / `GameVoiceConfirmWindow` / `VoicePackConfirmWindow` /
+  `EngineSwitchConfirmWindow` and `NativeFirstTimeWindow.EngineSwitchConfirmWindow`. A new
   `NativeAddon` that is not yielded there is a dialogue-skipping bug waiting to be reported.
 
 ## Mute checkbox keys on `NpcBaseId`, never on `SpeakerObj` (fixed 2026-12-10)

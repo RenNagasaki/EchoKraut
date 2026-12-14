@@ -13,6 +13,7 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
+[Collection(LocOverrideCollection.Name)]
 public class FirstTimeWizardControllerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ek_wizard_" + Guid.NewGuid().ToString("N"));
@@ -51,13 +52,30 @@ public class FirstTimeWizardControllerTests : IDisposable
     }
 
     [Fact]
-    public void ChooseEngine_SetsBackendSelection()
+    public void ChooseEngine_FromAllTalk_SwitchesToEchokrauTts()
     {
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
-        Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
         w.ChooseEngine(TTSBackends.EchokrauTTS);
         Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
+    }
+
+    [Fact]
+    public void ChooseEngine_AllTalkWhileOnEchokrauTts_Refused()
+    {
+        _config.BackendSelection = TTSBackends.EchokrauTTS;
+        var w = Create();
+        w.ChooseEngine(TTSBackends.Alltalk);
+        Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
+    }
+
+    [Fact]
+    public void RestoreEngine_AllTalkWhileOnEchokrauTts_SetsIt()
+    {
+        _config.BackendSelection = TTSBackends.EchokrauTTS;
+        var w = Create();
+        w.RestoreEngine(TTSBackends.Alltalk);
+        Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
     }
 
     [Fact]
@@ -77,8 +95,8 @@ public class FirstTimeWizardControllerTests : IDisposable
     [Fact]
     public void ChooseMode_AllTalk_WritesAllTalksType()
     {
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
         w.ChooseMode(AlltalkInstanceType.None);
         Assert.Equal(AlltalkInstanceType.None, _config.Alltalk.InstanceType);
     }
@@ -169,6 +187,7 @@ public class FirstTimeWizardControllerTests : IDisposable
         var r = await w.TestConnectionAsync();
 
         Assert.True(r.Success);
+        Assert.Equal("Connection successful", r.Message);
         Assert.True(w.RemoteTestSucceeded);
         Assert.Equal("http://remote:8765", w.RemoteTestUrlSnapshot);
         Assert.False(w.RemoteTestRunning);
@@ -200,7 +219,7 @@ public class FirstTimeWizardControllerTests : IDisposable
         var r = await w.TestConnectionAsync();
 
         Assert.False(r.Success);
-        Assert.Equal("Connection refused", r.Message);
+        Assert.Equal("Error: Connection refused", r.Message);
         Assert.Equal(string.Empty, w.RemoteTestUrlSnapshot);
         Assert.False(w.CanAdvance);
     }
@@ -214,7 +233,7 @@ public class FirstTimeWizardControllerTests : IDisposable
         var r = await w.TestConnectionAsync();
 
         Assert.False(r.Success);
-        Assert.Equal("boom", r.Message);
+        Assert.Equal("Error: boom", r.Message);
         Assert.False(w.RemoteTestRunning);
     }
 
@@ -263,8 +282,8 @@ public class FirstTimeWizardControllerTests : IDisposable
     public async Task StartInstall_AllTalkInstalled_StartsTheInstanceOnceAndInstallsNothing()
     {
         UseAllTalkRoot(localInstall: true, folderPresent: true);
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
 
         await w.StartInstall();
 
@@ -284,8 +303,8 @@ public class FirstTimeWizardControllerTests : IDisposable
     {
         UseAllTalkRoot(localInstall: true, folderPresent: true);
         _alltalk.SetupGet(a => a.InstanceRunning).Returns(true);
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
 
         await w.StartInstall();
 
@@ -300,8 +319,8 @@ public class FirstTimeWizardControllerTests : IDisposable
     public async Task StartInstall_AllTalkWithoutInstall_TouchesNoAllTalkService(bool localInstall, bool folderPresent)
     {
         UseAllTalkRoot(localInstall, folderPresent);
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
 
         await w.StartInstall();
 
@@ -317,8 +336,8 @@ public class FirstTimeWizardControllerTests : IDisposable
     public void Next_LocalAllTalk_NeedsFlagAndInstallFolder(bool localInstall, bool folderPresent, bool expected)
     {
         UseAllTalkRoot(localInstall, folderPresent);
+        _config.BackendSelection = TTSBackends.Alltalk;
         var w = Create();
-        w.ChooseEngine(TTSBackends.Alltalk);
         w.ChooseMode(AlltalkInstanceType.Local);
 
         Assert.Equal(expected, w.CanAdvance);

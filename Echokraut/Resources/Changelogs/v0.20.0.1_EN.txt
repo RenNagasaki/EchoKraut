@@ -39,7 +39,7 @@ MAJOR NEW FEATURES
     open the page of that character.
 
 [Engine] Remove EchokrauTTS engines you no longer use
-  Engine tab -> EchokrauTTS (Local) -> "Engines and disk space..."
+  Engine tab -> Local -> "Engines and disk space..."
   lists every engine of your local EchokrauTTS with the space removing it
   frees. Remove deletes one engine you are not using; the active engine stays.
   Switching back to a removed engine installs it again on the next start.
@@ -101,8 +101,19 @@ IMPROVEMENTS
     three buttons.
   - "Audio Files Only" mode no longer repeats the folder and Google Drive
     fields on the Engine tab; it points to Settings -> Storage and sharing.
-  - The AllTalk GitHub link is gone from the settings (the setup wizard still
-    has it).
+  - The AllTalk GitHub link is gone from the settings and the setup wizard.
+
+[Engine] Engine tab and setup wizard look alike and show less at once
+  - Local and Remote are plain sections; the Local header shows the engine
+    status.
+  - Response cache, the per-model options and (in developer mode) the custom
+    engine data sit under "[+] Advanced", closed by default, in the Engine
+    tab and in the setup wizard alike.
+  - The chosen mode is shown in gold; clicking it again does nothing.
+  - The result of the remote connection test is shown in your language.
+  - AllTalk is only offered while it is your current engine. Switching from
+    AllTalk to EchokrauTTS asks first, because AllTalk cannot be chosen
+    again afterwards.
 
 [Storage] The audio folder is created only when a clip is saved
   Echokraut no longer creates the local audio folder at every line, only when

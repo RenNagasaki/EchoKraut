@@ -53,7 +53,8 @@ public sealed partial class UiStage
         return
         [
             new(OwnedWindowIds.Config, OwnedWindowIds.GameVoiceCharacters, ct => _ui.OpenAsync(OwnedWindowIds.Config, ct),
-                [DropDownNames.Backend, DropDownNames.Engine, .. engineOptions, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
+                [.. EngineChoiceView.SelectorShown(_config.BackendSelection) ? [DropDownNames.Backend] : Array.Empty<string>(),
+                 DropDownNames.Engine, .. engineOptions, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
                  DropDownNames.CharactersShow, DropDownNames.CharactersQuests, DropDownNames.PageVoice, DropDownNames.PageRace,
                  DropDownNames.PageGender]),
             new(OwnedWindowIds.FirstTime, OwnedWindowIds.GameVoiceCharacters, ct => _ui.OpenAsync(OwnedWindowIds.FirstTime, ct),
@@ -65,7 +66,10 @@ public sealed partial class UiStage
         ];
     }
 
-    /// <summary>The option dropdowns the configured EchokrauTTS engine shows (<see cref="EngineOptionScope"/>, as the builder decides).</summary>
+    /// <summary>
+    /// The option dropdowns the configured EchokrauTTS engine shows (<see cref="EngineOptionScope"/>, as the builder decides); they
+    /// sit in the Advanced fold, whose case navigate opens it and whose switch <c>ek-advanced-collapse</c> closes it.
+    /// </summary>
     private IReadOnlyList<string> EngineOptionDropDowns()
     {
         var engine = _config.EchokrauTts.TtsBackendArg;

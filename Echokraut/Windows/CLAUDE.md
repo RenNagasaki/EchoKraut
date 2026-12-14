@@ -8,8 +8,9 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 | Area | File |
 |---|---|
 | KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract, native window teardown gotcha (moved verbatim 2026-12-11), open dropdowns at hide/close (`DropDownRegistry`, collapse and switch points) | `docs/claude/windows/kamitoolkit.md` |
-| `NativeEchokrauTtsBuilder`: wrapper Update button, engine options per selected engine | `docs/claude/windows/echokrautts-builder.md` |
-| First-Time Setup wizard, main window shell (tabs, openers, Home), Settings overview + section pages, None-mode tab gating | `docs/claude/windows/config-window-and-wizard.md` |
+| `NativeEchokrauTtsBuilder`: node order, Advanced fold, wrapper Update button, engine options per selected engine, sweep cases | `docs/claude/windows/echokrautts-builder.md` |
+| Engine tab (engine selector + switch confirm, mode buttons, Local/Remote blocks, remote test), First-Time Setup wizard, `EngineChoiceView` / `ApplyChoiceState` / `RemoteTestText` | `docs/claude/windows/engine-page-and-wizard.md` |
+| Main window shell (tabs, openers, Home), Settings overview + section pages, None-mode tab gating, developer mode | `docs/claude/windows/config-window-and-wizard.md` |
 | Characters tab: list + character page, immediate writes, shared batch, openers | `docs/claude/windows/characters-page.md` |
 | Voices tab: list, voice page, voice sources page, `IVoiceEditService` writes, sample button | `docs/claude/windows/voices-page.md` |
 | Recycled lists (`ListNode<T,TU>`): shared pieces, row view, context, scroll view for E2E, full-text popup, pitfalls | `docs/claude/windows/recycled-lists.md` |
@@ -36,7 +37,7 @@ Short rules from the moved files that apply everywhere in this layer:
   `NativeWindowManager.OnProbe` answers `IOwnedWindowsService.Probe` (snapshot with `AtkTextCollector`'s visible texts,
   open/close/move, steps); window ids are `OwnedWindowIds` (= `InternalName`). ⚠ KamiToolKit links a component's children
   as **siblings of the component's root node**, not below it — an ATK walk must follow that sibling chain (it missed every
-  `ScrollingListNode` item before). Texts only count when visible: Engine-tab sections are collapsible (EK local closed by default).
+  `ScrollingListNode` item before). Texts only count when visible: the EchokrauTTS local block's Advanced fold is closed after every build (`section:ek-advanced:open` opens it).
 - **E2E controls (C1-C4)**: picks, sliders, search fields, button states and clicks with an argument are registered as
   *controls* (`Pick`/`Slide`/`Type`/`Button`/`Command`/`List` in `E2eSweepSteps`), never as sweep steps; only stages run them
   (`docs/claude/services/e2e-run-ui.md`). A pick belongs there only when it has no lasting effect (view filter, a field
@@ -65,7 +66,7 @@ Short rules from the moved files that apply everywhere in this layer:
 | — Pronunciation page | `NativeConfigWindow.Phonetics.cs` | Settings drill-down page `SettingsPageView.Pronunciation` below Text (live gen only; Back returns to Text). Phonetic corrections in a recycled `ListNode<PhoneticCorrection, PhoneticsRowNode>`; filter + add rows above it. Top-level nodes below the page header, shown only while that page is shown. |
 | — Developer tab | `NativeConfigWindow.Logs.cs` | Developer mode only. Tool row (Game Data Tools, Game voice characters) above the log sub-tabs. Log viewer: the per-source sub-tabs share ONE recycled `ListNode<LogMessage, LogRowNode>`; options, header and filter rows above it are built once; one line per entry, a click opens the full entry. |
 | `NativeTextViewWindow` | `NativeTextViewWindow.cs` | Shared read-only full-text popup (log entries, character page clip texts), owned by `NativeWindowManager`, id `OwnedWindowIds.TextView` (`recycled-lists.md`). |
-| `NativeFirstTimeWindow` | `NativeFirstTimeWindow.cs` | 3-step first-time setup wizard (engine-aware — AllTalk/EchokrauTTS). **Flow lives in `IFirstTimeWizardController`** (Services/): buttons call its actions, `OnUpdate` reads `Step`/`CanAdvance`; the install-path input and Install button come from the builders with the controller's `setInstallRoot`/`startInstall` (AllTalk: only `setInstallRoot`, it has no Install button; Engine tab passes none and keeps its direct calls). No logic in lambdas here — the E2E run drives the same controller. |
+| `NativeFirstTimeWindow` | `NativeFirstTimeWindow.cs` | 3-step first-time setup wizard (engine row only while AllTalk is current: `engine-page-and-wizard.md`). **Flow lives in `IFirstTimeWizardController`** (Services/): buttons call its actions, `OnUpdate` reads `Step`/`CanAdvance`; the install-path input and Install button come from the builders with the controller's `setInstallRoot`/`startInstall` (AllTalk: only `setInstallRoot`, it has no Install button; Engine tab passes none and keeps its direct calls). No logic in lambdas here — the E2E run drives the same controller. |
 | `EngineStartStop` | `EngineStartStop.cs` | The one local Start/Stop action (Home, Engine tab builders, wizard): input from live state, guards from `EngineStatusView`, run off the frame thread; `StopBeforeInstall`; `CachedReachability` (kicks a check at most every 5 s per caller). |
 | `NativeEchokrauTtsBuilder` | `NativeEchokrauTtsBuilder.cs` | EchokrauTTS settings section builder (Local + Remote), mirrors `NativeAlltalkBuilder`. Used by Engine tab + First-Time wizard. The install row also carries the **wrapper Update button + version label** (see below). |
 | `NativeChangelogWindow` | `NativeChangelogWindow.cs` | Two modes in one window. **Update mode** (`ShowUpdate`, via `IWindowManager.ShowChangelogUpdate` from `Plugin.HandleStartup`/`OnLogin`): unseen entries, bottom button "I've read it" calls `IChangelogService.MarkAllSeen()`. **What's new mode** (`ShowWhatsNew`, Home footer): `GetChangelogsForWhatsNew` (installed version + unseen, newest first), button "Close", seen marker untouched. An open window switches mode in place (re-render, scroll to top), so the update popup never skips `MarkAllSeen`; `OnHide` resets to update mode. **Body must be split** at `===…===` divider lines AND single blank lines (see `SplitIntoSections`); a single giant MultiLine `TextNode` with `Size.Y > ~500px` does not render in ATK. **Always call `list.RecalculateLayout()` after AddNode** — without it the scrollbar doesn't know the cumulative content height and scrolling silently does nothing. |
@@ -75,7 +76,7 @@ Short rules from the moved files that apply everywhere in this layer:
 | `NativeGameDataToolsWindow` | `NativeGameDataToolsWindow.cs` | Developer mode only: Quest Dialog Harvest, NPC Attribution Repair (Dry Run, then Apply; `Task.Run` + own CTS, text under `_statusLock` drained in `OnUpdate`; `IsBusy` feeds `DevOperationRunning`), Quest Lua Debug, Assign game voices. |
 | — Voice pack / Audio package / Developer mode | `NativeConfigWindow.VoicePack.cs` / `.AudioPackage.cs` / `.DeveloperMode.cs` | Voices › Voice sources › "Voice pack", Settings › Storage and sharing "Audio package", Settings › Developer mode checkbox: `docs/claude/windows/config-window-and-wizard.md` › Developer mode. |
 | — Voices › Voice sources › Game voice | `NativeConfigWindow.GameVoice.cs` | Game-voice reference switch, index build, status (plan `game-voice-reference` §5/§6). ⚠ Own `ScrollingListNode`, never merged with another list (controls vanished). Details: `game-voice-characters.md` › Voice sources game-voice panel. |
-| `NativeConfirmWindow` | `NativeConfirmWindow.cs` | Generic question popup (paragraphs + confirm/cancel). Exactly one callback runs once; closing it any other way (X/Escape) = cancel via `OnHide`. Clicks deferred to `OnUpdate`. Owned via `NativeConfigWindow.GameVoiceConfirmWindow` / `CharactersConfirmWindow` ("Delete saved") / `VoicePackConfirmWindow` → listed in `OwnedWindows()`. |
+| `NativeConfirmWindow` | `NativeConfirmWindow.cs` | Generic question popup (paragraphs + confirm/cancel). Exactly one callback runs once; closing it any other way (X/Escape) = cancel via `OnHide`. Clicks deferred to `OnUpdate`. Owned via `NativeConfigWindow.GameVoiceConfirmWindow` / `CharactersConfirmWindow` ("Delete saved") / `VoicePackConfirmWindow` / `EngineSwitchConfirmWindow` (`EKEngineSwitchConfirm`) and `NativeFirstTimeWindow.EngineSwitchConfirmWindow` (`EKWizardEngineSwitchConfirm`) → listed in `OwnedWindows()`. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
 
 ## ⚠ Greyed out = unusable — always go through `NodeState`
@@ -107,9 +108,8 @@ Consequences to keep in mind:
 - **A handler that must not run in a state should still say so itself.** The wrapper update button
   routes both the `Dim` call and its handler's early-return through
   `WrapperUpdatePolicy.IsButtonActionable(state)`, so look and behaviour cannot drift apart.
-- **⚠ Radio-style selectors dim the SELECTED option, not the unselected ones.** Engine tab's
-  Local/Remote/None (`NativeConfigWindow`) and the wizard's AllTalk/EchokrauTTS
-  (`NativeFirstTimeWindow`) mark the active choice by dimming it: it is the one with nothing left to
-  do, while the alternatives stay bright and clickable. Highlighting the active one instead — which
-  is what they did while dimming was cosmetic — now disables exactly the buttons the user switches
-  with. Do not "fix" this back.
+- **⚠ Radio-style selectors never dim the selected option.** Engine tab Local/Remote/None and the wizard's
+  AllTalk/EchokrauTTS highlight the selected choice through `NativeNodeFactory.ApplyChoiceState` (gold text, no
+  background tint: KamiToolKit's hover/press timeline overwrites AddColor). It stays enabled, so its handler must
+  return early through `EngineChoiceView.ClickApplies(selected)`. A batch or install dims all of them (disabled wins
+  over selected). Never mark the selected one by dimming it: `NodeState` really disables it.

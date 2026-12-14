@@ -15,7 +15,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// <summary>
 /// Stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): the plugin's own windows as a user sees them, through
 /// <see cref="E2eUiDriver"/> (probes on the framework thread, never game UI). Parts: developer mode off and back on, commands, the alias,
-/// Backend tab close + reopen, engine dropdown texts, wizard sections + "Test connection", a sweep over every
+/// Backend tab close + reopen, engine dropdown texts, engine selector and selected mode click, wizard sections, its AllTalk
+/// switch confirm + "Test connection", a sweep over every
 /// window's side-effect-free steps under the frame watchdog, the screen clamp, untranslated texts in a
 /// non-English client, the same windows in the other plugin languages (text override, never the client), and the changelog popup across two self-reloads (last, it restarts the stage).
 /// Only on an E2E config; every setting a part touches is put back by that part.
@@ -128,6 +129,7 @@ public sealed partial class UiStage : E2eStage
         new("alias", (_, _) => Task.FromResult(AliasResult())),
         new("backend-reopen", BackendReopenAsync),
         new("engine-dropdown", EngineDropdownAsync),
+        new("engine-choice", EngineChoiceAsync),
         new("omnivoice-steps", OmniVoiceStepsAsync),
         new("omnivoice-old-installer", OmniVoiceOldInstallerAsync),
         new("wizard", WizardAsync),
@@ -322,40 +324,40 @@ public sealed partial class UiStage : E2eStage
     // ── Backend tab close + reopen ─────────────────────────────────────────
 
     /// <summary>
-    /// Backend tab (EchokrauTTS local section expanded) → labels → close → reopen → same labels and the section
-    /// still expanded; engine-only options only for the active engine. The section is folded back as it was.
+    /// Engine tab (Advanced fold collapsed, as every setup builds it) → labels → fold opened → close → reopen → the fold
+    /// collapsed again, the same labels and no fold option shown.
     /// </summary>
     private async Task<SelfTestResult> BackendReopenAsync(E2eContext ctx, CancellationToken ct)
     {
         var labels = LocalizedLabels();
-        var first = await BackendTabAsync(expand: true, ct).ConfigureAwait(false);
+        var first = await BackendTabAsync(expand: false, ct).ConfigureAwait(false);
         if (first.Error != null) return SelfTestResult.Fail(first.Error);
-        try
-        {
-            if (await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false) is { } closeError) return SelfTestResult.Fail(closeError);
-            var second = await BackendTabAsync(expand: false, ct).ConfigureAwait(false);
-            if (second.Error != null) return SelfTestResult.Fail("after reopen: " + second.Error);
+        var unfolded = await BackendTabAsync(expand: true, ct).ConfigureAwait(false);
+        if (unfolded.Error != null) return SelfTestResult.Fail("opening the Advanced fold: " + unfolded.Error);
+        if (await _ui.CloseAsync(OwnedWindowIds.Config, ct).ConfigureAwait(false) is { } closeError) return SelfTestResult.Fail(closeError);
+        var second = await BackendTabAsync(expand: false, ct).ConfigureAwait(false);
+        if (second.Error != null) return SelfTestResult.Fail("after reopen: " + second.Error);
 
-            var problems = new List<string>();
-            // The tab label "Engine" is also the engine dropdown's caption: only the panel's texts count.
-            var tabLabel = Loc.S(TabRowLabelKey);
-            var before = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(first.State!.Texts, tabLabel), labels);
-            var after = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(second.State!.Texts, tabLabel), labels);
-            if (E2eUiChecks.LabelDiff(before, after) is { } diff) problems.Add("after close + reopen " + diff);
-            problems.AddRange(SectionProblems(second.State));
-            // How much the probe saw: zero labels means the reading went wrong, not the window.
-            return problems.Count == 0
-                ? SelfTestResult.Pass($"{after.Count} labels identical after close + reopen; {ModeLabel()} section and only {_config.EchokrauTts.TtsBackendArg}'s options shown.")
-                : SelfTestResult.Fail($"{string.Join("; ", problems)} ({second.State.Texts.Count} texts, {after.Count} labels seen).");
-        }
-        finally
-        {
-            await FoldBackAsync(first.Expanded, ct).ConfigureAwait(false);
-        }
+        var problems = new List<string>();
+        // The tab label "Engine" is also the plain engine line's caption: only the panel's texts count.
+        var tabLabel = Loc.S(TabRowLabelKey);
+        var before = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(first.State!.Texts, tabLabel), labels);
+        var after = E2eUiChecks.StaticLabels(E2eUiChecks.BelowTabRow(second.State!.Texts, tabLabel), labels);
+        if (E2eUiChecks.LabelDiff(before, after) is { } diff) problems.Add("after close + reopen " + diff);
+        problems.AddRange(SectionProblems(second.State, foldOpen: false).Select(p => "after close + reopen: " + p));
+        var foldNote = unfolded.Expanded ? "Advanced fold opened before the close and collapsed again after the reopen, none of its options shown"
+            : "Advanced fold not part of this mode";
+        // How much the probe saw: zero labels means the reading went wrong, not the window.
+        return problems.Count == 0
+            ? SelfTestResult.Pass($"{after.Count} labels identical after close + reopen; {ModeLabel()} block; {foldNote}.")
+            : SelfTestResult.Fail($"{string.Join("; ", problems)} ({second.State.Texts.Count} texts, {after.Count} labels seen).");
     }
 
     /// <summary>A tab label that only the tab row shows while the Engine tab is active: it marks the row.</summary>
     internal const string TabRowLabelKey = "Home";
+
+    internal const string LocalHeaderKey = "Local instance";
+    internal const string RemoteHeaderKey = "Remote connection";
 
     /// <summary>Config window → Backend tab (see <see cref="E2eBackendTab.OpenAsync"/>); its texts count as seen.</summary>
     private async Task<(OwnedWindowState? State, string? Error, bool Expanded)> BackendTabAsync(bool expand, CancellationToken ct)
@@ -369,30 +371,52 @@ public sealed partial class UiStage : E2eStage
 
     private static OwnedWindowText? Header(OwnedWindowState state, string mark) => E2eBackendTab.Header(state, mark);
 
-    private static OwnedWindowText? Header(OwnedWindowState state, string mark, string title) => E2eBackendTab.Header(state, mark, title);
-
     private const string CollapsedMark = E2eBackendTab.CollapsedMark;
     private const string ExpandedMark = E2eBackendTab.ExpandedMark;
 
-    /// <summary>What the Backend tab must and must not show for EchokrauTTS in its current mode and engine (local section expanded).</summary>
-    private IEnumerable<string> SectionProblems(OwnedWindowState state)
+    /// <summary>The labels of the Advanced fold's options (response cache, engine options, developer custom data).</summary>
+    internal static readonly string[] FoldLabels =
+    [
+        "Reuse identical lines for a few minutes (restarts local instance)",
+        "Faster XTTS generation with FP16 (needs NVIDIA GPU, ~1.3-1.8x)",
+        "Qwen: calmer delivery (temperature 0.7 instead of 0.9)",
+        "Pocket TTS: model size", "Pocket TTS: decoding steps", "OmniVoice: diffusion steps",
+        "Custom model URL (zip with one root folder)", "Custom voices URL (zip of sample files)", "Install only custom data",
+    ];
+
+    /// <summary>
+    /// What the Engine tab must and must not show for EchokrauTTS Local: the "Local instance" header and no remote header,
+    /// the install and start/stop rows, the Advanced toggle as <paramref name="foldOpen"/> says; with the fold open only the
+    /// configured engine's options (<see cref="EngineOptionScope"/>), with it collapsed none of the fold's options.
+    /// </summary>
+    internal IEnumerable<string> SectionProblems(OwnedWindowState state, bool foldOpen)
     {
+        if (_config.BackendSelection != TTSBackends.EchokrauTTS || _config.EchokrauTts.InstanceType != AlltalkInstanceType.Local)
+            yield break;
         var engineId = _config.EchokrauTts.TtsBackendArg;
-        var local = _config.EchokrauTts.InstanceType == AlltalkInstanceType.Local;
-        if (!local) yield break;
-        var remoteHeader = Loc.S("EchokrauTTS remote connection");
-        if (state.Texts.Any(t => t.Text.EndsWith(remoteHeader, StringComparison.Ordinal))) yield return $"remote section '{remoteHeader}' shown in Local mode";
-        if (Header(state, ExpandedMark) == null)
+        var remoteHeader = Loc.S(RemoteHeaderKey);
+        if (state.Shows(remoteHeader)) yield return $"remote header '{remoteHeader}' shown in Local mode";
+        var localHeader = Loc.S(LocalHeaderKey);
+        if (!state.Shows(localHeader))
         {
-            yield return Header(state, CollapsedMark) != null
-                ? "local section collapsed again after close + reopen"
-                : "local section header not shown";
+            yield return $"local header '{localHeader}' not shown";
             yield break;
         }
         var install = Loc.S(_config.EchokrauTts.LocalInstall ? "Reinstall" : "Install");
-        if (!state.Shows(install)) yield return $"local section missing ('{install}' not shown)";
-        // The start/stop row is the last node of the section, where KamiToolKit once hid the last controls.
+        if (!state.Shows(install)) yield return $"local block missing ('{install}' not shown)";
         foreach (var problem in StartStopRowProblems(state)) yield return problem;
+
+        var expected = foldOpen ? ExpandedMark : CollapsedMark;
+        if (Header(state, expected) == null)
+            yield return Header(state, foldOpen ? CollapsedMark : ExpandedMark) != null
+                ? $"Advanced fold {(foldOpen ? "collapsed" : "expanded")}, expected {(foldOpen ? "expanded" : "collapsed")}"
+                : $"Advanced toggle '{E2eBackendTab.AdvancedText(expected)}' not shown";
+        if (!foldOpen)
+        {
+            foreach (var label in FoldLabels.Select(Loc.S).Where(state.Shows))
+                yield return $"'{label}' shown with the Advanced fold collapsed";
+            yield break;
+        }
         (EngineOptionGroup Group, string Label)[] options =
         [
             (EngineOptionGroup.Pocket, Loc.S("Pocket TTS: model size")),
@@ -453,14 +477,15 @@ public sealed partial class UiStage : E2eStage
     // ── wizard ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// /ekfirst on a finished config: back to step 0 (both engines offered) → Remote → step 1 shows only the
-    /// EchokrauTTS remote section → "Test connection" against the configured (local) URL → Next → summary.
-    /// The mode is put back to what it was in every case.
+    /// /ekfirst on a finished config: back to step 0 (engine row only while AllTalk is the engine) → the AllTalk switch
+    /// confirm (<see cref="WizardEngineConfirmAsync"/>) → Remote → step 1 shows only the EchokrauTTS remote section →
+    /// "Test connection" against the configured (local) URL → Next → summary. Engine and mode are put back in every case.
     /// </summary>
     private async Task<SelfTestResult> WizardAsync(E2eContext ctx, CancellationToken ct)
     {
         var mode = _config.EchokrauTts.InstanceType;
         var engine = _config.BackendSelection;
+        var rowShown = EngineChoiceView.SelectorShown(engine);
         var problems = new List<string>();
         try
         {
@@ -470,8 +495,9 @@ public sealed partial class UiStage : E2eStage
             var step0 = await _ui.StateAsync(OwnedWindowIds.FirstTime).ConfigureAwait(false);
             if (step0 == null || _wizard.Step != 0) return SelfTestResult.Fail($"wizard not on step 0 after Back (step {_wizard.Step}).");
             Seen(step0);
-            foreach (var label in new[] { Loc.S("Welcome to Echokraut!"), "AllTalk", "EchokrauTTS" })
-                if (!step0.Shows(label)) problems.Add($"step 0 does not show '{label}'");
+            if (!step0.Shows(Loc.S("Welcome to Echokraut!"))) problems.Add("step 0 does not show 'Welcome to Echokraut!'");
+            problems.AddRange(EngineRowProblems(step0, rowShown).Select(p => $"step 0 with {engine}: {p}"));
+            problems.AddRange(await WizardEngineConfirmAsync(engine, ct).ConfigureAwait(false));
 
             await _onFramework(() =>
             {
@@ -507,10 +533,12 @@ public sealed partial class UiStage : E2eStage
         }
         finally
         {
+            // The mode was read from EchokrauTTS, and ChooseMode writes the engine selected at the time.
             await _onFramework(() =>
             {
-                _wizard.ChooseEngine(engine);
+                _wizard.RestoreEngine(TTSBackends.EchokrauTTS);
                 _wizard.ChooseMode(mode);
+                _wizard.RestoreEngine(engine);
             }).ConfigureAwait(false);
             await _ui.CloseAsync(OwnedWindowIds.FirstTime, ct).ConfigureAwait(false);
         }
@@ -518,8 +546,74 @@ public sealed partial class UiStage : E2eStage
             problems.Add($"mode not put back ({_config.BackendSelection}/{_config.EchokrauTts.InstanceType})");
         if (_config.FirstTime) problems.Add("FirstTime true again");
         return problems.Count == 0
-            ? SelfTestResult.Pass("Step 0 offers both engines; Remote shows only the EchokrauTTS remote section; 'Test connection' succeeds against the configured URL; Next -> summary; mode put back.")
+            ? SelfTestResult.Pass($"Step 0 {(rowShown ? "offers both engines" : "shows no engine row (only EchokrauTTS offered)")}; with AllTalk set " +
+                                  "(config only) the EchokrauTTS button asks first, Cancel keeps AllTalk, Switch selects EchokrauTTS; Remote " +
+                                  "shows only the EchokrauTTS remote section; 'Test connection' succeeds against the configured URL; " +
+                                  "Next -> summary; engine and mode put back.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+    }
+
+    /// <summary>The wizard's engine label and row (both engine buttons) shown exactly when <paramref name="rowShown"/>.</summary>
+    internal static IEnumerable<string> EngineRowProblems(OwnedWindowState step0, bool rowShown)
+    {
+        foreach (var label in new[] { Loc.S("Choose your TTS engine:"), EngineChoiceView.Label(TTSBackends.Alltalk),
+                     EngineChoiceView.Label(TTSBackends.EchokrauTTS) })
+            if (step0.Shows(label) != rowShown)
+                yield return rowShown ? $"engine row does not show '{label}'" : $"'{label}' shown although only EchokrauTTS is offered";
+    }
+
+    /// <summary>
+    /// Step 0 with AllTalk as the engine (set through <see cref="IFirstTimeWizardController.RestoreEngine"/>, config only: the
+    /// wizard needs no AllTalk backend): the EchokrauTTS button opens the switch confirm; closing it (Cancel) keeps AllTalk;
+    /// again + Switch selects EchokrauTTS and the engine row goes away. <paramref name="original"/> is put back in every case.
+    /// </summary>
+    private async Task<List<string>> WizardEngineConfirmAsync(TTSBackends original, CancellationToken ct)
+    {
+        const string wizard = OwnedWindowIds.FirstTime;
+        const string confirm = Windows.Native.NativeFirstTimeWindow.EngineSwitchConfirmId;
+        var problems = new List<string>();
+        try
+        {
+            await _onFramework(() => _wizard.RestoreEngine(TTSBackends.Alltalk)).ConfigureAwait(false);
+            await _ui.SettleAsync(ct).ConfigureAwait(false);
+            var withAllTalk = await _ui.StateAsync(wizard).ConfigureAwait(false);
+            if (withAllTalk is not { IsOpen: true }) return ["wizard closed after setting AllTalk"];
+            Seen(withAllTalk);
+            problems.AddRange(EngineRowProblems(withAllTalk, true).Select(p => $"step 0 with AllTalk: {p}"));
+
+            if (await AskAsync() is { } askError) return [.. problems, askError];
+            var question = await _ui.StateAsync(confirm).ConfigureAwait(false);
+            var title = Loc.S("Switch from AllTalk to EchokrauTTS?");
+            if (question == null || !question.Shows(title)) problems.Add($"the engine switch confirm does not show '{title}'");
+            await _ui.CloseAsync(confirm, ct).ConfigureAwait(false);
+            await _ui.SettleAsync(ct).ConfigureAwait(false);
+            if (_config.BackendSelection != TTSBackends.Alltalk) problems.Add($"Cancel of the engine switch confirm left {_config.BackendSelection}, not AllTalk");
+
+            if (await AskAsync() is { } askAgain) return [.. problems, askAgain];
+            if (await _ui.StepAsync(wizard, OwnedWindowActions.WizardEngineSwitchConfirm, ct).ConfigureAwait(false) is { } confirmError)
+                return [.. problems, $"{OwnedWindowActions.WizardEngineSwitchConfirm}: {confirmError}"];
+            await _ui.SettleAsync(ct).ConfigureAwait(false);
+            if (_config.BackendSelection != TTSBackends.EchokrauTTS)
+                problems.Add($"Switch in the engine switch confirm left {_config.BackendSelection}, not EchokrauTTS");
+            else if (await _ui.StateAsync(wizard).ConfigureAwait(false) is { IsOpen: true } switched)
+                problems.AddRange(EngineRowProblems(switched, false).Select(p => $"step 0 after the switch: {p}"));
+            return problems;
+        }
+        finally
+        {
+            if (await _ui.StateAsync(confirm).ConfigureAwait(false) is { IsOpen: true })
+                await _ui.CloseAsync(confirm, CancellationToken.None).ConfigureAwait(false);
+            await _onFramework(() => _wizard.RestoreEngine(original)).ConfigureAwait(false);
+        }
+
+        async Task<string?> AskAsync()
+        {
+            if (await _ui.StepAsync(wizard, OwnedWindowActions.WizardEngineEchokrauTts, ct).ConfigureAwait(false) is { } clickError)
+                return $"{OwnedWindowActions.WizardEngineEchokrauTts}: {clickError}";
+            return await _ui.WaitForAsync(confirm, w => w.IsOpen, _ui.Wait, ct).ConfigureAwait(false) == null
+                ? $"{OwnedWindowActions.WizardEngineEchokrauTts} opened no engine switch confirm within {_ui.Wait.TotalSeconds:0} s"
+                : null;
+        }
     }
 
     /// <summary>Presses "Test connection" and waits for the result label; null when it reads "Connection successful".</summary>

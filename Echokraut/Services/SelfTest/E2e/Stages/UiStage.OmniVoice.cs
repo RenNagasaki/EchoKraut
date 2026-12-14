@@ -112,9 +112,30 @@ public sealed partial class UiStage
     }
 
     /// <summary>
-    /// Wizard step 1 with EchokrauTTS + Local (never installing): scrolled to the end, the option group, the steps dropdown
-    /// and the engine dropdown (only the engines the release contains). Engine and mode are put back in every case.
+    /// Wizard step 1 with EchokrauTTS + Local (never installing): Advanced fold opened, scrolled to the end, the option group,
+    /// the steps dropdown and the engine dropdown (only the engines the release contains). Engine and mode are put back in
+    /// every case.
     /// </summary>
+    internal const int WizardScrollAttempts = 3;
+
+    /// <summary>
+    /// Scrolls the wizard to the end until the option group is shown in full or <see cref="WizardScrollAttempts"/> run
+    /// out. Rows still appear after the fold opens (the OmniVoice status line, the Next gate), later than one settle
+    /// (run 20261214-102112), and the scroll position stays at the old end.
+    /// </summary>
+    private async Task<(OwnedWindowState? State, string? Error)> WizardAtEndAsync(CancellationToken ct)
+    {
+        OwnedWindowState? state = null;
+        for (var attempt = 0; attempt < WizardScrollAttempts; attempt++)
+        {
+            if (await _ui.StepAsync(OwnedWindowIds.FirstTime, NativeFirstTimeWindow.ScrollEndStep, ct).ConfigureAwait(false) is { } error)
+                return (null, error);
+            state = await _ui.StateAsync(OwnedWindowIds.FirstTime).ConfigureAwait(false);
+            if (state is not { IsOpen: true } || StepsGroupProblem(state) == null) break;
+        }
+        return (state, null);
+    }
+
     private async Task<List<string>> WizardStepsAsync(CancellationToken ct)
     {
         var problems = new List<string>();
@@ -129,9 +150,10 @@ public sealed partial class UiStage
                 _wizard.ChooseMode(AlltalkInstanceType.Local);
             }).ConfigureAwait(false);
             await _ui.SettleAsync(ct).ConfigureAwait(false);
-            if (await _ui.StepAsync(OwnedWindowIds.FirstTime, NativeFirstTimeWindow.ScrollEndStep, ct).ConfigureAwait(false) is { } scrollError)
-                return [scrollError];
-            var atEnd = await _ui.StateAsync(OwnedWindowIds.FirstTime).ConfigureAwait(false);
+            if (await _ui.StepAsync(OwnedWindowIds.FirstTime, E2eBackendTab.AdvancedOpenStep, ct).ConfigureAwait(false) is { } foldError)
+                return [foldError];
+            var (atEnd, scrollError) = await WizardAtEndAsync(ct).ConfigureAwait(false);
+            if (scrollError != null) return [scrollError];
             if (atEnd is not { IsOpen: true }) return ["wizard closed after scrolling"];
             Seen(atEnd);
             if (StepsGroupProblem(atEnd) is { } group) problems.Add(group);
@@ -150,12 +172,13 @@ public sealed partial class UiStage
             }
             if (FirstEngineProblem(listUnavailable: false) is { } first) problems.Add("engine list: " + first);
             await _ui.StepAsync(OwnedWindowIds.FirstTime, NativeFirstTimeWindow.ScrollStartStep, ct).ConfigureAwait(false);
+            await _ui.StepAsync(OwnedWindowIds.FirstTime, E2eBackendTab.AdvancedCloseStep, ct).ConfigureAwait(false);
         }
         finally
         {
             await _onFramework(() =>
             {
-                _wizard.ChooseEngine(engine);
+                _wizard.RestoreEngine(engine);
                 _wizard.ChooseMode(mode);
             }).ConfigureAwait(false);
             await _ui.CloseAsync(OwnedWindowIds.FirstTime, ct).ConfigureAwait(false);
@@ -208,8 +231,10 @@ public sealed partial class UiStage
         return E2eUiChecks.OptionGroupProblem(state.Texts, required, OtherStatuses(status), IsSectionHeader);
     }
 
+    /// <summary>A block header or the Advanced toggle: the options' "below" area ends there.</summary>
     private static bool IsSectionHeader(string text) =>
-        text.StartsWith(CollapsedMark + " ", StringComparison.Ordinal) || text.StartsWith(ExpandedMark + " ", StringComparison.Ordinal);
+        text == Loc.S(LocalHeaderKey) || text == Loc.S(RemoteHeaderKey)
+        || text.StartsWith(CollapsedMark + " ", StringComparison.Ordinal) || text.StartsWith(ExpandedMark + " ", StringComparison.Ordinal);
 
     private string? StepsDropdownProblem(OwnedWindowState closed, OwnedWindowState open)
     {

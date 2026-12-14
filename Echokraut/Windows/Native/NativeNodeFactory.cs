@@ -1,5 +1,7 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using Echokraut.Helper.Functional;
 using Echotools.UI;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
@@ -61,6 +63,34 @@ internal static class NativeNodeFactory
     /// <see cref="NodeState"/> for why alpha alone does not disable anything.</para>
     /// </summary>
     public static void Dim(NodeBase? node, bool enabled) => NodeState.SetEnabled(node, enabled);
+
+    private sealed class ChoiceState(Vector4 normalText)
+    {
+        public Vector4 NormalText { get; } = normalText;
+        public ChoiceButtonLook? Applied { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<TextButtonNode, ChoiceState> ChoiceStates = new();
+
+    /// <summary>
+    /// Radio-style choice button (Engine tab mode buttons, wizard engine buttons): the look of
+    /// <see cref="EngineChoiceView.ChoiceLook"/>, written only on a change. The text colour is the only tint
+    /// channel: the button background's add-colour belongs to KamiToolKit's hover/press timeline, which
+    /// overwrites it on the next state change. A null colour restores the button's own colour, remembered
+    /// on the first call.
+    /// </summary>
+    public static void ApplyChoiceState(TextButtonNode? node, bool selected, bool enabled)
+    {
+        if (node == null) return;
+        var look = EngineChoiceView.ChoiceLook(selected, enabled);
+        var state = ChoiceStates.GetValue(node, n => new ChoiceState(n.TextColor));
+        if (state.Applied != look)
+        {
+            state.Applied = look;
+            node.TextColor = look.TextColor ?? state.NormalText;
+        }
+        Dim(node, look.Enabled);
+    }
 
     /// <summary>Null-safe visibility toggle. Idempotent, same rationale as <see cref="Dim"/>.</summary>
     public static void SetVisible(NodeBase? node, bool visible)

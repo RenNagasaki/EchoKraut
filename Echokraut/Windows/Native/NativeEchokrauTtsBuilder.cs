@@ -29,7 +29,19 @@ namespace Echokraut.Windows.Native;
 /// </summary>
 public static class NativeEchokrauTtsBuilder
 {
-    /// <summary>All nodes created for the EchokrauTTS local instance section.</summary>
+    /// <summary>What decides a local instance node's visibility besides the engine scope.</summary>
+    internal enum LocalNodeRole
+    {
+        Plain,
+        Version,
+        CustomDataHint,
+        /// <summary>Inside the Advanced fold: response cache and the engine options.</summary>
+        Advanced,
+        /// <summary>Inside the Advanced fold, developer mode only.</summary>
+        CustomData,
+    }
+
+    /// <summary>All nodes created for the EchokrauTTS local block.</summary>
     public class LocalInstanceNodes
     {
         public TextInputNode InstallPathInput = null!;
@@ -116,11 +128,16 @@ public static class NativeEchokrauTtsBuilder
         private bool? _prevEngineStorageButtonShown;
         public HorizontalListNode StartStopRow = null!;
 
+        /// <summary>"[+] Advanced" / "[-] Advanced": folds response cache, engine options and the developer custom data
+        /// rows away. Built collapsed, and both windows rebuild the builder in <c>OnSetup</c>, so every open starts closed.</summary>
+        public TextButtonNode AdvancedToggle = null!;
+        public bool AdvancedExpanded { get; private set; }
+
         // GPU-only checkboxes (fp16, Qwen options) are included only when CUDA is available —
         // omitting them from AllNodes (rather than hiding them) keeps them from reserving empty
-        // layout slots in the collapsible section.
+        // layout slots in the caller's list.
         public NodeBase[] AllNodes =>
-            [InstallPathInput, ValidationLabel, AutoStartCheck, ResponseCacheCheck, .. Described, EngineCaption, EngineDropDown, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow, CustomDataHintLabel, InstallRow, VersionLabel, StartStopRow];
+            [InstallPathInput, ValidationLabel, .. Described, EngineCaption, EngineDropDown, InstallRow, VersionLabel, StartStopRow, AutoStartCheck, CustomDataHintLabel, AdvancedToggle, ResponseCacheCheck, .. GpuOptions, PocketLayersCaption, PocketLayersDropDown, PocketStepsCaption, PocketStepsDropDown, OmniVoiceStepsCaption, OmniVoiceStepsDropDown, OmniVoiceStatusLabel, CustomModelUrlInput, CustomVoicesUrlInput, InstallCustomDataRow];
 
         private NodeBase[] GpuOptions => CudaAvailable
             ? new NodeBase?[] { Fp16Check, QwenCalmCheck }.OfType<NodeBase>().ToArray()
@@ -129,54 +146,143 @@ public static class NativeEchokrauTtsBuilder
         private NodeBase[] Described => EngineDescription is null ? [] : [EngineDescription];
 
         /// <summary>
-        /// Whether <paramref name="node"/> belongs on screen for the configured engine. Engine options
-        /// (fp16 → XTTS, Qwen checkboxes → Qwen, Pocket dropdowns → Pocket) only show while their
-        /// engine is selected; every other node is engine-independent. Callers AND this into their
-        /// own section visibility and re-flow the list when <see cref="LayoutKey"/> changes.
+        /// Whether <paramref name="node"/> belongs on screen: <see cref="EngineScopeShown(NodeBase, Configuration)"/> and,
+        /// for a node inside the Advanced fold, the fold open. Callers AND this into their own block visibility and
+        /// re-flow the list when <see cref="LayoutKey"/> changes.
         /// <para>The OmniVoice status line also needs a text: both windows ask this before
         /// <see cref="Update"/> and <see cref="LayoutKey"/> after it, so the status decided by the
         /// previous frame's <c>Update</c> is applied here, at frame start, and the key reads the same
-        /// applied value; visibility and re-flow then change on the same frame.</para>
+        /// applied value; visibility and re-flow then change on the same frame. The latch begins its frame
+        /// whether the fold is open or not.</para>
         /// </summary>
         public bool IsShownFor(NodeBase node, Configuration config)
         {
-            if (node == VersionLabel) return VersionRowShown(config);
-            if (node == CustomModelUrlInput || node == CustomVoicesUrlInput || node == InstallCustomDataRow)
-                return CustomDataShown(config);
-            if (node == CustomDataHintLabel) return CustomDataHintShown(config);
-            var applies = EngineOptionScope.AppliesTo(GroupOf(node), config.EchokrauTts.TtsBackendArg);
-            if (node != OmniVoiceStatusLabel) return applies;
+            var shown = ShownFor(RoleOf(node), GroupOf(node), config, AdvancedExpanded);
+            if (node != OmniVoiceStatusLabel) return shown;
             var statusShown = _omniVoiceStatusShown.BeginFrame();
-            return applies && statusShown;
+            return shown && statusShown;
         }
+
+        /// <summary>Engine scope and developer rules only: no fold, no status latch (E2E sweep cases).</summary>
+        public bool EngineScopeShown(NodeBase node, Configuration config) =>
+            EngineScopeShown(RoleOf(node), GroupOf(node), config);
+
+        public bool InFold(NodeBase node) => InFold(RoleOf(node));
+
+        internal static bool InFold(LocalNodeRole role) => role is LocalNodeRole.Advanced or LocalNodeRole.CustomData;
+
+        internal static bool EngineScopeShown(LocalNodeRole role, EngineOptionGroup group, Configuration config) => role switch
+        {
+            LocalNodeRole.Version => VersionRowShown(config),
+            LocalNodeRole.CustomData => CustomDataShown(config),
+            LocalNodeRole.CustomDataHint => CustomDataHintShown(config),
+            _ => EngineOptionScope.AppliesTo(group, config.EchokrauTts.TtsBackendArg),
+        };
+
+        internal static bool ShownFor(LocalNodeRole role, EngineOptionGroup group, Configuration config, bool advancedExpanded) =>
+            EngineScopeShown(role, group, config) && (!InFold(role) || advancedExpanded);
+
+        private LocalNodeRole RoleOf(NodeBase node)
+        {
+            if (node == VersionLabel) return LocalNodeRole.Version;
+            if (node == CustomModelUrlInput || node == CustomVoicesUrlInput || node == InstallCustomDataRow)
+                return LocalNodeRole.CustomData;
+            if (node == CustomDataHintLabel) return LocalNodeRole.CustomDataHint;
+            if (node == ResponseCacheCheck || GroupOf(node) != EngineOptionGroup.None) return LocalNodeRole.Advanced;
+            return LocalNodeRole.Plain;
+        }
+
+        /// <summary>Opens or closes the Advanced fold; closing it collapses the owner's open dropdowns first.</summary>
+        public void SetAdvanced(bool expanded)
+        {
+            if (AdvancedExpanded == expanded) return;
+            if (!expanded) DropDowns.CollapseOpen(Owner);
+            AdvancedExpanded = expanded;
+            AdvancedToggle.String = AdvancedToggleText(expanded);
+        }
+
+        internal static string AdvancedToggleText(bool expanded) => $"{(expanded ? "[-]" : "[+]")} {Loc.S("Advanced")}";
+
+        /// <summary>E2E steps that open / close the Advanced fold (set, never toggle).</summary>
+        public const string AdvancedOpenStep = "section:ek-advanced:open";
+        public const string AdvancedCloseStep = "section:ek-advanced:close";
+
+        /// <summary>
+        /// A fold step for the calling window (<see cref="AdvancedOpenStep"/> / <see cref="AdvancedCloseStep"/>): a no-op
+        /// success while <paramref name="blockShown"/> is false, so the sweep never sees a refusal; <paramref name="apply"/>
+        /// applies the window's visibility and layout at once.
+        /// </summary>
+        internal Action FoldStep(bool expanded, Func<bool> blockShown, Action apply) => () =>
+        {
+            if (!blockShown()) return;
+            SetAdvanced(expanded);
+            apply();
+        };
 
         /// <summary>
         /// The E2E sweep cases of this section's dropdowns for the calling window: a case for each dropdown the
-        /// configured engine shows (<see cref="IsShownFor"/>), a skip with the reason for the others and for all of
-        /// them while the section itself is not shown (not EchokrauTTS local).
+        /// configured engine shows (<see cref="EngineScopeShown(NodeBase, Configuration)"/>, the fold does not count), a
+        /// skip with the reason for the others and for all of them while the section itself is not shown (not
+        /// EchokrauTTS local). A fold dropdown's navigate opens the fold, and closing the fold is one of its switches;
+        /// <paramref name="apply"/> applies the window's visibility and layout at once.
         /// </summary>
-        internal void AddSweepCases(E2eSweepSteps steps, Configuration config, Func<bool> navigate, params DropDownSwitch[] switches)
+        internal void AddSweepCases(E2eSweepSteps steps, Configuration config, Func<bool> navigate, Action apply,
+                                    params DropDownSwitch[] switches)
         {
-            var sectionShown = config.BackendSelection == TTSBackends.EchokrauTTS
-                               && config.ActiveInstanceType == AlltalkInstanceType.Local;
-            var engine = config.EchokrauTts.TtsBackendArg;
-            foreach (var (name, node) in new[]
-                     {
-                         (DropDownNames.Engine, EngineDropDown), (DropDownNames.PocketLayers, PocketLayersDropDown),
-                         (DropDownNames.PocketSteps, PocketStepsDropDown), (DropDownNames.OmniVoiceSteps, OmniVoiceStepsDropDown),
-                     })
+            bool NavigateOpen()
             {
-                if (!sectionShown)
-                    steps.SkipDropDown(name, node,
-                        $"EchokrauTTS local section not shown ({config.BackendSelection}, {config.ActiveInstanceType})");
-                else if (!IsShownFor(node, config))
-                    steps.SkipDropDown(name, node, $"engine {engine} does not show it");
+                if (!navigate()) return false;
+                SetAdvanced(true);
+                apply();
+                return true;
+            }
+            var dropDowns = new[]
+            {
+                (DropDownNames.Engine, (NodeBase)EngineDropDown), (DropDownNames.PocketLayers, PocketLayersDropDown),
+                (DropDownNames.PocketSteps, PocketStepsDropDown), (DropDownNames.OmniVoiceSteps, OmniVoiceStepsDropDown),
+            }.Select(d => new SweepDropDownEntry(d.Item1, SweepDropDownOf(d.Item2), InFold(d.Item2), EngineScopeShown(d.Item2, config)));
+            AddSweepCases(steps, config, dropDowns, navigate, NavigateOpen, switches,
+                DropDownSwitch.Of(DropDownSwitchIds.EkAdvancedCollapse, () => { SetAdvanced(false); apply(); }));
+        }
+
+        private static ISweepDropDown? SweepDropDownOf(NodeBase node) =>
+            node is StringDropDownNode dropDown ? new SweepDropDown<string>(dropDown) : null;
+
+        internal sealed record SweepDropDownEntry(string Name, ISweepDropDown? DropDown, bool InFold, bool EngineScopeShown);
+
+        /// <param name="navigateFold">Navigate of a fold dropdown: <paramref name="navigate"/> plus the fold opened.</param>
+        /// <param name="foldClose">The extra switch of a fold dropdown: the fold closed.</param>
+        internal static void AddSweepCases(E2eSweepSteps steps, Configuration config, IEnumerable<SweepDropDownEntry> dropDowns,
+                                           Func<bool> navigate, Func<bool> navigateFold, IReadOnlyList<DropDownSwitch> switches,
+                                           DropDownSwitch foldClose)
+        {
+            DropDownSwitch[] foldSwitches = [.. switches, foldClose];
+            foreach (var entry in dropDowns)
+            {
+                var decision = SweepDecision(config, entry.EngineScopeShown);
+                if (decision != null)
+                    steps.SkipDropDown(entry.Name, entry.DropDown, decision == SweepSkip.SectionHidden
+                        ? $"EchokrauTTS local section not shown ({config.BackendSelection}, {config.ActiveInstanceType})"
+                        : $"engine {config.EchokrauTts.TtsBackendArg} does not show it");
+                else if (entry.InFold)
+                    steps.DropDownCase(entry.Name, entry.DropDown, navigateFold, foldSwitches);
                 else
-                    steps.DropDownCase(name, node, navigate, switches);
+                    steps.DropDownCase(entry.Name, entry.DropDown, navigate, switches);
             }
         }
 
-        /// <summary>Changes exactly when the set of engine options on screen changes.</summary>
+        internal enum SweepSkip { SectionHidden, EngineScope }
+
+        /// <summary>Null = the dropdown gets a sweep case; the fold state never decides it.</summary>
+        internal static SweepSkip? SweepDecision(Configuration config, bool engineScopeShown)
+        {
+            var sectionShown = config.BackendSelection == TTSBackends.EchokrauTTS
+                               && config.ActiveInstanceType == AlltalkInstanceType.Local;
+            if (!sectionShown) return SweepSkip.SectionHidden;
+            return engineScopeShown ? null : SweepSkip.EngineScope;
+        }
+
+        /// <summary>Changes exactly when the set of nodes on screen changes, the fold state included.</summary>
         public string LayoutKey(Configuration config)
         {
             var engine = config.EchokrauTts.TtsBackendArg;
@@ -184,12 +290,14 @@ public static class NativeEchokrauTtsBuilder
                 _omniVoiceStatusShown.Applied && EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, engine),
                 VersionRowShown(config),
                 DeveloperModeView.ShowsDevControls(config),
-                CustomDataHintShown(config));
+                CustomDataHintShown(config),
+                AdvancedExpanded);
         }
 
+        /// <summary>The OmniVoice status sits in the fold: masked while it is closed, so a hidden node triggers no re-flow.</summary>
         internal static string ComposeLayoutKey(string engine, bool statusShown, bool versionShown,
-                                                bool devMode, bool customHintShown) =>
-            $"{engine}|{statusShown}|{versionShown}|{devMode}|{customHintShown}";
+                                                bool devMode, bool customHintShown, bool advancedExpanded) =>
+            $"{engine}|{statusShown && advancedExpanded}|{versionShown}|{devMode}|{customHintShown}|{advancedExpanded}";
 
         /// <summary>Custom model/voices URL and "Install only custom data" are developer tooling.</summary>
         internal static bool CustomDataShown(Configuration config) => DeveloperModeView.ShowsDevControls(config);
@@ -739,6 +847,7 @@ public static class NativeEchokrauTtsBuilder
             nodes.StartStopRow.AddNode(nodes.EngineStorageButton);
         }
 
+        nodes.AdvancedToggle = BuildAdvancedToggle(nodes);
         return nodes;
     }
 
@@ -759,6 +868,19 @@ public static class NativeEchokrauTtsBuilder
         if (maxW > button.Width)
             button.Size = new Vector2(maxW, 24);
         return button;
+    }
+
+    /// <summary>Sized to the longer of "[+]"/"[-]" in every language, so a language switch never cuts it.</summary>
+    private static TextButtonNode BuildAdvancedToggle(LocalInstanceNodes nodes)
+    {
+        var toggle = Button(LocalInstanceNodes.AdvancedToggleText(false), 120,
+            () => nodes.SetAdvanced(!nodes.AdvancedExpanded));
+        var maxW = AllLanguages("Advanced")
+            .SelectMany(s => new[] { $"[+] {s}", $"[-] {s}" })
+            .Max(s => toggle.LabelNode.GetTextDrawSize(s).X) + 36;
+        if (maxW > toggle.Width)
+            toggle.Size = new Vector2(maxW, 24);
+        return toggle;
     }
 
     internal static IEnumerable<string> AllLanguages(string key) =>

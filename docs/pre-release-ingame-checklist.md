@@ -38,7 +38,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page)
+## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page) · Engine page (plan 2026-12-13-ui-engine-page)
 
 > Block for the release after 0.20.0.0; the 0.20.0.0 block below stays as it is. Platforms as in that
 > block (**W** / **L** / **M**). Test install only (separate E2E root or a throwaway install), never the
@@ -95,6 +95,18 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (in game once by eye)
 - [ ] **W** Dragging the volume and pressing next at once stores the volume for the first character only (unit-tested `KeyedDebounce`; in game once by eye)
 - [ ] **W** Screenshots of list and page in DE/FR/JA: no cut-off labels (`ui:lang` reads the texts; layout once by eye)
+
+### U7. Engine page and wizard (plan 2026-12-13-ui-engine-page)
+> AllTalk is offered only while it is the current engine; leaving it is final and asks first. No config or database
+> change: an AllTalk user updating keeps AllTalk until they switch. Mixed state: none beyond the UI (the engine
+> selection is the same `BackendSelection` value).
+- [x] **W** **E2E** Engine page: "[+] Advanced" closed after close + reopen, fold options only for the active TTS model, Local/Remote headers (`ui:backend-reopen`) (run 20261214-104516)
+- [x] **W** **E2E** Selector vs plain line "Engine: EchokrauTTS", click on the selected mode dispatches nothing (`ui:engine-choice`) (run 20261214-104516)
+- [x] **W** **E2E** Wizard on AllTalk (config only): engine row shown, confirm Cancel keeps AllTalk, Switch gives EchokrauTTS and hides the row; on EchokrauTTS no row (`ui:wizard`) (run 20261214-104516)
+- [x] **W** **E2E** Panel end with the fold closed and open, fold dropdowns in the sweep with `ek-advanced-collapse` (`ui:panel-ends`, `ui:sweep`, `ui:dropdown-close`) (run 20261214-104516)
+- [ ] **W** Gold text of the selected mode on the real theme; all greyed and none gold during a batch (once by eye)
+- [ ] **W** Engine page confirm with a real AllTalk install: Switch stops AllTalk and starts EchokrauTTS (checklist `be-switch-stops-old`; not on the reference machine, which has no AllTalk)
+- [ ] **W** Header status in FR/JA does not overlap "Local instance" (screenshot)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
@@ -363,8 +375,8 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
   - wie ⚡ (`reset` in `20261205-035749` + `20261205-130537`)
 
 ## 2. First-Time-Wizard (`/ekfirst`)
-- [ ] Engine-Selektor vorhanden, **EchokrauTTS default-hervorgehoben**; AllTalk↔EchokrauTTS wechselt Highlight
-  - E2E `20261125-180742` (`ui:wizard`): Schritt 0 zeigt beide Engines; Hervorhebung (gedimmter Knopf) nicht geprüft
+- [ ] Engine-Zeile nur, solange AllTalk die aktuelle Engine ist (gewählte Engine golden); Wechsel zu EchokrauTTS fragt vorher
+  - E2E `ui:wizard`: bei EchokrauTTS keine Zeile; mit AllTalk (nur Konfiguration) Abbrechen behält AllTalk, Switch wechselt und blendet die Zeile aus
 - [ ] Mode-Buttons (Local/Remote/Audio Files); `Next`-Gate sperrt bis gültig
 - [x] Step 1 zeigt **nur** die Sektionen der gewählten Engine
   - E2E `20261125-180742` (`ui:wizard`): EchokrauTTS + Remote → Titel „Remote-Server“, „Testen“-Knopf da, kein Install-Knopf. AllTalk-Abschnitte nicht geprüft (Engine-Wechsel)
@@ -374,7 +386,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
   - E2E `20261125-180742`: nach `first-time` und nach beiden Reloads von `ui:changelog` kein Wizard; nach dem Wizard kein Changelog
 
 ## 3. Engine-Tab (Code: Backend-Panel; pro Engine × Modus)
-- [ ] Engine-Dropdown AllTalk ↔ EchokrauTTS
+- [ ] Engine-Auswahl nur, solange AllTalk die aktuelle Engine ist, sonst Zeile „Engine: EchokrauTTS“; Wechsel fragt vorher (E2E `ui:engine-choice`)
 - [ ] Modus Local/Remote/None → richtige Sektion sichtbar; **überlebt Fenster-Close+Reopen** (beide Engines)
   - E2E `20261125-180742` (`ui:backend-reopen`): Local zeigt die lokale, nicht die Remote-Kopfzeile, auch nach Close + Reopen; nur EchokrauTTS Local
 - [ ] EchokrauTTS: **Engine-Dropdown** (aus `engines.json`, mit Bewertung); engine-eigene Optionen (XTTS-FP16 nur mit GPU, Qwen, Pocket) erscheinen nur bei ihrer Engine; je Toggle → Local-Instanz **startet neu**

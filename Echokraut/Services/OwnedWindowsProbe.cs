@@ -72,8 +72,8 @@ public static class DropDownSwitchIds
     public const string OpenOtherCharacter = "open-other-character";
     /// <summary>Character page: the Advanced section closed.</summary>
     public const string AdvancedClosed = "advanced-closed";
-    /// <summary>Engine tab: the EchokrauTTS local section collapsed.</summary>
-    public const string EkLocalCollapse = "ek-local-collapse";
+    /// <summary>Engine tab and wizard: the EchokrauTTS local section's Advanced fold closed.</summary>
+    public const string EkAdvancedCollapse = "ek-advanced-collapse";
     /// <summary>First-Time wizard: its Back step.</summary>
     public const string WizardBack = "wizard-back";
     /// <summary>Game-voice character detail: another tab.</summary>
@@ -193,6 +193,27 @@ public static class OwnedWindowActions
     /// <summary>Game-voice character detail: the Tokens tab's "Show all tokens" checkbox (argument on/off).</summary>
     public const string GameVoiceTokenShowAllPrefix = "action:gvc-token-show-all";
     public static string GameVoiceTokenShowAll(bool on) => $"{GameVoiceTokenShowAllPrefix}:{(on ? "on" : "off")}";
+
+    /// <summary>
+    /// Engine tab: the engine selector's pick of EchokrauTTS through the pick path (opens the switch confirm while
+    /// AllTalk is current); refused when EchokrauTTS is already the engine or a batch/install runs.
+    /// </summary>
+    public const string EngineRequestEchokrauTts = "action:engine-request:echokrautts";
+
+    /// <summary>Engine tab: Confirm of the engine switch popup; refused while it is not open. Closing the popup = Cancel.</summary>
+    public const string EngineSwitchConfirm = "action:engine-switch-confirm";
+
+    /// <summary>Engine tab: runs the handler of the selected mode button (a no-op by rule); refused without a shown button.</summary>
+    public const string ModeClickSelected = "action:mode-click-selected";
+
+    /// <summary>
+    /// First-time wizard: the EchokrauTTS engine button's click (opens the wizard's switch confirm while AllTalk is
+    /// current); refused while step 0 shows no engine buttons or EchokrauTTS is already selected.
+    /// </summary>
+    public const string WizardEngineEchokrauTts = "action:wizard-engine:echokrautts";
+
+    /// <summary>First-time wizard: Confirm of its engine switch popup; refused while it is not open.</summary>
+    public const string WizardEngineSwitchConfirm = "action:wizard-engine-switch-confirm";
 
     /// <summary>Config window, Backend tab: the "Engines and disk space..." button (opens the engine storage window).</summary>
     public const string EngineStorageOpen = "action:engine-storage-open";

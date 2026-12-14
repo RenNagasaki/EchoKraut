@@ -43,7 +43,7 @@ GROSSE NEUERUNGEN
     Startseite oeffnen die Seite dieses Charakters.
 
 [Engine] Nicht mehr genutzte EchokrauTTS-Engines entfernen
-  Engine-Tab -> EchokrauTTS (Lokal) -> "Engines und Speicherplatz ..."
+  Engine-Tab -> Lokal -> "Engines und Speicherplatz ..."
   listet jede Engine deines lokalen EchokrauTTS mit dem Platz, den ihr Entfernen
   freigibt. Entfernen loescht eine Engine, die du gerade nicht nutzt; die aktive
   Engine bleibt. Wechselst du spaeter zurueck, wird sie beim naechsten Start neu
@@ -110,8 +110,20 @@ VERBESSERUNGEN
     statt drei Buttons.
   - Der Modus "Nur Audiodateien" wiederholt Ordner und Google Drive nicht mehr
     im Engine-Tab; er verweist auf Einstellungen -> Speicher und Teilen.
-  - Der AllTalk-GitHub-Link ist aus den Einstellungen verschwunden (der
-    Einrichtungsassistent hat ihn weiterhin).
+  - Der AllTalk-GitHub-Link ist aus den Einstellungen und dem
+    Einrichtungsassistenten verschwunden.
+
+[Engine] Engine-Tab und Einrichtungsassistent sehen gleich aus und zeigen weniger auf einmal
+  - Lokal und Remote sind einfache Abschnitte; die Lokal-Ueberschrift zeigt
+    den Engine-Status.
+  - Antwort-Cache, die Optionen des Modells und (im Entwicklermodus) die
+    eigenen Engine-Daten liegen unter "[+] Erweitert", standardmaessig zu,
+    im Engine-Tab wie im Einrichtungsassistenten.
+  - Der gewaehlte Modus ist golden; ein erneuter Klick darauf tut nichts.
+  - Das Ergebnis des Remote-Verbindungstests erscheint in deiner Sprache.
+  - AllTalk wird nur noch angeboten, solange es deine aktuelle Engine ist.
+    Der Wechsel von AllTalk zu EchokrauTTS fragt vorher nach, weil AllTalk
+    danach nicht mehr gewaehlt werden kann.
 
 [Speicher] Der Audio-Ordner wird erst beim Speichern eines Clips angelegt
   Echokraut legt den lokalen Audio-Ordner nicht mehr bei jeder Zeile an,

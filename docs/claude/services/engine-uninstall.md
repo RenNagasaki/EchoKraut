@@ -55,7 +55,7 @@ Endpoints: `GET /engines`, `POST /engines/{id}/uninstall` with `{"confirm":"<id>
 
 ## UI
 `NativeEngineStorageWindow` (`EKEngineStorage`, confirm popup `EKEngineStorageConfirm`), opened by
-the "Engines and disk space..." button in the Engine tab's EchokrauTTS Local section (`StartStopRow`,
+the "Engines and disk space..." button in the Engine tab's EchokrauTTS local block (`StartStopRow`,
 shown with `LocalInstall`; not in the wizard). Details: `docs/claude/windows/echokrautts-builder.md`.
 
 ## Mixed states

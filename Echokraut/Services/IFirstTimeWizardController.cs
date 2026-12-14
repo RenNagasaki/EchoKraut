@@ -5,8 +5,8 @@ using Echokraut.Enums;
 namespace Echokraut.Services;
 
 /// <summary>Result of the wizard's remote connection test.</summary>
-/// <param name="Success">The active backend answered "Ready".</param>
-/// <param name="Message">The backend's answer or the error text (English, not localized).</param>
+/// <param name="Success">The active backend answered "Ready" (<c>RemoteTestText.FromAnswer</c>).</param>
+/// <param name="Message">The localized result text of <c>RemoteTestText.FromAnswer</c>, ready to show.</param>
 public sealed record WizardConnectionResult(bool Success, string Message);
 
 /// <summary>
@@ -33,7 +33,14 @@ public interface IFirstTimeWizardController
     /// <summary>Step 1 → 2 is allowed: Local installed, Remote tested against the current URL, or None.</summary>
     bool CanAdvance { get; }
 
+    /// <summary>Sets and saves the engine; does nothing for an engine <c>EngineChoiceView.IsOffered</c> refuses.</summary>
     void ChooseEngine(TTSBackends engine);
+
+    /// <summary>
+    /// Sets and saves the engine without the offered rule. Only for putting a saved engine back (E2E restore
+    /// paths); never for a user choice.
+    /// </summary>
+    void RestoreEngine(TTSBackends engine);
 
     /// <summary>Sets the active engine's instance type and moves to step 1.</summary>
     void ChooseMode(AlltalkInstanceType mode);

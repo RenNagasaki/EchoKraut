@@ -59,6 +59,12 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
 
     public void ChooseEngine(TTSBackends engine)
     {
+        if (!EngineChoiceView.IsOffered(engine, _config.BackendSelection)) return;
+        RestoreEngine(engine);
+    }
+
+    public void RestoreEngine(TTSBackends engine)
+    {
         _config.BackendSelection = engine;
         _config.Save();
     }
@@ -127,18 +133,21 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
         var urlAtStart = ActiveBaseUrl;
         try
         {
-            // CheckReady returns "Ready" on success (AllTalk and EchokrauTTS alike), an error text otherwise.
-            var answer = (await _backend.CheckReady(new EKEventId(0, TextSource.None)).ConfigureAwait(false)) ?? string.Empty;
-            var success = string.Equals(answer.Trim(), "Ready", StringComparison.OrdinalIgnoreCase);
+            string? answer = null;
+            Exception? error = null;
+            try
+            {
+                answer = await _backend.CheckReady(new EKEventId(0, TextSource.None)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            var (success, text) = RemoteTestText.FromAnswer(answer, error);
             RemoteTestSucceeded = success;
             RemoteTestUrlSnapshot = success ? urlAtStart : string.Empty;
-            return new WizardConnectionResult(success, answer);
-        }
-        catch (Exception ex)
-        {
-            RemoteTestSucceeded = false;
-            RemoteTestUrlSnapshot = string.Empty;
-            return new WizardConnectionResult(false, ex.Message);
+            return new WizardConnectionResult(success, text);
         }
         finally
         {

@@ -45,13 +45,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     private TextNode? _welcomeTitle;
     private TextNode? _welcomeDesc;
     private HorizontalLineNode? _welcomeSep;
-    // Engine selector — sits above the Local/Remote/None mode buttons. Sets BackendSelection
-    // (which engine); the mode buttons below then set the *active* engine's InstanceType.
+    // Engine selector: sits above the Local/Remote/None mode buttons. Sets BackendSelection
+    // (which engine); the mode buttons below then set the *active* engine's InstanceType. Shown only
+    // while it has a choice (EngineChoiceView: AllTalk is offered only while it is the engine).
     private TextNode? _engineLabel;
     private TextButtonNode? _engineAlltalkBtn;
     private TextButtonNode? _engineEkBtn;
     private HorizontalListNode? _engineRow;
     private HorizontalLineNode? _engineSep;
+    private NativeConfirmWindow? _engineSwitchConfirm;
     private TextButtonNode? _choiceLocalBtn;
     private TextNode? _choiceLocalDesc;
     private TextButtonNode? _choiceRemoteBtn;
@@ -138,6 +140,22 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
 
     protected override void OnFinalize(AtkUnitBase* addon) => _wizard.ReportWindowOpen(false);
 
+    protected override void OnHide(AtkUnitBase* addon) => CloseEngineSwitchConfirm();
+
+    public override void Dispose()
+    {
+        CloseEngineSwitchConfirm();
+        _engineSwitchConfirm?.Dispose();
+        _engineSwitchConfirm = null;
+        base.Dispose();
+    }
+
+    /// <summary>The engine switch popup while open; part of the dialogue-advance hit test.</summary>
+    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
+
+    /// <summary>Internal name of the wizard's "Switch from AllTalk to EchokrauTTS?" popup (closing it = Cancel).</summary>
+    public const string EngineSwitchConfirmId = "EKWizardEngineSwitchConfirm";
+
     protected override void OnSetup(AtkUnitBase* addon, Span<AtkValue> atkValueSpan)
     {
         _dropDowns.Forget(this);
@@ -185,8 +203,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // engine's InstanceType. None mode is engine-independent; the engine choice only matters
         // for Local/Remote.
         _engineLabel = Lbl(Loc.S("Choose your TTS engine:"), w);
-        _engineAlltalkBtn = Btn("AllTalk", w / 2 - 4, () => _wizard.ChooseEngine(TTSBackends.Alltalk));
-        _engineEkBtn = Btn("EchokrauTTS", w / 2 - 4, () => _wizard.ChooseEngine(TTSBackends.EchokrauTTS));
+        _engineAlltalkBtn = Btn(EngineChoiceView.Label(TTSBackends.Alltalk), w / 2 - 4, () => RequestEngine(TTSBackends.Alltalk));
+        _engineEkBtn = Btn(EngineChoiceView.Label(TTSBackends.EchokrauTTS), w / 2 - 4, () => RequestEngine(TTSBackends.EchokrauTTS));
         _engineRow = new HorizontalListNode { Size = new Vector2(w, 26), ItemSpacing = 4 };
         _engineRow.AddNode(_engineAlltalkBtn);
         _engineRow.AddNode(_engineEkBtn);
@@ -294,7 +312,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
             Loc.S("Sends the dialogue line, its language and the NPC. Never your character name."), w);
 
         _finishHelp = Lbl(Loc.S("Use /ek in chat to open the Echokraut window."), w);
-        _finishButton = Btn(Loc.S("I Understand"), 200, () => _wizard.Finish());
+        _finishButton = Btn(Loc.S("I Understand"), 200, OnFinishClick);
 
         list.AddNode(_backButton2);
         list.AddNode(_finishTitle);
@@ -308,9 +326,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // ── Links ────────────────────────────────────────────────────────
         _linksRow = new HorizontalListNode { Size = new Vector2(w, 26), ItemSpacing = 4 };
         var discordBtn = Btn(Loc.S("Join discord server"), 160, () => CMDHelper.OpenUrl(Constants.DISCORDURL));
-        var githubBtn = Btn(Loc.S("Alltalk Github"), 120, () => CMDHelper.OpenUrl(Constants.ALLTALKGITHUBURL));
         _linksRow.AddNode(discordBtn);
-        _linksRow.AddNode(githubBtn);
         list.AddNode(_linksRow);
 
         AddNode(list);
@@ -340,6 +356,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
 
         var shownBlock = (step, isEk && isLocal);
         if (_shownBlock is { } lastBlock && lastBlock != shownBlock) _dropDowns.CollapseOpen(this);
+        if (_shownBlock is { } lastStep && lastStep.Step != step) CloseEngineSwitchConfirm();
         _shownBlock = shownBlock;
 
         // ── Step 0 visibility ────────────────────────────────────────────
@@ -347,14 +364,13 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         SetVisible(_welcomeTitle, s0);
         SetVisible(_welcomeDesc, s0);
         SetVisible(_welcomeSep, s0);
-        SetVisible(_engineLabel, s0);
-        SetVisible(_engineRow, s0);
-        SetVisible(_engineSep, s0);
-        // The SELECTED engine is the dimmed one — dimming really disables (NodeState), so marking
-        // the active engine bright would disable exactly the button you switch with. Both lock
-        // during a batch op.
-        Dim(_engineAlltalkBtn, !batchActive && isEk);
-        Dim(_engineEkBtn,      !batchActive && !isEk);
+        var engineShown = s0 && EngineChoiceView.SelectorShown(_config.BackendSelection);
+        SetVisible(_engineLabel, engineShown);
+        SetVisible(_engineRow, engineShown);
+        SetVisible(_engineSep, engineShown);
+        // The selected engine is highlighted and stays enabled (its click is a no-op); both lock during a batch op.
+        ApplyChoiceState(_engineAlltalkBtn, !isEk, !batchActive);
+        ApplyChoiceState(_engineEkBtn,      isEk,  !batchActive);
         SetVisible(_choiceLocalBtn, s0);
         SetVisible(_choiceLocalDesc, s0);
         SetVisible(_choiceRemoteBtn, s0);
@@ -396,7 +412,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
             Dim(_remoteNodes.TestConnectionButton, !batchActive);
         }
 
-        // EchokrauTTS local nodes (no advanced-options accordion — the EK builder is a flat list)
+        // EchokrauTTS local nodes; the builder's Advanced fold decides through IsShownFor.
         if (_ekLocalAllNodes != null)
             foreach (var n in _ekLocalAllNodes) SetVisible(n, showEkLocal && _ekLocalNodes!.IsShownFor(n, _config));
         if (showEkLocal) _ekLocalNodes?.Update(_config, _echokrauTtsInstance, batchActive);
@@ -500,9 +516,24 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
             steps.Add(ScrollEndStep, () => list.ScrollPosition = int.MaxValue);
             steps.Add(ScrollStartStep, () => list.ScrollPosition = 0);
         }
+        if (_ekLocalNodes is { } ekLocal)
+        {
+            steps.Add(NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedOpenStep,
+                ekLocal.FoldStep(true, EkLocalBlockShown, ApplyStepState));
+            steps.Add(NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedCloseStep,
+                ekLocal.FoldStep(false, EkLocalBlockShown, ApplyStepState));
+        }
         // Only the dropdowns the engine shows get a case: opening a hidden one draws its list over the page.
-        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEngineSettingsForSweep,
+        _ekLocalNodes?.AddSweepCases(steps, _config, ShowEngineSettingsForSweep, ApplyStepState,
             DropDownSwitch.Of(DropDownSwitchIds.WizardBack, BackForSweep));
+        // Clicks with a side effect, never swept: the EchokrauTTS engine button and the switch confirm.
+        steps.GuardedAction(OwnedWindowActions.WizardEngineEchokrauTts, () => RequestEngine(TTSBackends.EchokrauTTS));
+        steps.GuardedAction(OwnedWindowActions.WizardEngineSwitchConfirm, () =>
+        {
+            if (_engineSwitchConfirm is not { IsOpen: true } confirm) return false;
+            confirm.RequestConfirm();
+            return true;
+        });
         return steps;
     }
 
@@ -524,6 +555,61 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         ApplyStepState();
     }
 
+    /// <summary>Step 1 shows the EchokrauTTS local block (the fold steps are a no-op success elsewhere).</summary>
+    private bool EkLocalBlockShown() =>
+        _wizard.Step == 1 && _config.BackendSelection == TTSBackends.EchokrauTTS
+                          && _config.ActiveInstanceType == AlltalkInstanceType.Local;
+
+    /// <summary>
+    /// The engine buttons' handler (also the E2E action): refused while step 0 shows no engine buttons, for the
+    /// selected engine, a not-offered one or during a batch op; a switch away from AllTalk opens the confirm first.
+    /// </summary>
+    private bool RequestEngine(TTSBackends engine)
+    {
+        var current = _config.BackendSelection;
+        if (_wizard.Step != 0 || !EngineChoiceView.SelectorShown(current) || _batchMode.IsActive
+            || !EngineChoiceView.ClickApplies(engine == current) || !EngineChoiceView.IsOffered(engine, current))
+            return false;
+        if (!EngineChoiceView.NeedsConfirm(current, engine))
+        {
+            _wizard.ChooseEngine(engine);
+            return true;
+        }
+
+        _engineSwitchConfirm?.Dispose();
+        _engineSwitchConfirm = new NativeConfirmWindow(
+            [Loc.S("Switch from AllTalk to EchokrauTTS?"),
+             Loc.S("After the switch, AllTalk can no longer be selected as the engine.")],
+            Loc.S("Switch"), Loc.S("Cancel"),
+            () =>
+            {
+                // The world may have moved while the popup was open.
+                var now = _config.BackendSelection;
+                if (IsOpen && _wizard.Step == 0 && !_batchMode.IsActive && !_echokrauTtsInstance.Installing
+                    && now == TTSBackends.Alltalk && EngineChoiceView.IsOffered(engine, now))
+                    _wizard.ChooseEngine(engine);
+            },
+            () => { })
+        {
+            InternalName = EngineSwitchConfirmId,
+            Title = Loc.S("Switch from AllTalk to EchokrauTTS?"),
+            Size = new Vector2(520, 240),
+        };
+        _engineSwitchConfirm.Open();
+        return true;
+    }
+
+    private void CloseEngineSwitchConfirm()
+    {
+        if (_engineSwitchConfirm is { IsOpen: true } confirm) confirm.Close();
+    }
+
+    private void OnFinishClick()
+    {
+        CloseEngineSwitchConfirm();
+        _wizard.Finish();
+    }
+
     private void TestConnection()
     {
         if (_wizard.RemoteTestRunning) return;
@@ -533,15 +619,13 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         var resultLabel = isEk ? _ekRemoteNodes?.ConnectionResultLabel : _remoteNodes?.ConnectionResultLabel;
         if (resultLabel == null) return;
 
-        resultLabel.String = Loc.S("Testing...");
+        resultLabel.String = RemoteTestText.Testing;
         // ContinueWith fires on a thread-pool thread; bounce to the framework thread before touching
         // ATK nodes (they must be mutated on the main game thread).
         _wizard.TestConnectionAsync().ContinueWith(t => _framework.RunOnFrameworkThread(() =>
         {
             var result = t.Result;
-            resultLabel.String = result.Success
-                ? Loc.S("Connection successful")
-                : string.Format(Loc.S("Error: {0}"), result.Message);
+            resultLabel.String = result.Message;
         }));
     }
 

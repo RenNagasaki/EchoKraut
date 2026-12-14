@@ -73,7 +73,7 @@ public sealed partial class UiStage
         else
         {
             Add(tab.State!);
-            problems.AddRange(SectionProblems(tab.State));
+            problems.AddRange(SectionProblems(tab.State, foldOpen: true));
         }
         await _backendTab.FoldBackAsync(tab.Expanded, ct).ConfigureAwait(false);
 

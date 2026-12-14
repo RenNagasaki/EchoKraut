@@ -6,12 +6,12 @@
 Bring your dialogue to life in Final Fantasy XIV: Fully voiced NPC storylines and battle calls, auto-advance, and immersive 3D chat.
 
 > ### 📖 New here? Read the **[Full User Guide → GUIDE.md](GUIDE.md)**
-> Step-by-step first-time setup, everyday use, and how to switch between TTS engines
-> (AllTalk ↔ EchokrauTTS, and between the sub-engines inside EchokrauTTS).
+> Step-by-step first-time setup, everyday use, and how to switch between the sub-engines
+> inside EchokrauTTS (and from the legacy AllTalk to EchokrauTTS).
 
 ## Disclaimer
 
-- Echokraut supports **two TTS engines** — **EchokrauTTS** (the default) and **AllTalk_TTS** — each usable in **Local** (runs on your own machine), **Remote** (connect to a server), or **Audio Files Only** (no generation) mode.
+- Echokraut supports **two TTS engines** — **EchokrauTTS** (the default) and the legacy **AllTalk_TTS** (offered only while it is already your engine; switching to EchokrauTTS is final) — each usable in **Local** (runs on your own machine), **Remote** (connect to a server), or **Audio Files Only** (no generation) mode.
 - **Hardware:** most local sub-engines are GPU-based and want an Nvidia GPU on Windows (AMD is supported on Linux), 6 GB+ VRAM recommended — but **a GPU is no longer a hard requirement**: EchokrauTTS ships a small CPU sub-engine (MOSS) that leaves your graphics card to the game. It is quicker to start speaking and a much smaller download, at noticeably lower audio quality. Remote mode offloads generation to another machine entirely.
 - The plugin supports English, German, French, and Japanese clients.
 - This plugin is still in active development. Please report issues on [GitHub](https://github.com/RenNagasaki/Echokraut/issues) or on [![Discord](https://img.shields.io/badge/Discord-blue)](https://discord.gg/5gesjDfDBr) (preferred).
@@ -91,7 +91,7 @@ On first launch, a setup wizard guides you through three steps:
 
 **Step 1 — Choose your engine and mode:**
 
-First pick a TTS engine — **EchokrauTTS** (selected by default) or **AllTalk_TTS** — then choose how it runs:
+New setups use **EchokrauTTS**; the engine choice (EchokrauTTS or the legacy **AllTalk_TTS**) only appears while AllTalk is already your engine. Then choose how it runs:
 
 | Mode | Description |
 |------|-------------|
@@ -135,7 +135,7 @@ The Echokraut window (`/ek`, `/ekconfig` opens it on Settings) has these main ta
   - *Storage and sharing* — Local audio folder, community database, Google Drive sync, audio package export/import
   - *Reset Data* — Reset mapping (NPCs/players/bubbles), reload voices, wipe
   - *Developer* — Developer mode
-- **Engine** — Engine selection (EchokrauTTS / AllTalk), instance type (Local/Remote/Audio Files), install/connection, advanced options
+- **Engine** — instance type (Local/Remote/Audio Files), install/connection and engine status, options under "[+] Advanced"; the AllTalk/EchokrauTTS selector only while AllTalk is your engine
 - **Voices** — Search and reassign NPC voices (unified search across gender, race, name, and voice); voice pack download
 - **Developer** — Game Data Tools and the logs per category (Talk, Battle Talk, Bubbles, Chat, Choices, Backend); shown in developer mode
 

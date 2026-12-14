@@ -257,36 +257,20 @@ public sealed class MixedWrapperStage : E2eStage
             is { } problem ? "rendered dropdown: " + problem : null;
     }
 
-    /// <summary>Texts of the expanded Backend tab (dropdown closed), or null when it could not be read.</summary>
-    private async Task<IReadOnlyList<string>?> ClosedLabelAsync(CancellationToken ct)
-    {
-        var opened = await _tab.OpenAsync(expand: true, ct).ConfigureAwait(false);
-        try
-        {
-            return opened.State?.Texts.Select(t => t.Text).ToList();
-        }
-        finally
-        {
-            await _tab.FoldBackAsync(opened.Expanded, ct).ConfigureAwait(false);
-        }
-    }
+    /// <summary>Texts of the Engine tab (dropdown closed), or null when it could not be read.</summary>
+    private async Task<IReadOnlyList<string>?> ClosedLabelAsync(CancellationToken ct) =>
+        (await _tab.OpenAsync(expand: false, ct).ConfigureAwait(false)).State?.Texts.Select(t => t.Text).ToList();
 
-    /// <summary>Null when the expanded Backend tab shows every text within the check wait (it updates per frame), else which are missing.</summary>
+    /// <summary>Null when the Engine tab shows every text within the check wait (it updates per frame), else which are missing.</summary>
+    /// <remarks>TTS model dropdown, install row and version line sit outside the Advanced fold: it stays collapsed.</remarks>
     private async Task<string?> ShownAsync(IReadOnlyList<string> texts, CancellationToken ct)
     {
-        var opened = await _tab.OpenAsync(expand: true, ct).ConfigureAwait(false);
+        var opened = await _tab.OpenAsync(expand: false, ct).ConfigureAwait(false);
         if (opened.Error != null) return opened.Error;
-        try
-        {
-            var state = await _ui.WaitForAsync(OwnedWindowIds.Config, s => texts.All(t => s.Shows(t)), _checkWait, ct).ConfigureAwait(false);
-            if (state != null) return null;
-            var last = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
-            return $"Backend tab does not show {string.Join(", ", texts.Where(t => last?.Shows(t) != true).Select(t => $"'{t}'"))}";
-        }
-        finally
-        {
-            await _tab.FoldBackAsync(opened.Expanded, ct).ConfigureAwait(false);
-        }
+        var state = await _ui.WaitForAsync(OwnedWindowIds.Config, s => texts.All(t => s.Shows(t)), _checkWait, ct).ConfigureAwait(false);
+        if (state != null) return null;
+        var last = await _ui.StateAsync(OwnedWindowIds.Config).ConfigureAwait(false);
+        return $"Backend tab does not show {string.Join(", ", texts.Where(t => last?.Shows(t) != true).Select(t => $"'{t}'"))}";
     }
 
     /// <summary>A click on the wrapper button, on the open Backend tab like a user.</summary>
@@ -296,16 +280,9 @@ public sealed class MixedWrapperStage : E2eStage
 
     private async Task<string?> RunActionAsync(string action, CancellationToken ct)
     {
-        var opened = await _tab.OpenAsync(expand: true, ct).ConfigureAwait(false);
+        var opened = await _tab.OpenAsync(expand: false, ct).ConfigureAwait(false);
         if (opened.Error != null) return opened.Error;
-        try
-        {
-            return await _ui.StepAsync(OwnedWindowIds.Config, action, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await _tab.FoldBackAsync(opened.Expanded, ct).ConfigureAwait(false);
-        }
+        return await _ui.StepAsync(OwnedWindowIds.Config, action, ct).ConfigureAwait(false);
     }
 
     private Task<bool> WaitAsync(Func<bool> condition, TimeSpan wait, CancellationToken ct) => WaitUntilAsync(condition, wait, _poll, ct);

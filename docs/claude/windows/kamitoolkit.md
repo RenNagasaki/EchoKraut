@@ -148,7 +148,8 @@ Switch points (`_dropDowns.CollapseOpen(this)` on the transition only): `NativeC
 change (covers `SelectTop`, `OpenAt`, tab rebuilds), `ShowSettingsPage` on a page change while Settings is shown,
 Characters level switch (`ShowCharactersList`, `OpenCharacterPage` for another character or from the list,
 `OpenCharacterAt`),
-character page Advanced closed, EK local section folded, Engine tab EK local block hidden (`showEkLocal` true -> false),
+character page Advanced closed, EK local Advanced fold closed (`SetAdvanced(false)`), Engine tab engine selector hidden,
+Engine tab EK local block hidden (`showEkLocal` true -> false),
 engine scope change in `NativeEchokrauTtsBuilder.LocalInstanceNodes.Update`, wizard step / EK-local block change,
 game-voice character detail `ShowTab` and subject change, Game Data Tools harvest section fold (`quest-type`), Talk row
 switch-off (`ShowExtraOptionsInDialogue`). Kept direct `node.Collapse(false)`: E2E close steps

@@ -199,6 +199,18 @@ public class E2eUiChecksTests
         Assert.Equal(new Vector2(0.25f, 1f), W(1820, 0).VisibleFraction);
     }
 
+    // ── selected mode click (plan 2026-12-13-ui-engine-page) ──────────────────
+
+    private static Echotools.Logging.DataClasses.LogMessage Line(string message) => new() { Method = "SwitchInstanceTypeAsync", Message = message };
+
+    [Theory]
+    [InlineData(Echokraut.Enums.TTSBackends.EchokrauTTS, "EchokrauTTS instance type: Local", 1)]
+    [InlineData(Echokraut.Enums.TTSBackends.EchokrauTTS, "Alltalk instance type: Local", 0)]
+    [InlineData(Echokraut.Enums.TTSBackends.Alltalk, "Alltalk instance type: None", 1)]
+    [InlineData(Echokraut.Enums.TTSBackends.EchokrauTTS, "Initializing backend: EchokrauTTS", 0)]
+    public void InstanceTypeLines_CountsOnlyTheEnginesSwitchLines(Echokraut.Enums.TTSBackends engine, string message, int expected) =>
+        Assert.Equal(expected, E2eUiChecks.InstanceTypeLines([Line(message), Line("unrelated")], engine));
+
     // ── OmniVoice steps group (R2b) ──────────────────────────────────────────
 
     private static OwnedWindowText G(string text, float y, float h = 20, bool inClip = true, bool wraps = false, float drawH = 0,
@@ -213,7 +225,7 @@ public class E2eUiChecksTests
     [Fact]
     public void OptionGroupProblem_GroupInFullAndNothingBelowCut_IsNull()
     {
-        IReadOnlyList<OwnedWindowText> texts = [G("[-] EchokrauTTS local instance", 0, inClip: false), G(Caption, 100), G(Selected, 122),
+        IReadOnlyList<OwnedWindowText> texts = [G("[-] Advanced", 0, inClip: false), G(Caption, 100), G(Selected, 122),
             G(Status, 146), G("Install", 170), G("[+] Other section", 400, inClip: false)];
 
         Assert.Null(E2eUiChecks.OptionGroupProblem(texts, [Caption, Selected, Status], ["Running with 8 diffusion steps"], Header));

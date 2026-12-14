@@ -1,15 +1,9 @@
-# Windows — First-Time wizard and the main window
+# Windows - Main window (shell, Home, Settings, developer mode)
 
 Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over the 15k budget). Does not load by itself — read it before working in this area.
 
-## First-Time Setup wizard (`NativeFirstTimeWindow`)
-- 3-step wizard: 0 = engine + mode choice, 1 = configure (per-engine/per-mode controls), 2 = finish/summary.
-- **Engine-aware (P5c / GAP-3):** Step 0 has an engine selector (AllTalk / EchokrauTTS buttons → `Configuration.BackendSelection`, Alpha-highlighted) above the Local/Remote/None mode buttons. Mode buttons write the **active engine's** `InstanceType` via `IFirstTimeWizardController.ChooseMode` (mirrors `NativeConfigWindow.SetActiveInstanceType`); the gates are `CanAdvance` in the controller. Step 1 shows the AllTalk sections when `!isEk`, the EchokrauTTS sections (`NativeEchokrauTtsBuilder`) when `isEk`; None is engine-independent. All gates read `Configuration.ActiveInstanceType` / the active engine's `LocalInstall`/`BaseUrl`, never `Alltalk.*`.
-- **Next button is mode-gated:** Local requires the active engine's `LocalInstall == true` (AllTalk also its folder on disk, `AlltalkLocalRows.HasInstall`; no new AllTalk install since 0.20.0.0), Remote requires a successful `IBackendService.CheckReady` against the *current* active `BaseUrl` (snapshot URL stored at test start; URL change invalidates), None always allowed.
-- "Ready" is the only success token from `CheckReady` (both engines) — anything else counts as failure. `TestConnection` routes to the active engine's remote result label.
-- The wizard re-flows its list whenever a child's visibility or height changed (`ListLayoutSignature` over `_list.Nodes`): `VerticalListNode` places only visible children, so a node shown or resized after the last re-flow keeps a stale Y. The former key (step, mode, engine, `LayoutKey`) missed a change and put the OmniVoice steps dropdown over the version line (E2E 20261204-222358). The Engine tab still re-flows on `LayoutKey`. The install progress bar reads the active engine's install service.
-- Step 2 summary (`BuildFinishSummary(instanceType, isEk)`) is rebuilt every frame from live config / install / test state; shows the chosen engine for Local/Remote.
-- Dropdown switch point: `OnUpdate` keeps `_shownBlock` (step, EchokrauTTS-local block); a change collapses the wizard's open dropdowns (`_dropDowns.CollapseOpen(this)`, reset in `OnSetup`). E2E case: navigate = the engine settings step (part `ui:dropdown-close` calls `ChooseMode` with the config's own mode only when the wizard stands on step 0), switch `wizard-back`.
+## First-Time Setup wizard and Engine tab
+Moved to `engine-page-and-wizard.md` (wizard steps, engine choice rules, Engine tab layout and switch).
 
 ## Main window shell (plan `2026-12-12-ui-main-shell`)
 `NativeConfigWindow` is the main window, title "Echokraut" (`OwnedWindowIds.Config` unchanged). Top tabs come from
@@ -17,7 +11,7 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 1. **Home** (`HomeTab` = 5, `DefaultTab`) — landing page, see Home below
 2. **Characters** (`CharactersTab` = 6) — character list (level 1) and character page (level 2, Back): `characters-page.md`
 3. **Voices** (1, live generation only) — list, voice page and voice sources page (voice pack + game voice panels, "Game voice characters..." in developer mode): `voices-page.md`
-4. **Engine** (`BackendTab` = 4, always present: it holds the mode switcher) — engine dropdown, mode buttons, per-engine sections; in None mode only the hint `NativeConfigWindow.NoneModeHint` (the folder and Drive fields live on Settings › Storage and sharing). Code keeps the `Backend*` names.
+4. **Engine** (`BackendTab` = 4, always present: it holds the mode switcher) - engine selector or engine line, mode buttons, "Local instance" / "Remote connection" blocks: `engine-page-and-wizard.md`. Code keeps the `Backend*` names.
 5. **Settings** (`SettingsTab` = 0) — overview + one page per section, below
 6. **Developer** (`DeveloperTab` = 3, developer mode only) — tool row (Game Data Tools button, dimmed without live generation and refused without developer mode; Game voice characters) above the per-source log viewer (`NativeConfigWindow.Logs.cs`)
 
@@ -27,10 +21,9 @@ bottom icon row (the content area runs to the window's bottom edge).
 ### Dropdown switch points (plan 2026-12-13-dropdown-collapse-on-hide)
 Every main window dropdown is registered in `DropDownRegistry` (`Echokraut/Windows/CLAUDE.md`). `_dropDowns.CollapseOpen(this)`
 runs on the transition only: `ShowTopPanel` (tab change; covers `SelectTop`, `OpenAt`, tab rebuilds), `ShowSettingsPage`
-(page change while Settings is shown), EK local section fold, Engine tab EK local block hidden (`_prevShowEkLocal` ->
-false: Local/Remote/None or AllTalk/EchokrauTTS switch), the builder's engine-scope change, the Characters switch points
+(page change while Settings is shown), the Engine tab points (`engine-page-and-wizard.md`), the Characters switch points
 (`characters-page.md`). E2E switches: `top-tab` (all), `open-at-home` (`backend`), `settings-next`/`settings-back`
-(`reset-target`, `package-language`), `ek-local-collapse` (EK local dropdowns).
+(`reset-target`, `package-language`), `ek-advanced-collapse` (dropdowns in the EchokrauTTS Advanced fold).
 
 ### Opening at a tab
 - `OpenAt(tab, resetSettingsPage)` (framework thread): closed = store `_pendingTopTab` and `Open()`, so `OnSetup`

@@ -47,7 +47,8 @@ public class MixedWrapperStageTests
     private string _latest = Old;
     private bool _running = true;
     private bool _pendingUpdate;
-    private bool _expanded;
+    private bool _advanced;
+    private int _advancedOpens;
     private bool _dropdownOpen;
     private int _voices = 3;
 
@@ -84,7 +85,8 @@ public class MixedWrapperStageTests
 
         var config = _windows[OwnedWindowIds.Config];
         config.Steps[E2eBackendTab.TabStep] = Refresh;
-        config.Steps[E2eBackendTab.EkLocalToggle] = () => { _expanded = !_expanded; Refresh(); };
+        config.Steps[E2eBackendTab.AdvancedOpenStep] = () => { _advancedOpens++; _advanced = true; Refresh(); };
+        config.Steps[E2eBackendTab.AdvancedCloseStep] = () => { _advanced = false; Refresh(); };
         config.Steps["dropdown:engine:open"] = () => { _dropdownOpen = true; Refresh(); };
         config.Steps["dropdown:engine:close"] = () => { _dropdownOpen = false; Refresh(); };
         config.Steps[OwnedWindowActions.WrapperUpdate] = ClickWrapperButton;
@@ -98,20 +100,17 @@ public class MixedWrapperStageTests
     private IReadOnlyList<TtsEngineOption> Options() =>
         TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, _latest, _ek.Object.ClientLanguageCode, listUnavailable: true, Loc.S);
 
-    /// <summary>What the Backend tab shows, as the builder renders it.</summary>
+    /// <summary>What the Engine tab shows, as the builder renders it: the rows the stage reads are outside the Advanced fold.</summary>
     private void Refresh()
     {
-        var texts = new List<string> { $"{(_expanded ? E2eBackendTab.ExpandedMark : E2eBackendTab.CollapsedMark)} {Loc.S("EchokrauTTS local instance")}" };
-        if (_expanded)
-        {
-            var options = Options();
-            texts.Add(TtsEngineAvailability.LabelFor(options, _config.EchokrauTts.TtsBackendArg));
-            if (_dropdownOpen) texts.AddRange(options.Select(o => o.Label));
-            texts.Add(_state == WrapperUpdateState.UpdateAvailable ? Loc.S("Update") : Loc.S("Check for updates"));
-            texts.Add(_state == WrapperUpdateState.UpdateAvailable
-                ? WrapperUpdatePolicy.BuildVersionLabel(_config.EchokrauTts.InstalledWrapperVersion, _latest, Loc.S("Wrapper"), Loc.S("latest"))
-                : $"{Loc.S("Wrapper")}: {_config.EchokrauTts.InstalledWrapperVersion}");
-        }
+        var options = Options();
+        var texts = new List<string> { Loc.S("Local instance"), TtsEngineAvailability.LabelFor(options, _config.EchokrauTts.TtsBackendArg) };
+        if (_dropdownOpen) texts.AddRange(options.Select(o => o.Label));
+        texts.Add(_state == WrapperUpdateState.UpdateAvailable ? Loc.S("Update") : Loc.S("Check for updates"));
+        texts.Add(_state == WrapperUpdateState.UpdateAvailable
+            ? WrapperUpdatePolicy.BuildVersionLabel(_config.EchokrauTts.InstalledWrapperVersion, _latest, Loc.S("Wrapper"), Loc.S("latest"))
+            : $"{Loc.S("Wrapper")}: {_config.EchokrauTts.InstalledWrapperVersion}");
+        texts.Add(E2eBackendTab.AdvancedText(_advanced ? E2eBackendTab.ExpandedMark : E2eBackendTab.CollapsedMark));
         _windows[OwnedWindowIds.Config].Texts = texts;
     }
 
@@ -176,7 +175,8 @@ public class MixedWrapperStageTests
         // The request lists pocket first: that one is picked, then the original engine again.
         Assert.Equal(["ttsBackend=pocket", "ttsBackend=xtts"], _log.TakeLast(2).Select(l => l.Split(" | ").Last()));
         Assert.Equal("xtts", _config.EchokrauTts.TtsBackendArg);
-        Assert.False(_expanded); // folded back after every look
+        // TTS model dropdown, install row and version line sit outside the fold: the stage never opens it.
+        Assert.Equal(0, _advancedOpens);
     }
 
     [Fact]

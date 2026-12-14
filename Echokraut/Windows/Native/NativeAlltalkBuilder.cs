@@ -43,7 +43,7 @@ public static class NativeAlltalkBuilder
         private long _detectedAt;
         private bool _detected;
 
-        /// <summary>All nodes in display order, for adding to a list or collapsible section.</summary>
+        /// <summary>All nodes in display order, for adding to a list.</summary>
         public NodeBase[] AllNodes => [InstallPathInput, ValidationLabel, NoInstallHintLabel, AutoStartCheck, StartStopRow];
 
         /// <summary>The rows to show now; the install folder is looked up at most once a second.</summary>

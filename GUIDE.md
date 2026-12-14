@@ -5,7 +5,7 @@ unvoiced NPC dialogue, battle talk, chat, and speech bubbles with text-to-speech
 
 If you just want to get talking, jump to **[1. First-time setup](#1-first-time-setup)**.
 If you already have it running and want to change how audio is generated, jump to
-**[4. Switching TTS engines](#4-switching-tts-engines-alltalk--echokrautts)**.
+**[5. Switching sub-engines inside EchokrauTTS](#5-switching-sub-engines-inside-echokrautts)**.
 
 ---
 
@@ -14,7 +14,7 @@ If you already have it running and want to change how audio is generated, jump t
 1. [First-time setup](#1-first-time-setup)
 2. [Understanding engines and modes](#2-understanding-engines-and-modes)
 3. [Everyday use](#3-everyday-use)
-4. [Switching TTS engines (AllTalk ↔ EchokrauTTS)](#4-switching-tts-engines-alltalk--echokrautts)
+4. [Switching from AllTalk to EchokrauTTS](#4-switching-from-alltalk-to-echokrautts)
 5. [Switching sub-engines inside EchokrauTTS](#5-switching-sub-engines-inside-echokrautts)
 6. [Managing voices](#6-managing-voices)
 7. [Settings reference](#7-settings-reference)
@@ -43,12 +43,12 @@ On first launch a setup wizard opens automatically. You can reopen it anytime wi
 
 **Step 1 — Choose an engine and a mode.**
 
-First pick a **TTS engine**:
+New setups use **EchokrauTTS**, the purpose-built engine for Echokraut. The engine choice
+(**EchokrauTTS** or the legacy **AllTalk_TTS**) only appears while AllTalk is already your
+engine; picking EchokrauTTS there asks first, because AllTalk cannot be chosen again
+afterwards.
 
-- **EchokrauTTS** *(selected by default)* — the purpose-built engine for Echokraut.
-- **AllTalk_TTS** — an alternative engine that also bundles XTTS, Piper, VITS and more.
-
-Then pick how that engine **runs**:
+Pick how the engine **runs**:
 
 | Mode | What it does | Needs a GPU? |
 |------|--------------|--------------|
@@ -70,8 +70,8 @@ one line each saying what they are for — so you can decide there without knowi
 - **Local:** confirm the install path (no spaces or dashes), then click **Install**. The
   download and setup run automatically; progress is shown in the wizard. When it finishes,
   click **Start** to launch the local instance.
-- **Remote:** enter the engine's base URL and click **Test**. You need the green **Ready**
-  result before you can continue.
+- **Remote:** enter the engine's base URL and click **Test**. You need the result
+  **Connection successful** before you can continue.
 - **Audio Files Only:** set the folder that holds your audio files (and optionally the
   Google Drive sync options).
 
@@ -92,8 +92,9 @@ choices are independent and both can be changed later.
   without reinstalling (see [section 5](#5-switching-sub-engines-inside-echokrautts)).
   Echokraut reads that list from the EchokrauTTS release itself, so a sub-engine added by a
   newer EchokrauTTS version appears on its own — no plugin update needed.
-- **AllTalk_TTS** — a general-purpose TTS server (v2 beta recommended) offering XTTS,
-  Piper, VITS and more.
+- **AllTalk_TTS** *(legacy)* — a general-purpose TTS server (v2 beta recommended) offering
+  XTTS, Piper, VITS and more. It is offered only while it is already your engine; once you
+  switch to EchokrauTTS it is no longer offered.
 
 ### Modes (called *instance type* in settings)
 
@@ -155,29 +156,27 @@ Configure both in **Settings → Storage and sharing**.
 
 ---
 
-## 4. Switching TTS engines (AllTalk ↔ EchokrauTTS)
+## 4. Switching from AllTalk to EchokrauTTS
 
-You can change engines at any time — you are not locked into the one you picked in the
-wizard.
+AllTalk is a legacy engine. The engine selector only appears while AllTalk is your engine;
+with EchokrauTTS the Engine tab shows the line **Engine: EchokrauTTS** instead.
 
 1. Open the Echokraut window with `/ek`.
 2. Go to the **Engine** tab.
-3. Pick the engine you want at the top: **EchokrauTTS** or **AllTalk_TTS**.
-4. Choose that engine's **instance type** (Local / Remote / Audio Files Only).
+3. Pick **EchokrauTTS** in the engine selector at the top and confirm with **Switch**.
+   This is final: AllTalk cannot be chosen again afterwards. **Cancel** keeps AllTalk.
+4. Choose the **instance type** (Local / Remote / Audio Files Only).
 5. Configure it:
    - **Local** — set the install path and click **Install** (or **Reinstall** if it was
      installed before), then **Start**. AllTalk can no longer be installed: an AllTalk that is
      already installed still starts and stops here; otherwise use EchokrauTTS or a Remote AllTalk.
-   - **Remote** — enter the base URL and click **Test** until you get **Ready**.
+   - **Remote** — enter the base URL and click **Test** until you get **Connection successful**.
    - **Audio Files Only** — nothing to set here: the audio folder lives in
      **Settings → Storage and sharing**.
 
 Notes:
 
-- Each engine keeps its own settings, so switching back and forth doesn't lose your
-  configuration.
-- The first time you switch to EchokrauTTS in **Local** mode you'll need to install it
-  once. After that, switching is instant.
+- In **Local** mode you'll need to install EchokrauTTS once after the switch.
 - If you switch to **Audio Files Only** mode, everything that requires live generation (the
   **Voices** tab, the **Chat** section and the **Pronunciation list** of the settings) is
   hidden, because there's nothing to generate.
@@ -389,13 +388,16 @@ the first. The open page stays open when you switch to another tab and back.
   Tools and the logs, custom engine data). Off by default.
 
 ### Engine tab
-- The **engine** selector (EchokrauTTS / AllTalk_TTS) and the **mode** buttons (Local TTS /
-  Remote Server / Audio Files Only).
-- Per-engine, per-mode sections: **Local instance** (install/start/stop, the XTTS/F5
-  **TTS engine** dropdown, FP16), **Advanced options**, and **Remote connection** (base URL +
-  Test). In **Audio Files Only** mode it only points to **Settings → Storage and sharing**.
-  See [Switching TTS engines](#4-switching-tts-engines-alltalk--echokrautts) and
-  [Switching sub-engines](#5-switching-sub-engines-inside-echokrautts-xtts--f5).
+- The line **Engine: EchokrauTTS** (the AllTalk / EchokrauTTS selector only while AllTalk is
+  your engine) and the **mode** buttons (Local TTS / Remote Server / Audio Files Only); the
+  chosen mode is shown in gold.
+- **Local instance** (the engine status on the right; install path, **TTS engine** dropdown,
+  Install/Update with the version, Start/Stop, auto-start) with **[+] Advanced** below it,
+  closed by default: response cache and the options of the chosen sub-engine. **Remote
+  connection**: base URL + Test. In **Audio Files Only** mode it only points to
+  **Settings → Storage and sharing**.
+  See [Switching from AllTalk](#4-switching-from-alltalk-to-echokrautts) and
+  [Switching sub-engines](#5-switching-sub-engines-inside-echokrautts).
 
 ### Voices tab
 
@@ -459,7 +461,7 @@ that you have enough free disk space. On Windows the install is automated; wait 
 finish before clicking **Start**.
 
 **Remote mode won't connect.** Re-check the base URL and click **Test** — you need the
-green **Ready** result. If the URL changes, the previous successful test is invalidated
+result **Connection successful**. If the URL changes, the previous successful test is invalidated
 and you must test again.
 
 **No sound at all.** Confirm the plugin is enabled (`/ekt`), the specific voicing type is

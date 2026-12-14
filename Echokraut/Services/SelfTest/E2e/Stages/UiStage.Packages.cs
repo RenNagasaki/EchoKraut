@@ -24,7 +24,7 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Part <c>panel-ends</c>: every Settings page (the pronunciation drill-down included), Home, Developer, the Characters
-    /// list and page, both Voices-tab panels and the EchokrauTTS local section, each scrolled to its end where it scrolls:
+    /// list and page, both Voices-tab panels and the Engine tab's local block (Advanced fold collapsed and open), each scrolled to its end where it scrolls:
     /// its last control (<see cref="SettingsPageLastControl"/>, <see cref="MainTabEnds"/>, <see cref="CharactersEndsAsync"/>)
     /// is shown inside the panel. Runs before the package parts, which change the last texts (status lines).
     /// </summary>
@@ -81,17 +81,7 @@ public sealed partial class UiStage
         else if (_config.HasLiveGeneration) problems.Add("the config window offers no Voices tab");
 
         if (_config.EchokrauTts.InstanceType == AlltalkInstanceType.Local && _config.BackendSelection == TTSBackends.EchokrauTTS)
-        {
-            var tab = await _backendTab.OpenAsync(expand: true, ct).ConfigureAwait(false);
-            if (tab.Error != null) problems.Add("Engine tab: " + tab.Error);
-            else
-            {
-                await JudgePanelEndAsync("EchokrauTTS local instance", NativeConfigWindow.EngineScrollEndStep, NativeConfigWindow.EngineScrollStartStep,
-                    [Loc.S("Engines and disk space...")], problems, ct).ConfigureAwait(false);
-                checkedPanels.Add("EchokrauTTS local instance");
-            }
-            await FoldBackAsync(tab.Expanded, ct).ConfigureAwait(false);
-        }
+            await EngineEndsAsync(problems, checkedPanels, notes, ct).ConfigureAwait(false);
         await _ui.CloseAsync(config, ct).ConfigureAwait(false);
 
         var note = notes.Count == 0 ? "" : $" ({string.Join("; ", notes)})";
@@ -225,6 +215,53 @@ public sealed partial class UiStage
             else if (!inBand.Any(t => t.InClip)) problems.Add($"{title} scrolled to its end cuts its last control '{idle}' off");
         }
         return problems;
+    }
+
+    /// <summary>
+    /// The Engine tab's local block scrolled to its end, with the Advanced fold collapsed (last control the toggle
+    /// "[+] Advanced") and open (<see cref="FoldLastControl"/>); the fold is closed again as it was.
+    /// </summary>
+    private async Task EngineEndsAsync(List<string> problems, List<string> checkedPanels, List<string> notes, CancellationToken ct)
+    {
+        var panel = Loc.S(LocalHeaderKey);
+        var tab = await _backendTab.OpenAsync(expand: false, ct).ConfigureAwait(false);
+        if (tab.Error != null)
+        {
+            problems.Add("Engine tab: " + tab.Error);
+            return;
+        }
+        await JudgePanelEndAsync(panel, NativeConfigWindow.EngineScrollEndStep, NativeConfigWindow.EngineScrollStartStep,
+            [E2eBackendTab.AdvancedText(CollapsedMark)], problems, ct).ConfigureAwait(false);
+        checkedPanels.Add(panel);
+
+        var unfolded = await _backendTab.OpenAsync(expand: true, ct).ConfigureAwait(false);
+        if (unfolded.Error != null)
+        {
+            problems.Add("Engine tab, Advanced fold: " + unfolded.Error);
+            return;
+        }
+        var openPanel = $"{panel} ({E2eBackendTab.AdvancedText(ExpandedMark)})";
+        if (FoldLastControl() is { } last)
+        {
+            await JudgePanelEndAsync(openPanel, NativeConfigWindow.EngineScrollEndStep, NativeConfigWindow.EngineScrollStartStep,
+                [last], problems, ct).ConfigureAwait(false);
+            checkedPanels.Add(openPanel);
+        }
+        else notes.Add($"{openPanel} not checked: no named last control for engine {_config.EchokrauTts.TtsBackendArg} without developer mode");
+        await FoldBackAsync(unfolded.Expanded, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The last control of the open Advanced fold: the developer custom-data row in developer mode, else the OmniVoice status
+    /// (or its steps dropdown's label while the status is hidden) for omnivoice; null otherwise (XTTS and Qwen end with a
+    /// CUDA-only option, Pocket with a dropdown whose label this check does not compute).
+    /// </summary>
+    internal string? FoldLastControl()
+    {
+        if (DeveloperModeView.ShowsDevControls(_config)) return Loc.S("Install only custom data");
+        if (!EngineOptionScope.AppliesTo(EngineOptionGroup.OmniVoice, _config.EchokrauTts.TtsBackendArg)) return null;
+        var status = ExpectedStatus();
+        return status.Length > 0 ? status : PocketOptionLabels.LabelOf(StepOptions(), _config.EchokrauTts.OmniVoiceStepsEffective);
     }
 
     internal static string? PanelEndProblem(OwnedWindowState state, string panel, string lastText)

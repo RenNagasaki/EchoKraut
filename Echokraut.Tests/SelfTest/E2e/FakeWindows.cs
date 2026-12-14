@@ -31,8 +31,11 @@ internal sealed class FakeWindows
         /// <summary>Controls besides the lists (a dropdown that may be picked, a search field).</summary>
         public List<Func<OwnedWindowControl>> Extra = [];
         public readonly Dictionary<string, FakeList> Lists = new();
-        /// <summary>Runs when the probe opens the window (a reopened window starts without its search, like the real one).</summary>
+        /// <summary>Runs when the probe opens a closed window (a reopened window starts without its search, like the real one).</summary>
         public Action? OnOpen;
+        /// <summary>The dropdown cases and skips the <c>SweepSteps</c> probe answers (the window declares them per config).</summary>
+        public Func<IReadOnlyList<OwnedWindowDropDownCase>> Cases = () => [];
+        public Func<IReadOnlyList<OwnedWindowDropDownSkip>> Skips = () => [];
         /// <summary>Whether the window offers a step now (listed and runnable); unset = every step in <see cref="Steps"/>.</summary>
         public Func<string, bool>? Offers;
 
@@ -156,6 +159,8 @@ internal sealed class FakeWindows
                     p.Error = $"{p.WindowId} needs developer mode";
                     break;
                 }
+                // Like the window manager: an open window is left as it is.
+                if (w.Open) break;
                 w.Open = true;
                 w.OnOpen?.Invoke();
                 break;
@@ -165,7 +170,11 @@ internal sealed class FakeWindows
                     ? Vector2.Clamp(p.Position, -w.Size / 2, Screen - w.Size / 2)
                     : p.Position;
                 break;
-            case OwnedWindowProbeKind.SweepSteps: p.Steps = w.Listed().ToList(); break;
+            case OwnedWindowProbeKind.SweepSteps:
+                p.Steps = w.Listed().ToList();
+                p.DropDownCases = w.Cases();
+                p.Skips = w.Skips();
+                break;
             case OwnedWindowProbeKind.Controls: p.Controls = w.AllControls(); break;
             case OwnedWindowProbeKind.RunStep: p.Error = w.Run(p.Step!); break;
         }

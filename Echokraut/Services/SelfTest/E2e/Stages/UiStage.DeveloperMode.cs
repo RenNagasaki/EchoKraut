@@ -64,7 +64,7 @@ public sealed partial class UiStage
         (NativeConfigWindow.VoiceSourcesStep, "Game voice characters..."),
     ];
 
-    /// <summary>The EchokrauTTS local section's developer controls (custom data and the test install).</summary>
+    /// <summary>The EchokrauTTS local block's developer controls (custom data in the Advanced fold, the test install in the install row).</summary>
     internal static readonly string[] BuilderDevLabels =
     [
         "Custom model URL (zip with one root folder)", "Custom voices URL (zip of sample files)", "Install only custom data",
@@ -153,7 +153,7 @@ public sealed partial class UiStage
 
     /// <summary>
     /// Main window (Developer tab and its Game Data Tools button, dev controls, the developer-mode checkbox) and Backend tab
-    /// (EchokrauTTS local section) in the mode <paramref name="dev"/>.
+    /// (EchokrauTTS local section, Advanced fold open) in the mode <paramref name="dev"/>.
     /// </summary>
     private async Task DevSurfaceAsync(bool dev, List<string> problems, CancellationToken ct)
     {
@@ -191,7 +191,7 @@ public sealed partial class UiStage
             if (tab.Error != null) problems.Add($"{mode} Backend tab: {tab.Error}");
             else
             {
-                problems.AddRange(SectionProblems(tab.State!).Select(p => $"{mode}: {p}"));
+                problems.AddRange(SectionProblems(tab.State!, foldOpen: true).Select(p => $"{mode}: {p}"));
                 problems.AddRange(BuilderProblems(tab.State!, dev));
             }
             await FoldBackAsync(tab.Expanded, ct).ConfigureAwait(false);

@@ -4,6 +4,7 @@ using System.Linq;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
 using Echokraut.Services;
+using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Windows.Native;
 
 namespace Echokraut.Tests.SelfTest.E2e;
@@ -47,7 +48,15 @@ internal sealed class FakeConfigWindow
     public string? Page;
     public bool AtEnd;
     public bool HomeAtEnd;
-    public bool EkLocalExpanded;
+    /// <summary>The EchokrauTTS local block's Advanced fold; every open builds it collapsed unless <see cref="FoldSurvivesReopen"/>.</summary>
+    public bool AdvancedExpanded;
+    public bool FoldSurvivesReopen;
+    /// <summary>The engine selector shows (and is declared as a dropdown case) also when only EchokrauTTS is offered.</summary>
+    public bool SelectorAlways;
+    /// <summary>Runs when <c>action:mode-click-selected</c> clicks the selected mode button (the window's handler is a no-op).</summary>
+    public Action? SelectedModeClicked;
+    /// <summary>Runs when <c>action:engine-request:echokrautts</c> picks EchokrauTTS while AllTalk is the engine.</summary>
+    public Action? EngineRequested;
     public bool VoiceSourcesShown;
     public bool VoiceSourcesAtEnd;
     public bool VoicePackDone;
@@ -108,7 +117,9 @@ internal sealed class FakeConfigWindow
         Step(NativeConfigWindow.ScrollSettingsStartStep, () => AtEnd = false);
         Step(NativeConfigWindow.HomeScrollEndStep, () => HomeAtEnd = true);
         Step(NativeConfigWindow.HomeScrollStartStep, () => HomeAtEnd = false);
-        Step("section:ek-local:toggle", () => EkLocalExpanded = !EkLocalExpanded);
+        // Set-style like the window's fold steps: a no-op success while the EchokrauTTS local block is hidden.
+        Step(E2eBackendTab.AdvancedOpenStep, () => AdvancedExpanded = EkLocal || AdvancedExpanded);
+        Step(E2eBackendTab.AdvancedCloseStep, () => AdvancedExpanded = false);
         Step(NativeConfigWindow.EngineScrollEndStep, () => { });
         Step(NativeConfigWindow.EngineScrollStartStep, () => { });
         Step(NativeConfigWindow.VoiceSourcesStep, () => ShowVoiceSources(true));
@@ -126,11 +137,26 @@ internal sealed class FakeConfigWindow
             HomeAtEnd = false;
             VoiceSourcesShown = false;
             VoiceSourcesAtEnd = false;
+            if (!FoldSurvivesReopen) AdvancedExpanded = false;
             _homeDialogueAtOpen = _config.VoiceDialogue;
             _summariesAtOpen = Sections(true).ToDictionary(s => s.Id, s => SettingsPageView.Summary(s.Id, _config, LiveGen));
         };
         Characters = new FakeCharactersTab(windows, window, () => Tab = CharactersTab, () => Dev) { LiveGen = () => LiveGen };
         window.Offers = Offers;
+        window.Cases = () => SelectorShown ? [new OwnedWindowDropDownCase(DropDownNames.Backend, [DropDownSwitchIds.TopTab])] : [];
+        window.Skips = () => SelectorShown ? [] : [new OwnedWindowDropDownSkip(DropDownNames.Backend, "only EchokrauTTS is offered")];
+        window.Actions[OwnedWindowActions.ModeClickSelected] = () =>
+        {
+            if (ShownTab() != EngineTab) return false;
+            SelectedModeClicked?.Invoke();
+            return true;
+        };
+        window.Actions[OwnedWindowActions.EngineRequestEchokrauTts] = () =>
+        {
+            if (ShownTab() != EngineTab || _config.BackendSelection != Echokraut.Enums.TTSBackends.Alltalk) return false;
+            EngineRequested?.Invoke();
+            return true;
+        };
         window.Items = Items;
         window.Controls = () =>
         [
@@ -144,6 +170,9 @@ internal sealed class FakeConfigWindow
     }
 
     private bool Dev => _config.DeveloperMode;
+    private bool SelectorShown => SelectorAlways || EngineChoiceView.SelectorShown(_config.BackendSelection);
+    private bool EkLocal => _config.BackendSelection == Echokraut.Enums.TTSBackends.EchokrauTTS
+                            && _config.EchokrauTts.InstanceType == Echokraut.Enums.AlltalkInstanceType.Local;
     private bool LiveGen => _config.HasLiveGeneration;
 
     /// <summary>What <c>/ek</c> (Home) and <c>/ekconfig</c> (Settings overview) do: open at, switch to, or close on the target.</summary>
@@ -326,14 +355,30 @@ internal sealed class FakeConfigWindow
         return list;
     }
 
+    /// <summary>
+    /// Engine tab: the selector (dropdown label while AllTalk is the engine) or the plain engine line, the mode row, the
+    /// EchokrauTTS local block with its "Local instance" header, its rows outside the fold and the Advanced toggle as the
+    /// last control ("engine"), with the fold open the response cache and, in developer mode, the custom-data row ("engine-advanced").
+    /// </summary>
     private void AddBackend(Action<string, bool> add)
     {
+        var engine = _config.BackendSelection;
+        add(SelectorShown ? EngineChoiceView.Label(engine) : $"Engine: {EngineChoiceView.Label(Echokraut.Enums.TTSBackends.EchokrauTTS)}", true);
         add("Local TTS", true);
         if (!LiveGen && !NoneLineMissing) add(NoneModeLine, true);
-        add($"{(EkLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance", true);
-        if (!EkLocalExpanded) return;
-        foreach (var text in new[] { "Reinstall", "Running", "Stop", "Engines and disk space..." }) add(text, true);
-        if (Dev || AlwaysShown?.Where == "builder") add("Install only custom data", true);
+        if (!EkLocal) return;
+        add("Local instance", true);
+        List<string> block = ["Reinstall", "Running", "Stop", "Engines and disk space...", "Auto-start local instance on plugin load",
+            AdvancedExpanded ? "[-] Advanced" : "[+] Advanced"];
+        if (!AdvancedExpanded)
+        {
+            AddLast(add, "engine", block, true);
+            return;
+        }
+        foreach (var text in block) add(text, true);
+        List<string> fold = ["Reuse identical lines for a few minutes (restarts local instance)"];
+        if (Dev || AlwaysShown?.Where == "builder") fold.Add("Install only custom data");
+        AddLast(add, "engine-advanced", fold, true);
     }
 
     private void AddVoices(Action<string, bool> add)

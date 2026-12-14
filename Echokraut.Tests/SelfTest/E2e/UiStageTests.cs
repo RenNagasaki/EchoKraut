@@ -130,7 +130,7 @@ public class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
+        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -318,39 +318,58 @@ public class UiStageTests : IDisposable
 
     // ── Backend tab ────────────────────────────────────────────────────────
 
-    private bool _ekLocalExpanded;
+    private bool _advancedExpanded;
+    private int _foldOpens;
+    private const string CacheOption = "Reuse identical lines for a few minutes (restarts local instance)";
 
     /// <summary>
-    /// The Backend tab: <paramref name="contentForOpening"/> (per opening, 1-based) is what the collapsible
-    /// EchokrauTTS local section shows while expanded; the toggle step flips it like the header button.
+    /// The Engine tab: the "Local instance" header, <paramref name="block"/> (per opening, 1-based) outside the fold, the
+    /// Advanced toggle and with the fold open the response cache; the fold steps set it, every open of the closed window
+    /// collapses it unless <paramref name="foldSurvivesReopen"/>.
     /// </summary>
-    private void BackendTab(Func<int, List<string>> contentForOpening, bool keepsExpandedOnReopen = true)
+    private void BackendTab(Func<int, List<string>> block, bool foldSurvivesReopen = false)
     {
         var config = _windows[OwnedWindowIds.Config];
         var openings = 0;
         void Render() => config.Texts =
-            [$"{(_ekLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance", .. _ekLocalExpanded ? contentForOpening(openings) : []];
-        config.Steps[NativeConfigWindow.EngineTabStep] = () =>
+            ["Local instance", .. block(openings), $"{(_advancedExpanded ? "[-]" : "[+]")} Advanced", .. _advancedExpanded ? [CacheOption] : Array.Empty<string>()];
+        config.OnOpen = () =>
         {
             openings++;
-            if (!keepsExpandedOnReopen && openings > 1) _ekLocalExpanded = false;
+            if (!foldSurvivesReopen) _advancedExpanded = false;
             Render();
         };
-        config.Steps["section:ek-local:toggle"] = () => { _ekLocalExpanded = !_ekLocalExpanded; Render(); };
+        config.Steps[NativeConfigWindow.EngineTabStep] = Render;
+        config.Steps[E2eBackendTab.AdvancedOpenStep] = () => { _foldOpens++; _advancedExpanded = true; Render(); };
+        config.Steps[E2eBackendTab.AdvancedCloseStep] = () => { _advancedExpanded = false; Render(); };
     }
 
     private static string[] StartStopRow() =>
         [Echokraut.Localization.Loc.S("Running"), Echokraut.Localization.Loc.S("Stop"), Echokraut.Localization.Loc.S("Engines and disk space...")];
 
     [Fact]
-    public async Task BackendReopen_SameLabels_Pass_AndFoldsTheSectionBack()
+    public async Task BackendReopen_FoldOpenedBeforeTheClose_CollapsedAfterTheReopen_SameLabels_Pass()
     {
         BackendTab(_ => ["Reinstall", "Start", "Engine", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.False(_ekLocalExpanded);
+        Assert.Contains("Advanced fold opened before the close and collapsed again after the reopen, none of its options shown", r.Detail);
+        Assert.Equal(1, _foldOpens);
+        Assert.False(_advancedExpanded);
+    }
+
+    [Fact]
+    public async Task BackendReopen_FoldStillOpenAfterTheReopen_FailsNamingTheToggleAndTheOption()
+    {
+        BackendTab(_ => ["Reinstall", .. StartStopRow()], foldSurvivesReopen: true);
+
+        var r = await RunPart("backend-reopen");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("after close + reopen gained '" + CacheOption + "'; after close + reopen: Advanced fold expanded, expected collapsed; " +
+                          $"after close + reopen: '{CacheOption}' shown with the Advanced fold collapsed (", r.Detail);
     }
 
     [Fact]
@@ -358,18 +377,20 @@ public class UiStageTests : IDisposable
     {
         var config = _windows[OwnedWindowIds.Config];
         var openings = 0;
-        config.Steps[NativeConfigWindow.EngineTabStep] = () => openings++;
-        config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
+        config.OnOpen = () => openings++;
+        config.Steps[NativeConfigWindow.EngineTabStep] = () => { };
+        config.Steps[E2eBackendTab.AdvancedOpenStep] = () => _advancedExpanded = true;
         config.Items = () =>
         {
-            List<string> section = _ekLocalExpanded ? ["Reinstall", .. StartStopRow()] : [];
-            if (_ekLocalExpanded && openings == 1) section.Insert(1, "Engine");
+            List<string> block = ["Reinstall", .. StartStopRow()];
+            if (openings == 1) block.Insert(1, "Engine");
             return
             [
                 new OwnedWindowText("Home", 80, 40, false, 0, 30),
                 new OwnedWindowText("Engine", 80, 40, false, 90, 30),
-                new OwnedWindowText($"{(_ekLocalExpanded ? "[-]" : "[+]")} EchokrauTTS local instance", 300, 200, false, 0, 80),
-                .. section.Select((t, i) => new OwnedWindowText(t, 300, 100, false, 0, 110 + i * 24)),
+                new OwnedWindowText("Local instance", 300, 200, false, 0, 80),
+                .. block.Select((t, i) => new OwnedWindowText(t, 300, 100, false, 0, 110 + i * 24)),
+                new OwnedWindowText("[+] Advanced", 300, 100, false, 0, 300),
             ];
         };
 
@@ -380,71 +401,14 @@ public class UiStageTests : IDisposable
     }
 
     [Fact]
-    public async Task BackendReopen_SectionLostAfterReopen_AndForeignEngineOption_Fail()
+    public async Task BackendReopen_LabelLostAfterTheReopen_Fails()
     {
-        BackendTab(n => n == 1
-            ? ["Reinstall", "Start", .. StartStopRow()]
-            : ["Reinstall", "Pocket TTS: model size", .. StartStopRow()]);
+        BackendTab(n => n == 1 ? ["Reinstall", "Start", .. StartStopRow()] : ["Reinstall", .. StartStopRow()]);
 
         var r = await RunPart("backend-reopen");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("lost 'Start'", r.Detail);
-        Assert.Contains("'Pocket TTS: model size' shown for engine xtts", r.Detail);
-    }
-
-    [Fact]
-    public async Task BackendReopen_OmniVoiceStepsMissingForEngineOmniVoice_Fails()
-    {
-        _config.EchokrauTts.TtsEngine = "omnivoice";
-        BackendTab(_ => ["Reinstall", .. StartStopRow()]);
-
-        var r = await RunPart("backend-reopen");
-
-        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("'OmniVoice: diffusion steps' missing for engine omnivoice", r.Detail);
-    }
-
-    [Fact]
-    public async Task BackendReopen_OmniVoiceStepsShownForAnotherEngine_Fails()
-    {
-        BackendTab(_ => ["Reinstall", "OmniVoice: diffusion steps", .. StartStopRow()]);
-
-        var r = await RunPart("backend-reopen");
-
-        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("'OmniVoice: diffusion steps' shown for engine xtts", r.Detail);
-    }
-
-    [Fact]
-    public async Task BackendReopen_OmniVoiceStepsShownForEngineOmniVoice_Pass()
-    {
-        _config.EchokrauTts.TtsEngine = "omnivoice";
-        BackendTab(_ => ["Reinstall", "OmniVoice: diffusion steps", .. StartStopRow()]);
-
-        var r = await RunPart("backend-reopen");
-
-        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-    }
-
-    [Fact]
-    public async Task BackendReopen_SectionCollapsedAfterReopen_Fails()
-    {
-        BackendTab(_ => ["Reinstall"], keepsExpandedOnReopen: false);
-
-        var r = await RunPart("backend-reopen");
-
-        Assert.Contains("local section collapsed again after close + reopen", r.Detail);
-    }
-
-    [Fact]
-    public async Task BackendReopen_RemoteSectionInLocalMode_Fails()
-    {
-        BackendTab(_ => ["Reinstall", "[+] EchokrauTTS remote connection", .. StartStopRow()]);
-
-        var r = await RunPart("backend-reopen");
-
-        Assert.Contains("remote section 'EchokrauTTS remote connection' shown in Local mode", r.Detail);
+        Assert.StartsWith("after close + reopen lost 'Start'", r.Detail);
     }
 
     [Fact]
@@ -496,46 +460,284 @@ public class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
     }
 
+    private static OwnedWindowState EngineTab(params string[] texts) =>
+        new(OwnedWindowIds.Config, true, true, default, default, default,
+            texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i * 24)).ToList());
+
+    private static readonly string[] LocalBlock = ["Local instance", "Reinstall", .. StartStopRow()];
+
+    [Fact]
+    public void SectionProblems_FoldOpen_OnlyTheEnginesOptions_IsEmpty()
+    {
+        _config.EchokrauTts.TtsEngine = "omnivoice";
+
+        var problems = Stage("x.dll").SectionProblems(EngineTab([.. LocalBlock, "[-] Advanced", CacheOption, "OmniVoice: diffusion steps"]), foldOpen: true);
+
+        Assert.Empty(problems);
+    }
+
+    [Fact]
+    public void SectionProblems_FoldOpen_ForeignOptionShown_AndOwnOptionMissing_BothNamed()
+    {
+        _config.EchokrauTts.TtsEngine = "omnivoice";
+
+        var problems = Stage("x.dll").SectionProblems(EngineTab([.. LocalBlock, "[-] Advanced", "Pocket TTS: model size"]), foldOpen: true);
+
+        Assert.Equal(["'Pocket TTS: model size' shown for engine omnivoice", "'OmniVoice: diffusion steps' missing for engine omnivoice"], problems);
+    }
+
+    [Fact]
+    public void SectionProblems_FoldCollapsed_AFoldOptionShown_Named()
+    {
+        var problems = Stage("x.dll").SectionProblems(EngineTab([.. LocalBlock, "[+] Advanced", "OmniVoice: diffusion steps"]), foldOpen: false);
+
+        Assert.Equal(["'OmniVoice: diffusion steps' shown with the Advanced fold collapsed"], problems);
+    }
+
+    [Theory]
+    [InlineData(true, "[+] Advanced", "Advanced fold collapsed, expected expanded")]
+    [InlineData(false, "[-] Advanced", "Advanced fold expanded, expected collapsed")]
+    [InlineData(true, "Advanced", "Advanced toggle '[-] Advanced' not shown")]
+    [InlineData(false, "Advanced", "Advanced toggle '[+] Advanced' not shown")]
+    public void SectionProblems_ToggleNotInTheExpectedState_Named(bool foldOpen, string toggle, string expected)
+    {
+        var problems = Stage("x.dll").SectionProblems(EngineTab([.. LocalBlock, toggle]), foldOpen);
+
+        Assert.Equal([expected], problems);
+    }
+
+    [Fact]
+    public void SectionProblems_RemoteHeaderInLocalMode_Named()
+    {
+        var problems = Stage("x.dll").SectionProblems(EngineTab([.. LocalBlock, "[+] Advanced", "Remote connection"]), foldOpen: false);
+
+        Assert.Equal(["remote header 'Remote connection' shown in Local mode"], problems);
+    }
+
+    [Fact]
+    public void SectionProblems_LocalHeaderMissing_OnlyThat()
+    {
+        var problems = Stage("x.dll").SectionProblems(EngineTab("Reinstall", "[+] Advanced"), foldOpen: false);
+
+        Assert.Equal(["local header 'Local instance' not shown"], problems);
+    }
+
+    [Fact]
+    public void SectionProblems_RemoteMode_NotJudged()
+    {
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+
+        Assert.Empty(Stage("x.dll").SectionProblems(EngineTab("Remote connection"), foldOpen: true));
+    }
+
+    // ── engine choice ──────────────────────────────────────────────────────
+
+    private static LogMessage InstanceTypeLine(string text) => new()
+    {
+        Type = Echotools.Logging.Enums.LogType.Info, Method = "SwitchInstanceTypeAsync", Message = text,
+        EventId = new EchoEventId(0, Echotools.Logging.Enums.TextSource.Backend),
+    };
+
+    [Fact]
+    public async Task EngineChoice_EchokrauTtsRun_PlainLine_SelectedModeClickDispatchesNothing_ConfirmSkippedWithTheReason_Pass()
+    {
+        var cfg = MainWindow();
+        var clicks = 0;
+        cfg.SelectedModeClicked = () => clicks++;
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("plain line 'Engine: EchokrauTTS'; a click on the selected mode button (Local) dispatched nothing; " +
+                     UiStage.EnginePageConfirmSkipped + ".", r.Detail);
+        Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public async Task EngineChoice_SelectedModeClickWritesASwitchLine_Fails()
+    {
+        var cfg = MainWindow();
+        // An older line of the other engine was there before the click and does not count.
+        _backendLog.Add(InstanceTypeLine("EchokrauTTS instance type: Remote"));
+        cfg.SelectedModeClicked = () => _backendLog.Add(InstanceTypeLine("EchokrauTTS instance type: Local"));
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("a click on the selected mode button (Local) dispatched a switch (1 new 'EchokrauTTS instance type:' Backend log line(s)).", r.Detail);
+    }
+
+    [Fact]
+    public async Task EngineChoice_SelectorShownAlthoughOnlyEchokrauTtsIsOffered_FailsNamingEachSign()
+    {
+        MainWindow().SelectorAlways = true;
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("engine selector offered as a dropdown although only EchokrauTTS is offered; plain engine line 'Engine: EchokrauTTS' " +
+                     "not shown; selector label 'EchokrauTTS' shown although only EchokrauTTS is offered.", r.Detail);
+    }
+
+    [Fact]
+    public async Task EngineChoice_AllTalkRun_SelectorShown_PickAsksFirst_CancelKeepsAllTalk_Pass()
+    {
+        _config.BackendSelection = TTSBackends.Alltalk;
+        _config.Alltalk.InstanceType = AlltalkInstanceType.Remote;
+        var confirm = _windows.Windows[NativeConfigWindow.EngineSwitchConfirmId] = new FakeWindows.Window
+        {
+            Texts = ["Switch from AllTalk to EchokrauTTS?", "Switch", "Cancel"],
+        };
+        var cfg = MainWindow();
+        cfg.EngineRequested = () => confirm.Open = true;
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Equal("engine selector dropdown (AllTalk is the engine); a click on the selected mode button (Remote) dispatched nothing; " +
+                     "the EchokrauTTS pick asks first and Cancel keeps AllTalk.", r.Detail);
+        Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
+        Assert.False(confirm.Open);
+    }
+
+    [Fact]
+    public async Task EngineChoice_AllTalkRun_PickOpensNoConfirm_Fails()
+    {
+        _config.BackendSelection = TTSBackends.Alltalk;
+        _windows.Windows[NativeConfigWindow.EngineSwitchConfirmId] = new FakeWindows.Window();
+        MainWindow();
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("action:engine-request:echokrautts opened no engine switch confirm within 0 s.", r.Detail);
+    }
+
     // ── wizard ─────────────────────────────────────────────────────────────
 
-    private void Wizard(string testResult)
+    private int _wizardAsks;
+    private int _wizardSwitches;
+    private bool _wizardRowAlways;
+    private bool _wizardAskSwitchesAtOnce;
+
+    /// <summary>
+    /// The wizard: step 0's engine label and row only while AllTalk is the engine (as <see cref="EngineChoiceView"/> decides),
+    /// the EchokrauTTS button's action opening the switch confirm, its Switch action calling <c>ChooseEngine</c>; the fault
+    /// fields break one rule each.
+    /// </summary>
+    private void Wizard()
     {
         var w = _windows[OwnedWindowIds.FirstTime];
-        w.Texts = ["Welcome to Echokraut!", "AllTalk", "EchokrauTTS", "Remote Server", "Test"];
-        w.Steps["back"] = _wizard.Back;
-        w.Steps["test-connection"] = () =>
+        var confirm = _windows.Windows[NativeFirstTimeWindow.EngineSwitchConfirmId] = new FakeWindows.Window
         {
-            var result = _wizard.TestConnectionAsync().GetAwaiter().GetResult();
-            w.Texts.Add(result.Success ? "Connection successful" : $"Error: {result.Message}");
+            Texts = ["Switch from AllTalk to EchokrauTTS?", "After the switch, AllTalk can no longer be selected as the engine.", "Switch", "Cancel"],
+        };
+        var results = new List<string>();
+        w.Items = () =>
+        {
+            List<string> texts = ["Welcome to Echokraut!"];
+            if (_wizardRowAlways || EngineChoiceView.SelectorShown(_config.BackendSelection))
+                texts.AddRange(["Choose your TTS engine:", "AllTalk", "EchokrauTTS"]);
+            texts.AddRange(["Remote Server", "Test", "Engine: EchokrauTTS", .. results]);
+            return texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i * 24)).ToList();
+        };
+        w.Steps["back"] = _wizard.Back;
+        w.Steps["test-connection"] = () => results.Add(_wizard.TestConnectionAsync().GetAwaiter().GetResult().Message);
+        w.Actions[OwnedWindowActions.WizardEngineEchokrauTts] = () =>
+        {
+            if (_wizard.Step != 0 || _config.BackendSelection != TTSBackends.Alltalk) return false;
+            _wizardAsks++;
+            if (_wizardAskSwitchesAtOnce) _wizard.ChooseEngine(TTSBackends.EchokrauTTS);
+            confirm.Open = true;
+            return true;
+        };
+        w.Actions[OwnedWindowActions.WizardEngineSwitchConfirm] = () =>
+        {
+            if (!confirm.Open) return false;
+            confirm.Open = false;
+            _wizardSwitches++;
+            _wizard.ChooseEngine(TTSBackends.EchokrauTTS);
+            return true;
         };
     }
 
     [Fact]
     public async Task Wizard_FailedConnectionTest_FailsAndPutsTheModeBack()
     {
-        Wizard("refused");
+        Wizard();
         _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("refused");
 
         var r = await RunPart("wizard");
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("test connection: Error: refused", r.Detail);
+        Assert.Equal("test connection: Error: refused.", r.Detail);
         Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
         Assert.False(_config.FirstTime);
         Assert.False(_windows[OwnedWindowIds.FirstTime].Open);
     }
 
     [Fact]
-    public async Task Wizard_ReadyBackend_ReachesTheSummary_ModeBack()
+    public async Task Wizard_EchokrauTtsConfig_NoEngineRow_ConfirmCancelThenSwitch_ReachesTheSummary_EngineAndModeBack()
     {
-        Wizard("Ready");
+        Wizard();
         _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
-        _windows[OwnedWindowIds.FirstTime].Texts.Add("Engine: EchokrauTTS");
 
         var r = await RunPart("wizard");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("Step 0 shows no engine row (only EchokrauTTS offered); with AllTalk set (config only) the EchokrauTTS button asks first", r.Detail);
+        Assert.Equal(2, _wizardAsks);
+        Assert.Equal(1, _wizardSwitches);
+        Assert.False(_windows[NativeFirstTimeWindow.EngineSwitchConfirmId].Open);
+        Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
         Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+    }
+
+    [Fact]
+    public async Task Wizard_StartsOnAllTalk_EngineRowShown_AllTalkRestoredAfterwards()
+    {
+        _config.BackendSelection = TTSBackends.Alltalk;
+        Wizard();
+        _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+
+        var r = await RunPart("wizard");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.StartsWith("Step 0 offers both engines;", r.Detail);
+        Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
+        Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
+    }
+
+    [Fact]
+    public async Task Wizard_EngineRowOnAnEchokrauTtsConfig_FailsNamingEachText()
+    {
+        _wizardRowAlways = true;
+        Wizard();
+        _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+
+        var r = await RunPart("wizard");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("step 0 with EchokrauTTS: 'Choose your TTS engine:' shown although only EchokrauTTS is offered; " +
+                          "step 0 with EchokrauTTS: 'AllTalk' shown although only EchokrauTTS is offered; " +
+                          "step 0 with EchokrauTTS: 'EchokrauTTS' shown although only EchokrauTTS is offered; " +
+                          "step 0 after the switch: 'Choose your TTS engine:' shown although only EchokrauTTS is offered", r.Detail);
+    }
+
+    [Fact]
+    public async Task Wizard_EngineSwitchesBeforeTheAnswer_CancelFails_EngineStillPutBack()
+    {
+        _wizardAskSwitchesAtOnce = true;
+        Wizard();
+        _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+
+        var r = await RunPart("wizard");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("Cancel of the engine switch confirm left EchokrauTTS, not AllTalk; " +
+                          "action:wizard-engine:echokrautts: step action:wizard-engine:echokrautts refused.", r.Detail);
+        Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
+        Assert.False(_windows[NativeFirstTimeWindow.EngineSwitchConfirmId].Open);
     }
 
     // ── clamp ──────────────────────────────────────────────────────────────
@@ -714,6 +916,12 @@ public class UiStageTests : IDisposable
     private int _shownOptions = 3;
     private Func<string, OwnedWindowText, OwnedWindowText> _tweak = (_, t) => t;
 
+    /// <summary>The wizard's Advanced fold (the Backend tab's is <see cref="_advancedExpanded"/>).</summary>
+    private bool _wizardFold;
+    /// <summary>The window ignores the stage's fold open step (only a dropdown's own navigate opens it).</summary>
+    private bool _configFoldStepIgnored;
+    private bool _wizardFoldStepIgnored;
+
     /// <summary>Engine omnivoice running with <see cref="_active"/> steps; catalog omnivoice first, then xtts.</summary>
     private void OmniVoice()
     {
@@ -728,46 +936,59 @@ public class UiStageTests : IDisposable
             new() { Id = "omnivoice", Name = "OmniVoice" }, new() { Id = "xtts", Name = "XTTS" },
         });
         var config = _windows[OwnedWindowIds.Config];
+        config.OnOpen = () => _advancedExpanded = false;
         config.Steps[NativeConfigWindow.EngineTabStep] = () => { };
-        config.Steps["section:ek-local:toggle"] = () => _ekLocalExpanded = !_ekLocalExpanded;
+        config.Steps[E2eBackendTab.AdvancedOpenStep] = () => _advancedExpanded |= !_configFoldStepIgnored;
+        config.Steps[E2eBackendTab.AdvancedCloseStep] = () => _advancedExpanded = false;
         config.Steps[NativeConfigWindow.EngineScrollEndStep] = () => _scrolledToEnd = true;
         config.Steps[NativeConfigWindow.EngineScrollStartStep] = () => _scrolledToEnd = false;
-        config.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = true;
+        // A fold dropdown's navigate opens the fold, as the builder's sweep case does.
+        config.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = _advancedExpanded = true;
         config.Steps["dropdown:omnivoice-steps:close"] = () => _stepsOpen = false;
         config.Steps["dropdown:engine:open"] = () => _engineOpen = true;
         config.Steps["dropdown:engine:close"] = () => _engineOpen = false;
-        config.Items = () => Rows(_ekLocalExpanded ? "[-]" : "[+]", _ekLocalExpanded);
+        config.Items = () => Rows(backendTab: true, local: true, _advancedExpanded);
         var wizard = _windows[OwnedWindowIds.FirstTime];
+        wizard.OnOpen = () => _wizardFold = false;
+        wizard.Steps[E2eBackendTab.AdvancedOpenStep] = () => _wizardFold |= !_wizardFoldStepIgnored;
+        wizard.Steps[E2eBackendTab.AdvancedCloseStep] = () => _wizardFold = false;
         wizard.Steps[NativeFirstTimeWindow.ScrollEndStep] = () => _scrolledToEnd = true;
         wizard.Steps[NativeFirstTimeWindow.ScrollStartStep] = () => _scrolledToEnd = false;
-        wizard.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = true;
+        wizard.Steps["dropdown:omnivoice-steps:open"] = () => _stepsOpen = _wizardFold = true;
         wizard.Steps["dropdown:omnivoice-steps:close"] = () => _stepsOpen = false;
         wizard.Steps["dropdown:engine:open"] = () => _engineOpen = true;
         wizard.Steps["dropdown:engine:close"] = () => _engineOpen = false;
-        wizard.Items = () => Rows(null, _wizard.Step == 1 && _config.EchokrauTts.InstanceType == AlltalkInstanceType.Local);
+        wizard.Items = () => Rows(backendTab: false, _wizard.Step == 1 && _config.EchokrauTts.InstanceType == AlltalkInstanceType.Local, _wizardFold);
     }
 
-    /// <summary>What the window draws, in the current plugin language, 24 px rows, everything inside the scroll area.</summary>
-    /// <param name="headerMark">Backend tab: the local section header's mark; null = the wizard (no header).</param>
-    private List<OwnedWindowText> Rows(string? headerMark, bool local)
+    /// <summary>
+    /// What the window draws, in the current plugin language, 24 px rows, everything inside the scroll area: the Backend
+    /// tab's "Local instance" header, TTS model label, install and start/stop rows, the Advanced toggle, with the fold
+    /// open the OmniVoice option group; opened lists last.
+    /// </summary>
+    private List<OwnedWindowText> Rows(bool backendTab, bool local, bool foldOpen)
     {
         var rows = new List<string>();
-        if (headerMark != null) rows.Add($"{headerMark} {Echokraut.Localization.Loc.S("EchokrauTTS local instance")}");
         if (local)
         {
+            if (backendTab) rows.Add(Echokraut.Localization.Loc.S("Local instance"));
             var engines = TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, null, null,
-                listUnavailable: headerMark != null, Echokraut.Localization.Loc.S);
+                listUnavailable: backendTab, Echokraut.Localization.Loc.S);
             rows.Add(TtsEngineAvailability.LabelFor(engines, _config.EchokrauTts.TtsBackendArg));
-            rows.Add(Echokraut.Localization.Loc.S("OmniVoice: diffusion steps"));
-            var options = OmniVoiceStepsText.Options(Echokraut.Localization.Loc.S);
-            rows.Add(PocketOptionLabels.LabelOf(options, _config.EchokrauTts.OmniVoiceStepsEffective));
-            var status = OmniVoiceStepsText.Status(_config.EchokrauTts.OmniVoiceStepsEffective, _active, _active != null,
-                _config.InstalledInstallerVersion, Echokraut.Localization.Loc.S);
-            if (status.Length > 0) rows.Add(status);
             rows.Add(Echokraut.Localization.Loc.S("Reinstall"));
+            rows.AddRange(StartStopRow());
+            rows.Add(Echokraut.Windows.Native.NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedToggleText(foldOpen));
+            var options = OmniVoiceStepsText.Options(Echokraut.Localization.Loc.S);
+            if (foldOpen)
+            {
+                rows.Add(Echokraut.Localization.Loc.S("OmniVoice: diffusion steps"));
+                rows.Add(PocketOptionLabels.LabelOf(options, _config.EchokrauTts.OmniVoiceStepsEffective));
+                var status = OmniVoiceStepsText.Status(_config.EchokrauTts.OmniVoiceStepsEffective, _active, _active != null,
+                    _config.InstalledInstallerVersion, Echokraut.Localization.Loc.S);
+                if (status.Length > 0) rows.Add(status);
+            }
             if (_stepsOpen) rows.AddRange(options.Take(_shownOptions).Select(o => o.Label));
             if (_engineOpen) rows.AddRange(engines.Select(o => o.Label));
-            rows.AddRange(StartStopRow());
         }
         return rows.Select((text, i) => _tweak(text, new OwnedWindowText(text, 400, 120, false, 10, 100 + i * 24, 20, 20))).ToList();
     }
@@ -782,7 +1003,8 @@ public class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains("English (client), French, Japanese", r.Detail);
         Assert.Contains("status 'Running with 16 diffusion steps'", r.Detail);
-        Assert.False(_ekLocalExpanded);
+        Assert.False(_advancedExpanded);
+        Assert.False(_wizardFold);
         Assert.False(_scrolledToEnd);
         Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
         Assert.Equal(TTSBackends.EchokrauTTS, _config.BackendSelection);
@@ -819,6 +1041,25 @@ public class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("English (client): Backend tab: 'Running with 16 diffusion steps' at (10,", r.Detail);
         Assert.Contains("English (client): wizard: 'Running with 16 diffusion steps' at (10,", r.Detail);
+    }
+
+    // Run 20261214-102112: the status line appeared after the first scroll to the end; a second scroll showed it in full.
+    [Fact]
+    public async Task OmniVoiceSteps_WizardStatusBelowTheFirstScrollEnd_PassesAfterScrollingAgain()
+    {
+        OmniVoice();
+        var wizardScrolls = 0;
+        _windows[OwnedWindowIds.FirstTime].Steps[NativeFirstTimeWindow.ScrollEndStep] = () =>
+        {
+            _scrolledToEnd = true;
+            wizardScrolls++;
+        };
+        _tweak = (text, t) => text.StartsWith("Running with", StringComparison.Ordinal) && wizardScrolls % 2 == 1
+            ? t with { InClip = false } : t;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
     }
 
     [Fact]
@@ -863,6 +1104,34 @@ public class UiStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Skipped, r.Outcome);
         Assert.Contains("active engine is xtts, not omnivoice", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_FoldNotOpenedBeforeTheGroupIsRead_FailsInTheBackendTab()
+    {
+        OmniVoice();
+        _configFoldStepIgnored = true;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("English (client): Backend tab: 'OmniVoice: diffusion steps' not shown; '16 - recommended' not shown; " +
+                          "'Running with 16 diffusion steps' not shown;", r.Detail);
+        Assert.DoesNotContain("wizard:", r.Detail);
+    }
+
+    [Fact]
+    public async Task OmniVoiceSteps_WizardFoldNotOpenedBeforeTheGroupIsRead_FailsInTheWizard()
+    {
+        OmniVoice();
+        _wizardFoldStepIgnored = true;
+
+        var r = await RunPart("omnivoice-steps");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("English (client): wizard: 'OmniVoice: diffusion steps' not shown; '16 - recommended' not shown; " +
+                          "'Running with 16 diffusion steps' not shown;", r.Detail);
+        Assert.DoesNotContain("Backend tab", r.Detail);
     }
 
     // ── mixed state 2 ───────────────────────────────────────────────────────
@@ -1943,7 +2212,9 @@ public class UiStageTests : IDisposable
         Assert.Equal(AlltalkInstanceType.Local, _config.EchokrauTts.InstanceType);
         Assert.Contains("/ekdata", _commandsRun);
         Assert.All(_windows.Windows.Values, w => Assert.False(w.Open));
-        Assert.False(_cfg!.EkLocalExpanded);
+        Assert.False(_cfg!.AdvancedExpanded);
+        // Both modes judged the local block with the Advanced fold open.
+        Assert.Equal(2, _cfg.StepsRun.Count(s => s == E2eBackendTab.AdvancedOpenStep));
         Assert.False(_cfg.VoiceSourcesShown);
         Assert.Contains(NativeConfigWindow.VoiceSourcesStep, _cfg.StepsRun);
         // Every page a part opened was left with Back before the next page or tab step.
@@ -2095,7 +2366,7 @@ public class UiStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains("Dialogue, NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data, Developer mode, Pronunciation list, " +
-                        "Home, Developer, Characters, Characters page, Voice pack, Game voice reference, EchokrauTTS local instance", r.Detail);
+                        "Home, Developer, Characters, Characters page, Voice pack, Game voice reference, Local instance, Local instance ([-] Advanced).", r.Detail);
         foreach (var step in new[] { NativeConfigWindow.PronunciationPageStep, NativeConfigWindow.HomeTabStep, NativeConfigWindow.HomeScrollEndStep,
                      NativeConfigWindow.HomeScrollStartStep, NativeConfigWindow.CharactersTabStep, NativeConfigWindow.DeveloperTabStep })
             Assert.Contains(step, cfg.StepsRun);
@@ -2104,7 +2375,8 @@ public class UiStageTests : IDisposable
         Assert.False(cfg.VoiceSourcesShown);
         Assert.False(cfg.VoiceSourcesAtEnd);
         Assert.Contains(NativeConfigWindow.VoiceSourcesScrollEndStep, cfg.StepsRun);
-        Assert.False(cfg.EkLocalExpanded);
+        Assert.False(cfg.AdvancedExpanded);
+        Assert.Contains(E2eBackendTab.AdvancedOpenStep, cfg.StepsRun);
         Assert.False(cfg.AtEnd);
         Assert.Null(cfg.Page);
         Assert.Null(cfg.Characters.PageName);
@@ -2166,6 +2438,8 @@ public class UiStageTests : IDisposable
     [InlineData(SettingsPageView.Text, "Text scrolled to its end cuts its last control 'Pronunciation list' off")]
     [InlineData("home", "Home scrolled to its end cuts its last control '/ek opens this window - /ekt toggles voicing' off")]
     [InlineData("developer-tools", "Developer scrolled to its end cuts its last control 'Game Data Tools' off")]
+    [InlineData("engine", "Local instance scrolled to its end cuts its last control '[+] Advanced' off")]
+    [InlineData("engine-advanced", "Local instance ([-] Advanced) scrolled to its end cuts its last control 'Install only custom data' off")]
     public async Task PanelEnds_SettingsPageLastControlCutOff_FailsNamingThePage(string page, string expected)
     {
         PackageWindows().CutOffPage = page;
@@ -2182,6 +2456,7 @@ public class UiStageTests : IDisposable
     [InlineData(SettingsPageView.Reset, "Reset Data does not show its last control 'Wipe database & local audio'")]
     [InlineData(SettingsPageView.Pronunciation, "Pronunciation list does not show its last control 'Add'")]
     [InlineData("developer-tab", "Developer does not show its last control 'Clear logs'")]
+    [InlineData("engine-advanced", "Local instance ([-] Advanced) does not show its last control 'Install only custom data'")]
     public async Task PanelEnds_SettingsPageDropsItsLastControl_FailsNamingThePage(string page, string expected)
     {
         PackageWindows().MissingLastPage = page;
@@ -2919,11 +3194,15 @@ public class UiStageTests : IDisposable
         }
     }
 
-    /// <summary>Every window with the minimum cases of the E2E config (engine xtts: no engine option dropdown), one switch each.</summary>
+    /// <summary>
+    /// Every window with the minimum cases of the E2E config (EchokrauTTS: the engine selector is a skip; engine xtts: no
+    /// engine option dropdown), one switch each.
+    /// </summary>
     private static DropDownRig MinimumRig()
     {
         var rig = new DropDownRig();
-        foreach (var name in new[] { DropDownNames.Backend, DropDownNames.Engine, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
+        rig.Skip(OwnedWindowIds.Config, DropDownNames.Backend, "only EchokrauTTS is offered");
+        foreach (var name in new[] { DropDownNames.Engine, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
                      DropDownNames.CharactersShow, DropDownNames.CharactersQuests, DropDownNames.PageVoice, DropDownNames.PageRace,
                      DropDownNames.PageGender })
             rig.Case(OwnedWindowIds.Config, name, DropDownSwitchIds.TopTab);
@@ -2953,14 +3232,14 @@ public class UiStageTests : IDisposable
         var r = await RunDropDownClose(rig);
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Contains($"{OwnedWindowIds.Config}: 9 cases checked (backend, engine, reset-target, package-language, characters:show, "
-                        + "characters:quests, page-voice, page-race, page-gender), 27 switches run, 3 rounds, skipped omnivoice-steps "
-                        + "(engine xtts does not show it)", r.Detail);
+        Assert.Contains($"{OwnedWindowIds.Config}: 8 cases checked (engine, reset-target, package-language, characters:show, "
+                        + "characters:quests, page-voice, page-race, page-gender), 24 switches run, 3 rounds, skipped backend "
+                        + "(only EchokrauTTS is offered), omnivoice-steps (engine xtts does not show it)", r.Detail);
         Assert.Contains($"{OwnedWindowIds.FirstTime}: 1 cases checked (engine), 3 switches run, 3 rounds", r.Detail);
         Assert.Contains($"{OwnedWindowIds.GameDataTools}: 1 cases checked (quest-type), 0 switches run, 3 rounds", r.Detail);
         Assert.Contains($"{OwnedWindowIds.GameVoiceCharacterDetail}: 1 cases checked (context-language), 3 switches run, 3 rounds", r.Detail);
         Assert.EndsWith(UiStage.TalkNoAddon + ".", r.Detail);
-        // 12 cases x 3 rounds x 2 close paths, each followed by the other own window of that window.
+        // 11 cases x 3 rounds x 2 close paths, each followed by the other own window of that window.
         var expectedOther = new Dictionary<string, string>
         {
             [OwnedWindowIds.Config] = OwnedWindowIds.GameVoiceCharacters,
@@ -2974,7 +3253,34 @@ public class UiStageTests : IDisposable
             var parts = rig.Events[i].Split(' ');
             if (parts[0] == "close" && expectedOther.TryGetValue(parts[1], out var other) && rig.Events[i + 1] == $"open {other}") followed++;
         }
-        Assert.Equal(12 * UiStage.DropDownCloseRounds * 2, followed);
+        Assert.Equal(11 * UiStage.DropDownCloseRounds * 2, followed);
+    }
+
+    [Fact]
+    public async Task DropDownClose_AllTalkIsTheEngine_TheEngineSelectorIsAMinimumCase_ASkipFails()
+    {
+        _config.BackendSelection = TTSBackends.Alltalk;
+        var rig = MinimumRig();
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"{OwnedWindowIds.Config}: checks 8 of its 9 minimum dropdowns, not backend (skipped: only EchokrauTTS is offered) (", r.Detail);
+    }
+
+    [Fact]
+    public async Task DropDownClose_AllTalkIsTheEngine_TheEngineSelectorCaseChecked_Pass()
+    {
+        _config.BackendSelection = TTSBackends.Alltalk;
+        var rig = MinimumRig();
+        rig[OwnedWindowIds.Config].Skips.RemoveAll(s => s.Name == DropDownNames.Backend);
+        rig[OwnedWindowIds.Config].Cases.Add(new OwnedWindowDropDownCase(DropDownNames.Backend, [DropDownSwitchIds.TopTab]));
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains($"{OwnedWindowIds.Config}: 9 cases checked (engine, reset-target, package-language, characters:show, "
+                        + "characters:quests, page-voice, page-race, page-gender, backend), 27 switches run", r.Detail);
     }
 
     [Fact]
@@ -3008,7 +3314,7 @@ public class UiStageTests : IDisposable
     {
         var rig = MinimumRig();
         rig.Fault = (name, path, round) =>
-            name == DropDownNames.Backend
+            name == DropDownNames.Engine
             && ((path == DropDownSwitchIds.TopTab && round == 1) || (path == nameof(OwnedWindowProbeKind.CloseCallback) && round == 2))
                 ? Leak.Open
                 : Leak.None;
@@ -3018,9 +3324,9 @@ public class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         const string config = OwnedWindowIds.Config;
         Assert.StartsWith(
-            $"{config} round 1 switch top-tab: backend still open; {config} round 1 switch top-tab: 3 focus slots used, 1 before opening backend; "
+            $"{config} round 1 switch top-tab: engine still open; {config} round 1 switch top-tab: 3 focus slots used, 1 before opening engine; "
             + $"{config} round 1 switch top-tab: 1 focus collision node(s) still on the window root; "
-            + $"{config} round 2 close callback: backend still open; {config} round 2 close callback: 3 focus slots used, 1 before opening backend; "
+            + $"{config} round 2 close callback: engine still open; {config} round 2 close callback: 3 focus slots used, 1 before opening engine; "
             + $"{config} round 2 close callback: 1 focus collision node(s) still on the window root (", r.Detail);
     }
 
@@ -3034,7 +3340,7 @@ public class UiStageTests : IDisposable
         config.OpensNothing.Add(DropDownNames.PageRace);
         rig.Fault = (name, path, round) => (name, path, round) switch
         {
-            (DropDownNames.Backend, DropDownSwitchIds.TopTab, 1) => Leak.Slots,
+            (DropDownNames.CharactersQuests, DropDownSwitchIds.TopTab, 1) => Leak.Slots,
             (DropDownNames.Engine, DropDownSwitchIds.TopTab, 1) => Leak.Collision,
             (DropDownNames.CharactersShow, nameof(OwnedWindowProbeKind.Close), 1) => Leak.NotClosed,
             _ => Leak.None,
@@ -3044,8 +3350,8 @@ public class UiStageTests : IDisposable
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         const string id = OwnedWindowIds.Config;
-        Assert.Contains($"{id} round 1 switch top-tab: 3 focus slots used, 1 before opening backend;", r.Detail);
-        Assert.DoesNotContain("backend still open", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: 3 focus slots used, 1 before opening characters:quests;", r.Detail);
+        Assert.DoesNotContain("characters:quests still open", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: 1 focus collision node(s) still on the window root;", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: reset-target opened hidden;", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: could not open page-voice (step dropdown:page-voice:open refused);", r.Detail);

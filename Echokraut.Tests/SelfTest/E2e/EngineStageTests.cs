@@ -1046,6 +1046,11 @@ public class EngineStageTests : IDisposable
     public async Task Uninstall_AfterTheSwitchBack_RemovesTheSmallestPassedEngine_AndTheActiveOneIsRefused()
     {
         var (part, wrapper, windows) = UninstallRig();
+        _config.BackendSelection = Echokraut.Enums.TTSBackends.EchokrauTTS;
+        var config = windows[OwnedWindowIds.Config];
+        config.Texts = [E2eBackendTab.AdvancedText(E2eBackendTab.CollapsedMark)];
+        var foldOpens = 0;
+        config.Steps[E2eBackendTab.AdvancedOpenStep] = () => foldOpens++;
         wrapper.Row("xtts", 2_000, 1_000);
         wrapper.Row("f5", 500, 0);
         wrapper.Row("moss", 10, 0);
@@ -1062,6 +1067,8 @@ public class EngineStageTests : IDisposable
         Assert.Equal(EngineStage.PartId("f5"), EngineStage.LastPassed(_state));
         Assert.False(windows[OwnedWindowIds.EngineStorage].Open);
         Assert.False(windows[OwnedWindowIds.EngineStorageConfirm].Open);
+        // The storage button sits in the start/stop row: the Advanced fold stays collapsed.
+        Assert.Equal(0, foldOpens);
     }
 
     [Fact]
