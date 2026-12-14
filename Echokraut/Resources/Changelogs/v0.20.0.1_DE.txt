@@ -182,4 +182,4 @@ FEHLERBEHEBUNGEN
   Ein NPC konnte bei jeder Zeile eine neue zufaellige Stimme bekommen, obwohl
   seine gespeicherte Stimme passte. Eine passende gespeicherte Stimme bleibt
   jetzt, und eine Kinderzeile aendert Stimme oder Koerpertyp des Charakters
-  nicht mehr.
+  nicht mehr, auch nicht beim Erzeugen auf der Charakter-Seite.

@@ -195,6 +195,13 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             n.Name == name && n.Gender == gender && n.Race == race && n.Language == language);
     }
 
+    private static NpcMapData WithCharacterBodyType(NpcMapData speaker, VoiceClipEntity voiceClip)
+    {
+        var character = speaker.Copy();
+        character.BodyType = voiceClip.Character != null ? (BodyType)voiceClip.Character.BodyType : BodyType.Adult;
+        return character;
+    }
+
     public void PlayVoiceClip(VoiceClipEntity voiceClip)
     {
         try
@@ -300,7 +307,7 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             var speaker = message.Speaker;
             if (speaker != null)
             {
-                var character = FindLiveEntry(voiceClip) ?? speaker;
+                var character = FindLiveEntry(voiceClip) ?? WithCharacterBodyType(speaker, voiceClip);
                 if (_backend.EnsureFittingVoice(character, eventId))
                 {
                     speaker.voice = character.voice;

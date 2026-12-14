@@ -168,4 +168,5 @@ BUG FIXES
 [Voices] NPCs keep their voice between lines
   An NPC could get a new random voice on every line, even though its stored
   voice fitted. A fitting stored voice is now kept, and a child line no
-  longer changes the voice or body type stored for its character.
+  longer changes the voice or body type stored for its character, also when
+  it is generated from the Characters page.

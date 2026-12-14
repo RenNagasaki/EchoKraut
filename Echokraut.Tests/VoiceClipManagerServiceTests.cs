@@ -199,6 +199,33 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateForVoiceClip_ChildClipWithoutCacheEntry_PickIsSaved_CharacterRowStaysAdult()
+    {
+        var clip = Clip("Thancred", "");
+        clip.BodyType = (int)BodyType.Child;
+        BodyType? pickedFor = null;
+        _backend.Setup(b => b.EnsureFittingVoice(It.IsAny<NpcMapData>(), It.IsAny<EKEventId>()))
+            .Returns<NpcMapData, EKEventId>((n, _) =>
+            {
+                pickedFor = n.BodyType;
+                n.voice = "Picked.wav";
+                _npcData.SaveCharacter(n);
+                return true;
+            });
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal(BodyType.Adult, pickedFor);
+        var row = _db.FindCharacter("Thancred", Genders.Male, NpcRaces.Hyur, 1)!;
+        Assert.Equal((int)BodyType.Adult, row.BodyType);
+        Assert.Equal("Picked.wav", row.VoiceKey);
+        var sent = Assert.Single(_sentToBackend);
+        Assert.Equal(BodyType.Child, sent.Speaker.BodyType);
+        Assert.Equal("Picked.wav", sent.Speaker.voice);
+    }
+
+    [Fact]
     public async Task GenerateForVoiceClip_CachedEntryWithoutVoice_ClipPinsVoice_CacheAndMessageUseTheClipVoice()
     {
         var clip = Clip("Thancred", "Pinned.wav");
