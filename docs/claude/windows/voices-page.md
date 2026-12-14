@@ -97,4 +97,4 @@ Registered in this order after `tab:voices`: list `voices` (`LevelScrollView`, s
 note, volume, genders, races in list order), button controls `button:voices:sample`, `button:characters:sample` (state
 only, never clicked). Stage commands `action:voice-page-open:<key>` and `action:voice-page-set:<field>=<value>` run the
 page's own handlers (`OwnedWindowActions.VoicePageOpen/VoicePageSet`). The sweep skips the page steps with a note when
-no voice is listed. Parts and judges: `docs/claude/services/e2e-run-ui.md`.
+no voice is listed. Parts and judges: `docs/claude/services/e2e-run-ui-pages.md`.

@@ -214,7 +214,7 @@ public sealed unsafe partial class NativeConfigWindow
 
     private void StartGameVoiceIndexBuild()
     {
-        // Dimming does not block clicks (Windows/CLAUDE.md › "Greyed out = unusable") — so the
+        // Dimming does not block clicks (docs/claude/windows/node-state.md) — so the
         // handler checks the same condition the Dim call uses.
         if (!CanBuildGameVoiceIndex()) return;
         var language = _clientState.ClientLanguage;

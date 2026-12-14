@@ -61,7 +61,7 @@ it **skips dialogue lines**:
   `VoiceMessageProcessor` sets when it builds the message. Never read `SpeakerObj` for toolbar state.
 
 ## Toolbar dropdown through the registry (plan 2026-12-13-dropdown-collapse-on-hide)
-- `_voiceDropDown` is registered as `talk-voice` with owner = the `DialogTalkController` (why: `kamitoolkit.md` >
+- `_voiceDropDown` is registered as `talk-voice` with owner = the `DialogTalkController` (why: `window-teardown.md` >
   Open dropdowns). `DisposeNodes` starts with `CollapseOpen(this)`, then `Forget(this)`: KamiToolKit's
   `AddonController` runs its Talk PreFinalize listener (the node disposal) before any other listener.
 - `TalkDropDownCollapse` (created and disposed by the controller) listens to Talk PreHide + PreFinalize and collapses the
@@ -73,4 +73,4 @@ it **skips dialogue lines**:
   - Talk row switch-off (`ShowExtraOptionsInDialogue` off while open, `CollapseForRowHide`): `AfterRowHideCollapse` =
     all flags false, the dialogue box stays, so paused audio RESUMES (developer decision 2026-12-13).
 - E2E: `SweepSteps` declares `DropDownCase("talk-voice", ...)`, or `SkipDropDown` while the row is hidden; the probe
-  target `OwnedWindowIds.Talk` answers `DropDowns`/`SweepSteps`/`RunStep` (`docs/claude/services/e2e-run-ui.md`).
+  target `OwnedWindowIds.Talk` answers `DropDowns`/`SweepSteps`/`RunStep` (`docs/claude/services/e2e-run-ui-dropdowns.md`).

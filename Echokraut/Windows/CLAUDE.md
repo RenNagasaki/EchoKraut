@@ -7,11 +7,14 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 
 | Area | File |
 |---|---|
-| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract, native window teardown gotcha (moved verbatim 2026-12-11), open dropdowns at hide/close (`DropDownRegistry`, collapse and switch points) | `docs/claude/windows/kamitoolkit.md` |
+| KamiToolKit migrations (2026-06/07), current pin + which shared workarounds still apply, init/dispose contract | `docs/claude/windows/kamitoolkit.md` |
+| Native window teardown gotcha (Close before Dispose, closing animation vs unload), open dropdowns at hide/close (`DropDownRegistry`, collapse and switch points) | `docs/claude/windows/window-teardown.md` |
+| Greyed out = unusable: `NodeState.SetEnabled` / `Dim`, `INodeEnableState` escape hatch, radio-style selectors | `docs/claude/windows/node-state.md` |
 | `NativeEchokrauTtsBuilder`: node order, Advanced fold, wrapper Update button, engine options per selected engine, sweep cases | `docs/claude/windows/echokrautts-builder.md` |
 | Engine tab (engine selector + switch confirm, mode buttons, Local/Remote blocks, remote test), First-Time Setup wizard, `EngineChoiceView` / `ApplyChoiceState` / `RemoteTestText` | `docs/claude/windows/engine-page-and-wizard.md` |
 | Main window shell (tabs, openers, Home), Settings overview + section pages, None-mode tab gating, developer mode | `docs/claude/windows/config-window-and-wizard.md` |
-| Characters tab: list + character page, immediate writes, shared batch, openers | `docs/claude/windows/characters-page.md` |
+| Characters tab: list + character page, openers, game voice line, KTK pitfalls, E2E | `docs/claude/windows/characters-page.md` |
+| Characters tab: immediate writes (no Save/Cancel), shared batch and delete, stored text with placeholders | `docs/claude/windows/characters-page-writes.md` |
 | Voices tab: list, voice page, voice sources page, `IVoiceEditService` writes, sample button | `docs/claude/windows/voices-page.md` |
 | Recycled lists (`ListNode<T,TU>`): shared pieces, row view, context, scroll view for E2E, full-text popup, pitfalls | `docs/claude/windows/recycled-lists.md` |
 | Game voice characters: list + detail window, character page game-voice line/button, opt-in-off behaviour, voice sources page game-voice panel | `docs/claude/windows/game-voice-characters.md` |
@@ -19,6 +22,8 @@ Split by area on 2026-11-20 (verbatim move). The files under `docs/claude/window
 | `DialogTalkController`: in-dialog voice dropdown, clicks in own windows must not advance the dialogue (`OwnedWindows()`, scaled hit-test) | `docs/claude/windows/dialog-talk-controller.md` |
 
 Short rules from the moved files that apply everywhere in this layer:
+- Greyed out = unusable: disable a control only through `NodeState.SetEnabled` / `NativeNodeFactory.Dim`, never by alpha;
+  `DynamicIconButtonNode` through `ApplyEnabled`, never `IsEnabled` (`node-state.md`).
 - Any construction-time KTK op (Enable/Open/node mutation) must run on the framework thread (`kamitoolkit.md`).
 - Variable-height lists: one truncated line per row, the full text through `NativeTextViewWindow` (`recycled-lists.md`). Echokraut uses no `PaginationBar`.
 - Every new `NativeAddon` must be yielded by `NativeWindowManager.OwnedWindows()`, popups included, or clicks in it skip dialogue (`dialog-talk-controller.md`).
@@ -29,7 +34,7 @@ Short rules from the moved files that apply everywhere in this layer:
   A switch point (hides the dropdown while the window stays open) calls `_dropDowns.CollapseOpen(this)` on the
   transition only, never per frame. Collapse points (hide, close, finalize) are central in `OwnedAddonFocusGuard`:
   never add a local collapse helper. `Echokraut.Tests/Architecture/DropDownRegistrationTests.cs` fails on a dropdown
-  creation without `Register(` in the same method (15 sites today). Why and the list: `kamitoolkit.md` > Open dropdowns.
+  creation without `Register(` in the same method (15 sites today). Why and the list: `window-teardown.md` > Open dropdowns.
 - **E2E stage `ui` (B5)**: a window with tabs, dropdowns, pages or harmless buttons implements `E2eUi.IE2eSweepable`
   (`Windows/E2eUi/E2eSweepSteps.cs`) and lists them as named steps — **only steps without a side effect** (tab, dropdown
   open/close but never a pick, `list:<name>:end|start`, a `text:<list>:open-first` full-text popup, a button that only shows or tests). A tab step does what the click does:
@@ -79,37 +84,3 @@ Short rules from the moved files that apply everywhere in this layer:
 | `NativeConfirmWindow` | `NativeConfirmWindow.cs` | Generic question popup (paragraphs + confirm/cancel). Exactly one callback runs once; closing it any other way (X/Escape) = cancel via `OnHide`. Clicks deferred to `OnUpdate`. Owned via `NativeConfigWindow.GameVoiceConfirmWindow` / `CharactersConfirmWindow` ("Delete saved") / `VoicePackConfirmWindow` / `EngineSwitchConfirmWindow` (`EKEngineSwitchConfirm`) and `NativeFirstTimeWindow.EngineSwitchConfirmWindow` (`EKWizardEngineSwitchConfirm`) → listed in `OwnedWindows()`. |
 | `DialogTalkController` | `DialogTalkController.cs` | Hooks AddonTalk lifecycle, manages click suppression. |
 
-## ⚠ Greyed out = unusable — always go through `NodeState`
-Alpha is cosmetic: ATK delivers hover, press animation and click to a node whatever its alpha is.
-A control that only had its alpha lowered still fires its handler — found in practice on the wrapper
-Update button, which kept reinstalling the release after the update had already run.
-
-**`Echotools.UI.NodeState.SetEnabled(node, enabled)` is the single place that gets this right**, and
-`NativeNodeFactory.Dim(node, enabled)` is just its local alias (kept because ~76 call sites use that
-name). It lives in Echotools so every plugin inherits the rule. What it does:
-- `INodeEnableState` implementers disable themselves (escape hatch, see below);
-- otherwise any `ComponentNode` — buttons, checkboxes, sliders, text inputs, dropdowns — gets
-  `AtkComponentBase.SetEnabledState`, the game's own disabled state;
-- otherwise a plain node loses its mouse flags (`RespondToMouse | HasCollision | EmitsEvents`), and
-  enabling restores **exactly** the ones that were taken, never a superset.
-
-Consequences to keep in mind:
-- **Writes happen only on a state change.** `NodeState` remembers the last applied state per node in a
-  `ConditionalWeakTable`, deliberately *not* by reading it back off the node — the native disabled
-  state may change the node's appearance, which would make an alpha-derived comparison flip every
-  frame and turn this into the per-frame ATK write the conventions warn about. A node it has never
-  touched counts as enabled/opaque, which is how KamiToolKit creates them.
-- **`DynamicIconButtonNode` is the escape-hatch case.** It is a button component, but its click
-  arrives as a raw `MouseClick` on its inner `ImageNode`, which `SetEnabledState` knows nothing about.
-  It therefore implements `INodeEnableState.ApplyEnabled`, which flips both. **Never set
-  `IsEnabled` on one of these directly** — that dims it and leaves the click alive. Call
-  `ApplyEnabled` when you manage the dimming yourself (per-clip play/generate buttons, Game Data
-  Tools button), or `NodeState.SetEnabled` when you want the standard dim too.
-- **A handler that must not run in a state should still say so itself.** The wrapper update button
-  routes both the `Dim` call and its handler's early-return through
-  `WrapperUpdatePolicy.IsButtonActionable(state)`, so look and behaviour cannot drift apart.
-- **⚠ Radio-style selectors never dim the selected option.** Engine tab Local/Remote/None and the wizard's
-  AllTalk/EchokrauTTS highlight the selected choice through `NativeNodeFactory.ApplyChoiceState` (gold text, no
-  background tint: KamiToolKit's hover/press timeline overwrites AddColor). It stays enabled, so its handler must
-  return early through `EngineChoiceView.ClickApplies(selected)`. A batch or install dims all of them (disabled wins
-  over selected). Never mark the selected one by dimming it: `NodeState` really disables it.

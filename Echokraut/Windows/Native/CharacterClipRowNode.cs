@@ -176,7 +176,7 @@ internal sealed class CharacterClipRowNode : ListItemNode<PageRow>, IListItemNod
             && applied.PlayEnabled == play && applied.GenerateEnabled == generate)
             return false;
         appliedEnabled = (row, play, generate);
-        // ApplyEnabled, not IsEnabled: the click is a raw MouseClick on the ImageNode (Windows/CLAUDE.md).
+        // ApplyEnabled, not IsEnabled: the click is a raw MouseClick on the ImageNode (docs/claude/windows/node-state.md).
         playButton.ApplyEnabled(play);
         generateButton.ApplyEnabled(generate);
         return true;
