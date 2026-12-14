@@ -76,10 +76,10 @@ The one-off player-name database cleanup tool was removed in 0.20.0.1.
 - Covered by `NpcDataServiceCacheTests`, including a reader/writer concurrency test.
 
 ## Dialogue state (`IDialogStateService` / `DialogStateService`)
-Cross-cutting dialogue state: `CurrentVoiceMessage`, `IsVoiced`, `IsInsideOwnedWindow`, plus speaker tracking (`MarkSpeakerResolved` / `WasSpeakerResolved` / `ClearResolvedSpeakers`).
+Cross-cutting dialogue state: `CurrentVoiceMessage`, `IsVoiced`, `ConsumesTalkClick`, plus speaker tracking (`MarkSpeakerResolved` / `WasSpeakerResolved` / `ClearResolvedSpeakers`).
 
 - **Injected, not static.** This was a static `DialogState` class (SonarQube **S2696**); it is now a normal service consumed by `VoiceMessageProcessor`, all four addon helpers, `VoiceTestService`, `DialogTalkController` and `Plugin.WireEvents`.
 - **It only works because container factories are lazy singletons.** `ServiceContainer.GetService` caches what a factory returns, so every consumer shares one instance. A per-resolve instance would split the state between the addon hooks, the pipeline and the toolbar without any visible error — that caching is pinned by `ServiceContainerTests.GetService_FactoryRegistration_RunsOnceAndCachesTheInstance`.
 - **Speaker tracking is a `ConcurrentDictionary` behind methods.** It used to be a public `HashSet<int>`, written from `ProcessSpeechAsync` (thread pool) and cleared from the addon lifecycle (framework thread) — an overlap a plain `HashSet` does not survive. `CurrentVoiceMessage`/`IsVoiced` are `volatile` for the same reason.
 - Covered by `DialogStateTests` (per-test instances now — no shared process state, unlike the static version).
-- `IsInsideOwnedWindow` — shared hit-test function set by `DialogTalkController.SetWindowHitTest()`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` to prevent speech cancellation on window clicks. Built by `NativeWindowManager` over **every** owned window; see `docs/claude/windows/dialog-talk-controller.md` → "Clicks in our own windows must not advance the dialogue" for the two ways it silently under-reports.
+- `ConsumesTalkClick` — set by `DialogTalkController`, consumed by `AddonTalkHelper.OnPreReceiveEvent()` (the only Talk click listener): a click in an owned window, on the Talk toolbar or its voice dropdown neither advances nor cancels. Owned windows are built by `NativeWindowManager` over **every** owned window; see `docs/claude/windows/dialog-talk-controller.md` → "Clicks in our own windows must not advance the dialogue" for the two ways it silently under-reports.

@@ -153,7 +153,7 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
         // already on it.
         _framework.RunOnFrameworkThread(() => _talkController.Enable());
 
-        _addonLifecycle.RegisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
+        _dialogState.ConsumesTalkClick = ConsumesTalkClick;
         _hideCollapse = new TalkDropDownCollapse(addonLifecycle, dropDowns, this, OnCollapsedByHide);
 
         // Publish toolbar hit-test via IPC so cooperators (e.g. Echosync) can filter clicks
@@ -169,12 +169,11 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
     public void SetWindowHitTest(Func<Vector2, bool> hitTest)
     {
         _isInsideOwnedWindow = hitTest;
-        _dialogState.IsInsideOwnedWindow = hitTest;
     }
 
     public void Dispose()
     {
-        _addonLifecycle.UnregisterListener(AddonEvent.PreReceiveEvent, "Talk", OnPreReceiveEvent);
+        _dialogState.ConsumesTalkClick = null;
         _hideCollapse.Dispose();
         _ipc.SetClickInToolbarCheck(null);
         _talkController.Dispose();
@@ -324,7 +323,7 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
             Alignment = HorizontalListAnchor.Left,
             ItemSpacing = 4,
         };
-        // Give the layout HasCollision so OnPreReceiveEvent's _layout.CheckCollision reliably
+        // Give the layout HasCollision so ConsumesTalkClick's _layout.CheckCollision reliably
         // returns true for clicks inside the toolbar — including clicks on dimmed buttons that
         // would otherwise pass through and advance the Talk dialog. Don't add RespondToMouse
         // or EmitsEvents — those would change the cursor and risk swallowing events meant for
@@ -644,49 +643,21 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
             () => _talkAddon != null && _talkAddon->IsVisible && _layout is { IsVisible: true });
     }
 
-    private void OnPreReceiveEvent(AddonEvent type, AddonArgs args)
+    /// <summary>
+    /// Whether a dialogue-advancing click (position) or confirm input (null) belongs to our own UI. Asked by
+    /// <c>AddonTalkHelper</c>, the only Talk click listener, so blocking the advance and keeping the line never
+    /// depend on the order Dalamud calls two listeners in. Collapses an open voice dropdown on an outside click.
+    /// </summary>
+    private bool ConsumesTalkClick(Vector2? click)
     {
-        if (args is not AddonReceiveEventArgs eventArgs) return;
+        var insideOwnedWindow = click is { } inWindow && _isInsideOwnedWindow?.Invoke(inWindow) == true;
+        var toolbarVisible = _layout is { IsVisible: true };
+        var onToolbar = toolbarVisible && click is { } onBar && IsClickInToolbarCoords((int)onBar.X, (int)onBar.Y);
 
-        var eventData = (AtkEventData*)eventArgs.AtkEventData;
-        if (eventData == null) return;
-
-        var eventType = (AtkEventType)eventArgs.AtkEventType;
-        var isDialogueAdvancing =
-            (eventType == AtkEventType.MouseClick && ((byte)eventData->MouseData.Modifier & 0b0001_0000) == 0) ||
-            (AtkEventType)eventArgs.AtkEventType == AtkEventType.InputReceived;
-
-        if (!isDialogueAdvancing) return;
-
-        var clickPos = new Vector2(eventData->MouseData.PosX, eventData->MouseData.PosY);
-
-        // Check if the click landed inside any owned Echokraut native window (always, even without layout)
-        var clickedOwnedWindow = _isInsideOwnedWindow != null && _isInsideOwnedWindow(clickPos);
-
-        if (clickedOwnedWindow)
-        {
-            // PreventOriginal skips the addon's native ReceiveEvent entirely. Setting AtkEventType=0
-            // alone does NOT suppress — Dalamud forwards the modified event to the original handler,
-            // and the Talk addon's click logic still runs. PreventOriginal calls
-            // atkEvent->SetEventIsHandled() and bypasses the original vtable entry.
-            eventArgs.PreventOriginal();
-            return;
-        }
-
-        if (_layout is null || !_layout.IsVisible) return;
-
-        var clickedLayout = _layout.CheckCollision(eventData);
-        var clickedBackground = _background != null && _background.IsVisible && _background.CheckCollision(eventData);
-
-        // If the dropdown is open and this click lands outside our toolbar, close it.
-        if (_dropDownIsOpen && !_suppressNextAdvance && !clickedLayout)
-            _voiceDropDown?.Collapse(false); // fires OnCollapsed: _dropDownIsOpen=false, _suppressNextAdvance=true
-
-        if (clickedLayout || clickedBackground || _suppressNextAdvance || _dropDownIsOpen)
-        {
-            _suppressNextAdvance = false;
-            eventArgs.PreventOriginal();
-        }
+        var route = DropDownState.RouteClick(insideOwnedWindow, toolbarVisible, onToolbar);
+        if (route.CollapseDropDown) _voiceDropDown?.Collapse(false);
+        DropDownState = route.State;
+        return route.Consumed;
     }
 
     /// <summary>

@@ -118,19 +118,24 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
             return;
 
         var eventType = (AtkEventType)eventArgs.AtkEventType;
-        var isControllerButtonClick = eventType == AtkEventType.InputReceived && eventData->InputData.InputId == 1;
-        var isDialogueAdvancing = 
-            (eventType == AtkEventType.MouseClick && ((byte)eventData->MouseData.Modifier & 0b0001_0000) == 0) || 
-            (AtkEventType)eventArgs.AtkEventType == AtkEventType.InputReceived;
-
-        // Check if click is inside an owned Echokraut window — don't cancel speech
-        if (eventType == AtkEventType.MouseClick && _dialogState.IsInsideOwnedWindow != null
-            && _dialogState.IsInsideOwnedWindow(new System.Numerics.Vector2(eventData->MouseData.PosX, eventData->MouseData.PosY)))
+        var isDialogueAdvancing =
+            (eventType == AtkEventType.MouseClick && ((byte)eventData->MouseData.Modifier & 0b0001_0000) == 0) ||
+            eventType == AtkEventType.InputReceived;
+        if (!isDialogueAdvancing)
             return;
 
-        if (isControllerButtonClick || isDialogueAdvancing)
-            if (_configuration.CancelSpeechOnTextAdvance)
-                _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
+        System.Numerics.Vector2? click = eventType == AtkEventType.MouseClick
+            ? new System.Numerics.Vector2(eventData->MouseData.PosX, eventData->MouseData.PosY)
+            : null;
+        if (_dialogState.ConsumesTalkClick?.Invoke(click) == true)
+        {
+            // PreventOriginal skips the Talk addon's own handler; setting AtkEventType = 0 is not enough.
+            eventArgs.PreventOriginal();
+            return;
+        }
+
+        if (_configuration.CancelSpeechOnTextAdvance)
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
     }
 
     private unsafe void OnPostUpdate(AddonEvent type, AddonArgs args)

@@ -159,6 +159,76 @@ public class TalkDropDownCollapseTests
         Assert.Equal(new TalkDropDownState(false, true, true), state.AfterClickCollapse());
     }
 
+    private static readonly TalkDropDownState Closed = new(IsOpen: false, SuppressNextAdvance: false, PausedForDropDown: false);
+
+    [Fact]
+    public void RouteClick_OnToolbar_DropDownClosed_IsConsumed_StateUnchanged()
+    {
+        var route = Closed.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: true);
+
+        Assert.Equal(new TalkClickRoute(Closed, Consumed: true, CollapseDropDown: false), route);
+    }
+
+    [Fact]
+    public void RouteClick_OutsideToolbar_DropDownClosed_AdvancesTheDialogue()
+    {
+        var route = Closed.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: false);
+
+        Assert.Equal(new TalkClickRoute(Closed, Consumed: false, CollapseDropDown: false), route);
+    }
+
+    [Fact]
+    public void RouteClick_InsideOwnedWindow_IsConsumed_EvenWithTheToolbarHidden()
+    {
+        var route = Closed.RouteClick(insideOwnedWindow: true, toolbarVisible: false, onToolbar: false);
+
+        Assert.True(route.Consumed);
+        Assert.False(route.CollapseDropDown);
+    }
+
+    [Fact]
+    public void RouteClick_ToolbarHidden_NotOwned_AdvancesAndKeepsAPendingSuppress()
+    {
+        var pending = Closed with { SuppressNextAdvance = true };
+
+        var route = pending.RouteClick(insideOwnedWindow: false, toolbarVisible: false, onToolbar: false);
+
+        Assert.Equal(new TalkClickRoute(pending, Consumed: false, CollapseDropDown: false), route);
+    }
+
+    [Fact]
+    public void RouteClick_OutsideToolbar_DropDownOpen_CollapsesAndConsumes_KeepsThePause()
+    {
+        var open = new TalkDropDownState(IsOpen: true, SuppressNextAdvance: false, PausedForDropDown: true);
+
+        var route = open.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: false);
+
+        Assert.Equal(new TalkClickRoute(new TalkDropDownState(false, false, true), Consumed: true, CollapseDropDown: true), route);
+    }
+
+    [Fact]
+    public void RouteClick_OnToolbar_DropDownOpen_IsConsumed_WithoutCollapsing()
+    {
+        var open = Closed with { IsOpen = true };
+
+        var route = open.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: true);
+
+        Assert.Equal(new TalkClickRoute(open, Consumed: true, CollapseDropDown: false), route);
+    }
+
+    [Fact]
+    public void RouteClick_ConfirmInputAfterAPickCollapse_IsSwallowedOnce()
+    {
+        var picked = Closed with { SuppressNextAdvance = true };
+
+        var first = picked.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: false);
+        var second = first.State.RouteClick(insideOwnedWindow: false, toolbarVisible: true, onToolbar: false);
+
+        Assert.True(first.Consumed);
+        Assert.Equal(Closed, first.State);
+        Assert.False(second.Consumed);
+    }
+
     private sealed class FakeDropDown : IRegisteredDropDown
     {
         public bool IsCollapsed { get; set; } = true;

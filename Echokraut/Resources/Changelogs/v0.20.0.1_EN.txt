@@ -170,3 +170,8 @@ BUG FIXES
   voice fitted. A fitting stored voice is now kept, and a child line no
   longer changes the voice or body type stored for its character, also when
   it is generated from the Characters page.
+
+[Dialogue] Toolbar clicks no longer cut the voice off
+  Clicking Auto-advance, Mute or the voice selection below a dialogue stopped
+  the line and greyed out Play until the dialogue was closed. These clicks now
+  leave the line playing.

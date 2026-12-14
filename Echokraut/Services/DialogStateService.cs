@@ -33,7 +33,7 @@ public class DialogStateService : IDialogStateService
         set => _isVoiced = value;
     }
 
-    public Func<Vector2, bool>? IsInsideOwnedWindow { get; set; }
+    public Func<Vector2?, bool>? ConsumesTalkClick { get; set; }
 
     public void MarkSpeakerResolved(int characterId)
         => _speakersResolvedThisDialog.TryAdd(characterId, 0);

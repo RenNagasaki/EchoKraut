@@ -183,3 +183,8 @@ FEHLERBEHEBUNGEN
   seine gespeicherte Stimme passte. Eine passende gespeicherte Stimme bleibt
   jetzt, und eine Kinderzeile aendert Stimme oder Koerpertyp des Charakters
   nicht mehr, auch nicht beim Erzeugen auf der Charakter-Seite.
+
+[Dialog] Klicks in der Dialog-Leiste brechen die Stimme nicht mehr ab
+  Ein Klick auf Auto-Weiter, Stumm oder die Stimmauswahl unter einem Dialog
+  stoppte die Zeile und graute Abspielen aus, bis der Dialog geschlossen war.
+  Die Zeile laeuft jetzt weiter.

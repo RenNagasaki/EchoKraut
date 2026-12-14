@@ -70,7 +70,25 @@ internal readonly record struct TalkDropDownState(bool IsOpen, bool SuppressNext
     /// </summary>
     public TalkRowHideCollapse AfterRowHideCollapse() =>
         new(new TalkDropDownState(false, false, false), ResumePausedAudio: PausedForDropDown);
+
+    /// <summary>
+    /// A dialogue-advancing click or confirm input on the Talk addon. Consumed = it belongs to our own UI: it must
+    /// neither advance the dialogue nor cancel the line. An open dropdown collapses on a click outside the toolbar,
+    /// and that click is consumed too.
+    /// </summary>
+    public TalkClickRoute RouteClick(bool insideOwnedWindow, bool toolbarVisible, bool onToolbar)
+    {
+        if (insideOwnedWindow) return new(this, Consumed: true, CollapseDropDown: false);
+        if (!toolbarVisible) return new(this, Consumed: false, CollapseDropDown: false);
+
+        var collapse = IsOpen && !SuppressNextAdvance && !onToolbar;
+        var after = collapse ? AfterClickCollapse() : this;
+        var consumed = onToolbar || after.SuppressNextAdvance || after.IsOpen;
+        return new(consumed ? after with { SuppressNextAdvance = false } : after, consumed, collapse);
+    }
 }
+
+internal readonly record struct TalkClickRoute(TalkDropDownState State, bool Consumed, bool CollapseDropDown);
 
 internal readonly record struct TalkHideCollapse(TalkDropDownState State, bool StopPausedAudio);
 

@@ -23,11 +23,12 @@ public interface IDialogStateService
     bool IsVoiced { get; set; }
 
     /// <summary>
-    /// Hit-test against the plugin's own windows, registered by <c>DialogTalkController</c> and
-    /// read by <c>AddonTalkHelper</c> so a click inside one of our windows doesn't advance or
-    /// cancel the dialogue underneath.
+    /// Whether a dialogue-advancing click (its position) or confirm input (null) belongs to the
+    /// plugin's own UI: an owned window, the Talk toolbar or its voice dropdown. Registered by
+    /// <c>DialogTalkController</c>, read by <c>AddonTalkHelper</c>, which then neither advances
+    /// nor cancels the dialogue underneath.
     /// </summary>
-    Func<Vector2, bool>? IsInsideOwnedWindow { get; set; }
+    Func<Vector2?, bool>? ConsumesTalkClick { get; set; }
 
     /// <summary>Records that a character has been resolved via the alias lookup this dialog.</summary>
     void MarkSpeakerResolved(int characterId);

@@ -33,10 +33,13 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 
 ## Clicks in our own windows must not advance the dialogue
 FFXIV's Talk addon advances on a click, and a click in one of our native windows reaches it unless we
-suppress it. `DialogTalkController.SetWindowHitTest()` takes the hit-test; `OnPreReceiveEvent` calls
-`eventArgs.PreventOriginal()` on a hit (setting `AtkEventType = 0` is **not** enough — Dalamud
-forwards the modified event to the original handler). `IDialogStateService.IsInsideOwnedWindow`
-carries the same function to `AddonTalkHelper`, which uses it to not cancel speech.
+suppress it. `DialogTalkController.SetWindowHitTest()` takes the hit-test. ⚠ **`AddonTalkHelper.OnPreReceiveEvent`
+is the only Talk click listener**: it asks `IDialogStateService.ConsumesTalkClick` (the controller's
+`ConsumesTalkClick`: owned window, toolbar row/background, open or just-collapsed voice dropdown; decision in the
+pure `TalkDropDownState.RouteClick`) and on true calls `eventArgs.PreventOriginal()` and does not cancel the line;
+otherwise it cancels (setting `AtkEventType = 0` is **not** enough — Dalamud forwards the modified event to the
+original handler). The controller used to have its own listener: Dalamud does not order two listeners, and the
+helper did not know the toolbar, so a click on Auto-advance/Mute/the dropdown cancelled the line (2026-12-14).
 
 The test lives in `NativeWindowManager.IsInsideWindow` + the pure `Helper/Functional/WindowHitTest`.
 Both ways it silently under-reported were fixed 2026-09-26 — and a miss does not look like a UI bug,
