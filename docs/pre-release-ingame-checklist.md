@@ -49,8 +49,8 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 > `20261209-004950` (plan branch 066af20, 32 pass / 0 fail / 4 skipped, freed pocket 1.56 GB).
 
 ### U1. Engines and disk space (W, in game, test install)
-- [ ] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Engine tab in all 4 languages (`ui:backend-reopen`, `ui:lang`)
-- [ ] **W** **E2E** Remove a non-active installed engine: row becomes "not installed", `freed_bytes` > 0, disk space grows, the active engine row is unchanged
+- [x] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Engine tab in all 4 languages (`ui:backend-reopen`, `ui:lang`) (run 20261215-002635, test wrapper echokrautts 5a89931)
+- [x] **W** **E2E** Remove a non-active installed engine: row becomes "not installed", `freed_bytes` > 0, disk space grows, the active engine row is unchanged (run 20261215-002635: pocket removed, 1.57 GB freed)
 - [ ] **W** The active engine cannot be removed and its row says why (unit tests `EngineStorageViewTests`; in game once by eye)
 - [ ] **W** Partial with a locked file (hold a file of the engine open, e.g. in an editor): the window lists the `left` reasons and offers "Restart EchokrauTTS"; after the restart the trash is gone, or the window says another program holds the files
 - [ ] **W** Switching to the removed engine installs it again on the next start and it speaks
@@ -58,27 +58,28 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ### U2. Mixed states
 - [ ] **W** **E2E (skip path)** New plugin + released wrapper 0.0.3.2 (no `engines` feature): the window shows the "newer EchokrauTTS" hint, only `/health` is called (`EngineStageTests`: `Unsupported` -> Skip; in game once by eye)
+  - E2E part ran: run 20261215-004951 (wrapper 0.0.3.2) `engine-uninstall` skipped with "wrapper has no engines feature"; the hint in the window is still open (by eye)
 - [ ] **W** Old plugin 0.20.0.0 + new wrapper with `engines`: nothing changes (the endpoints are unused)
 
 ### U3. Other platforms
 - [ ] **L** Linux/Wine: the list loads and one non-active engine is removed; paths in `left`/`blocked_by` are shown as returned (POSIX)
-- [ ] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree
+- [x] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree (2026-12-15 on b50301f: 3680 passed, 0 failed, 9 skipped)
 
 ### U4. Developer mode (plan 2026-12-11-ui-developer-mode)
 - [x] **W** **E2E** Mode off (`ui:dev-off`): no Logs tab (now Developer tab), probe `Open` of Game Data Tools / game voice characters / character detail is refused and they stay closed, `/ekdata` opens nothing, no dev control in General / Storage / Voices (tabs before the Settings overview), General scrolled to its end shows the checkbox inside the panel, EK local shows no custom data or test install and keeps Start/Stop/"Engines and disk space..." visible, VCM without the gear, NPC Edit without the game voice button, `EKEngineStorage` still opens (run 20261211-133936)
 - [x] **W** **E2E** Switching the mode off closes an open game voice characters window; on again brings tabs and controls back without reopening (`ui:dev-off`) (run 20261211-133936)
 - [x] **W** **E2E** All other `ui` and `game-voice` parts that need a dev window run with the mode on and put it back (`ui:commands`, `ui:sweep`, `ui:controls`, `ui:lists`, `ui:clamp`, `ui:lang`, `game-voice:assign-window`, `:npc-edit`, `:automatic-list`) (run 20261211-133936)
-- [ ] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye)
-- [ ] **W** Audio package export + import from Settings -> Storage and sharing in "Audio Files Only" mode (in game once by eye)
-- [ ] **W** Screenshots: the last controls of every Settings section page, both Voices panels and EK local are visible (KTK panels can drop their last controls)
+- [x] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye) (E2E `ui:voice-pack`, run 20261215-002635)
+- [x] **W** Audio package export + import from Settings -> Storage and sharing in "Audio Files Only" mode (in game once by eye) (E2E `ui:audio-package`, run 20261215-002635; the package was empty (0 KB), an import with clips is not shown)
+- [x] **W** Screenshots: the last controls of every Settings section page, both Voices panels and EK local are visible (KTK panels can drop their last controls) (E2E `ui:panel-ends` probe instead of screenshots, run 20261215-002635)
 - [ ] **W** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line
 
 ### U5. Settings overview and section pages (plan 2026-12-11-ui-settings-merge)
-- [ ] **W** **E2E** Overview shows every section with its summary, no page header; Developer mode (was Help) + Next -> Dialogue, Dialogue + Previous -> Developer mode (was Help), Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks)
-- [ ] **W** **E2E** Every Settings page shows its last control after scrolling to the end (`ui:panel-ends`)
-- [ ] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Engine tab shows the hint; a mode switch with the Engine tab active plus a focus change keeps the window working (`ui:dev-off`)
-- [ ] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`)
-- [ ] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab
+- [x] **W** **E2E** Overview shows every section with its summary, no page header; Developer mode (was Help) + Next -> Dialogue, Dialogue + Previous -> Developer mode (was Help), Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks) (run 20261215-002635)
+- [x] **W** **E2E** Every Settings page shows its last control after scrolling to the end (`ui:panel-ends`) (run 20261215-002635)
+- [x] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Engine tab shows the hint; a mode switch with the Engine tab active plus a focus change keeps the window working (`ui:dev-off`) (run 20261215-002635)
+- [x] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`) (run 20261215-002635)
+- [x] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab (engine-uninstall run 20261215-002635; game-voice + wrapper-mixed 0.0.2.0 -> 0.0.3.2 run 20261215-004951)
 - [ ] **W** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only after the first saved clip (in game once by eye)
 
 ### U6. Characters page (plan 2026-12-12-ui-characters-page)
