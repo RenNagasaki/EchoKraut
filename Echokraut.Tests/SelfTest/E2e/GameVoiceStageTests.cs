@@ -753,4 +753,13 @@ public sealed class GameVoiceStageTests : IDisposable
         Assert.Equal("AddToken u-urianger 0 urianger; AddContextName u-urianger 0  " + Disguise().MatchKey(),
             Describe(plan.OpsFor("u-urianger")));
     }
+
+    [Fact]
+    public void NoLocalHosting_SkipsBeforeItsOwnNeeds_WindowsReadsThem()
+    {
+        var state = E2eStateStoreTests.State();
+
+        Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, Stage(), TestHost.MacOs));
+        Assert.Equal("needs first-time (not run)", E2eRunService.MissingNeed(state, Stage(), TestHost.Windows));
+    }
 }

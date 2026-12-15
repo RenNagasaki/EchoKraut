@@ -62,6 +62,55 @@ public sealed class CleanupStageTests : IDisposable
         new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, sound)
             .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
 
+    // -- plan 2026-12-15-e2e-host-platform-mac: the Remote branch's save folder --
+
+    private Task<SelfTestResult> RunWithConfigDir(string pluginConfigDir) =>
+        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, null, null, pluginConfigDir)
+            .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    private string PluginConfigDir => Path.Combine(_root, "pluginConfigs", "Echokraut");
+
+    [Fact]
+    public async Task NoInstallRoot_DeletesTheSavesFolderInTheE2eFolder()
+    {
+        _state.Request = _state.Request with { InstallRoot = "" };
+        var saves = Path.Combine(E2eStateStore.DirectoryFor(PluginConfigDir), "saves-r1");
+        Directory.CreateDirectory(Path.Combine(saves, "Echokraut"));
+        File.WriteAllText(Path.Combine(saves, "Echokraut", "line.wav"), "x");
+        _config.LocalSaveLocation = saves;
+
+        var r = await RunWithConfigDir(PluginConfigDir);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.EndsWith("; the E2E save folder removed.", r.Detail);
+        Assert.False(Directory.Exists(saves));
+        Assert.True(Directory.Exists(E2eStateStore.DirectoryFor(PluginConfigDir)));
+    }
+
+    [Theory]
+    [InlineData("outside")]
+    [InlineData("not-saves")]
+    [InlineData("with-root")]
+    public async Task SaveLocationOutsideTheE2eSavesFolder_OrARunWithARoot_IsNeverDeleted(string where)
+    {
+        var e2eDir = E2eStateStore.DirectoryFor(PluginConfigDir);
+        var saves = where switch
+        {
+            "outside" => Path.Combine(_root, "saves-r1"),
+            "not-saves" => Path.Combine(e2eDir, "backup-1"),
+            _ => Path.Combine(e2eDir, "saves-r1"),
+        };
+        if (where != "with-root") _state.Request = _state.Request with { InstallRoot = "" };
+        Directory.CreateDirectory(saves);
+        _config.LocalSaveLocation = saves;
+
+        var r = await RunWithConfigDir(PluginConfigDir);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.True(Directory.Exists(saves));
+        Assert.DoesNotContain("save folder", r.Detail);
+    }
+
     // -- plan 2026-12-07: stub AllTalk, language override, dropdown voice copy --
 
     private Task<SelfTestResult> RunWithEngines(Mock<IAlltalkInstanceService> allTalk, Mock<IEchokrauTtsInstanceService> engine,

@@ -35,8 +35,63 @@ public class E2eStagesTests
 
     private static readonly E2eGameSnapshot Ready = new(true, "Tataru Taru", false, false, false, false);
 
-    private static PreconditionsStage Pre(E2eGameSnapshot snapshot, bool isDev = true, Configuration? config = null) =>
-        new(Probe(snapshot).Object, config ?? new Configuration(), isDev, new E2eRootGuardTests.FakeFs(), AnyPathValid);
+    private static PreconditionsStage Pre(E2eGameSnapshot snapshot, bool isDev = true, Configuration? config = null,
+        IHostPlatformService? host = null) =>
+        new(Probe(snapshot).Object, config ?? new Configuration(), isDev, new E2eRootGuardTests.FakeFs(), host ?? TestHost.Windows, AnyPathValid);
+
+    private static E2eContext MacCtx(Func<E2eRequest, E2eRequest> request)
+    {
+        var state = E2eStateStoreTests.State();
+        state.Request = request(state.Request with { InstallRoot = "" });
+        return new E2eContext(state, () => { }, _ => { });
+    }
+
+    [Fact]
+    public async Task Preconditions_NoLocalHosting_EmptyRoot_PassesNamingTheHost()
+    {
+        var r = await Pre(Ready, host: TestHost.MacOs).RunAsync(MacCtx(q => q), CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Pass("Logged in, dev load, no dialogue open, root guard not needed on OSX (no local install)."), r);
+    }
+
+    [Theory]
+    [InlineData("installRoot", "installRoot must be empty on OSX")]
+    [InlineData("testWrapper", "testWrapper needs local hosting (OSX)")]
+    [InlineData("wrapperVersion", "wrapperVersion needs local hosting (OSX)")]
+    [InlineData("keepModels", "keepModels needs local hosting (OSX)")]
+    public async Task Preconditions_NoLocalHosting_LocalInstallField_Fails(string field, string expected)
+    {
+        Func<E2eRequest, E2eRequest> set = field switch
+        {
+            "installRoot" => q => q with { InstallRoot = @"E:\EkE2E" },
+            "testWrapper" => q => q with { TestWrapper = true },
+            "wrapperVersion" => q => q with { WrapperVersion = "0.0.1.9" },
+            _ => q => q with { KeepModels = true },
+        };
+
+        var r = await Pre(Ready, host: TestHost.MacOs).RunAsync(MacCtx(set), CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Fail(expected + "."), r);
+    }
+
+    [Fact]
+    public async Task Preconditions_NoLocalHosting_PreviousE2eConfig_NamesTheMacRestore()
+    {
+        var ctx = MacCtx(q => q);
+        ctx.State.Marks[PreconditionsStage.PreviousConfigIsE2eMark] = "true";
+
+        var r = await Pre(Ready, host: TestHost.MacOs).RunAsync(ctx, CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Fail("the plugin still runs on the config of an earlier E2E run - run tools/e2e/mac/restore.sh first."), r);
+    }
+
+    [Fact]
+    public async Task Preconditions_LocalHosting_EmptyRoot_FailsLikeAnInvalidRoot()
+    {
+        var r = await Pre(Ready).RunAsync(MacCtx(q => q), CancellationToken.None);
+
+        Assert.Equal(SelfTestResult.Fail("installRoot is empty.."), r);
+    }
 
     [Fact]
     public async Task Preconditions_AllFine_Pass()
@@ -128,6 +183,19 @@ public class E2eStagesTests
         Assert.Equal(SelfTestResult.Pass("1 passed, 0 failed, 0 skipped, tolerated: game-hooks (hook memory exhausted by reloads)."), r);
     }
 
+    [Fact]
+    public void ChecksLocal_SkipsWithoutLocalHosting_PlainChecksDoNot()
+    {
+        var state = E2eStateStoreTests.State();
+        state.StageResults.Add(new E2eStageReport(FirstTimeStage.StageId, SelfTestOutcome.Pass, "", 0));
+        var local = new ChecksStage("checks:local", [], [FirstTimeStage.StageId], needsLocalHosting: true);
+        var remote = new ChecksStage("checks:remote", [], [FirstTimeStage.StageId]);
+
+        Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, local, TestHost.MacOs));
+        Assert.Null(E2eRunService.MissingNeed(state, local, TestHost.Windows));
+        Assert.Null(E2eRunService.MissingNeed(state, remote, TestHost.MacOs));
+    }
+
     [Theory]
     [InlineData("OpenChatBubble: signature not found - a game restart restores them.")]
     [InlineData("LoadSoundFile: BufferAllocationException: x; OpenChatBubble: InvalidOperationException: y - a game restart restores them.")]
@@ -163,7 +231,7 @@ public class E2eStagesTests
         Configuration? config = null) =>
         new(_ek.Object, _at.Object, config ?? new Configuration(), dll, (p, _) => Task.FromResult(portOpen(p)),
             () => new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc), touch ?? ((_, _) => { }),
-            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5));
+            E2eTestTime.Instant, TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5));
 
     [Fact]
     public async Task Backup_PhaseA_StopsEngineSuppressesSaveTouchesDll_RevertsWithoutReload()
@@ -287,7 +355,7 @@ public class E2eStagesTests
         new(new E2eSelfReload(_ek.Object, _at.Object, new Configuration(), dll,
             (p, _) => Task.FromResult((portOpen ?? (_ => false))(p)),
             () => new DateTime(2026, 11, 22, 10, 0, 0, DateTimeKind.Utc), touch ?? ((_, _) => { }),
-            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
+            E2eTestTime.Instant, TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
             windows, windowWait: TimeSpan.FromMilliseconds(50)), configDir);
 
     /// <summary>Restore phase A up to the touch, with the given window service; returns (result, touched).</summary>

@@ -99,10 +99,10 @@ public class RemoteStageTests
         _state.StageResults.Add(new E2eStageReport(RemoteStage.SwitchPart, SelfTestOutcome.Pass, "", 1));
         _state.StageResults.Add(new E2eStageReport(RemoteStage.GameVoicePart, SelfTestOutcome.Fail, "", 1));
         _state.StageResults.Add(new E2eStageReport(RemoteStage.StageId, SelfTestOutcome.Fail, "", 1));
-        Assert.Null(E2eRunService.MissingNeed(_state, checksRemote));
+        Assert.Null(E2eRunService.MissingNeed(_state, checksRemote, TestHost.Windows));
 
         _state.StageResults[0] = _state.StageResults[0] with { Outcome = SelfTestOutcome.Fail };
-        Assert.Equal("needs remote:switch (fail)", E2eRunService.MissingNeed(_state, checksRemote));
+        Assert.Equal("needs remote:switch (fail)", E2eRunService.MissingNeed(_state, checksRemote, TestHost.Windows));
     }
 
     [Fact]

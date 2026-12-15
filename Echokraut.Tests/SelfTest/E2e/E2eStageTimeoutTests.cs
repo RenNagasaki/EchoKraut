@@ -1,0 +1,81 @@
+using System;
+using System.Threading.Tasks;
+using Dalamud.Plugin.Services;
+using Echokraut.DataClasses;
+using Echokraut.Services;
+using Echokraut.Services.Queue;
+using Echokraut.Services.SelfTest.E2e;
+using Echokraut.Services.SelfTest.E2e.Scenarios;
+using Echokraut.Services.SelfTest.E2e.Stages;
+using Echotools.Logging.Services;
+using Moq;
+using Xunit;
+
+namespace Echokraut.Tests.SelfTest.E2e;
+
+/// <summary>Stage timeouts that cover a self-reload follow the request's <c>reloadWaitSeconds</c>.</summary>
+public class E2eStageTimeoutTests
+{
+    private static readonly E2eRequest Wait60 = E2eStateStoreTests.State().Request;
+    private static readonly E2eRequest Wait300 = Wait60 with { ReloadWaitSeconds = 300 };
+    private static readonly TimeSpan Extra = TimeSpan.FromSeconds(240);
+
+    private readonly Configuration _config = new();
+
+    private E2eSelfReload Reload() => new(new Mock<IEchokrauTtsInstanceService>().Object, new Mock<IAlltalkInstanceService>().Object,
+        _config, "x.dll", portWait: TimeSpan.FromSeconds(20), windowWait: TimeSpan.FromSeconds(10));
+
+    private static E2eSelfTestSpeaker Speaker() => new(new Mock<IVoiceMessageProcessor>().Object, new Mock<IFramework>().Object,
+        new Mock<IClientState>().Object, new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, new Mock<ILogService>().Object);
+
+    [Fact]
+    public void Backup_With60_IsTheOld150Seconds_With300_240More()
+    {
+        var stage = new BackupStage(Reload());
+
+        Assert.Equal(TimeSpan.FromSeconds(150), stage.TimeoutFor(Wait60));
+        Assert.Equal(stage.Timeout, stage.TimeoutFor(Wait60));
+        Assert.Equal(TimeSpan.FromSeconds(390), stage.TimeoutFor(Wait300));
+    }
+
+    [Fact]
+    public void Restore_With60_IsTheOld150Seconds_With300_240More()
+    {
+        var stage = new RestoreStage(Reload(), "cfg");
+
+        Assert.Equal(TimeSpan.FromSeconds(150), stage.TimeoutFor(Wait60));
+        Assert.Equal(TimeSpan.FromSeconds(390), stage.TimeoutFor(Wait300));
+    }
+
+    [Fact]
+    public void Narrator_AndTheScenariosStage_AddTheRequestWait()
+    {
+        var narrator = new NarratorScenario(_config, new Mock<INpcDataService>().Object, new Mock<IDatabaseService>().Object,
+            new Mock<IAudioPlaybackService>().Object, Speaker(), Reload(), null);
+        var stage = new ScenariosStage([narrator], _config);
+
+        // 10 min engine wait + 2 min + the reload's 150 s, as before the change.
+        Assert.Equal(TimeSpan.FromMinutes(12) + TimeSpan.FromSeconds(150), narrator.TimeoutFor(Wait60));
+        Assert.Equal(narrator.TimeoutFor(Wait60) + Extra, narrator.TimeoutFor(Wait300));
+        Assert.Equal(stage.Timeout, stage.TimeoutFor(Wait60));
+        Assert.Equal(TimeSpan.FromSeconds(30) + narrator.TimeoutFor(Wait300), stage.TimeoutFor(Wait300));
+    }
+
+    [Fact]
+    public void GameVoice_AddsTheRequestWait()
+    {
+        var gameVoice = new Mock<IGameVoiceReferenceService>().Object;
+        var lines = new E2eGameVoiceGeneration(gameVoice, new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object,
+            new Mock<IVoiceMessageQueue>().Object, new Mock<IAudioPlaybackService>().Object, Speaker());
+        var stage = new GameVoiceStage(_config, gameVoice, new Mock<IGameVoiceCharacterService>().Object,
+            new Mock<IGameVoiceCharacterLookup>().Object, new Mock<IStoryProgressService>().Object, lines,
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), () => null, null, reload: Reload());
+        var without = new GameVoiceStage(_config, gameVoice, new Mock<IGameVoiceCharacterService>().Object,
+            new Mock<IGameVoiceCharacterLookup>().Object, new Mock<IStoryProgressService>().Object, lines,
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), () => null, null);
+
+        Assert.Equal(without.TimeoutFor(Wait60) + TimeSpan.FromSeconds(150), stage.TimeoutFor(Wait60));
+        Assert.Equal(stage.Timeout, stage.TimeoutFor(Wait60));
+        Assert.Equal(stage.TimeoutFor(Wait60) + Extra, stage.TimeoutFor(Wait300));
+    }
+}

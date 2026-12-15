@@ -48,6 +48,21 @@ public class NativeConfigWindowMainShellTests
     }
 
     [Fact]
+    public void HostPlatformControls_HaveTheFixedNames_AndAreRegisteredAsClickableButtons()
+    {
+        Assert.Equal(("button:engine:mode-local", "button:engine:mode-remote"),
+            (NativeConfigWindow.EngineModeLocalControl, NativeConfigWindow.EngineModeRemoteControl));
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "Echokraut", "Windows", "Native", "NativeConfigWindow.E2eSweep.cs"));
+        Assert.Contains("AddClickableButton(steps, EngineModeLocalControl, _modeLocalBtn,", source);
+        Assert.Contains("AddClickableButton(steps, EngineModeRemoteControl, _modeRemoteBtn,", source);
+        Assert.Equal(("button:first-time:mode-local", "wizard-remote-url"),
+            (NativeFirstTimeWindow.ModeLocalControl, NativeFirstTimeWindow.RemoteUrlControl));
+        var wizard = File.ReadAllText(Path.Combine(RepoRoot(), "Echokraut", "Windows", "Native", "NativeFirstTimeWindow.cs"));
+        Assert.Contains("steps.Button(ModeLocalControl, _choiceLocalBtn);", wizard);
+        Assert.Contains("steps.Type(RemoteUrlControl, _ekRemoteNodes?.BaseUrlInput);", wizard);
+    }
+
+    [Fact]
     public void VoicesStepIds_MatchTheFixedNames()
     {
         Assert.Equal(

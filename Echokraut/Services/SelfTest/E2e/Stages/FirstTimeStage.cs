@@ -6,6 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Localization;
+using Echokraut.Windows.E2eUi;
+using Echokraut.Windows.Native;
 
 namespace Echokraut.Services.SelfTest.E2e.Stages;
 
@@ -16,6 +20,9 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// the wizard has no such field) → community-DB tick as in the backed-up config [M3] → Install → wait
 /// with a polled predicate [H3] → the listener on the engine port lives under the root [BLK-2] →
 /// voices mapped [H5] → Next → Finish. Then checks the result [H2].
+/// On a host without local hosting (XIV on Mac) the Local button must be dimmed with the hint shown and refuse the
+/// mode; the stage then takes Remote with the request's <c>remoteUrl</c> typed into the wizard's own input, tests the
+/// connection, puts the save location into the E2E folder and installs nothing.
 /// </summary>
 public sealed class FirstTimeStage : E2eStage
 {
@@ -42,14 +49,23 @@ public sealed class FirstTimeStage : E2eStage
     private readonly TimeSpan _windowWait;
     private readonly TimeSpan _voicesWait;
     private readonly E2eFrameMonitor? _frames;
+    private readonly E2eUiDriver _ui;
+    private readonly IHostPlatformService _platform;
+    private readonly string _e2eDir;
 
+    /// <param name="ui">Reads the wizard's controls and types the remote URL (host without local hosting).</param>
+    /// <param name="e2eDir">The E2E folder (<see cref="E2eStateStore.DirectoryFor"/>): the Remote branch's save location lives in it.</param>
     public FirstTimeStage(IFirstTimeWizardController wizard, Configuration config, IEchokrauTtsInstanceService engine,
         IBackendService backend, INpcDataService npcData, ICommandService commands, SelfTestCheck? backendCheck,
-        IE2eInstallHost host, Func<Action, Task> onFramework, string pluginVersion,
+        IE2eInstallHost host, Func<Action, Task> onFramework, string pluginVersion, E2eUiDriver ui,
+        IHostPlatformService platform, string e2eDir,
         TimeSpan? pollInterval = null, TimeSpan? stepPause = null, TimeSpan? installWait = null,
         TimeSpan? windowWait = null, TimeSpan? voicesWait = null, E2eFrameMonitor? frames = null)
     {
         _frames = frames;
+        _ui = ui;
+        _platform = platform;
+        _e2eDir = e2eDir;
         _wizard = wizard;
         _config = config;
         _engine = engine;
@@ -73,13 +89,16 @@ public sealed class FirstTimeStage : E2eStage
     public override async Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
     {
         var root = ctx.Request.InstallRoot;
+        var remoteOnly = !_platform.LocalHostingSupported;
+        if (remoteOnly && string.IsNullOrWhiteSpace(ctx.Request.RemoteUrl))
+            return SelfTestResult.Fail($"remoteUrl is required on {_platform.Host} (local hosting not supported).");
 
         // A requested test wrapper that is not there fails before anything is touched: the release
         // install would pass and the run would report a wrapper it never tested.
-        if (ctx.Request.TestWrapper && !_engine.TestInstallAvailable)
+        if (!remoteOnly && ctx.Request.TestWrapper && !_engine.TestInstallAvailable)
             return SelfTestResult.Fail($"testWrapper requested, but the test zip is missing ({_engine.TestWrapperZipPath ?? "no dev load"}; tools/e2e/push-test-wrapper.sh).");
         // Same for an older release (plan › B8): resolved before anything is touched, so the install below fetches it.
-        if (ctx.Request.WrapperVersion is { } tag)
+        if (!remoteOnly && ctx.Request.WrapperVersion is { } tag)
         {
             if (await _engine.SelectWrapperReleaseAsync(tag).ConfigureAwait(false) is { } releaseError)
                 return SelfTestResult.Fail($"wrapperVersion {tag}: {releaseError}.");
@@ -106,6 +125,7 @@ public sealed class FirstTimeStage : E2eStage
 
         // 2. Step 0: engine + mode.
         await StepAsync(() => _wizard.ChooseEngine(TTSBackends.EchokrauTTS), ct).ConfigureAwait(false);
+        if (remoteOnly) return await RemoteAsync(ctx, ctx.Request.RemoteUrl!, ct).ConfigureAwait(false);
         await StepAsync(() => _wizard.ChooseMode(AlltalkInstanceType.Local), ct).ConfigureAwait(false);
         ctx.Progress("step 0: EchokrauTTS, Local");
 
@@ -178,6 +198,94 @@ public sealed class FirstTimeStage : E2eStage
         return problems.Count == 0
             ? SelfTestResult.Pass($"Wizard done: EchokrauTTS Local on {root}, {voices} voice(s), {_config.EchokrauTts.InstalledWrapperVersion}.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+    }
+
+    /// <summary>
+    /// Steps 0-2 on a host without local hosting: Local refused (dimmed, hint, the mode stays), Remote with the request URL
+    /// typed into the wizard's input, the shared connection test, saves in the E2E folder, voices, Next, Finish.
+    /// </summary>
+    private async Task<SelfTestResult> RemoteAsync(E2eContext ctx, string remoteUrl, CancellationToken ct)
+    {
+        if (await LocalRefusedProblemsAsync(ct).ConfigureAwait(false) is { Count: > 0 } refused)
+            return SelfTestResult.Fail(string.Join("; ", refused) + ".");
+
+        await StepAsync(() => _wizard.ChooseMode(AlltalkInstanceType.Remote), ct).ConfigureAwait(false);
+        ctx.Progress($"step 0: EchokrauTTS, Remote (local hosting not supported on {_platform.Host})");
+        var typeStep = E2eSweepSteps.TypeStep(NativeFirstTimeWindow.RemoteUrlControl, remoteUrl);
+        if (await _ui.StepAsync(OwnedWindowIds.FirstTime, typeStep, ct).ConfigureAwait(false) is { } typeError)
+            return SelfTestResult.Fail($"remote URL not typed: {E2eLogFormat.Scrub(typeError, remoteUrl)}");
+        if (await E2eWizardConnection.TestAsync(_ui, _wizard, null, ct).ConfigureAwait(false) is { } testError)
+            return SelfTestResult.Fail(E2eLogFormat.Scrub(testError, remoteUrl));
+
+        var saves = RemoteSaveLocation(ctx.State.Id);
+        var share = ctx.State.BackupDir is { } backup ? _host.BackedUpShareLines(backup) : null;
+        if (share == null) return SelfTestResult.Fail($"Could not read ShareLinesWithCommunityDb from the backed-up {E2eInstallHost.ConfigFileName}.");
+        await StepAsync(() =>
+        {
+            _wizard.SetLocalSaveLocation(saves);
+            _wizard.SetShareLines(share.Value);
+        }, ct).ConfigureAwait(false);
+        ctx.Progress($"step 1: remote connection tested, saves {saves}, community DB {share.Value}");
+
+        var voices = await _wait.WaitForVoicesAsync(_voicesWait, ct).ConfigureAwait(false);
+        if (voices == 0) return SelfTestResult.Fail($"No enabled voice within {_voicesWait.TotalSeconds:0} s after RefreshBackend.");
+        ctx.Progress($"{voices} enabled voice(s)");
+
+        var advanced = false;
+        await StepAsync(() => advanced = _wizard.Next(), ct).ConfigureAwait(false);
+        if (!advanced) return SelfTestResult.Fail($"Next refused on step {_wizard.Step} (remote test {(_wizard.RemoteTestSucceeded ? "passed" : "not passed")}).");
+        var finished = false;
+        await StepAsync(() => finished = _wizard.Finish(), ct).ConfigureAwait(false);
+        if (!finished) return SelfTestResult.Fail($"Finish refused on step {_wizard.Step}.");
+        await WaitForAsync(() => !_wizard.IsWindowOpen, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+
+        var problems = VerifyRemote();
+        if (_backendCheck != null)
+        {
+            var entry = await SelfTestRunner.RunCheckAsync(_backendCheck, ct).ConfigureAwait(false);
+            if (entry.Outcome != SelfTestOutcome.Pass) problems.Add($"backend check {E2eLogFormat.Kind(entry.Outcome)}: {entry.Detail}");
+        }
+        return problems.Count == 0
+            ? SelfTestResult.Pass($"Wizard done on {_platform.Host}: Local dimmed with the hint and refused, EchokrauTTS Remote, " +
+                                  $"{voices} voice(s), saves in the E2E folder, nothing installed.")
+            : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+    }
+
+    /// <summary>The save folder of the Remote branch: in the E2E folder, one per run (cleanup removes it).</summary>
+    internal string RemoteSaveLocation(string runId) => Path.Combine(_e2eDir, $"saves-{runId}");
+
+    /// <summary>Step 0 after EchokrauTTS: the Local button dimmed, the hint shown, and Local chosen anyway changes nothing.</summary>
+    private async Task<List<string>> LocalRefusedProblemsAsync(CancellationToken ct)
+    {
+        var problems = new List<string>();
+        var controls = await _ui.ControlsAsync(OwnedWindowIds.FirstTime).ConfigureAwait(false);
+        var local = controls.FirstOrDefault(c => c.Name == NativeFirstTimeWindow.ModeLocalControl);
+        if (local == null) problems.Add($"control {NativeFirstTimeWindow.ModeLocalControl} not offered");
+        else if (local.Value != 0) problems.Add($"Local button enabled on {_platform.Host}");
+        var hint = Loc.S(HostPlatformRules.LocalUnsupportedHint);
+        if (await _ui.StateAsync(OwnedWindowIds.FirstTime).ConfigureAwait(false) is not { } step0)
+            problems.Add("wizard state not readable");
+        else if (E2eUiChecks.HintProblem(step0.Texts, hint) is { } hintProblem)
+            problems.Add(hintProblem);
+        var mode = _config.EchokrauTts.InstanceType;
+        await StepAsync(() => _wizard.ChooseMode(AlltalkInstanceType.Local), ct).ConfigureAwait(false);
+        if (_config.EchokrauTts.InstanceType != mode || _wizard.Step != 0)
+            problems.Add($"ChooseMode(Local) was not refused (mode {_config.EchokrauTts.InstanceType}, step {_wizard.Step})");
+        return problems;
+    }
+
+    internal List<string> VerifyRemote()
+    {
+        var problems = new List<string>();
+        if (_wizard.IsWindowOpen) problems.Add("wizard still open");
+        if (_config.FirstTime) problems.Add("FirstTime still true");
+        if (_config.LastSeenChangelogVersion != _pluginVersion)
+            problems.Add($"LastSeenChangelogVersion {_config.LastSeenChangelogVersion} != {_pluginVersion}");
+        if (_config.BackendSelection != TTSBackends.EchokrauTTS) problems.Add($"BackendSelection {_config.BackendSelection}");
+        if (_config.EchokrauTts.InstanceType != AlltalkInstanceType.Remote) problems.Add($"InstanceType {_config.EchokrauTts.InstanceType}");
+        if (!IsUnder(_config.LocalSaveLocation, _e2eDir) || SamePath(_config.LocalSaveLocation, _e2eDir))
+            problems.Add($"LocalSaveLocation {_config.LocalSaveLocation} not in the E2E folder");
+        return problems;
     }
 
     internal List<string> Verify(string root)

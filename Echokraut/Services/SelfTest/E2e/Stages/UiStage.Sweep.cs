@@ -322,6 +322,6 @@ public sealed partial class UiStage
         var phase = ctx.State.Phase;
         await _reload.RequestReloadAsync(ctx, phase, ReloadMark, ct).ConfigureAwait(false);
         E2eSelfReload.Revert(ctx, phase, ReloadMark);
-        return SelfTestResult.Fail($"No reload within {_reload.ReloadWait.TotalSeconds:0} s after touching the DLL.");
+        return SelfTestResult.Fail($"{E2eSelfReload.NoReloadWithin(ctx.Request)} after touching the DLL.");
     }
 }

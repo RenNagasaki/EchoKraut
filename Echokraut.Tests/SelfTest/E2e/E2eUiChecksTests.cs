@@ -519,4 +519,38 @@ public class E2eUiChecksTests
         Assert.Equal("the full-text window did not open", E2eUiChecks.LogEntryTextProblem(null));
         Assert.Equal("the full-text window shows no text", E2eUiChecks.LogEntryTextProblem(Popup("m")));
     }
+
+    private const string Hint = "Local hosting is not available on macOS yet. Use a remote server or Audio Files Only.";
+
+    [Fact]
+    public void HintProblem_WrappedText_CountsAsShown()
+    {
+        var texts = new[] { T("Local TTS"), T("Local hosting is not available on macOS yet.\nUse a remote server or Audio\r\nFiles Only.", wraps: true) };
+
+        Assert.Null(E2eUiChecks.HintProblem(texts, Hint));
+        Assert.True(E2eUiChecks.ShowsWrapped(texts, Hint));
+    }
+
+    [Fact]
+    public void HintProblem_OtherText_NamesWhatIsShownInstead()
+    {
+        var texts = new[] { T("Local TTS"), T("Local hosting is not available on macOS yet. Use a remote server.") };
+
+        Assert.Equal($"hint '{Hint}' not shown (shown instead: 'Local hosting is not available on macOS yet. Use a remote server.')",
+            E2eUiChecks.HintProblem(texts, Hint));
+    }
+
+    [Fact]
+    public void HintProblem_NothingSimilar_SaysSo()
+    {
+        var texts = new[] { T("Runs on your GPU or CPU") };
+
+        Assert.Equal($"hint '{Hint}' not shown (no text starts with 'Local hosting')", E2eUiChecks.HintProblem(texts, Hint));
+    }
+
+    [Fact]
+    public void ShowsWrapped_DifferentWords_IsNotShown()
+    {
+        Assert.False(E2eUiChecks.ShowsWrapped([T("Local hosting is not available on macOS yet. Use a remote server or Audio Files.")], Hint));
+    }
 }

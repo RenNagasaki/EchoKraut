@@ -1161,4 +1161,13 @@ public class EngineStageTests : IDisposable
         var (part, _, _) = UninstallRig();
         Assert.Equal(part.Timeout, UninstallStage(part).Timeout - Stage().Timeout);
     }
+
+    [Fact]
+    public void NoLocalHosting_SkipsBeforeItsOwnNeeds_WindowsReadsThem()
+    {
+        var state = E2eStateStoreTests.State();
+
+        Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, Stage(), TestHost.MacOs));
+        Assert.Equal("needs first-time (not run)", E2eRunService.MissingNeed(state, Stage(), TestHost.Windows));
+    }
 }

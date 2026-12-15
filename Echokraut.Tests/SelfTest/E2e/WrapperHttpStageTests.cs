@@ -415,4 +415,13 @@ public class WrapperHttpStageTests
             public void Dispose() { }
         }
     }
+
+    [Fact]
+    public void NoLocalHosting_SkipsBeforeItsOwnNeeds_WindowsReadsThem()
+    {
+        var state = E2eStateStoreTests.State();
+
+        Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, Stage(), TestHost.MacOs));
+        Assert.Equal("needs first-time (not run)", E2eRunService.MissingNeed(state, Stage(), TestHost.Windows));
+    }
 }

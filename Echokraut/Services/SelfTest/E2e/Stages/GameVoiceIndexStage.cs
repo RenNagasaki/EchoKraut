@@ -74,6 +74,7 @@ public sealed class GameVoiceIndexStage : E2eStage
     public override string Id => StageId;
     public override bool ExplicitOnly => true;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
+    public override bool NeedsLocalHosting => true;
     public override string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs) ?? EngineStage.ActiveEngineUnmet(state);
     public override TimeSpan Timeout => FullBatchTimeout + TimeSpan.FromMinutes(30);
 

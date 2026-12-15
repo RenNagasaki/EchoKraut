@@ -11,6 +11,29 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// </summary>
 public static class E2eUiChecks
 {
+    /// <summary>
+    /// Whether <paramref name="text"/> is shown, line breaks and runs of spaces counted as one space: a word-wrapped
+    /// node can hand back its text with the breaks it was laid out with.
+    /// </summary>
+    public static bool ShowsWrapped(IEnumerable<OwnedWindowText> texts, string text)
+    {
+        var wanted = OneSpace(text);
+        return texts.Any(t => string.Equals(OneSpace(t.Text), wanted, StringComparison.Ordinal));
+    }
+
+    /// <summary>Null when <paramref name="hint"/> is shown, else the problem with the texts that share its first words.</summary>
+    public static string? HintProblem(IReadOnlyList<OwnedWindowText> texts, string hint)
+    {
+        if (ShowsWrapped(texts, hint)) return null;
+        var head = string.Join(' ', OneSpace(hint).Split(' ').Take(2));
+        var near = texts.Select(t => OneSpace(t.Text)).Where(t => t.StartsWith(head, StringComparison.Ordinal)).Distinct().ToList();
+        return near.Count == 0
+            ? $"hint '{hint}' not shown (no text starts with '{head}')"
+            : $"hint '{hint}' not shown (shown instead: {string.Join(" | ", near.Select(t => $"'{t}'"))})";
+    }
+
+    private static string OneSpace(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>The texts that are a fixed UI label (one of <paramref name="labels"/>), each once.</summary>
     public static SortedSet<string> StaticLabels(IEnumerable<OwnedWindowText> texts, ISet<string> labels)
         => new(texts.Select(t => t.Text).Where(labels.Contains), StringComparer.Ordinal);

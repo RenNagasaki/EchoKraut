@@ -25,6 +25,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | In-game E2E run: stages, state, reload, telemetry, engine options, installer log | `docs/claude/services/e2e-run.md` |
 | E2E own windows: stage `ui` (B5 sweep, C1 picks/sliders/100+ lists, C2 language override, C4 search), the probe's controls | `docs/claude/services/e2e-run-ui.md` |
 | E2E stage `ui` on the main window pages: Characters + Voices parts, developer mode, part order + list seed, moved player tools, Settings pages | `docs/claude/services/e2e-run-ui-pages.md` |
+| E2E on a host without local hosting (XIV on Mac): skip rule, request rules, reload wait + reloads by recreating the DLL, Mac runner `tools/e2e/mac/`, part `ui:host-platform` | `docs/claude/services/e2e-run-host-platform.md` |
 | E2E stage `ui` OmniVoice steps parts, probe geometry (`InClip`) | `docs/claude/services/e2e-run-ui-omnivoice.md` |
 | E2E part `ui:dropdown-close`, `DropDowns` probe | `docs/claude/services/e2e-run-ui-dropdowns.md` |
 | E2E mixed wrapper state (B8), wrapper CLI cases without the game (B10, `tools/e2e/wrapper-cli.sh`) | `docs/claude/services/e2e-run-wrapper.md` |

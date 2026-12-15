@@ -27,6 +27,8 @@ public static class E2eCatalog
         // The same check instances as /ektest and Dalamud's self-test window.
         var checks = c.GetService<ISelfTestService>().Checks;
         var dll = pluginInterface.AssemblyLocation.FullName;
+        var host = c.GetService<IHostPlatformService>();
+        var e2eDir = E2eStateStore.DirectoryFor(pluginInterface.GetPluginConfigDirectory());
         var reload = new E2eSelfReload(c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IAlltalkInstanceService>(), config, dll,
             windows: c.GetService<IOwnedWindowsService>(), onFramework: a => framework.RunOnFrameworkThread(a));
         SelfTestCheck? Check(string id) => checks.FirstOrDefault(k => k.Id == id);
@@ -44,7 +46,7 @@ public static class E2eCatalog
         return new List<E2eStage>
         {
             new PreconditionsStage(new E2eGameProbe(framework, clientState, condition, gameGui, gameObjects),
-                config, pluginInterface.IsDev, new E2eRootFileSystem()),
+                config, pluginInterface.IsDev, new E2eRootFileSystem(), host),
             // Non-destructive, on the real config (build step 1): before the backup on purpose.
             new ChecksStage("checks", checks, [PreconditionsStage.StageId]),
             new ChatHookSpikeStage(chatGui, framework, gameObjects, config),
@@ -54,10 +56,12 @@ public static class E2eCatalog
                 c.GetService<IEchokrauTtsInstanceService>(), c.GetService<IBackendService>(),
                 c.GetService<INpcDataService>(), c.GetService<ICommandService>(),
                 Check("backend"), new E2eInstallHost(),
-                a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion, frames: frames),
+                a => framework.RunOnFrameworkThread(a), Plugin.PluginVersion,
+                new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), host, e2eDir,
+                frames: frames),
             // Only with the request's wrapperVersion (plan › B8): old wrapper → greyed engines → update → unlocked.
             MixedWrapper(c, config, framework, frames),
-            new ChecksStage("checks:local", checks, [FirstTimeStage.StageId]),
+            new ChecksStage("checks:local", checks, [FirstTimeStage.StageId], needsLocalHosting: true),
             Engine(c, config, framework, clientState, frames, health, gameVoice, Check, gameConfig),
             // On the engine the loop left on (plan › B4): response cache, cancel refcount, VCM regenerate, repeat hit.
             new WrapperHttpStage(config, new EchokrauTtsWrapperHttp(config),
@@ -73,7 +77,7 @@ public static class E2eCatalog
             // Opt-in (start.sh --bubble-wait): only waits at the spot the user chose; never moves the character.
             new BubbleWaitStage(config, c.GetService<IVoiceMessageQueue>()),
             // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
-            Ui(c, config, framework, clientState, commandManager, reload, frames),
+            Ui(c, config, framework, clientState, commandManager, reload, frames, host),
             // After scenarios: it stops the local engine for good.
             Remote(c, config, framework, clientState, reload, Check),
             // Every automatic check once more, on the remote [M1]: needs only the switch, not every remote part
@@ -188,7 +192,7 @@ public static class E2eCatalog
     }
 
     private static UiStage Ui(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
-        ICommandManager commandManager, E2eSelfReload reload, E2eFrameMonitor frames)
+        ICommandManager commandManager, E2eSelfReload reload, E2eFrameMonitor frames, IHostPlatformService host)
     {
         Task OnFramework(Action a) => framework.RunOnFrameworkThread(a);
         async Task<bool> Process(string command)
@@ -203,7 +207,7 @@ public static class E2eCatalog
             () => commandManager.Commands.Keys.ToList(), config, c.GetService<IFirstTimeWizardController>(),
             c.GetService<IChangelogService>(), engine, reload,
             new E2eEngineWait(engine, c.GetService<IBackendService>(), c.GetService<INpcDataService>()),
-            OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, frames,
+            OnFramework, () => clientState.ClientLanguage, Plugin.PluginVersion, host, frames,
             seed: new E2eListSeed(c.GetService<IDatabaseService>(), npcData, c.GetService<IBackendService>()),
             voiceKey: () => npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsEnabled)?.BackendVoice,
             voices: () => npcData.GetEchokrautVoices(),

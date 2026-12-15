@@ -83,6 +83,7 @@ public sealed partial class WrapperHttpStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
+    public override bool NeedsLocalHosting => true;
     public override string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs) ?? EngineStage.ActiveEngineUnmet(state);
     public override TimeSpan Timeout => PartTimeout * 3 + CancelTimeout + TimeSpan.FromSeconds(30);
 

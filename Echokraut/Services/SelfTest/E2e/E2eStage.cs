@@ -15,9 +15,10 @@ public sealed class E2eContext
     private readonly Action<E2eStageReport> _report;
 
     public E2eContext(E2eState state, Action save, Action<string> progress, Action<bool>? suppressSaveOnDispose = null,
-        Action<E2eStageReport>? report = null)
+        Action<E2eStageReport>? report = null, CancellationToken unloading = default)
     {
         State = state;
+        Unloading = unloading;
         _save = save;
         _progress = progress;
         _suppressSaveOnDispose = suppressSaveOnDispose ?? (_ => { });
@@ -26,6 +27,12 @@ public sealed class E2eContext
 
     public E2eState State { get; }
     public E2eRequest Request => State.Request;
+
+    /// <summary>
+    /// Cancelled when the run service stops the run for the plugin's Dispose (a reload or unload), unlike a stage
+    /// timeout: a self-reload wait reverts its phase only when this one is not cancelled.
+    /// </summary>
+    public CancellationToken Unloading { get; }
 
     /// <summary>Writes state.json now (after a sub-step that must survive a reload).</summary>
     public void Save() => _save();
@@ -61,6 +68,15 @@ public abstract class E2eStage
     public virtual IReadOnlyList<string> Needs => [];
 
     public virtual TimeSpan Timeout => TimeSpan.FromMinutes(2);
+
+    /// <summary>The timeout for a run of <paramref name="request"/>; stages that wait for a self-reload add its wait.</summary>
+    public virtual TimeSpan TimeoutFor(E2eRequest request) => Timeout;
+
+    /// <summary>
+    /// Only meaningful with a local engine: on a host without local hosting (<see cref="IHostPlatformService"/>) the run
+    /// service skips the stage before its own needs are read and never runs it.
+    /// </summary>
+    public virtual bool NeedsLocalHosting => false;
 
     /// <summary>Any outcome other than Pass ends the run at once (preconditions, backup, reset).</summary>
     public virtual bool AbortsRunUnlessPass => false;

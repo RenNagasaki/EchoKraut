@@ -25,7 +25,6 @@ public sealed class E2eSelfReload
     public const int DefaultEnginePort = 8765;
     /// <summary>When the reload was asked for (UTC, round-trip format).</summary>
     public const string ReloadRequestedMark = "reload-requested-utc";
-    internal static readonly TimeSpan DefaultReloadWait = TimeSpan.FromSeconds(60);
     internal static readonly TimeSpan DefaultPortWait = TimeSpan.FromSeconds(20);
     internal static readonly TimeSpan DefaultWindowWait = TimeSpan.FromSeconds(10);
 
@@ -40,10 +39,11 @@ public sealed class E2eSelfReload
     private readonly TimeSpan _poll;
     private readonly IOwnedWindowsService? _windows;
     private readonly Func<Action, Task> _onFramework;
+    private readonly TimeProvider _time;
 
     public E2eSelfReload(IEchokrauTtsInstanceService echokrauTts, IAlltalkInstanceService alltalk, Configuration config,
         string dllPath, Func<int, CancellationToken, Task<bool>>? portOpen = null, Func<DateTime>? utcNow = null,
-        Action<string, DateTime>? touch = null, TimeSpan? reloadWait = null, TimeSpan? portWait = null,
+        Action<string, DateTime>? touch = null, TimeProvider? time = null, TimeSpan? portWait = null,
         TimeSpan? pollInterval = null, IOwnedWindowsService? windows = null, Func<Action, Task>? onFramework = null,
         TimeSpan? windowWait = null)
     {
@@ -54,7 +54,7 @@ public sealed class E2eSelfReload
         _portOpen = portOpen ?? IsPortOpenAsync;
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _touch = touch ?? File.SetLastWriteTimeUtc;
-        ReloadWait = reloadWait ?? DefaultReloadWait;
+        _time = time ?? TimeProvider.System;
         PortWait = portWait ?? DefaultPortWait;
         _poll = pollInterval ?? TimeSpan.FromSeconds(1);
         _windows = windows;
@@ -63,12 +63,23 @@ public sealed class E2eSelfReload
     }
 
     public string DllPath { get; }
-    public TimeSpan ReloadWait { get; }
     public TimeSpan PortWait { get; }
     public TimeSpan WindowWait { get; }
 
-    /// <summary>Stage timeout that covers stopping, the port wait, the window wait and the reload wait.</summary>
-    public TimeSpan StageTimeout => ReloadWait + PortWait + WindowWait + TimeSpan.FromMinutes(1);
+    /// <summary>Stage timeout that covers stopping, the port wait, the window wait and the request's reload wait.</summary>
+    public TimeSpan StageTimeoutFor(E2eRequest request) => StageTimeoutFor(request.ReloadWait());
+
+    /// <summary><see cref="StageTimeoutFor(E2eRequest)"/> for a request with the default reload wait.</summary>
+    public TimeSpan DefaultStageTimeout => StageTimeoutFor(TimeSpan.FromSeconds(E2eRequest.DefaultReloadWaitSeconds));
+
+    private TimeSpan StageTimeoutFor(TimeSpan reloadWait) => reloadWait + PortWait + WindowWait + TimeSpan.FromMinutes(1);
+
+    /// <summary>The part of a "no reload" message that names the wait the request asked for.</summary>
+    public static string NoReloadWithin(E2eRequest request) =>
+        $"No reload within {request.ReloadWait().TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s";
+
+    /// <summary>The engine probe the stop wait uses (tests inject it): true when something answers on <paramref name="port"/>.</summary>
+    public Task<bool> PortOpenAsync(int port, CancellationToken ct) => _portOpen(port, ct);
 
     /// <summary>The default engine port and the port of the configured local instance.</summary>
     public IReadOnlyList<int> Ports()
@@ -120,22 +131,40 @@ public sealed class E2eSelfReload
 
     /// <summary>
     /// Suppresses the Dispose save, sets <paramref name="pending"/> + <paramref name="requestedMark"/> = run id,
-    /// saves, touches the DLL and waits <see cref="ReloadWait"/>. The reload cancels the wait; returning means
+    /// saves, touches the DLL and waits the request's reload wait. The reload cancels the wait through
+    /// <see cref="E2eContext.Unloading"/> (nothing reverted: the suppressed save protects the files the next load
+    /// swaps [H6]). Any other cancellation (stage timeout) reverts to the phase found and rethrows. Returning means
     /// no reload came (the caller reverts with <see cref="Revert"/>).
     /// </summary>
     public async Task RequestReloadAsync(E2eContext ctx, E2ePhase pending, string requestedMark, CancellationToken ct)
     {
         var s = ctx.State;
+        var before = s.Phase;
         var now = _utcNow();
+        var wait = ctx.Request.ReloadWait();
         ctx.SuppressSaveOnDispose(true);
         s.Phase = pending;
         s.Marks[requestedMark] = s.Id;
         s.Marks[ReloadRequestedMark] = now.ToString("O", CultureInfo.InvariantCulture);
         ctx.Save(); // before the touch: the reload may come within the watcher's 500 ms debounce
         ctx.Progress("reload-requested");
+        ctx.Progress(ManualReloadLine(requestedMark, wait));
         _touch(DllPath, now);
-        await Task.Delay(ReloadWait, ct).ConfigureAwait(false);
+        try
+        {
+            await Task.Delay(wait, _time, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ctx.Unloading.IsCancellationRequested)
+        {
+            Revert(ctx, before, requestedMark);
+            throw;
+        }
     }
+
+    /// <summary>The progress line the runners watch for (XIV on Mac: Dalamud does not reload a dev plugin by itself).</summary>
+    internal static string ManualReloadLine(string requestedMark, TimeSpan wait) =>
+        $"reload requested ({requestedMark}): reload Echokraut now if Dalamud does not reload it by itself " +
+        $"(waiting {wait.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s)";
 
     /// <summary>Undoes <see cref="RequestReloadAsync"/>: save on Dispose again, phase back, marks gone.</summary>
     public static void Revert(E2eContext ctx, E2ePhase phase, string requestedMark)

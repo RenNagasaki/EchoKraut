@@ -20,15 +20,18 @@ public sealed class ChecksStage : E2eStage
     private readonly IReadOnlyList<SelfTestCheck> _checks;
     private readonly IReadOnlyList<string> _needs;
 
-    public ChecksStage(string id, IReadOnlyList<SelfTestCheck> checks, IReadOnlyList<string> needs)
+    /// <param name="needsLocalHosting">The run's local engine (<c>checks:local</c>): skipped on a host without local hosting.</param>
+    public ChecksStage(string id, IReadOnlyList<SelfTestCheck> checks, IReadOnlyList<string> needs, bool needsLocalHosting = false)
     {
         Id = id;
+        NeedsLocalHosting = needsLocalHosting;
         _checks = checks.Where(c => !c.Interactive).ToList();
         _needs = needs;
     }
 
     public override string Id { get; }
     public override IReadOnlyList<string> Needs => _needs;
+    public override bool NeedsLocalHosting { get; }
 
     // Each check carries its own timeout; the stage only needs room for all of them.
     public override TimeSpan Timeout => _checks.Aggregate(TimeSpan.FromSeconds(30), (sum, c) => sum + c.Timeout);

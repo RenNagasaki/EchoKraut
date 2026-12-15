@@ -178,4 +178,13 @@ public sealed class GameVoiceIndexStageTests : IDisposable
     public void Eta_FromTheMeanPairTimeOfThePhase(int done, int total, int elapsedSeconds, int phaseStartSeconds, string expected) =>
         Assert.Equal(expected, GameVoiceIndexStage.Eta(new GameVoiceBatchProgress(done, total, "t", TimeSpan.FromSeconds(elapsedSeconds)),
             TimeSpan.FromSeconds(phaseStartSeconds)));
+
+    [Fact]
+    public void NoLocalHosting_SkipsBeforeItsOwnNeeds_WindowsReadsThem()
+    {
+        var state = E2eStateStoreTests.State();
+
+        Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, Stage(), TestHost.MacOs));
+        Assert.Equal("needs first-time (not run)", E2eRunService.MissingNeed(state, Stage(), TestHost.Windows));
+    }
 }

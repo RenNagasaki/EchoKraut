@@ -510,6 +510,12 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     public const string ScrollEndStep = "scroll:wizard:end";
     public const string ScrollStartStep = "scroll:wizard:start";
 
+    /// <summary>The Local mode button's enabled state (what <c>Dim</c> applied); never pressed through it.</summary>
+    public const string ModeLocalControl = "button:first-time:mode-local";
+
+    /// <summary>The EchokrauTTS remote URL input, typed into through its own change handler (stage <c>first-time</c> without local hosting).</summary>
+    public const string RemoteUrlControl = "wizard-remote-url";
+
     /// <summary>
     /// E2E stage <c>ui</c> (plan docs/plans/ingame-e2e.md › B5): Back (the button's own action), the
     /// "Test connection" button of the active engine's remote section (asks the backend, writes the result label),
@@ -537,6 +543,8 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // Only the dropdowns the engine shows get a case: opening a hidden one draws its list over the page.
         _ekLocalNodes?.AddSweepCases(steps, _config, ShowEngineSettingsForSweep, ApplyStepState,
             DropDownSwitch.Of(DropDownSwitchIds.WizardBack, BackForSweep));
+        steps.Button(ModeLocalControl, _choiceLocalBtn);
+        steps.Type(RemoteUrlControl, _ekRemoteNodes?.BaseUrlInput);
         // Clicks with a side effect, never swept: the EchokrauTTS engine button and the switch confirm.
         steps.GuardedAction(OwnedWindowActions.WizardEngineEchokrauTts, () => RequestEngine(TTSBackends.EchokrauTTS));
         steps.GuardedAction(OwnedWindowActions.WizardEngineSwitchConfirm, () =>

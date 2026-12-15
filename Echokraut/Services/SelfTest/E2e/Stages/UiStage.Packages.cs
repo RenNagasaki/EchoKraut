@@ -279,6 +279,7 @@ public sealed partial class UiStage
     /// </summary>
     private async Task<SelfTestResult> VoicePackAsync(E2eContext ctx, CancellationToken ct)
     {
+        if (E2eHost.LocalHostingBlocker(_platform) is { } noLocal) return SelfTestResult.Skip(noLocal);
         var folder = VoicePackTarget.For(_config).EngineFolder;
         if (folder == null) return SelfTestResult.Skip("no local engine: the voice pack does not replace an engine voice folder");
         if (!VoicePackTarget.FolderHasFiles(folder)) return SelfTestResult.Skip($"engine voice folder {folder} is empty: nothing to ask about");

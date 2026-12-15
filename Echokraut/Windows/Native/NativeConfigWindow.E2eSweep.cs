@@ -53,6 +53,9 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string HomeEditCharacterControl = "button:home:edit-character";
     public const string DeveloperGameDataToolsControl = "button:developer:game-data-tools";
     public const string DeveloperGvCharactersControl = "button:developer:gv-characters";
+    /// <summary>The Engine tab's Local / Remote mode buttons (part <c>ui:host-platform</c>; Remote's state shows a locked switcher).</summary>
+    public const string EngineModeLocalControl = "button:engine:mode-local";
+    public const string EngineModeRemoteControl = "button:engine:mode-remote";
 
     /// <summary>Characters list: the recycled list (control + end/start steps) and its two filter dropdowns (open/close).</summary>
     public const string CharactersListName = "characters";
@@ -221,6 +224,8 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             steps.Add(NativeEchokrauTtsBuilder.LocalInstanceNodes.AdvancedCloseStep,
                 ekLocalBack.FoldStep(false, EkLocalBlockShown, ApplyEkLocalLayoutNow));
         AddEngineChoiceActions(steps);
+        AddClickableButton(steps, EngineModeLocalControl, _modeLocalBtn, () => OnModeClick(AlltalkInstanceType.Local));
+        AddClickableButton(steps, EngineModeRemoteControl, _modeRemoteBtn, () => OnModeClick(AlltalkInstanceType.Remote));
         AddWrapperActions(steps);
         AddAudioPackageControls(steps);
 

@@ -49,16 +49,17 @@ public sealed partial class UiStage
 
     private IReadOnlyList<DropDownWindow> DropDownWindows()
     {
-        var engineOptions = EngineOptionDropDowns();
+        // The engine dropdowns sit in the EchokrauTTS local section, which a host without local hosting never shows.
+        IReadOnlyList<string> local = _platform.LocalHostingSupported ? [DropDownNames.Engine, .. EngineOptionDropDowns()] : [];
         return
         [
             new(OwnedWindowIds.Config, OwnedWindowIds.GameVoiceCharacters, ct => _ui.OpenAsync(OwnedWindowIds.Config, ct),
                 [.. EngineChoiceView.SelectorShown(_config.BackendSelection) ? [DropDownNames.Backend] : Array.Empty<string>(),
-                 DropDownNames.Engine, .. engineOptions, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
+                 .. local, DropDownNames.ResetTarget, DropDownNames.PackageLanguage,
                  DropDownNames.CharactersShow, DropDownNames.CharactersQuests, DropDownNames.PageVoice, DropDownNames.PageRace,
                  DropDownNames.PageGender]),
             new(OwnedWindowIds.FirstTime, OwnedWindowIds.GameVoiceCharacters, ct => _ui.OpenAsync(OwnedWindowIds.FirstTime, ct),
-                [DropDownNames.Engine, .. engineOptions], WizardOnEngineSettingsAsync),
+                local, WizardOnEngineSettingsAsync),
             new(OwnedWindowIds.GameDataTools, OwnedWindowIds.GameVoiceCharacters, ct => _ui.OpenAsync(OwnedWindowIds.GameDataTools, ct),
                 [DropDownNames.QuestType]),
             // The changelog opens only in its update mode through the probe ("I've read it" moves the marker): the main window instead.

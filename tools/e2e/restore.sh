@@ -18,7 +18,7 @@ case "${1:-}" in
     eke2e_upload_tools
     tmp="$(mktemp)"
     trap 'rm -f "$tmp"' EXIT
-    # installRoot is required by the request format; the restore stage does not use it.
+    # installRoot is required on hosts with local hosting (the gaming PC); the restore stage does not use it.
     python3 - "$tmp" "$id" <<'PY'
 import json, sys
 path, id_ = sys.argv[1:]

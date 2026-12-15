@@ -30,7 +30,8 @@ public sealed class RestoreStage : E2eStage
     public override string Id => StageId;
     public override bool ExplicitOnly => true;
     public override bool RunsAfterAbort => true;
-    public override TimeSpan Timeout => _reload.StageTimeout;
+    public override TimeSpan Timeout => _reload.DefaultStageTimeout;
+    public override TimeSpan TimeoutFor(E2eRequest request) => _reload.StageTimeoutFor(request);
 
     public override async Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -74,6 +75,6 @@ public sealed class RestoreStage : E2eStage
         await _reload.RequestReloadAsync(ctx, E2ePhase.RestorePending, E2eStartupReset.RestoreRequestedMark, ct).ConfigureAwait(false);
         E2eSelfReload.Revert(ctx, before, E2eStartupReset.RestoreRequestedMark);
         return SelfTestResult.Fail(
-            $"No reload within {_reload.ReloadWait.TotalSeconds:0} s after touching {Path.GetFileName(_reload.DllPath)} - E2E config untouched (the engine stays stopped).");
+            $"{E2eSelfReload.NoReloadWithin(ctx.Request)} after touching {Path.GetFileName(_reload.DllPath)} - E2E config untouched (the engine stays stopped).");
     }
 }

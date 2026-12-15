@@ -143,8 +143,12 @@ public sealed partial class GameVoiceStage : E2eStage
     public override string? UnmetNeed(E2eState state) => FirstUnmet(state, Needs) ?? EngineStage.ActiveEngineUnmet(state);
 
     // Two first lines with their Whisper refinement, nine more lines, the exports.
-    public override TimeSpan Timeout => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(20)
-        + (_reload?.StageTimeout ?? TimeSpan.Zero) + UiStage.EngineReadyWait;
+    public override TimeSpan Timeout => OwnBudget + (_reload?.DefaultStageTimeout ?? TimeSpan.Zero);
+    public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
+
+    private TimeSpan OwnBudget => E2eGameVoiceGeneration.Timeout + _rankWait * 2 + TimeSpan.FromMinutes(20) + UiStage.EngineReadyWait;
+
+    public override bool NeedsLocalHosting => true;
 
     /// <summary>Per engine of the loop: <c>game-voice:engine-qwen-0.6b</c>.</summary>
     public static string EnginePartId(string engineId) => PartPrefix + "engine-" + engineId.Trim().ToLowerInvariant();

@@ -23,11 +23,11 @@ public sealed class BackupStage : E2eStage
 
     public BackupStage(IEchokrauTtsInstanceService echokrauTts, IAlltalkInstanceService alltalk, Configuration config,
         string dllPath, Func<int, CancellationToken, Task<bool>>? portOpen = null, Func<DateTime>? utcNow = null,
-        Action<string, DateTime>? touch = null, TimeSpan? reloadWait = null, TimeSpan? portWait = null,
+        Action<string, DateTime>? touch = null, TimeProvider? time = null, TimeSpan? portWait = null,
         TimeSpan? pollInterval = null)
     {
         _reload = new E2eSelfReload(echokrauTts, alltalk, config, dllPath, portOpen, utcNow, touch,
-            reloadWait, portWait, pollInterval);
+            time, portWait, pollInterval);
     }
 
     /// <summary>Shares the catalog's <see cref="E2eSelfReload"/> (with the window service) with <c>restore</c>.</summary>
@@ -35,7 +35,8 @@ public sealed class BackupStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [PreconditionsStage.StageId];
-    public override TimeSpan Timeout => _reload.StageTimeout;
+    public override TimeSpan Timeout => _reload.DefaultStageTimeout;
+    public override TimeSpan TimeoutFor(E2eRequest request) => _reload.StageTimeoutFor(request);
     public override bool AbortsRunUnlessPass => true;
 
     internal IReadOnlyList<int> Ports() => _reload.Ports();
@@ -69,7 +70,7 @@ public sealed class BackupStage : E2eStage
         await _reload.RequestReloadAsync(ctx, E2ePhase.ResetPending, E2eStartupReset.ResetRequestedMark, ct).ConfigureAwait(false);
         Revert(ctx);
         return SelfTestResult.Fail(
-            $"No reload within {_reload.ReloadWait.TotalSeconds:0} s after touching {Path.GetFileName(_reload.DllPath)} - real config untouched (the engine stays stopped).");
+            $"{E2eSelfReload.NoReloadWithin(ctx.Request)} after touching {Path.GetFileName(_reload.DllPath)} - real config untouched (the engine stays stopped).");
     }
 
     private static void Revert(E2eContext ctx) =>

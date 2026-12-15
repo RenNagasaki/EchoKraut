@@ -32,11 +32,12 @@ public sealed partial class UiStage
 
     private bool OmniVoiceLocal(out string? skip)
     {
-        skip = _config.BackendSelection != TTSBackends.EchokrauTTS ? "backend is not EchokrauTTS"
+        skip = E2eHost.LocalHostingBlocker(_platform)
+            ?? (_config.BackendSelection != TTSBackends.EchokrauTTS ? "backend is not EchokrauTTS"
             : _config.EchokrauTts.InstanceType != AlltalkInstanceType.Local ? "EchokrauTTS is not in Local mode"
             : !_config.EchokrauTts.LocalInstall ? "no local EchokrauTTS install"
             : _config.EchokrauTts.TtsBackendArg != OmniVoiceEngine ? $"active engine is {_config.EchokrauTts.TtsBackendArg}, not {OmniVoiceEngine}"
-            : null;
+            : null);
         return skip == null;
     }
 

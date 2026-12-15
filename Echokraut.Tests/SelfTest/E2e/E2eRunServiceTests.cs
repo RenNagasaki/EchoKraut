@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Echokraut.Localization;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
@@ -67,6 +68,13 @@ public sealed class E2eRunServiceTests : IDisposable
         public override bool AlwaysRuns => Always;
         public override bool ExplicitOnly => Explicit;
         public override bool RunsAfterAbort => AfterAbort;
+        public bool LocalOnly { get; init; }
+        public override bool NeedsLocalHosting => LocalOnly;
+        /// <summary>Like wrapper-http, game-voice and scenarios: a need decided by the stage itself.</summary>
+        public Func<E2eState, string?>? OwnNeed { get; init; }
+        public override string? UnmetNeed(E2eState state) => OwnNeed?.Invoke(state) ?? base.UnmetNeed(state);
+        public TimeSpan? TimeoutForRequest { get; init; }
+        public override TimeSpan TimeoutFor(E2eRequest request) => TimeoutForRequest ?? base.TimeoutFor(request);
         public int Runs;
 
         public override Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
@@ -76,8 +84,83 @@ public sealed class E2eRunServiceTests : IDisposable
         }
     }
 
-    private E2eRunService Create(bool isDev = true, params E2eStage[] stages) =>
-        new(stages, _store, _gate, _commands.Object, _log.Object, isDev, () => "German", () => _now, () => _tick);
+    private E2eRunService Create(bool isDev = true, params E2eStage[] stages) => Create(TestHost.Windows, isDev, stages);
+
+    private E2eRunService Create(IHostPlatformService host, bool isDev = true, params E2eStage[] stages) =>
+        new(stages, _store, _gate, _commands.Object, _log.Object, isDev, () => "German", host, () => _now, () => _tick);
+
+    /// <summary>first-time, the six local-only stages (three with a need of their own), scenarios and bubble-wait.</summary>
+    private static FakeStage[] HostStages()
+    {
+        string? NeedsEngine(E2eState _) => "needs engine (skip)";
+        return
+        [
+            new FakeStage("first-time", SelfTestResult.Pass("")),
+            new FakeStage("wrapper-mixed", SelfTestResult.Pass(""), ["first-time"]) { LocalOnly = true },
+            new FakeStage("checks:local", SelfTestResult.Pass(""), ["first-time"]) { LocalOnly = true },
+            new FakeStage("engine", SelfTestResult.Pass(""), ["first-time"]) { LocalOnly = true },
+            new FakeStage("wrapper-http", SelfTestResult.Pass("")) { LocalOnly = true, OwnNeed = NeedsEngine },
+            new FakeStage("game-voice", SelfTestResult.Pass("")) { LocalOnly = true, OwnNeed = NeedsEngine },
+            new FakeStage("game-voice-index", SelfTestResult.Pass("")) { LocalOnly = true, OwnNeed = NeedsEngine },
+            new FakeStage("scenarios", SelfTestResult.Pass(""), ["checks:local"]),
+            new FakeStage("bubble-wait", SelfTestResult.Pass("")),
+        ];
+    }
+
+    [Fact]
+    public async Task NoLocalHosting_LocalOnlyStagesSkipWithTheHost_NeverRun_ScenariosSkipThroughTheirNeed()
+    {
+        var stages = HostStages();
+        var service = Create(TestHost.MacOs, true, stages);
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        var results = _store.Load()!.StageResults.ToDictionary(r => r.Id);
+        foreach (var local in stages.Where(s => s.LocalOnly))
+        {
+            Assert.Equal(0, local.Runs);
+            Assert.Equal((SelfTestOutcome.Skipped, "local hosting not supported on OSX"), (results[local.Id].Outcome, results[local.Id].Detail));
+        }
+        Assert.Equal((SelfTestOutcome.Skipped, "needs checks:local (skip)"), (results["scenarios"].Outcome, results["scenarios"].Detail));
+        Assert.Equal(1, stages.Single(s => s.Id == "bubble-wait").Runs);
+        Assert.Contains("EKTEST r1 engine skip local hosting not supported on OSX", _lines);
+    }
+
+    [Fact]
+    public async Task LocalHosting_LocalOnlyStagesRun()
+    {
+        var stages = HostStages();
+        var service = Create(TestHost.Windows, true, stages);
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        Assert.All(stages.Where(s => s.LocalOnly && s.OwnNeed == null), s => Assert.Equal(1, s.Runs));
+        var results = _store.Load()!.StageResults.ToDictionary(r => r.Id);
+        Assert.Equal("needs engine (skip)", results["wrapper-http"].Detail);
+        Assert.Equal(1, stages.Single(s => s.Id == "scenarios").Runs);
+    }
+
+    [Fact]
+    public async Task StageTimeout_IsReadForTheRequest()
+    {
+        var slow = new FakeStage("slow", async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return SelfTestResult.Pass(""); })
+        {
+            TimeoutForRequest = TimeSpan.FromMilliseconds(1),
+        };
+        var service = Create(true, slow);
+        Request();
+
+        service.PollOnce();
+        await Await(service);
+
+        // The stage's plain Timeout is 5 s: only TimeoutFor ends it at once.
+        var r = _store.Load()!.StageResults.Single();
+        Assert.Equal((SelfTestOutcome.Fail, "Timed out after 0 s."), (r.Outcome, r.Detail));
+    }
 
     private void Request(string json)
     {
@@ -180,7 +263,15 @@ public sealed class E2eRunServiceTests : IDisposable
         var warn = _lines.FindIndex(l => l.StartsWith("EKTEST r1 run warn The plugin runs on the E2E config until restore"));
         var done = _lines.FindIndex(l => l.StartsWith("EKTEST r1 done "));
         Assert.InRange(warn, 0, done - 1);
-        _commands.Verify(c => c.PrintText("", It.Is<string>(t => t.Contains("restore.sh --live"))), Times.Once);
+        Assert.Contains("(tools/e2e/restore.sh --live or tools/e2e/mac/restore.sh --live;", _lines[warn]);
+        _commands.Verify(c => c.PrintText("", Loc.S("The plugin runs on the E2E config until the E2E restore puts the real config back.")), Times.Once);
+    }
+
+    [Fact]
+    public void RestoreChatLine_IsTranslated_AndNamesNoTool()
+    {
+        LocAssert.Translated(["The plugin runs on the E2E config until the E2E restore puts the real config back."]);
+        Assert.DoesNotContain(".ps1", Loc.S("The plugin runs on the E2E config until the E2E restore puts the real config back."));
     }
 
     [Fact]
@@ -193,7 +284,7 @@ public sealed class E2eRunServiceTests : IDisposable
         await Await(service);
 
         Assert.DoesNotContain(_lines, l => l.Contains(" run warn "));
-        _commands.Verify(c => c.PrintText("", It.Is<string>(t => t.Contains("restore.sh --live"))), Times.Never);
+        _commands.Verify(c => c.PrintText("", Loc.S("The plugin runs on the E2E config until the E2E restore puts the real config back.")), Times.Never);
     }
 
     [Fact]
@@ -358,14 +449,14 @@ public sealed class E2eRunServiceTests : IDisposable
     [Fact]
     public void InvalidRequest_LogsFailWithItsId_RunsNothing()
     {
-        Request("""{ "id": "bad-1" }""");
+        Request("""{ "id": "bad-1", "reloadWaitSeconds": 5 }""");
         var a = new FakeStage("a", SelfTestResult.Pass(""));
         var service = Create(true, a);
 
         service.PollOnce();
 
         Assert.Null(service.CurrentRun);
-        Assert.Contains(_warnings, w => w.StartsWith("EKTEST bad-1 request fail") && w.Contains("installRoot"));
+        Assert.Contains(_warnings, w => w.StartsWith("EKTEST bad-1 request fail") && w.Contains("reloadWaitSeconds"));
         Assert.False(_store.RequestExists);
     }
 
@@ -488,7 +579,7 @@ public sealed class E2eRunServiceTests : IDisposable
             ctx.State.Telemetry.VramBaselineMiB = 1234;
             return Task.FromResult(SelfTestResult.Pass(""));
         });
-        var service = new E2eRunService([stage], _store, _gate, _commands.Object, _log.Object, true, () => "German",
+        var service = new E2eRunService([stage], _store, _gate, _commands.Object, _log.Object, true, () => "German", TestHost.Windows,
             () => _now, () => _tick, frames);
         var w = frames.Begin();
         service.Tick();
@@ -509,8 +600,8 @@ public sealed class E2eRunServiceTests : IDisposable
         state.StageResults.Add(new E2eStageReport("a", SelfTestOutcome.Pass, "", 0));
         state.StageResults.Add(new E2eStageReport("b", SelfTestOutcome.Skipped, "", 0));
 
-        Assert.Null(E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a"])));
-        Assert.Equal("needs b (skip)", E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a", "b"])));
+        Assert.Null(E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a"]), TestHost.Windows));
+        Assert.Equal("needs b (skip)", E2eRunService.MissingNeed(state, new FakeStage("x", SelfTestResult.Pass(""), ["a", "b"]), TestHost.Windows));
     }
 
     [Fact]

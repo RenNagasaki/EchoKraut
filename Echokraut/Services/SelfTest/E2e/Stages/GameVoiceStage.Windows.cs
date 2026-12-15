@@ -372,7 +372,7 @@ public sealed partial class GameVoiceStage
         var phase = ctx.State.Phase;
         await reload.RequestReloadAsync(ctx, phase, AfterReloadMark, ct).ConfigureAwait(false);
         E2eSelfReload.Revert(ctx, phase, AfterReloadMark);
-        return SelfTestResult.Fail($"no reload within {reload.ReloadWait.TotalSeconds:0} s after touching the DLL");
+        return SelfTestResult.Fail($"{E2eSelfReload.NoReloadWithin(ctx.Request)} after touching the DLL");
     }
 
     /// <summary>

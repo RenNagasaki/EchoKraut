@@ -449,6 +449,7 @@ public static class ServiceBuilder
             c.GetService<ILogService>(),
             pluginInterface.IsDev,
             () => clientState.ClientLanguage.ToString(),
+            c.GetService<IHostPlatformService>(),
             frames: e2eFrames));
 
         return container;

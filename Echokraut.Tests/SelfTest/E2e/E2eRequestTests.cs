@@ -1,3 +1,4 @@
+using System;
 using Echokraut.Services.SelfTest.E2e;
 using Xunit;
 
@@ -40,7 +41,6 @@ public class E2eRequestTests
     [InlineData("null", "empty")]
     [InlineData("""{ "installRoot": "E:\\x" }""", "\"id\"")]
     [InlineData("""{ "id": "../evil", "installRoot": "E:\\x" }""", "\"id\"")]
-    [InlineData("""{ "id": "ok" }""", "installRoot")]
     [InlineData("""{ "id": "ok", "installRoot": "E:\\x", "remoteUrl": "ftp://x" }""", "remoteUrl")]
     [InlineData("""{ "id": "ok", "installRoot": "E:\\x", "remoteUrl": "relative/path" }""", "remoteUrl")]
     public void Parse_Invalid_ReturnsReason(string json, string expectedInError)
@@ -49,6 +49,69 @@ public class E2eRequestTests
 
         Assert.Null(r);
         Assert.Contains(expectedInError, error);
+    }
+
+    [Fact]
+    public void Parse_WithoutInstallRoot_ParsesWithAnEmptyRoot()
+    {
+        // Preconditions decides per host: required with local hosting, refused without it (XIV on Mac).
+        Assert.Equal("", E2eRequest.Parse("""{ "id": "mac-1" }""").Request!.InstallRoot);
+        Assert.Equal("", E2eRequest.Parse("""{ "id": "mac-1", "installRoot": "  " }""").Request!.InstallRoot);
+    }
+
+    [Fact]
+    public void Parse_ReloadWaitAbsent_Is60Seconds()
+    {
+        var r = E2eRequest.Parse("""{ "id": "a" }""").Request!;
+
+        Assert.Equal(60, r.ReloadWaitSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(60), r.ReloadWait());
+    }
+
+    [Theory]
+    [InlineData(30)]
+    [InlineData(300)]
+    [InlineData(900)]
+    public void Parse_ReloadWaitInRange_IsKept(int seconds)
+    {
+        var (r, error) = E2eRequest.Parse($$"""{ "id": "a", "reloadWaitSeconds": {{seconds}} }""");
+
+        Assert.Null(error);
+        Assert.Equal(seconds, r!.ReloadWaitSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), r.ReloadWait());
+    }
+
+    [Theory]
+    [InlineData("29")]
+    [InlineData("901")]
+    [InlineData("\"abc\"")]
+    [InlineData("60.5")]
+    [InlineData("true")]
+    public void Parse_ReloadWaitOutOfRangeOrNotAnInteger_FailsNamingTheField(string value)
+    {
+        var (r, error) = E2eRequest.Parse($$"""{ "id": "a", "reloadWaitSeconds": {{value}} }""");
+
+        Assert.Null(r);
+        Assert.Equal("\"reloadWaitSeconds\" must be a whole number of seconds, 30-900.", error);
+    }
+
+    [Fact]
+    public void StateWrittenBeforeReloadWait_ReadsAs60Seconds()
+    {
+        var json = """{ "Id": "a", "InstallRoot": "E:\\EkE2E", "Engines": ["xtts"], "RemoteUrl": null, "Stages": null }""";
+
+        var r = System.Text.Json.JsonSerializer.Deserialize<E2eRequest>(json, E2eStateStore.JsonOpts)!;
+
+        Assert.Equal(60, r.ReloadWaitSeconds);
+        Assert.Equal(TimeSpan.FromSeconds(60), r.ReloadWait());
+    }
+
+    [Fact]
+    public void ReloadWait_ZeroFromAnOldState_CountsAsTheDefault()
+    {
+        var r = E2eRequest.Parse("""{ "id": "a" }""").Request! with { ReloadWaitSeconds = 0 };
+
+        Assert.Equal(TimeSpan.FromSeconds(60), r.ReloadWait());
     }
 
     [Fact]

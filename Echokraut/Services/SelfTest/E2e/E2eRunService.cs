@@ -14,7 +14,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 
 /// <summary>
 /// Unattended in-game E2E run (plan <c>docs/plans/ingame-e2e.md</c>). Started by a request file the
-/// Mac uploads over ssh, followed through <c>EKTEST</c> log lines, survives plugin reloads through
+/// Mac uploads over ssh (gaming PC) or writes locally (XIV on Mac, <c>tools/e2e/mac/</c>), followed through <c>EKTEST</c> log lines, survives plugin reloads through
 /// <c>state.json</c>. Dev loads only: an installed plugin never acts on the files.
 /// </summary>
 public interface IE2eRunService : IDisposable
@@ -44,6 +44,7 @@ public sealed class E2eRunService : IE2eRunService
     private readonly ILogService _log;
     private readonly bool _isDev;
     private readonly Func<string> _language;
+    private readonly IHostPlatformService _host;
     private readonly Func<DateTime> _utcNow;
     private readonly Func<long> _tickMs;
     private readonly E2eFrameMonitor? _frames;
@@ -55,7 +56,7 @@ public sealed class E2eRunService : IE2eRunService
     private string? _gateOwner;
 
     public E2eRunService(IReadOnlyList<E2eStage> stages, E2eStateStore store, ISelfTestRunGate gate,
-        ICommandService commands, ILogService log, bool isDev, Func<string> language,
+        ICommandService commands, ILogService log, bool isDev, Func<string> language, IHostPlatformService host,
         Func<DateTime>? utcNow = null, Func<long>? tickMs = null, E2eFrameMonitor? frames = null)
     {
         _frames = frames;
@@ -66,6 +67,7 @@ public sealed class E2eRunService : IE2eRunService
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _isDev = isDev;
         _language = language;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         _tickMs = tickMs ?? (() => Environment.TickCount64);
     }
@@ -168,7 +170,7 @@ public sealed class E2eRunService : IE2eRunService
             var ctx = new E2eContext(state, () => Save(state),
                 text => Info(E2eLogFormat.Stage(state.Id, current ?? "run", "progress", text, remote)),
                 v => _suppressSaveOnDispose = v,
-                part => ReportPart(state, part));
+                part => ReportPart(state, part), ct);
 
             var fresh = state.StageResults.Count == 0 && state.RunningStage == null;
             var planned = _stages.Where(s => s.IsIn(state.Request)).Select(s => s.Id).ToList();
@@ -195,7 +197,7 @@ public sealed class E2eRunService : IE2eRunService
                 current = stage.Id;
                 SelfTestResult result;
                 long durationMs = 0;
-                if (MissingNeed(state, stage) is { } need)
+                if (MissingNeed(state, stage, _host) is { } need)
                 {
                     result = SelfTestResult.Skip(need);
                 }
@@ -205,7 +207,7 @@ public sealed class E2eRunService : IE2eRunService
                     Save(state);
                     Info(E2eLogFormat.Stage(state.Id, stage.Id, "start", "", remote));
                     (result, durationMs) = await SelfTestRunner.RunWithTimeoutAsync(
-                        c => stage.RunAsync(ctx, c), stage.Timeout, ct).ConfigureAwait(false);
+                        c => stage.RunAsync(ctx, c), stage.TimeoutFor(state.Request), ct).ConfigureAwait(false);
                     if (ct.IsCancellationRequested) return; // unloading: the next load restarts this stage
                 }
 
@@ -246,8 +248,12 @@ public sealed class E2eRunService : IE2eRunService
         state.StageResults.FirstOrDefault(r => r.Outcome != SelfTestOutcome.Pass
             && _stages.Any(s => s.Id == r.Id && s.AbortsRunUnlessPass));
 
-    /// <summary>"needs X (outcome)" for the first dependency that is not met; null when all are.</summary>
-    internal static string? MissingNeed(E2eState state, E2eStage stage) => stage.UnmetNeed(state);
+    /// <summary>
+    /// Why the stage cannot run: a local-only stage on a host without local hosting first (stages that override
+    /// <see cref="E2eStage.UnmetNeed"/> would hide it), then "needs X (outcome)"; null when it may run.
+    /// </summary>
+    internal static string? MissingNeed(E2eState state, E2eStage stage, IHostPlatformService host) =>
+        (stage.NeedsLocalHosting ? E2eHost.LocalHostingBlocker(host) : null) ?? stage.UnmetNeed(state);
 
     private void Finish(E2eState state, bool aborted)
     {
@@ -261,12 +267,12 @@ public sealed class E2eRunService : IE2eRunService
         // Before the done line: the watcher stops reading there.
         if (state.ConfigIsE2e)
             Warn(E2eLogFormat.Stage(state.Id, "run", "warn",
-                $"The plugin runs on the E2E config until restore (tools/e2e/restore.sh --live, or restore.ps1 in {state.BackupDir} with the game closed).",
+                $"The plugin runs on the E2E config until restore ({E2eHost.LiveRestoreHint}; with the game closed restore.ps1 in {state.BackupDir} on Windows, tools/e2e/mac/restore.sh on XIV on Mac).",
                 state.Request.RemoteUrl));
         Info(E2eLogFormat.Done(state.Id, report.Passed, report.Failed, report.Skipped, path ?? "(report not written)"));
         _commands.PrintText("", $"{Loc.S("E2E run finished.")} {report.Passed}/{report.Failed}/{report.Skipped} ({state.Id})");
         if (state.ConfigIsE2e)
-            _commands.PrintText("", Loc.S("The plugin runs on the E2E config until it is restored (restore.sh --live or restore.ps1)."));
+            _commands.PrintText("", Loc.S("The plugin runs on the E2E config until the E2E restore puts the real config back."));
     }
 
     internal static string SerializeReport(E2eReport report, string? remoteUrl) =>

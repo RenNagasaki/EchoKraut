@@ -62,6 +62,7 @@ public sealed class MixedWrapperStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
+    public override bool NeedsLocalHosting => true;
     public override TimeSpan Timeout => _updateWait + 2 * _switchWait + TimeSpan.FromMinutes(5);
 
     public static string PartId(string part) => $"{StageId}:{part}";

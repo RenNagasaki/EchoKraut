@@ -95,16 +95,41 @@ public sealed class CleanupStage : E2eStage
         if (dropdownCopy && _reloadVoices != null) _reloadVoices().GetAwaiter().GetResult();
         var selftest = RemoveCharacters(PipelineCheck.SpeakerName);
         var leftRows = CharactersNamed(PipelineCheck.SpeakerName).Count;
+        var saves = RemoveRemoteSaves(ctx.Request);
 
         var detail = $"{removed} created id(s) removed, {selftest} '{PipelineCheck.SpeakerName}' character(s) removed, " +
                      $"options restored: {(options.Count == 0 ? "none" : string.Join(", ", options))}; game-voice opt-in off" +
-                     (edits ? "; game-voice character edits put back." : ".");
+                     (edits ? "; game-voice character edits put back" : "") +
+                     (saves ? "; the E2E save folder removed." : ".");
         if (kept.Count == 0 && leftRows == 0) return Task.FromResult(SelfTestResult.Pass(detail));
 
         var problems = new List<string>();
         if (kept.Count > 0) problems.Add($"still listed: {string.Join(", ", kept)}");
         if (leftRows > 0) problems.Add($"{leftRows} '{PipelineCheck.SpeakerName}' row(s) left");
         return Task.FromResult(SelfTestResult.Fail($"{detail} Not clean - {string.Join("; ", problems)}."));
+    }
+
+    /// <summary>
+    /// A run without install root (host without local hosting) saves into <c>saves-&lt;id&gt;</c> in the E2E folder
+    /// (stage <c>first-time</c>); that folder goes. Nothing outside the E2E folder is ever deleted.
+    /// </summary>
+    private bool RemoveRemoteSaves(E2eRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.InstallRoot) || _pluginConfigDir == null) return false;
+        var saves = _config.LocalSaveLocation;
+        var e2eDir = E2eStateStore.DirectoryFor(_pluginConfigDir);
+        if (!IsUnder(saves, e2eDir) || !Path.GetFileName(Path.TrimEndingDirectorySeparator(saves)).StartsWith("saves-", StringComparison.Ordinal))
+            return false;
+        try
+        {
+            if (!Directory.Exists(saves)) return false;
+            Directory.Delete(saves, recursive: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Every touched option back; the game-voice opt-in (D2) is off afterwards in any case.</summary>

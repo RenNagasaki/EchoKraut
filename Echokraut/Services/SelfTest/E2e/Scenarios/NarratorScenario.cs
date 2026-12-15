@@ -52,7 +52,10 @@ public sealed class NarratorScenario : E2eScenario
     }
 
     public override string Id => "narrator";
-    public override TimeSpan Timeout => EngineReadyWait + (_reload?.StageTimeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(2);
+    public override TimeSpan Timeout => OwnBudget + (_reload?.DefaultStageTimeout ?? TimeSpan.Zero);
+    public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
+
+    private static TimeSpan OwnBudget => EngineReadyWait + TimeSpan.FromMinutes(2);
 
     /// <summary>The voice to pick: enabled and not the flagged default, so every step can tell them apart.</summary>
     internal static EchokrautVoice? Candidate(IEnumerable<EchokrautVoice> voices) =>
@@ -88,7 +91,7 @@ public sealed class NarratorScenario : E2eScenario
                 var stagePhase = ctx.State.Phase;
                 await _reload.RequestReloadAsync(ctx, stagePhase, ReloadMark, ct).ConfigureAwait(false);
                 E2eSelfReload.Revert(ctx, stagePhase, ReloadMark);
-                return Finish(ctx, [$"no reload within {_reload.ReloadWait.TotalSeconds:0} s after touching the DLL"]);
+                return Finish(ctx, [$"{E2eSelfReload.NoReloadWithin(ctx.Request)} after touching the DLL"]);
             }
 
             var picked = marks.GetValueOrDefault(PickMark) ?? "";

@@ -39,6 +39,8 @@ public sealed class ScenariosStage : E2eStage
         return EngineStage.ActiveEngineUnmet(state);
     }
     public override TimeSpan Timeout => _scenarios.Aggregate(TimeSpan.FromSeconds(30), (sum, s) => sum + s.Timeout);
+    public override TimeSpan TimeoutFor(E2eRequest request) =>
+        _scenarios.Aggregate(TimeSpan.FromSeconds(30), (sum, s) => sum + s.TimeoutFor(request));
 
     public static string PartId(E2eScenario scenario) => $"{StageId}:{scenario.Id}";
 
@@ -64,7 +66,7 @@ public sealed class ScenariosStage : E2eStage
                     continue;
                 }
                 var (result, ms) = await SelfTestRunner.RunWithTimeoutAsync(
-                    c => scenario.RunAsync(ctx, c), scenario.Timeout, ct).ConfigureAwait(false);
+                    c => scenario.RunAsync(ctx, c), scenario.TimeoutFor(ctx.Request), ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
                 // Safety net: only the stage's own auto-advance switch stays touched between scenarios.
                 E2eOptions.Restore(ctx.State, _config,

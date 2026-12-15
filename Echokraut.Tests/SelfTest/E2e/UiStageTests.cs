@@ -25,7 +25,7 @@ namespace Echokraut.Tests.SelfTest.E2e;
 
 /// <summary>Stage <c>ui</c> against a simulated set of own windows (the window manager's side of the probes).</summary>
 [Collection(LocOverrideCollection.Name)]
-public class UiStageTests : IDisposable
+public partial class UiStageTests : IDisposable
 {
     // As Plugin.PluginVersion spells it (with "v"); the changelog resources and entries name it "v0.19.3.3" too.
     private const string Version = "v0.19.3.3";
@@ -94,17 +94,20 @@ public class UiStageTests : IDisposable
     }
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero));
+    private IHostPlatformService _platform = TestHost.Windows;
+    /// <summary>The engine port probe of the self-reload (part host-platform watches it).</summary>
+    private Func<int, bool> _portOpen = _ => false;
     private IReadOnlyList<EchokrautVoice> _voiceList = [];
 
     private UiStage Stage(string dll, Func<string, Task<bool>>? process = null, IOwnedWindowsService? windows = null) => new(
         new E2eUiDriver(windows ?? _windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1),
             TimeSpan.FromMilliseconds(200)),
         process ?? Process, () => _registered, _config, _wizard, _changelog, _ek.Object,
-        new E2eSelfReload(_ek.Object, _at.Object, _config, dll, (_, _) => Task.FromResult(false),
+        new E2eSelfReload(_ek.Object, _at.Object, _config, dll, (p, _) => Task.FromResult(_portOpen(p)),
             () => new DateTime(2026, 11, 25, 10, 0, 0, DateTimeKind.Utc), (_, _) => _touched = true,
-            TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
+            E2eTestTime.Instant, TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(5),
             _windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.FromMilliseconds(50)),
-        null, a => { a(); _afterFramework?.Invoke(); return Task.CompletedTask; }, () => _language, Version,
+        null, a => { a(); _afterFramework?.Invoke(); return Task.CompletedTask; }, () => _language, Version, _platform,
         poll: TimeSpan.FromMilliseconds(1), absentWait: TimeSpan.FromMilliseconds(30),
         remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
         backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
@@ -130,7 +133,7 @@ public class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
+        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -3256,6 +3259,28 @@ public class UiStageTests : IDisposable
         Assert.Equal(11 * UiStage.DropDownCloseRounds * 2, followed);
     }
 
+    [Theory]
+    [InlineData(false, SelfTestOutcome.Pass)]
+    [InlineData(true, SelfTestOutcome.Fail)]
+    public async Task DropDownClose_EngineSectionSkipped_PassesOnlyWithoutLocalHosting(bool localHosting, SelfTestOutcome expected)
+    {
+        _platform = localHosting ? TestHost.Windows : TestHost.MacOs;
+        var rig = MinimumRig();
+        foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime })
+        {
+            rig[id].Cases.RemoveAll(c => c.Name == DropDownNames.Engine);
+            rig[id].Skips.Add(new OwnedWindowDropDownSkip(DropDownNames.Engine, "EchokrauTTS local section not shown (EchokrauTTS, Remote)"));
+        }
+
+        var r = await RunDropDownClose(rig);
+
+        Assert.Equal(expected, r.Outcome);
+        if (localHosting)
+            Assert.StartsWith($"{OwnedWindowIds.Config}: checks 7 of its 8 minimum dropdowns, not engine (skipped: ", r.Detail);
+        else
+            Assert.Contains($"{OwnedWindowIds.FirstTime}: 0 cases checked (), 0 switches run, 3 rounds", r.Detail);
+    }
+
     [Fact]
     public async Task DropDownClose_AllTalkIsTheEngine_TheEngineSelectorIsAMinimumCase_ASkipFails()
     {
@@ -3424,8 +3449,13 @@ public class UiStageTests : IDisposable
     {
         // 18 cases x 3 rounds x (5 x 1 s + 2 x (2 s + 2 x 1 s)) + 3 x 5 x 8 s + 60 s.
         Assert.Equal(TimeSpan.FromSeconds(18 * 3 * 13 + 120 + 60), UiStage.DropDownCloseBudget);
-        // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 1 min 90 ms + the budget.
-        Assert.Equal(TimeSpan.FromMinutes(39) + TimeSpan.FromMilliseconds(110) + UiStage.DropDownCloseBudget, Stage("x.dll").Timeout);
+        // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 60 s wait, 30 ms port, 50 ms
+        // window and 1 min + the budget.
+        var stage = Stage("x.dll");
+        var wait60 = E2eStateStoreTests.State().Request;
+        Assert.Equal(TimeSpan.FromMinutes(40) + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
+        Assert.Equal(stage.Timeout, stage.TimeoutFor(wait60));
+        Assert.Equal(stage.Timeout + TimeSpan.FromSeconds(240), stage.TimeoutFor(wait60 with { ReloadWaitSeconds = 300 }));
     }
 
     [Fact]

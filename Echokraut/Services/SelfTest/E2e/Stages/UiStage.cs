@@ -60,6 +60,7 @@ public sealed partial class UiStage : E2eStage
     private readonly Func<IReadOnlyList<string>> _playerNames;
     private readonly TimeSpan _voicePackWait;
     private readonly TimeSpan _packageWait;
+    private readonly IHostPlatformService _platform;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -67,7 +68,7 @@ public sealed partial class UiStage : E2eStage
     public UiStage(E2eUiDriver ui, Func<string, Task<bool>> processCommand, Func<IReadOnlyCollection<string>> registeredCommands,
         Configuration config, IFirstTimeWizardController wizard, IChangelogService changelog, IEchokrauTtsInstanceService engine,
         E2eSelfReload? reload, E2eEngineWait? engineWait, Func<Action, Task> onFramework, Func<ClientLanguage> language,
-        string pluginVersion, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null,
+        string pluginVersion, IHostPlatformService platform, E2eFrameMonitor? frames = null, TimeSpan? poll = null, TimeSpan? absentWait = null,
         E2eListSeed? seed = null, Func<string?>? voiceKey = null, Func<IReadOnlyList<EchokrautVoice>>? voices = null,
         IRemoteUrlService? remoteUrls = null, Func<string, IE2eWrapperLog>? wrapperLog = null,
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
@@ -75,6 +76,7 @@ public sealed partial class UiStage : E2eStage
         Func<IReadOnlyList<string>>? npcNames = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null,
         Func<IReadOnlyList<string>>? playerNames = null)
     {
+        _platform = platform;
         _voicePackWait = voicePackWait ?? TimeSpan.FromMinutes(10);
         _packageWait = packageWait ?? TimeSpan.FromMinutes(5);
         _time = time ?? TimeProvider.System;
@@ -111,8 +113,11 @@ public sealed partial class UiStage : E2eStage
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
     // The two OmniVoice parts (three language rounds, status and no-restart waits), the voice pack and the audio package;
     // part dropdown-close: per case 3 rounds x (open + each switch + 2 closes with absent wait + other window open/close).
-    public override TimeSpan Timeout => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
-        + DropDownCloseBudget + (_reload?.StageTimeout ?? TimeSpan.Zero);
+    public override TimeSpan Timeout => OwnBudget + (_reload?.DefaultStageTimeout ?? TimeSpan.Zero);
+    public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
+
+    private TimeSpan OwnBudget => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
+        + DropDownCloseBudget;
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -125,6 +130,7 @@ public sealed partial class UiStage : E2eStage
     private IEnumerable<Part> Parts() =>
     [
         new("dev-off", DevOffAsync),
+        new("host-platform", HostPlatformAsync),
         new("commands", CommandsAsync, Dev: true),
         new("alias", (_, _) => Task.FromResult(AliasResult())),
         new("backend-reopen", BackendReopenAsync),
@@ -451,6 +457,7 @@ public sealed partial class UiStage : E2eStage
 
     private async Task<SelfTestResult> EngineDropdownAsync(E2eContext ctx, CancellationToken ct)
     {
+        if (E2eHost.LocalHostingBlocker(_platform) is { } noLocal) return SelfTestResult.Skip(noLocal);
         if (!_config.EchokrauTts.LocalInstall) return SelfTestResult.Skip("No local EchokrauTTS install - the engine dropdown lives in its section.");
         var read = await _backendTab.ReadEngineDropdownAsync(ct).ConfigureAwait(false);
         if (read.Closed != null) Seen(read.Closed);
@@ -616,21 +623,7 @@ public sealed partial class UiStage : E2eStage
         }
     }
 
-    /// <summary>Presses "Test connection" and waits for the result label; null when it reads "Connection successful".</summary>
-    private async Task<string?> TestConnectionAsync(CancellationToken ct)
-    {
-        if (await _ui.StepAsync(OwnedWindowIds.FirstTime, "test-connection", ct).ConfigureAwait(false) is { } error) return error;
-        var success = Loc.S("Connection successful");
-        var errorPrefix = string.Format(Loc.S("Error: {0}"), "");
-        var state = await _ui.WaitForAsync(OwnedWindowIds.FirstTime,
-            w => !_wizard.RemoteTestRunning && (w.Shows(success) || w.Texts.Any(t => t.Text.StartsWith(errorPrefix, StringComparison.Ordinal))),
-            _ui.Wait * 1.5, ct).ConfigureAwait(false);
-        if (state == null) return $"no test result within {(_ui.Wait * 1.5).TotalSeconds:0} s";
-        Seen(state);
-        if (!state.Shows(success))
-            return "test connection: " + (state.Texts.FirstOrDefault(t => t.Text.StartsWith(errorPrefix, StringComparison.Ordinal))?.Text ?? "?");
-        return _wizard.CanAdvance ? null : "test succeeded but Next stays locked";
-    }
+    private Task<string?> TestConnectionAsync(CancellationToken ct) => E2eWizardConnection.TestAsync(_ui, _wizard, Seen, ct);
 
     // ── helpers ─────────────────────────────────────────────────────────────
 

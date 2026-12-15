@@ -91,3 +91,6 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
 - `ui:reopen-lists`, `ui:characters`, Voices tab ids, `ui:voice-page`, developer mode, part order and the list seed, moved player tools, Settings pages: `e2e-run-ui-pages.md`.
 - OmniVoice steps parts and probe geometry: `e2e-run-ui-omnivoice.md`.
 - Part `ui:dropdown-close` and the `DropDowns` probe: `e2e-run-ui-dropdowns.md`.
+
+## Host platform
+Moved to `docs/claude/services/e2e-run-host-platform.md` (size budget): part `ui:host-platform`, its controls, the per-part outcome on a host without local hosting.

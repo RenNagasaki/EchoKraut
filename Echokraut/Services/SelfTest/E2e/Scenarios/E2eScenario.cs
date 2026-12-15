@@ -20,6 +20,9 @@ public abstract class E2eScenario
 {
     public abstract string Id { get; }
     public virtual TimeSpan Timeout => TimeSpan.FromMinutes(3);
+
+    /// <summary>The cap for a run of <paramref name="request"/>; a scenario that self-reloads adds the request's wait.</summary>
+    public virtual TimeSpan TimeoutFor(E2eRequest request) => Timeout;
     public abstract Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct);
 }
 

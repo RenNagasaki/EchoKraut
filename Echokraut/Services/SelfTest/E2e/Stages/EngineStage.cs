@@ -91,6 +91,7 @@ public sealed partial class EngineStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
+    public override bool NeedsLocalHosting => true;
 
     /// <summary>One engine: ready wait + voices + both checks + a minute of slack.</summary>
     internal TimeSpan PerEngine => _readyWait + _voicesWait

@@ -69,6 +69,8 @@ public class FirstTimeStageTests
     private FirstTimeStage Stage(SelfTestCheck? backendCheck = null) =>
         new(_wizard, _config, _engine.Object, _backend.Object, _npcData.Object, _commands.Object, backendCheck,
             _host.Object, a => { a(); return Task.CompletedTask; }, Version,
+            new E2eUiDriver(new FakeWindows().Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero), TestHost.Windows,
+            Path.Combine(Path.GetTempPath(), "Echokraut-e2e"),
             pollInterval: TimeSpan.FromMilliseconds(1), stepPause: TimeSpan.Zero,
             installWait: TimeSpan.FromSeconds(5), windowWait: TimeSpan.FromMilliseconds(30),
             voicesWait: TimeSpan.FromMilliseconds(50));
