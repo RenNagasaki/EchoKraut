@@ -66,7 +66,7 @@ public class EchokrauTtsInstanceServiceStopTests : IDisposable
         catalog.SetupGet(c => c.Engines).Returns(new List<TtsEngineInfo>());
         EchokrauTtsInstanceService? service = null;
         service = new EchokrauTtsInstanceService(_log.Object, _config, urls.Object, client.Object,
-            new Mock<IVoicePackService>().Object, catalog.Object, testWrapperZipPath: testZip, isWindows: true,
+            new Mock<IVoicePackService>().Object, catalog.Object, testWrapperZipPath: testZip, host: TestHost.Windows,
             startProcess: _ => { _order.Add("start"); return start(service!); },
             shutdownClient: new HttpClient(shutdown ?? new OkHandler()), timeProvider: time, sweeper: _sweeper, installerPipe: _pipe);
         return service;

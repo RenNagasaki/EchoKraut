@@ -36,6 +36,7 @@ public static class ServiceBuilder
 
         // Register core services
         container.RegisterFactory<ILogService>(c => new LogService(pluginLog));
+        container.RegisterFactory<IHostPlatformService>(c => new HostPlatformService(c.GetService<ILogService>()));
 
         container.RegisterFactory<IDatabaseService>(c => new DatabaseService(
             c.GetService<ILogService>(),
@@ -176,7 +177,8 @@ public static class ServiceBuilder
             c.GetService<IGoogleDriveSyncService>(),
             c.GetService<IRemoteUrlService>(),
             clientState,
-            c.GetService<IVoicePackService>()));
+            c.GetService<IVoicePackService>(),
+            c.GetService<IHostPlatformService>()));
 
         container.RegisterFactory<ILineSubmissionService>(c => new LineSubmissionService(
             c.GetService<ILogService>(),
@@ -194,10 +196,11 @@ public static class ServiceBuilder
             clientState,
             c.GetService<IVoicePackService>(),
             c.GetService<ITtsEngineCatalogService>(),
+            c.GetService<IHostPlatformService>(),
             Helper.Functional.TestWrapperInstall.ZipPathFor(
                 pluginInterface.AssemblyLocation.FullName, pluginInterface.IsDev),
             sweeper: new WrapperProcessSweeper(c.GetService<ILogService>(),
-                Dalamud.Utility.Util.GetHostPlatform() == System.Runtime.InteropServices.OSPlatform.Windows ? new WindowsProcessTable() : null,
+                c.GetService<IHostPlatformService>().IsWindows ? new WindowsProcessTable() : null,
                 System.Environment.ProcessId),
             installerPipe: new InstallerPipe()));
 
@@ -216,7 +219,8 @@ public static class ServiceBuilder
             c.GetService<IAudioFileService>(),
             c.GetService<IDatabaseService>(),
             c.GetService<IAudioPlaybackService>(),
-            c.GetService<IGameVoiceReferenceService>()));
+            c.GetService<IGameVoiceReferenceService>(),
+            c.GetService<IHostPlatformService>()));
 
         container.RegisterFactory<ITtsVoiceSyncService>(c => new TtsVoiceSyncService(
             configuration,
@@ -422,7 +426,8 @@ public static class ServiceBuilder
             c.GetService<IAlltalkInstanceService>(),
             c.GetService<IEchokrauTtsInstanceService>(),
             c.GetService<IBackendService>(),
-            c.GetService<IBatchModeService>()));
+            c.GetService<IBatchModeService>(),
+            c.GetService<IHostPlatformService>()));
 
         // Own native windows: the window manager reports/handles them, the E2E self-reload closes them first.
         container.RegisterFactory<IOwnedWindowsService>(_ => new OwnedWindowsService());

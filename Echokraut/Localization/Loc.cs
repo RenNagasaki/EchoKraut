@@ -601,6 +601,8 @@ public static class Loc
         ["Install status"] = new() { { DE, "Installationsstatus" }, { FR, "État d'installation" }, { JP, "インストール状況" } },
         ["Installed"] = new() { { DE, "Installiert" }, { FR, "Installé" }, { JP, "インストール済み" } },
         ["Not installed yet"] = new() { { DE, "Noch nicht installiert" }, { FR, "Pas encore installé" }, { JP, "未インストール" } },
+        ["Local hosting is not available on macOS yet. Use a remote server or Audio Files Only."] = new() { { DE, "Lokales Hosting ist unter macOS noch nicht verfügbar. Nutze einen Remote-Server oder Nur Audiodateien." }, { FR, "L'hébergement local n'est pas encore disponible sur macOS. Utilisez un serveur distant ou Fichiers audio uniquement." }, { JP, "macOSではローカルホスティングはまだ利用できません。リモートサーバーまたは音声ファイルのみを使用してください。" } },
+        ["Local hosting is not available on macOS"] = new() { { DE, "Lokales Hosting ist unter macOS nicht verfügbar" }, { FR, "L'hébergement local n'est pas disponible sur macOS" }, { JP, "macOSではローカルホスティングを利用できません" } },
         ["AllTalk can no longer be installed. Use EchokrauTTS, or connect to your own AllTalk server in Remote mode."] = new() { { DE, "AllTalk kann nicht mehr installiert werden. Nutze EchokrauTTS oder verbinde dich im Remote-Modus mit deinem eigenen AllTalk-Server." }, { FR, "AllTalk ne peut plus être installé. Utilisez EchokrauTTS ou connectez-vous à votre propre serveur AllTalk en mode distant." }, { JP, "AllTalkはインストールできなくなりました。EchokrauTTSを使用するか、リモートモードでご自身のAllTalkサーバーに接続してください。" } },
         ["Server URL"] = new() { { DE, "Server-URL" }, { FR, "URL du serveur" }, { JP, "サーバーURL" } },
         ["Connection"] = new() { { DE, "Verbindung" }, { FR, "Connexion" }, { JP, "接続" } },

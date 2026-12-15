@@ -163,7 +163,8 @@ public class NativeWindowManager : IWindowManager
             ShowGameVoiceCharacterSearch,
             OpenCharacter,
             OpenCharacterFor,
-            _dropDowns)
+            _dropDowns,
+            services.GetService<IHostPlatformService>())
         {
             InternalName = OwnedWindowIds.Config,
             Title = Loc.S("Echokraut"),
@@ -181,7 +182,8 @@ public class NativeWindowManager : IWindowManager
             framework,
             services.GetService<IBatchModeService>(),
             _wizard,
-            _dropDowns)
+            _dropDowns,
+            services.GetService<IHostPlatformService>())
         {
             InternalName = OwnedWindowIds.FirstTime,
             Title = Loc.S("First Time Setup"),

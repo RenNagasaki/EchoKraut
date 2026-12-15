@@ -60,7 +60,7 @@ public class EchokrauTtsInstanceServiceTests
         urls.SetupGet(u => u.Urls).Returns(new RemoteUrlsData { EchokrauTtsReleasesUrl = LatestUrl, EchokrauTtsVersion = "0.0.2.0" });
         return new EchokrauTtsInstanceService(new Mock<ILogService>().Object, config ?? new Configuration(), urls.Object,
             new Mock<IClientState>().Object, new Mock<IVoicePackService>().Object, new Mock<ITtsEngineCatalogService>().Object,
-            releaseClient: new HttpClient(handler), isWindows: true);
+            releaseClient: new HttpClient(handler), host: TestHost.Windows);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class EchokrauTtsInstanceServiceTests
         });
         var config = new Configuration { TtsInstallRoot = InstallRoot, EchokrauTts = { TtsEngine = engine } };
         return new EchokrauTtsInstanceService(new Mock<ILogService>().Object, config, urls.Object, client.Object,
-            new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true);
+            new Mock<IVoicePackService>().Object, catalog.Object, host: TestHost.Windows);
     }
 
     [Fact]
@@ -220,6 +220,25 @@ public class EchokrauTtsInstanceServiceTests
 
         Assert.False(service.ConfiguredEngineBlockedByLanguage);
         Assert.Equal(Loc.S(EchokrauTtsInstanceService.DownloadUrlNotConfigured), service.LaunchFailure);
+    }
+
+    [Fact]
+    public async Task EveryLaunchOnMacOs_StartsNoProcess_AndSaysWhy()
+    {
+        using var h = new ReadyHarness(host: TestHost.MacOs, configure: c => c.EchokrauTts.CustomModelUrl = "https://example.org/m.zip");
+
+        h.Service.Install();
+        h.Service.StartInstance();
+        h.Service.UpdateWrapper();
+        h.Service.InstallTestWrapper();
+        h.Service.InstallCustomData(new EKEventId(0, TextSource.Backend));
+        var restarted = await h.Service.RestartInstanceAsync();
+
+        Assert.False(restarted);
+        Assert.Null(h.Service.LastRun);
+        Assert.Empty(h.Starts);
+        Assert.Equal(Loc.S(HostPlatformRules.LocalUnsupportedStatus), h.Service.LaunchFailure);
+        Assert.False(h.Service.LocalHostingSupported);
     }
 
     [Fact]
@@ -409,7 +428,7 @@ public class EchokrauTtsInstanceServiceTests
         var log = new Mock<ILogService>();
         var process = new FakeWrapperProcess();
         var service = new EchokrauTtsInstanceService(log.Object, config, urls.Object, client.Object,
-            new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true,
+            new Mock<IVoicePackService>().Object, catalog.Object, host: TestHost.Windows,
             startProcess: _ => process, shutdownClient: new HttpClient(new OkHandler()));
         process.DuringFirstWait = () => service.StopInstance(new EKEventId(0, TextSource.Backend));
         return (service, process, log);
@@ -505,7 +524,7 @@ public class EchokrauTtsInstanceServiceTests
 
         /// <param name="becomesReady">False: the wrapper never writes its ready file and stays "Starting...".</param>
         public ReadyHarness(Func<int, HttpResponseMessage>? health = null, string installer = "ELI-1.3.4.0",
-            Action<Configuration>? configure = null, bool becomesReady = true)
+            Action<Configuration>? configure = null, bool becomesReady = true, IHostPlatformService? host = null)
         {
             Config = new Configuration
             {
@@ -529,7 +548,7 @@ public class EchokrauTtsInstanceServiceTests
             Handler = new HealthHandler(health ?? (_ => Health("{\"status\":\"ok\"}")));
 
             Service = new EchokrauTtsInstanceService(Log.Object, Config, urls.Object, client.Object,
-                new Mock<IVoicePackService>().Object, catalog.Object, isWindows: true,
+                new Mock<IVoicePackService>().Object, catalog.Object, host: host ?? TestHost.Windows,
                 startProcess: info =>
                 {
                     var process = new RunningProcess();

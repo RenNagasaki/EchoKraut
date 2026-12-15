@@ -117,6 +117,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     // install any more). Visible only while Local install is running on Step 1; phase-level feedback
     // (Installing -> Voice samples N/M -> Done).
     private StatusProgressBar? _installProgressBar;
+    private readonly IHostPlatformService _hostPlatform;
 
     public NativeFirstTimeWindow(
         Configuration config,
@@ -126,8 +127,10 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         IFramework framework,
         IBatchModeService batchMode,
         IFirstTimeWizardController wizard,
-        DropDownRegistry dropDowns)
+        DropDownRegistry dropDowns,
+        IHostPlatformService hostPlatform)
     {
+        _hostPlatform = hostPlatform ?? throw new ArgumentNullException(nameof(hostPlatform));
         _config = config;
         _alltalkInstance = alltalkInstance;
         _echokrauTtsInstance = echokrauTtsInstance;
@@ -211,7 +214,15 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         _engineSep = Sep(w);
 
         _choiceLocalBtn = Btn(Loc.S("Local TTS"), w, () => _wizard.ChooseMode(AlltalkInstanceType.Local));
-        _choiceLocalDesc = Lbl(Loc.S("Runs on your GPU or CPU — best quality, requires ~20GB disk space"), w);
+        if (HostPlatformRules.ShowsLocalUnsupportedHint(_hostPlatform.LocalHostingSupported))
+        {
+            // Two lines: the hint is longer than the one-line description it replaces.
+            _choiceLocalDesc = Lbl(Loc.S(HostPlatformRules.LocalUnsupportedHint), w);
+            _choiceLocalDesc.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+            _choiceLocalDesc.Size = new Vector2(w, 36);
+        }
+        else
+            _choiceLocalDesc = Lbl(Loc.S("Runs on your GPU or CPU — best quality, requires ~20GB disk space"), w);
 
         _choiceRemoteBtn = Btn(Loc.S("Remote Server"), w, () => _wizard.ChooseMode(AlltalkInstanceType.Remote));
         _choiceRemoteDesc = Lbl(Loc.S("Connect to a server running your chosen TTS engine (yours or someone else's)"), w);
@@ -259,7 +270,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
         // Wizard: only the engines the release being installed actually contains. Nothing here can
         // unlock a newer one, so a blocked entry would be dead weight (Backend tab shows them).
         _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance,
-            _alltalkInstance.IsCudaInstalled, listUnavailableEngines: false,
+            _hostPlatform.GpuAvailable, listUnavailableEngines: false,
             setInstallRoot: _wizard.SetInstallRoot, startInstall: () => _ = _wizard.StartInstall(),
             showLaunchFailure: false);
         _ekLocalAllNodes = _ekLocalNodes.AllNodes;
@@ -437,7 +448,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
 
         // Step-0 mode-choice buttons also lock during batch — picking a new mode mid-batch
         // would change which backend any in-flight backend call talks to.
-        Dim(_choiceLocalBtn,  !batchActive);
+        Dim(_choiceLocalBtn,  HostPlatformRules.LocalModeEnabled(batchActive, _hostPlatform.LocalHostingSupported));
         Dim(_choiceRemoteBtn, !batchActive);
         Dim(_choiceNoneBtn,   !batchActive);
 

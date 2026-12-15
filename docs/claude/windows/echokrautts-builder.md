@@ -5,7 +5,7 @@ Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-20 (file was over t
 ## Node order and Advanced fold (`LocalInstanceNodes`)
 - `AllNodes` order: install path, validation, engine description, TTS model caption + dropdown, `InstallRow`,
   `VersionLabel`, `StartStopRow`, auto-start, `CustomDataHintLabel`, `AdvancedToggle`, then the fold: response cache,
-  GPU options (only with CUDA, left out of `AllNodes` otherwise), Pocket and OmniVoice captions/dropdowns, OmniVoice
+  GPU options (only with a GPU, `IHostPlatformService.GpuAvailable`; left out of `AllNodes` otherwise), Pocket and OmniVoice captions/dropdowns, OmniVoice
   status, custom model URL, custom voices URL, `InstallCustomDataRow`. The callers add the nodes in this order (Engine
   tab below its "Local instance" header, wizard step 1).
 - `AdvancedToggle` ("[+] Advanced" / "[-] Advanced", width = longest of both in every language) folds the response

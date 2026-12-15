@@ -170,6 +170,9 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     // Audio Files Only: one line under the mode switcher that points to Settings > Storage and sharing.
     private TextNode? _noneModeHint;
     private bool? _prevShowNoneHint;
+    private TextNode? _localUnsupportedHint;
+    private bool _localUnsupportedHintFitted;
+    private readonly IHostPlatformService _hostPlatform;
 
     // Track previous backend visibility state to recalculate layout only on change
     private bool _prevShowLocal;
@@ -247,8 +250,10 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         Action<CharacterTarget, MainWindowOpener> openCharacter,
         Action<VoiceMessage?> openCharacterFor,
         DropDownRegistry dropDowns,
+        IHostPlatformService hostPlatform,
         TimeProvider? time = null)
     {
+        _hostPlatform = hostPlatform ?? throw new ArgumentNullException(nameof(hostPlatform));
         _config = config;
         _audioPlayback = audioPlayback;
         _backend = backend;
@@ -423,6 +428,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // layout; otherwise the active block stays pushed below the viewport by the hidden ones above it.
         _prevShowLocal = _prevShowRemote = _prevShowEkLocal = _prevShowEkRemote = false;
         _prevShowNoneHint = null;
+        _localUnsupportedHintFitted = false;
         _prevSelectorShown = null;
         _prevEkLocalLayoutKey = null;
         _prevAtLocalRowsKey = null;
@@ -710,7 +716,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         // All three lock while an install is in progress (a mid-install switch would race on the
         // install folder) AND while a batch op runs: switching modes would change which backend the
         // op talks to mid-flight.
-        ApplyChoiceState(_modeLocalBtn,  isLocal,  !modeLocked);
+        ApplyChoiceState(_modeLocalBtn,  isLocal,
+            HostPlatformRules.LocalModeEnabled(modeLocked, _hostPlatform.LocalHostingSupported));
         ApplyChoiceState(_modeRemoteBtn, isRemote, !modeLocked);
         ApplyChoiceState(_modeNoneBtn,   isNone,   !modeLocked);
 
@@ -748,7 +755,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         }
 
         // None mode is engine-independent: the hint shows whenever the active instance type is None.
-        var noneHintChanged = UpdateNoneModeHint(isNone);
+        var noneHintChanged = UpdateNoneModeHint(isNone) | FitLocalUnsupportedHint();
 
         if (_prevShowEkLocal && !showEkLocal) _dropDowns.CollapseOpen(this);
         var ekLayoutChanged = UpdateEchokrauTtsSections(showEkLocal, showEkRemote, batchActive);
@@ -921,9 +928,15 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _noneModeHint.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
         _noneModeHint.Size = new Vector2(rowW, 36);
 
+        _localUnsupportedHint = Label(Loc.S(HostPlatformRules.LocalUnsupportedHint), rowW);
+        _localUnsupportedHint.AddTextFlags(TextFlags.WordWrap | TextFlags.MultiLine);
+        _localUnsupportedHint.Size = new Vector2(rowW, 36);
+        _localUnsupportedHint.IsVisible = HostPlatformRules.ShowsLocalUnsupportedHint(_hostPlatform.LocalHostingSupported);
+
         list.AddNode(_backendDropDown);
         list.AddNode(_engineLine);
         list.AddNode(_modeSwitcherRow);
+        list.AddNode(_localUnsupportedHint);
         list.AddNode(_noneModeHint);
 
         _localHeaderRow = BuildLocalHeaderRow(rowW);
@@ -934,7 +947,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         _atLocalContent = _atLocalNodes.AllNodes;
         foreach (var n in _atLocalContent) list.AddNode(n);
 
-        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance, _alltalkInstance.IsCudaInstalled,
+        _ekLocalNodes = NativeEchokrauTtsBuilder.BuildLocalInstance(_dropDowns, this, w, _config, _echokrauTtsInstance, _hostPlatform.GpuAvailable,
             openEngineStorage: _openEngineStorage);
         _ekLocalContent = _ekLocalNodes.AllNodes;
         foreach (var n in _ekLocalContent) list.AddNode(n);
@@ -1043,6 +1056,14 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         return true;
     }
 
+    /// <summary>The hint never changes visibility (the host is fixed per load); it is measured once per setup.</summary>
+    private bool FitLocalUnsupportedHint()
+    {
+        if (_localUnsupportedHint is not { IsVisible: true } || _localUnsupportedHintFitted) return false;
+        _localUnsupportedHintFitted = true;
+        return FitWrappedHeight(_localUnsupportedHint);
+    }
+
     /// <summary>Sizes a wrapped label to its measured text height; true when the height changed.</summary>
     private static bool FitWrappedHeight(TextNode node)
     {
@@ -1083,6 +1104,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private void OnModeClick(AlltalkInstanceType type)
     {
         if (!EngineChoiceView.ClickApplies(_config.ActiveInstanceType == type) || ModeLocked()) return;
+        if (type == AlltalkInstanceType.Local && !_hostPlatform.LocalHostingSupported) return;
         SetActiveInstanceType(type);
     }
 

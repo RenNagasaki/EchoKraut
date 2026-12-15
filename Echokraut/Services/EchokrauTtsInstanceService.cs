@@ -13,7 +13,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -180,7 +179,9 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _log.Warning(nameof(CheckForWrapperUpdateAsync), $"Wrapper update check failed: {reason}", eventId);
     }
 
-    private bool IsWindows { get; }
+    private bool IsWindows => _host.IsWindows;
+    public bool LocalHostingSupported => _host.LocalHostingSupported;
+    private readonly IHostPlatformService _host;
 
     // Short timeout: the update check is a foreground action the user is waiting on, and a hanging
     // GitHub request must not leave the button stuck in "Checking...".
@@ -205,7 +206,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     public EchokrauTtsInstanceService(ILogService log, Configuration config, IRemoteUrlService remoteUrls,
         IClientState clientState, IVoicePackService voicePack, ITtsEngineCatalogService engineCatalog,
-        string? testWrapperZipPath = null, HttpClient? releaseClient = null, bool? isWindows = null,
+        IHostPlatformService host,
+        string? testWrapperZipPath = null, HttpClient? releaseClient = null,
         Func<ProcessStartInfo, IWrapperProcess>? startProcess = null, HttpClient? shutdownClient = null,
         HttpClient? healthClient = null, TimeProvider? timeProvider = null,
         IWrapperProcessSweeper? sweeper = null, IInstallerPipe? installerPipe = null)
@@ -223,9 +225,8 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         _clientState = clientState ?? throw new ArgumentNullException(nameof(clientState));
         _voicePack = voicePack ?? throw new ArgumentNullException(nameof(voicePack));
         _engineCatalog = engineCatalog ?? throw new ArgumentNullException(nameof(engineCatalog));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         TestWrapperZipPath = testWrapperZipPath;
-        // Dalamud's host probe only works inside the game; tests pass the platform.
-        IsWindows = isWindows ?? Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
         UseTestInstallCatalog();
     }
 
@@ -281,6 +282,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     /// <inheritdoc/>
     public void InstallCustomData(EKEventId eventId, bool installProcess = false)
     {
+        if (RefuseUnsupportedHost(nameof(InstallCustomData), eventId)) return;
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
         if (!pathValid)
         {
@@ -435,6 +437,12 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
 
     public Task<bool> RestartInstanceAsync()
     {
+        if (!_host.LocalHostingSupported)
+        {
+            _log.Info(nameof(RestartInstanceAsync), $"EchokrauTTS restart refused: local hosting is not supported on {_host.Host}",
+                new EKEventId(0, TextSource.Backend));
+            return Task.FromResult(false);
+        }
         if (Installing || InstanceStarting || InstanceStopping)
         {
             _log.Info(nameof(RestartInstanceAsync), "EchokrauTTS restart refused: install, start or stop in progress",
@@ -473,6 +481,16 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
         return exe;
     }
 
+    /// <summary>On a host without local hosting (macOS) nothing local may start; the status says why.</summary>
+    private bool RefuseUnsupportedHost(string method, EKEventId eventId)
+    {
+        if (_host.LocalHostingSupported) return false;
+        _log.Warning(method, $"Local hosting is not supported on {_host.Host}, not starting EchokrauTTS.", eventId);
+        CurrentInstallStatus = LaunchFailure = Loc.S(HostPlatformRules.LocalUnsupportedStatus);
+        CurrentInstallProgress = 0f;
+        return true;
+    }
+
     /// <summary>Status text when the configured engine has no model for the game language.</summary>
     internal static string LanguageBlockedStatus(string engineName, string language)
         => string.Format(Loc.S(LanguageBlockedFormat), engineName, language);
@@ -495,6 +513,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     {
         var eventId = new EKEventId(0, TextSource.Backend);
         LaunchFailure = string.Empty;
+        if (RefuseUnsupportedHost(nameof(Launch), eventId)) return;
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
         if (!pathValid)
         {
@@ -597,7 +616,7 @@ public sealed class EchokrauTtsInstanceService : IEchokrauTtsInstanceService, ID
     [
         UpdatingWrapper, TestInstalling, InstallingEchokrauTts, UnpackingTestZip, InstallingCustomData,
         DownloadUrlNotConfigured, UpdateIncomplete, InstallIncomplete, TestInstallIncomplete,
-        LaunchFailedFormat, StoppedWithoutReason, LanguageBlockedFormat,
+        LaunchFailedFormat, StoppedWithoutReason, LanguageBlockedFormat, HostPlatformRules.LocalUnsupportedStatus,
     ];
 
     /// <summary>

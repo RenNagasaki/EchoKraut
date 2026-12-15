@@ -1,0 +1,33 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.2
+================================================================================
+
+
+==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[macOS] Lokales Hosting ist als noch nicht verfuegbar markiert
+  Unter macOS (XIV on Mac) kann die lokale TTS-Engine noch nicht laufen.
+  "Lokale TTS" ist im Engine-Tab und in der Ersteinrichtung ausgegraut, mit
+  einem kurzen Hinweis; nutze einen Remote-Server oder Nur Audiodateien. Eine
+  Einrichtung, die schon auf Lokal steht, bleibt so, startet aber nie, und
+  die Startseite sagt warum.
+
+[Linux] GPU-Optionen erscheinen unter Linux
+  Echokraut erkennt jetzt eine NVIDIA- oder ROCm-GPU unter Linux, damit die
+  GPU-Optionen der Engines auch dort erscheinen.
+
+
+==============================================================================
+FEHLERBEHEBUNGEN
+==============================================================================
+
+[macOS] Kein Fehler mehr zur CUDA-Pruefung beim Start
+  Unter macOS hat jeder Plugin-Start beim Pruefen auf CUDA einen Fehler
+  protokolliert.
+
+[Links] Discord-Links oeffnen sich wieder unter macOS und Linux
+  Die Discord-Buttons auf der Startseite und in der Ersteinrichtung taten
+  unter macOS und Linux nichts.

@@ -6,7 +6,6 @@ using Echotools.Logging.Enums;
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Plugin.Services;
@@ -23,41 +22,48 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
     private readonly ILogService _log;
     private readonly Configuration _config;
     private readonly IRemoteUrlService _remoteUrls;
+    private readonly IHostPlatformService _host;
 
     public event Action? OnInstanceReady;
 
     public bool InstanceRunning { get; private set; }
     public bool InstanceStarting { get; private set; }
     public bool InstanceStopping { get; private set; }
-    public bool IsWindows { get; private set; }
-    public bool IsCudaInstalled { get; private set; }
+    public bool IsWindows => _host.IsWindows;
+    public bool LocalHostingSupported => _host.LocalHostingSupported;
 
     private Task? _instanceThread;
     private Process? _instanceProcess;
     private volatile bool _instanceProcessIsRunning;
 
     public AlltalkInstanceService(ILogService log, Configuration config, IGoogleDriveSyncService googleDrive,
-        IRemoteUrlService remoteUrls, IClientState clientState, IVoicePackService voicePack)
+        IRemoteUrlService remoteUrls, IClientState clientState, IVoicePackService voicePack, IHostPlatformService host)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _remoteUrls = remoteUrls ?? throw new ArgumentNullException(nameof(remoteUrls));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         // Unused since the install was removed; the ctor stays as it is for ServiceBuilder and the E2E tests.
         ArgumentNullException.ThrowIfNull(googleDrive);
         ArgumentNullException.ThrowIfNull(clientState);
         ArgumentNullException.ThrowIfNull(voicePack);
-
-        IsWindows = Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows;
-        IsCudaInstalled = IsCudaInstalledCheck(new EKEventId(0, TextSource.Backend));
     }
 
     /// <summary>Every status key this service shows on its own, for the translation test. Empty since
     /// the AllTalk install was removed (0.20.0.0); kept because the EchokrauTTS translation test spreads it.</summary>
     internal static readonly string[] StatusKeys = [];
 
+    /// <summary>The most recent start thread, for tests to await (StopInstance forgets <c>_instanceThread</c>).</summary>
+    internal Task? LastRun { get; private set; }
+
     public void StartInstance()
     {
         var eventId = new EKEventId(0, TextSource.Backend);
+        if (!_host.LocalHostingSupported)
+        {
+            _log.Warning(nameof(StartInstance), $"Local hosting is not supported on {_host.Host}, not starting AllTalk.", eventId);
+            return;
+        }
         var (pathValid, _) = Windows.Native.NativeAlltalkBuilder.ValidateInstallPath(_config.TtsInstallRoot);
         if (!pathValid)
         {
@@ -69,7 +75,7 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
             if (!(!_instanceProcessIsRunning && _instanceProcess == null && _instanceThread == null))
                 StopInstance(eventId);
 
-            _instanceThread = Task.Run(() =>
+            _instanceThread = LastRun = Task.Run(() =>
             {
                 try
                 {
@@ -145,49 +151,6 @@ public class AlltalkInstanceService : IAlltalkInstanceService, IDisposable
         catch (Exception ex)
         {
             _log.Error(nameof(StopInstance), $"Error while stopping alltalk instance: {ex}", eventId);
-        }
-    }
-
-    public bool IsCudaInstalledCheck(EKEventId eventId)
-    {
-        if (IsWindows)
-        {
-            _log.Debug(nameof(IsCudaInstalledCheck), "On Windows, CUDA check skipped", eventId);
-            return true;
-        }
-
-        var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = "which",
-                Arguments = "nvcc",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            }
-        };
-
-        try
-        {
-            process.Start();
-            string output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-
-            if (!string.IsNullOrWhiteSpace(output))
-            {
-                _log.Debug(nameof(IsCudaInstalledCheck), "CUDA install found", eventId);
-                return true;
-            }
-
-            _log.Debug(nameof(IsCudaInstalledCheck), "CUDA install not found", eventId);
-            return false;
-        }
-        catch (Exception ex)
-        {
-            _log.Error(nameof(IsCudaInstalledCheck), $"Error while checking for CUDA install: {ex}", eventId);
-            return false;
         }
     }
 

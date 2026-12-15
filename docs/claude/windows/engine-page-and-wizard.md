@@ -32,6 +32,10 @@ Always present (it holds the mode switcher). One `ScrollingListNode`, no collaps
    highlighted, all three dimmed while `ModeLocked()` (batch active, or EchokrauTTS installing). `OnModeClick`: no-op
    on the selected mode or while locked, else `SetActiveInstanceType` -> `IBackendService.SwitchInstanceTypeAsync`
    (the method the E2E run uses; leaving Local stops the local instance first).
+   **No local hosting (macOS, `IHostPlatformService.LocalHostingSupported` false):** Local TTS is disabled
+   (`HostPlatformRules.LocalModeEnabled`, disabled wins over selected, also for a stored Local), its click is refused
+   in `OnModeClick` and in the service, and the word-wrapped hint `HostPlatformRules.LocalUnsupportedHint` sits right
+   below the mode row (visibility fixed per load, height measured once per `OnSetup`).
 3. **None hint** `NoneModeHint` (None only; folder and Drive fields live on Settings > Storage and sharing).
 4. **"Local instance" header** `_localHeaderRow` (AllTalk or EchokrauTTS Local): label sized to its measured text, then
    Home's engine state right-aligned with ellipsis (`EngineStatusView.For(HomeStatusInput)`, colour
@@ -92,7 +96,8 @@ it on the framework thread; a result whose generation differs from `_setupGenera
 - **Controller**: `ChooseEngine` does nothing for an engine `EngineChoiceView.IsOffered` refuses; `RestoreEngine` sets
   and saves without that rule, only for E2E restore paths (never a user choice).
 - The Local/Remote/None buttons (action buttons, they move to step 1) write the **active engine's** `InstanceType` via
-  `ChooseMode` (mirrors `NativeConfigWindow.SetActiveInstanceType`). Step 1 shows the AllTalk nodes when `!isEk`, the
+  `ChooseMode` (mirrors `NativeConfigWindow.SetActiveInstanceType`). Without local hosting (macOS) the Local button is
+  dimmed, its description line is replaced by the two-line `LocalUnsupportedHint`, and `ChooseMode(Local)` is a no-op. Step 1 shows the AllTalk nodes when `!isEk`, the
   EchokrauTTS nodes (`NativeEchokrauTtsBuilder`, Advanced fold closed after every `OnSetup`) when `isEk`; None is
   engine-independent. All gates read `Configuration.ActiveInstanceType` / the active engine's `LocalInstall`/`BaseUrl`.
 - **Next is mode-gated** (`CanAdvance` in the controller): Local requires the active engine's `LocalInstall` (AllTalk

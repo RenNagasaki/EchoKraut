@@ -343,14 +343,16 @@ public static class NativeEchokrauTtsBuilder
             // An engine without a model for the game language would only be refused by the wrapper; the
             // dropdown label says why, and the service refuses the launch too.
             var languageBlocked = instance.ConfiguredEngineBlockedByLanguage;
-            Dim(InstallButton, pathValid && !instance.Installing && !batchActive && !languageBlocked);
+            // The service refuses every launch on such a host (macOS) too; dimming only explains it.
+            var launchable = pathValid && !instance.Installing && !batchActive && instance.LocalHostingSupported;
+            Dim(InstallButton, launchable && !languageBlocked);
 
-            UpdateVersionRow(config, instance, pathValid && !instance.Installing && !batchActive);
+            UpdateVersionRow(config, instance, launchable);
 
-            UpdateTestInstallButton(config, instance, pathValid && !instance.Installing && !batchActive);
+            UpdateTestInstallButton(config, instance, launchable);
 
             // Install-custom-data only makes sense once a local install exists, and never mid-install.
-            Dim(InstallCustomDataButton, pathValid && config.EchokrauTts.LocalInstall && !instance.Installing && !batchActive);
+            Dim(InstallCustomDataButton, launchable && config.EchokrauTts.LocalInstall);
 
             RefreshEngineOptions(config, instance);
             UpdateOmniVoiceSteps(config, instance);

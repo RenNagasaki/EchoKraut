@@ -204,4 +204,28 @@ public class EngineStatusViewTests
             Assert.Equal(("EchokrauTTS - Lokal - offline", "Starten"), (status.TitleLine, status.StartStopLabel));
         }
     }
+
+    [Fact]
+    public void LocalHostingUnsupported_InLocalMode_SaysWhy_AndBlocksStart()
+    {
+        var status = English(LocalEk() with { LocalHostingUnsupported = true });
+
+        Assert.Equal("Local hosting is not available on macOS", status.StateText);
+        Assert.Equal(EngineStatusColor.Offline, status.Color);
+        Assert.Equal("EchokrauTTS - Local - Local hosting is not available on macOS", status.TitleLine);
+        Assert.False(status.StartEnabled);
+        Assert.False(status.StartStopEnabled);
+    }
+
+    [Fact]
+    public void LocalHostingUnsupported_InRemoteMode_KeepsTheTexts_ButStillNeverStartsLocally()
+    {
+        var remote = LocalEk() with { InstanceType = AlltalkInstanceType.Remote };
+
+        var before = English(remote);
+        var after = English(remote with { LocalHostingUnsupported = true });
+
+        Assert.Equal(before with { StartEnabled = false }, after);
+        Assert.True(before.StartEnabled);
+    }
 }

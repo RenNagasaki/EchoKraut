@@ -34,7 +34,8 @@ internal static class EngineStartStop
             modelName,
             wrapperVersionLabel,
             NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot).isValid,
-            instance.ConfiguredEngineBlockedByLanguage);
+            instance.ConfiguredEngineBlockedByLanguage,
+            !instance.LocalHostingSupported);
 
     /// <param name="installed">A usable local install (<see cref="AlltalkLocalRows.HasInstall"/>).</param>
     public static EngineStatusInput AlltalkInput(
@@ -51,7 +52,8 @@ internal static class EngineStartStop
             batchActive,
             null,
             null,
-            NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot).isValid);
+            NativeAlltalkBuilder.ValidateInstallPath(config.TtsInstallRoot).isValid,
+            LocalHostingUnsupported: !instance.LocalHostingSupported);
 
     /// <summary>The single Start/Stop button (Home): starts or stops the active engine. False when refused.</summary>
     public static bool Toggle(EngineStatus? status, TTSBackends engine,

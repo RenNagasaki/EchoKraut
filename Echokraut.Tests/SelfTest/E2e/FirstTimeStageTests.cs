@@ -39,7 +39,7 @@ public class FirstTimeStageTests
 
     public FirstTimeStageTests()
     {
-        _wizard = new FirstTimeWizardController(_config, _alltalk.Object, _engine.Object, _backend.Object, _batch.Object);
+        _wizard = new FirstTimeWizardController(_config, _alltalk.Object, _engine.Object, _backend.Object, _batch.Object, TestHost.Windows);
         // What NativeWindowManager does on Completed.
         _wizard.Completed += () =>
         {

@@ -16,6 +16,7 @@ public enum EngineStatusColor { Online, Offline, Neutral }
 /// local EchokrauTTS install.</param>
 /// <param name="PathValid">The install root passes <c>ValidateInstallPath</c>.</param>
 /// <param name="LanguageBlocked">EchokrauTTS: the configured engine has no model for the game language.</param>
+/// <param name="LocalHostingUnsupported">The host cannot run a local engine (macOS); Local mode never starts.</param>
 public sealed record EngineStatusInput(
     bool HasLiveGeneration,
     TTSBackends Engine,
@@ -30,7 +31,8 @@ public sealed record EngineStatusInput(
     string? ModelName,
     string? WrapperVersionLabel,
     bool PathValid = true,
-    bool LanguageBlocked = false);
+    bool LanguageBlocked = false,
+    bool LocalHostingUnsupported = false);
 
 /// <param name="StartStopStops">True when the Start/Stop button stops the instance (label "Stop").</param>
 /// <param name="StartEnabled">The Start guard, also for a separate Start button.</param>
@@ -71,7 +73,7 @@ public static class EngineStatusView
         var shows = local && input.LocalInstalled;
         var stops = input.Running || input.Starting || input.Stopping;
         // Mirrors the Engine tab buttons: Stop stays usable during a batch job, Start does not.
-        var startEnabled = input.LocalInstalled && input.PathValid && !input.LanguageBlocked
+        var startEnabled = input.LocalInstalled && input.PathValid && !input.LanguageBlocked && !input.LocalHostingUnsupported
             && !input.Running && !input.Starting && !input.Installing && !input.BatchActive;
         var stopEnabled = (input.Running || input.Starting) && !input.Stopping;
 
@@ -91,6 +93,7 @@ public static class EngineStatusView
     private static (string Text, EngineStatusColor Color) State(EngineStatusInput input)
     {
         if (!input.HasLiveGeneration) return (Loc.S("Audio Files Only"), EngineStatusColor.Neutral);
+        if (LocalUnsupported(input)) return (Loc.S(HostPlatformRules.LocalUnsupportedStatus), EngineStatusColor.Offline);
         return input.Reachable switch
         {
             true => (Loc.S("Backend: online"), EngineStatusColor.Online),
@@ -110,6 +113,7 @@ public static class EngineStatusView
 
     private static string TitleState(EngineStatusInput input)
     {
+        if (LocalUnsupported(input)) return Loc.S(HostPlatformRules.LocalUnsupportedStatus);
         if (input.InstanceType == AlltalkInstanceType.Local)
         {
             if (input.Installing) return Loc.S("Installing...");
@@ -123,6 +127,9 @@ public static class EngineStatusView
             _ => Loc.S("checking..."),
         };
     }
+
+    private static bool LocalUnsupported(EngineStatusInput input) =>
+        input.LocalHostingUnsupported && input.InstanceType == AlltalkInstanceType.Local;
 
     private static string DetailLine(EngineStatusInput input)
     {

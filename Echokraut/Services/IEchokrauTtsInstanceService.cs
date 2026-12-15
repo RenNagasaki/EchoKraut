@@ -155,6 +155,9 @@ public interface IEchokrauTtsInstanceService
     /// button is greyed out.</summary>
     bool ConfiguredEngineBlockedByLanguage { get; }
 
+    /// <summary>False on a host where local engines cannot run yet (macOS); every launch is refused there.</summary>
+    bool LocalHostingSupported { get; }
+
     /// <summary>
     /// Change the local sub-engine by its wrapper id (<c>xtts</c>/<c>f5</c>/<c>moss</c>/…). Persists
     /// the choice; if a local instance is currently running or starting, restarts it so the wrapper

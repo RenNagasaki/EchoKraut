@@ -96,7 +96,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             db.Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
     }
 
     private static VoiceEntity ToEntity(EchokrautVoice v) => new()
@@ -616,7 +616,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
 
         Assert.Equal(expected, svc.IsBackendAvailable());
     }
@@ -638,7 +638,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
 
         Assert.False(svc.IsBackendAvailable());
     }
@@ -646,10 +646,39 @@ public class BackendServiceTests
     // ── Shared Local/Remote/None switch (Backend tab + E2E remote stage) ─────────
 
     private static BackendService SwitchService(Configuration config, Mock<IEchokrauTtsInstanceService> ek,
-        Mock<IAlltalkInstanceService> at) =>
+        Mock<IAlltalkInstanceService> at, IHostPlatformService? host = null) =>
         new(new Mock<IVoiceMessageQueue>().Object, new Mock<ILogService>().Object, config, at.Object, ek.Object,
             new Mock<INpcDataService>().Object, new Mock<IAudioFileService>().Object, new Mock<IDatabaseService>().Object,
-            new Mock<IAudioPlaybackService>().Object, new Mock<IGameVoiceReferenceService>().Object);
+            new Mock<IAudioPlaybackService>().Object, new Mock<IGameVoiceReferenceService>().Object, host ?? TestHost.Windows);
+
+    [Theory]
+    [InlineData(TTSBackends.EchokrauTTS)]
+    [InlineData(TTSBackends.Alltalk)]
+    public async Task SwitchInstanceType_ToLocalOnMacOs_KeepsTheStoredMode(TTSBackends engine)
+    {
+        var config = new Configuration { BackendSelection = engine };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+        config.Alltalk.InstanceType = AlltalkInstanceType.Remote;
+        using var svc = SwitchService(config, new Mock<IEchokrauTtsInstanceService>(), new Mock<IAlltalkInstanceService>(),
+            TestHost.MacOs);
+
+        await svc.SwitchInstanceTypeAsync(AlltalkInstanceType.Local, null, new EKEventId(0, TextSource.None));
+
+        Assert.Equal(AlltalkInstanceType.Remote, config.ActiveInstanceType);
+    }
+
+    [Fact]
+    public async Task SwitchInstanceType_AwayFromLocalOnMacOs_StillWorks()
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.Local;
+        using var svc = SwitchService(config, new Mock<IEchokrauTtsInstanceService>(), new Mock<IAlltalkInstanceService>(),
+            TestHost.MacOs);
+
+        await svc.SwitchInstanceTypeAsync(AlltalkInstanceType.Remote, null, new EKEventId(0, TextSource.None));
+
+        Assert.Equal(AlltalkInstanceType.Remote, config.EchokrauTts.InstanceType);
+    }
 
     [Fact]
     public async Task SwitchInstanceType_LocalToRemote_StopsTheLocalInstanceBeforeWritingTheMode()
@@ -718,7 +747,8 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            gameVoice.Object);
+            gameVoice.Object,
+            TestHost.Windows);
         return (svc, gameVoice);
     }
 
@@ -793,7 +823,8 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            gameVoice.Object) { BackendForTests = tts.Object };
+            gameVoice.Object,
+            TestHost.Windows) { BackendForTests = tts.Object };
         return (svc, tts, gameVoice);
     }
 

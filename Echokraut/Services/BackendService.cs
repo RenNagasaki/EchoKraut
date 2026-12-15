@@ -69,6 +69,7 @@ public class BackendService : IBackendService, IDisposable
     private volatile BatchSlot? _batchInFlight;
     private readonly SemaphoreSlim _batchLock = new(1, 1);
     private readonly TimeProvider _time;
+    private readonly IHostPlatformService _host;
     private volatile bool _batchWaitingForLive;
 
     /// <summary>How long the live queue must stay empty before a batch request may start: the
@@ -94,8 +95,10 @@ public class BackendService : IBackendService, IDisposable
         IDatabaseService db,
         IAudioPlaybackService audioPlayback,
         IGameVoiceReferenceService gameVoice,
+        IHostPlatformService host,
         TimeProvider? time = null)
     {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
         _time = time ?? TimeProvider.System;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -151,6 +154,11 @@ public class BackendService : IBackendService, IDisposable
 
     public async Task SwitchInstanceTypeAsync(AlltalkInstanceType type, string? baseUrl, EKEventId eventId)
     {
+        if (type == AlltalkInstanceType.Local && !_host.LocalHostingSupported)
+        {
+            _log.Info(nameof(SwitchInstanceTypeAsync), $"Local mode refused: local hosting is not supported on {_host.Host}", eventId);
+            return;
+        }
         var ek = _config.BackendSelection == TTSBackends.EchokrauTTS;
         if (_config.ActiveInstanceType == AlltalkInstanceType.Local && type != AlltalkInstanceType.Local)
         {

@@ -123,7 +123,7 @@ public sealed class VoiceMessageProcessorTests : IDisposable
             audioFiles.Object,
             db,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
 
         _newProcessor = scheduler => new VoiceMessageProcessor(
             _log.Object,

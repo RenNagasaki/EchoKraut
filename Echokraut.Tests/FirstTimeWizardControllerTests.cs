@@ -23,9 +23,10 @@ public class FirstTimeWizardControllerTests : IDisposable
     private readonly Mock<IEchokrauTtsInstanceService> _ek = new();
     private readonly Mock<IBackendService> _backend = new();
     private readonly Mock<IBatchModeService> _batch = new();
+    private IHostPlatformService _host = TestHost.Windows;
 
     private FirstTimeWizardController Create() =>
-        new(_config, _alltalk.Object, _ek.Object, _backend.Object, _batch.Object);
+        new(_config, _alltalk.Object, _ek.Object, _backend.Object, _batch.Object, _host);
 
     public void Dispose()
     {
@@ -76,6 +77,33 @@ public class FirstTimeWizardControllerTests : IDisposable
         var w = Create();
         w.RestoreEngine(TTSBackends.Alltalk);
         Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
+    }
+
+    [Fact]
+    public void ChooseMode_LocalOnMacOs_KeepsTheModeAndStaysOnStepZero()
+    {
+        _host = TestHost.MacOs;
+        var w = Create();
+        w.ChooseEngine(TTSBackends.EchokrauTTS);
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+
+        w.ChooseMode(AlltalkInstanceType.Local);
+
+        Assert.Equal(AlltalkInstanceType.Remote, _config.EchokrauTts.InstanceType);
+        Assert.Equal(0, w.Step);
+    }
+
+    [Fact]
+    public void ChooseMode_RemoteOnMacOs_StillWorks()
+    {
+        _host = TestHost.MacOs;
+        var w = Create();
+        w.ChooseEngine(TTSBackends.EchokrauTTS);
+
+        w.ChooseMode(AlltalkInstanceType.Remote);
+
+        Assert.Equal(AlltalkInstanceType.Remote, _config.EchokrauTts.InstanceType);
+        Assert.Equal(1, w.Step);
     }
 
     [Fact]

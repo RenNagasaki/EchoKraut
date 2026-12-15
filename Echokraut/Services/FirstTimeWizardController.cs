@@ -18,16 +18,19 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
     private readonly IEchokrauTtsInstanceService _echokrauTts;
     private readonly IBackendService _backend;
     private readonly IBatchModeService _batchMode;
+    private readonly IHostPlatformService _host;
     private readonly object _testLock = new();
 
     public FirstTimeWizardController(Configuration config, IAlltalkInstanceService alltalk,
-        IEchokrauTtsInstanceService echokrauTts, IBackendService backend, IBatchModeService batchMode)
+        IEchokrauTtsInstanceService echokrauTts, IBackendService backend, IBatchModeService batchMode,
+        IHostPlatformService host)
     {
         _config = config;
         _alltalk = alltalk;
         _echokrauTts = echokrauTts;
         _backend = backend;
         _batchMode = batchMode;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
     }
 
     public event Action? Completed;
@@ -71,6 +74,7 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
 
     public void ChooseMode(AlltalkInstanceType mode)
     {
+        if (mode == AlltalkInstanceType.Local && !_host.LocalHostingSupported) return;
         // The ACTIVE engine's type (mirrors NativeConfigWindow.SetActiveInstanceType).
         if (IsEk) _config.EchokrauTts.InstanceType = mode;
         else _config.Alltalk.InstanceType = mode;

@@ -51,7 +51,7 @@ public class UiStageTests : IDisposable
 
     public UiStageTests()
     {
-        _wizard = new FirstTimeWizardController(_config, _at.Object, _ek.Object, _backend.Object, _batch.Object);
+        _wizard = new FirstTimeWizardController(_config, _at.Object, _ek.Object, _backend.Object, _batch.Object, TestHost.Windows);
         var clientState = new Mock<IClientState>();
         clientState.Setup(c => c.ClientLanguage).Returns(ClientLanguage.English);
         _changelog = new ChangelogService(new Mock<ILogService>().Object, _config, clientState.Object, Version,

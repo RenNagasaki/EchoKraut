@@ -69,6 +69,7 @@ public sealed class BackendServiceBatchTests : IDisposable
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
             new Mock<IGameVoiceReferenceService>().Object,
+            TestHost.Windows,
             _time)
         {
             BackendForTests = _tts.Object,

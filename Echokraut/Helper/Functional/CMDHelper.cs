@@ -1,6 +1,5 @@
-using System;
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
 namespace Echokraut.Helper.Functional;
@@ -12,19 +11,21 @@ internal static class CMDHelper
         return Regex.Replace(input, @"\x1B\[[0-9;]*[mK]", "").Replace(" ", "  ");
     }
 
+    /// <summary>
+    /// The plugin always runs inside Windows or Wine, so the Windows shell opens the url on every host: Wine
+    /// hands it to winebrowser, which uses the host's browser.
+    /// </summary>
+    internal static ProcessStartInfo OpenUrlStartInfo(string url) => new(url) { UseShellExecute = true };
+
     internal static void OpenUrl(string url)
     {
-        if (Dalamud.Utility.Util.GetHostPlatform() == OSPlatform.Windows)
+        try
         {
-            Process.Start(new ProcessStartInfo("cmd", $"/c start {url}") { CreateNoWindow = true });
+            using var _ = Process.Start(OpenUrlStartInfo(url));
         }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        catch (Win32Exception)
         {
-            Process.Start("xdg-open", url);
-        }
-        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-        {
-            Process.Start("open", url);
+            // No url handler in this prefix: a button click must not take the frame down.
         }
     }
 }

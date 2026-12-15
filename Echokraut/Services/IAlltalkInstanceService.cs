@@ -16,7 +16,8 @@ public interface IAlltalkInstanceService
     bool InstanceStarting { get; }
     bool InstanceStopping { get; }
     bool IsWindows { get; }
-    bool IsCudaInstalled { get; }
+    /// <summary>False on a host where local engines cannot run yet (macOS); every start is refused there.</summary>
+    bool LocalHostingSupported { get; }
 
     void StartInstance();
     void StopInstance(EKEventId eventId);
