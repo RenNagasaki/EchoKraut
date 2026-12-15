@@ -29,3 +29,7 @@ BUG FIXES
 [Links] Discord links open again on macOS and Linux
   The Discord buttons on Home and in the first-time setup did nothing on
   macOS and Linux.
+
+[Audio Files Only] No error for lines without a saved file
+  In Audio Files Only mode every line without a saved audio file logged
+  "Failed to generate audio". Such lines are now skipped quietly.

@@ -8,6 +8,7 @@ using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
 using Echokraut.Services;
 using Echokraut.Services.Queue;
+using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using Moq;
@@ -882,5 +883,78 @@ public class BackendServiceTests
 
         Assert.True(await svc.GenerateVoice(message));
         Assert.Equal(ReferenceSource.VoicePack, message.ReferenceSource);
+    }
+
+    // ── Audio Files Only: a line without a saved file ─────────────────────────
+
+    private static (BackendService Svc, VoiceMessageQueue Queue, Mock<ILogService> Log) AudioFilesOnlyPipeline()
+    {
+        var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
+        config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        var queue = new VoiceMessageQueue();
+        var log = new Mock<ILogService>();
+        var svc = new BackendService(
+            queue, log.Object, config,
+            new Mock<IAlltalkInstanceService>().Object,
+            new Mock<IEchokrauTtsInstanceService>().Object,
+            new Mock<INpcDataService>().Object,
+            new Mock<IAudioFileService>().Object,
+            new Mock<IDatabaseService>().Object,
+            new Mock<IAudioPlaybackService>().Object,
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
+        return (svc, queue, log);
+    }
+
+    private static VoiceMessage TalkLine() => new()
+    {
+        Text = "Wirf einen Blick auf die Aufgabenliste.",
+        OriginalText = "Wirf einen Blick auf die Aufgabenliste.",
+        Speaker = Npc("Bertliana"),
+        Source = TextSource.AddonTalk,
+        EventId = new EKEventId(7, TextSource.AddonTalk),
+    };
+
+    private static VoiceMessageState? SettledState(VoiceMessageQueue queue, VoiceMessage message)
+    {
+        VoiceMessageState? found = null;
+        System.Threading.SpinWait.SpinUntil(() =>
+        {
+            foreach (var state in new[] { VoiceMessageState.Cancelled, VoiceMessageState.Failed, VoiceMessageState.ReadyToPlay })
+                if (queue.GetEntriesByState(state).Any(e => ReferenceEquals(e.Message, message)))
+                {
+                    found = state;
+                    return true;
+                }
+            return false;
+        }, System.TimeSpan.FromSeconds(10));
+        return found;
+    }
+
+    [Fact]
+    public void AudioFilesOnly_LineWithoutSavedFile_IsSkippedNotFailed()
+    {
+        var (svc, queue, log) = AudioFilesOnlyPipeline();
+        using var _ = svc;
+        var line = TalkLine();
+
+        svc.ProcessVoiceMessage(line);
+
+        Assert.Equal(VoiceMessageState.Cancelled, SettledState(queue, line));
+        Assert.Equal(0, queue.GetStatistics().TotalFailed);
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void AudioFilesOnly_LineWithSavedFile_IsReadyToPlay()
+    {
+        var (svc, queue, _) = AudioFilesOnlyPipeline();
+        using var _svc = svc;
+        var line = TalkLine();
+        line.Stream = new System.IO.MemoryStream(new byte[] { 1, 2, 3, 4 });
+        line.LoadedLocally = true;
+
+        svc.ProcessVoiceMessage(line);
+
+        Assert.Equal(VoiceMessageState.ReadyToPlay, SettledState(queue, line));
     }
 }

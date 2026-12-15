@@ -31,3 +31,8 @@ FEHLERBEHEBUNGEN
 [Links] Discord-Links oeffnen sich wieder unter macOS und Linux
   Die Discord-Buttons auf der Startseite und in der Ersteinrichtung taten
   unter macOS und Linux nichts.
+
+[Nur Audiodateien] Kein Fehler mehr fuer Zeilen ohne gespeicherte Datei
+  Im Modus Nur Audiodateien hat jede Zeile ohne gespeicherte Audiodatei
+  "Failed to generate audio" protokolliert. Solche Zeilen werden jetzt
+  still uebersprungen.

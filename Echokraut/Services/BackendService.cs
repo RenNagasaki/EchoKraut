@@ -943,6 +943,15 @@ public class BackendService : IBackendService, IDisposable
                 return;
             }
 
+            // Audio Files Only: a line without a saved file is the normal case, not a failure.
+            // Cancelled (not Failed) so the voice sample tracker still sees the entry end.
+            if (!_config.HasLiveGeneration)
+            {
+                _queue.MarkAsCancelled(entry.Id);
+                _log.Info(nameof(ProcessGenerationAsync), "No saved audio for this line (Audio Files Only), skipped", eventId);
+                return;
+            }
+
             _queue.MarkAsGenerating(entry.Id);
             _log.Info(nameof(ProcessGenerationAsync), "Generating next queued audio", eventId);
 
