@@ -22,6 +22,8 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// refuses it on one without (there is no local install; macOS runs the Remote branch, <c>tools/e2e/mac/</c>).
 /// <see cref="ReloadWaitSeconds"/> (<c>reloadWaitSeconds</c>, 30-900, default 60): how long a self-reload waits for
 /// Dalamud to reload the plugin; on XIV on Mac the Mac watch answers the <c>reload Echokraut now</c> line by recreating the DLL.
+/// <see cref="Stages"/> may name single parts of a stage that allows it (<see cref="E2eStage.PartsSelectable"/>, the ui
+/// stage): <c>ui:host-platform</c> runs the ui stage with that part only; plain <c>ui</c> runs all parts.
 /// </summary>
 public sealed record E2eRequest(
     string Id,
@@ -55,10 +57,29 @@ public sealed record E2eRequest(
 
     /// <summary>
     /// True when the stage is part of this run (<see cref="Stages"/> null = all, except
-    /// <paramref name="explicitOnly"/> stages, which must be listed).
+    /// <paramref name="explicitOnly"/> stages, which must be listed). With <paramref name="partsSelectable"/> an entry
+    /// <c>stageId:part</c> includes the stage too.
     /// </summary>
-    public bool Includes(string stageId, bool explicitOnly = false) =>
-        Stages == null ? !explicitOnly : Stages.Contains(stageId, StringComparer.OrdinalIgnoreCase);
+    public bool Includes(string stageId, bool explicitOnly = false, bool partsSelectable = false)
+    {
+        if (Stages == null) return !explicitOnly;
+        if (Stages.Contains(stageId, StringComparer.OrdinalIgnoreCase)) return true;
+        return partsSelectable && Stages.Any(s => s.StartsWith(stageId + ":", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The parts chosen by <c>stageId:part</c> entries (trimmed, lower-case, distinct, request order); null = all parts
+    /// (no stage list, or the stage itself is listed).
+    /// </summary>
+    public IReadOnlyList<string>? SelectedParts(string stageId)
+    {
+        if (Stages == null || Stages.Contains(stageId, StringComparer.OrdinalIgnoreCase)) return null;
+        var prefix = stageId + ":";
+        return Stages.Where(s => s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s[prefix.Length..].Trim().ToLowerInvariant())
+            .Distinct()
+            .ToList();
+    }
 
     /// <summary>Parses and validates the request file. Never throws.</summary>
     public static (E2eRequest? Request, string? Error) Parse(string json)

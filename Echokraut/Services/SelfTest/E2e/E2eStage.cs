@@ -90,8 +90,11 @@ public abstract class E2eStage
     /// <summary>Part of every run, whatever the request lists (cleanup).</summary>
     public virtual bool AlwaysRuns => false;
 
+    /// <summary>A request may run single parts of this stage through <c>&lt;id&gt;:&lt;part&gt;</c> entries (ui).</summary>
+    public virtual bool PartsSelectable => false;
+
     /// <summary>True when this stage belongs to a run of <paramref name="request"/>.</summary>
-    public bool IsIn(E2eRequest request) => AlwaysRuns || request.Includes(Id, ExplicitOnly);
+    public bool IsIn(E2eRequest request) => AlwaysRuns || request.Includes(Id, ExplicitOnly, PartsSelectable);
 
     /// <summary>
     /// "needs X (outcome)" when a dependency is not met, null when the stage may run. Default: every

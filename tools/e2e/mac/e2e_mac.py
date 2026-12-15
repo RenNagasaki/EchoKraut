@@ -15,7 +15,8 @@ import time
 
 from restore import RestoreError, map_windows_path
 
-DEFAULT_STAGES = ["preconditions", "backup", "reset", "first-time", "ui", "remote", "checks:remote", "restore"]
+# Only what is Mac-specific; every other stage and ui part runs on the Windows gaming PC (tools/e2e/start.sh).
+DEFAULT_STAGES = ["preconditions", "backup", "reset", "first-time", "ui:host-platform", "restore"]
 DEFAULT_RELOAD_WAIT = 300
 RELOAD_WAIT_MIN = 30
 RELOAD_WAIT_MAX = 900

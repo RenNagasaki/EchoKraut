@@ -36,6 +36,68 @@ public class E2eRequestTests
         Assert.True(r.Includes("CHECKS", explicitOnly: true));
     }
 
+    private static E2eRequest WithStages(params string[] stages)
+    {
+        var (r, error) = E2eRequest.Parse(System.Text.Json.JsonSerializer.Serialize(new { id = "r", stages }));
+        Assert.Null(error);
+        return r!;
+    }
+
+    [Fact]
+    public void PartEntry_IncludesTheSelectableStage_AndSelectsJustThatPart()
+    {
+        var r = WithStages("first-time", "ui:host-platform", "restore");
+
+        Assert.True(r.Includes("ui", partsSelectable: true));
+        Assert.False(r.Includes("ui"));
+        Assert.Equal(new[] { "host-platform" }, r.SelectedParts("ui"));
+        Assert.Null(r.SelectedParts("first-time"));
+    }
+
+    [Fact]
+    public void PartEntry_IsCaseInsensitive_AndNormalizedToLowerCase()
+    {
+        var r = WithStages("UI:Host-Platform ", "ui:host-platform");
+
+        Assert.True(r.Includes("ui", partsSelectable: true));
+        Assert.Equal(new[] { "host-platform" }, r.SelectedParts("ui"));
+    }
+
+    [Fact]
+    public void PlainStageNextToAPartEntry_SelectsAllParts()
+    {
+        var r = WithStages("ui:host-platform", "UI");
+
+        Assert.True(r.Includes("ui", partsSelectable: true));
+        Assert.Null(r.SelectedParts("ui"));
+    }
+
+    [Fact]
+    public void NoStageList_SelectsAllParts()
+    {
+        var (r, _) = E2eRequest.Parse("""{ "id": "r" }""");
+
+        Assert.Null(r!.SelectedParts("ui"));
+    }
+
+    [Fact]
+    public void ColonStageIds_StayWholeStages()
+    {
+        var r = WithStages("checks:remote");
+
+        Assert.True(r.Includes("checks:remote"));
+        Assert.False(r.Includes("checks"));
+    }
+
+    [Fact]
+    public void PartEntry_OfAnotherStage_SelectsNothingHere()
+    {
+        var r = WithStages("uix:host-platform", "remote:game-voice");
+
+        Assert.False(r.Includes("ui", partsSelectable: true));
+        Assert.Empty(r.SelectedParts("ui")!);
+    }
+
     [Theory]
     [InlineData("not json", "not valid JSON")]
     [InlineData("null", "empty")]

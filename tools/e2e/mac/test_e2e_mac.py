@@ -23,7 +23,7 @@ class BuildRequestTests(unittest.TestCase):
         self.assertEqual(req, {
             "id": "20261215-100000",
             "remoteUrl": "https://remote.example.org",
-            "stages": ["preconditions", "backup", "reset", "first-time", "ui", "remote", "checks:remote", "restore"],
+            "stages": ["preconditions", "backup", "reset", "first-time", "ui:host-platform", "restore"],
             "reloadWaitSeconds": 300,
         })
         self.assertNotIn("installRoot", req)

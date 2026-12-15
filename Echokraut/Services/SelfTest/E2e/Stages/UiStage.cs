@@ -111,6 +111,7 @@ public sealed partial class UiStage : E2eStage
 
     public override string Id => StageId;
     public override IReadOnlyList<string> Needs => [FirstTimeStage.StageId];
+    public override bool PartsSelectable => true;
     // The two OmniVoice parts (three language rounds, status and no-restart waits), the voice pack and the audio package;
     // part dropdown-close: per case 3 rounds x (open + each switch + 2 closes with absent wait + other window open/close).
     public override TimeSpan Timeout => OwnBudget + (_reload?.DefaultStageTimeout ?? TimeSpan.Zero);
@@ -167,8 +168,16 @@ public sealed partial class UiStage : E2eStage
             return SelfTestResult.Skip("Only on an E2E config (after reset), never on the real one.");
         if (_config.FirstTime) return SelfTestResult.Fail("FirstTime is still true - the wizard was not finished.");
 
+        var selected = ctx.State.Request.SelectedParts(StageId);
+        if (selected != null)
+        {
+            var unknown = selected.Where(s => !PartIds.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (unknown.Count > 0)
+                return SelfTestResult.Fail($"unknown ui part(s): {string.Join(", ", unknown.Select(u => u.Length == 0 ? "(empty)" : u))}; known: {string.Join(", ", PartIds)}.");
+        }
+
         var outcomes = new List<(string Id, SelfTestOutcome Outcome)>();
-        foreach (var part in Parts())
+        foreach (var part in Parts().Where(p => selected == null || selected.Contains(p.Id, StringComparer.OrdinalIgnoreCase)))
         {
             var id = PartId(part.Id);
             // A stage restarted by its own reload keeps the parts it already reported.

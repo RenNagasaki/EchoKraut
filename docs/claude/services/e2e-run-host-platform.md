@@ -37,13 +37,29 @@ Split out of `e2e-run.md` and `e2e-run-ui.md` (size budget). Gate under test: `I
   and written as a new file from macOS. The plugin's own touch, an overwrite by a build and a rename back do not
   reload. So `watch.sh` answers every `reload Echokraut now` line by recreating the DLL of the enabled Echokraut dev
   load location in `dalamudConfig.json` (`e2e_mac.py follow --dll`, by hand `reload.sh` = `e2e_mac.py reload`); without one it falls back to a notification and a
-  manual reload. Per run: backup 1, ui changelog sweep 2, restore 1, so keep `watch.sh` running for the whole run.
+  manual reload. Per default Mac run: backup 1, restore 1 (a full `ui` adds the changelog's 2), so keep `watch.sh`
+  running for the whole run.
   Start it with `--since`: backup asks within ~0.1 s of the start, before the tail follows; a catch-up that ends on
   a prompt answers it, and the tail's repeat of the catch-up's last lines is skipped (one recreate per prompt).
   `tools/e2e/mac/reload.sh` does the same once (e.g. after copying a new build). A reload after "No reload within
   N s" changes nothing (the phase was reverted). Port 8765 must be free on the Mac host (Wine shares the loopback).
 - **Mac runner:** `tools/e2e/mac/` (`start.sh`, `watch.sh`, `fetch-report.sh`, `restore.sh`, `restore.sh --live`, `reload.sh`), no
   ssh. The run-end warning names both live restores (`E2eHost.LiveRestoreHint`).
+- **Mac checks only what is Mac-specific** (user rule 2026-12-15, plan `2026-12-15-e2e-mac-specific-only`): `start.sh`
+  defaults to `preconditions,backup,reset,first-time,ui:host-platform,restore` (`e2e_mac.py` `DEFAULT_STAGES`). The other
+  ui parts, `remote`, `checks:remote`, `engine` and `scenarios` run on the Windows gaming PC (`tools/e2e/start.sh`).
+  `--stages` still takes any list; `ui:<part>` selects single ui parts (Part selection below).
+
+## Part selection (`ui:<part>`, plan 2026-12-15-e2e-mac-specific-only)
+- A stages entry `ui:<part>` puts `ui` in the run with only the named parts (`E2eRequest.SelectedParts`, read only for a
+  stage with `E2eStage.PartsSelectable`, today `UiStage`; `checks:local`/`checks:remote` stay whole stages). Plain `ui` or no
+  stage list = all parts; `ui` next to `ui:<part>` = all parts. Case-insensitive; parts run in `Parts()` order.
+- Unselected parts are absent from the report. An unknown or empty part name fails the stage before any part runs:
+  `unknown ui part(s): <names>; known: <all part ids>.`
+- Limit: a selected part gets nothing earlier parts set up (the list seed for `sweep`/`characters`/`voice-page`/
+  `dropdown-close`, the texts `loc` judges, `search` removing the seed). Select self-contained parts such as
+  `host-platform`. A typo shows only when `ui` runs (after `first-time`); a plugin build older than this ignores
+  `ui:<part>` (no `ui` stage at all).
 
 ## Part `ui:host-platform` (`UiStage.HostPlatform.cs`)
 - **Controls:** `button:engine:mode-local` / `button:engine:mode-remote` (`NativeConfigWindow.EngineModeLocalControl` /
@@ -58,7 +74,7 @@ Split out of `e2e-run.md` and `e2e-run-ui.md` (size budget). Gate under test: `I
   `LaunchFailure` = the status, nothing answers on the engine port within 5 s (probe = `E2eSelfReload.PortOpenAsync`,
   deadline on the stage's `TimeProvider`); `finally` restores the mode and removes the mark; reopened Home no longer
   shows the status.
-- **Per-part outcome on XIV on Mac** (EchokrauTTS Remote after `first-time`): skip `local hosting not supported on OSX`
+- **Per-part outcome of a full `ui` on XIV on Mac** (`--stages ...,ui,...`, not the default; EchokrauTTS Remote after `first-time`): skip `local hosting not supported on OSX`
   (checked first in the part) = `engine-dropdown`, `voice-pack`, `omnivoice-steps`, `omnivoice-old-installer`. Run =
   `dev-off`, `host-platform`, `commands`, `alias`, `backend-reopen` (no Local section rules outside Local), `engine-choice`,
   `wizard` (Remote branch, mode put back), `gv-detail-first-tab`, `sweep` (the engine wait only for Local), `clamp`, `loc`,

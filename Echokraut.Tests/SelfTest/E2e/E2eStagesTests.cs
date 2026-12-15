@@ -620,4 +620,30 @@ public class E2eStagesTests
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains(withError ? "locked" : "did not finish", r.Detail);
     }
+
+    private sealed class StubStage(string id, bool partsSelectable) : E2eStage
+    {
+        public override string Id => id;
+        public override bool PartsSelectable => partsSelectable;
+        public override Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct) => Task.FromResult(SelfTestResult.Pass(""));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void IsIn_PartEntry_CountsOnlyForAStageThatSelectsParts(bool partsSelectable, bool expected)
+    {
+        var request = E2eStateStoreTests.State().Request with { Stages = ["ui:host-platform"] };
+
+        Assert.Equal(expected, new StubStage("ui", partsSelectable).IsIn(request));
+    }
+
+    [Fact]
+    public void IsIn_ChecksRemoteEntry_DoesNotPullInThePlainChecksStage()
+    {
+        var request = E2eStateStoreTests.State().Request with { Stages = ["checks:remote"] };
+
+        Assert.False(new ChecksStage("checks", [], [PreconditionsStage.StageId]).IsIn(request));
+        Assert.True(new ChecksStage("checks:remote", [], [RemoteStage.SwitchPart]).IsIn(request));
+    }
 }

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Starts an in-game E2E run on XIV on Mac (plan docs/plans/ingame-e2e.md): local refusals, then the request.
 # Usage: tools/e2e/mac/start.sh [--id ID] [--stages a,b] [--reload-wait S]
-#   --stages      default preconditions,backup,reset,first-time,ui,remote,checks:remote,restore
+#   --stages      default preconditions,backup,reset,first-time,ui:host-platform,restore: only the Mac-specific
+#                 checks; the rest runs on the Windows gaming PC (tools/e2e/start.sh). Any stage or ui:<part> may be
+#                 listed; plain ui runs every ui part.
 #   --reload-wait seconds the plugin waits for each reload (30-900, default 300); watch.sh answers
 #                 every "reload Echokraut now" by recreating the dev DLL (reload.sh does it by hand).
 # Refuses when the game is not running, a run is open, request.json is pending, remoteUrl is missing
