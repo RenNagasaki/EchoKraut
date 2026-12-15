@@ -887,19 +887,22 @@ public class BackendServiceTests
 
     // ── Audio Files Only: a line without a saved file ─────────────────────────
 
-    private static (BackendService Svc, VoiceMessageQueue Queue, Mock<ILogService> Log) AudioFilesOnlyPipeline()
+    private static (BackendService Svc, VoiceMessageQueue Queue, Mock<ILogService> Log) Pipeline(
+        AlltalkInstanceType instanceType = AlltalkInstanceType.None)
     {
         var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
-        config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+        config.EchokrauTts.InstanceType = instanceType;
         var queue = new VoiceMessageQueue();
         var log = new Mock<ILogService>();
+        var db = new Mock<IDatabaseService>();
+        db.Setup(d => d.GetVoices()).Returns(new List<VoiceEntity>());
         var svc = new BackendService(
             queue, log.Object, config,
             new Mock<IAlltalkInstanceService>().Object,
             new Mock<IEchokrauTtsInstanceService>().Object,
             new Mock<INpcDataService>().Object,
             new Mock<IAudioFileService>().Object,
-            new Mock<IDatabaseService>().Object,
+            db.Object,
             new Mock<IAudioPlaybackService>().Object,
             new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
         return (svc, queue, log);
@@ -933,7 +936,7 @@ public class BackendServiceTests
     [Fact]
     public void AudioFilesOnly_LineWithoutSavedFile_IsSkippedNotFailed()
     {
-        var (svc, queue, log) = AudioFilesOnlyPipeline();
+        var (svc, queue, log) = Pipeline();
         using var _ = svc;
         var line = TalkLine();
 
@@ -947,7 +950,7 @@ public class BackendServiceTests
     [Fact]
     public void AudioFilesOnly_LineWithSavedFile_IsReadyToPlay()
     {
-        var (svc, queue, _) = AudioFilesOnlyPipeline();
+        var (svc, queue, _) = Pipeline();
         using var _svc = svc;
         var line = TalkLine();
         line.Stream = new System.IO.MemoryStream(new byte[] { 1, 2, 3, 4 });
@@ -956,5 +959,30 @@ public class BackendServiceTests
         svc.ProcessVoiceMessage(line);
 
         Assert.Equal(VoiceMessageState.ReadyToPlay, SettledState(queue, line));
+    }
+
+    [Fact]
+    public void AudioFilesOnly_NoFittingVoice_IsNotAnError()
+    {
+        var (svc, _, log) = Pipeline();
+        using var _svc = svc;
+        var npc = Npc("Heruntergekommener Geselle", Genders.Male, NpcRaces.Hyur);
+
+        svc.GetVoiceOrRandom(new EKEventId(24, TextSource.AddonTalk), npc);
+
+        Assert.Equal("", npc.voice ?? "");
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void LiveGeneration_NoFittingVoice_IsAnError()
+    {
+        var (svc, _, log) = Pipeline(AlltalkInstanceType.Remote);
+        using var _svc = svc;
+        var npc = Npc("Heruntergekommener Geselle", Genders.Male, NpcRaces.Hyur);
+
+        svc.GetVoiceOrRandom(new EKEventId(24, TextSource.AddonTalk), npc);
+
+        log.Verify(l => l.Error(nameof(BackendService.GetVoiceOrRandom), It.Is<string>(m => m.Contains("Heruntergekommener Geselle")), It.IsAny<EchoEventId>()), Times.Once);
     }
 }

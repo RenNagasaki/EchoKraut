@@ -32,7 +32,8 @@ FEHLERBEHEBUNGEN
   Die Discord-Buttons auf der Startseite und in der Ersteinrichtung taten
   unter macOS und Linux nichts.
 
-[Nur Audiodateien] Kein Fehler mehr fuer Zeilen ohne gespeicherte Datei
+[Nur Audiodateien] Keine unnoetigen Fehler mehr im Log
   Im Modus Nur Audiodateien hat jede Zeile ohne gespeicherte Audiodatei
-  "Failed to generate audio" protokolliert. Solche Zeilen werden jetzt
-  still uebersprungen.
+  "Failed to generate audio" protokolliert, jedes neu getroffene NPC
+  "Couldn't find voice for NPC". Beides ist jetzt still; der Modus braucht
+  keine Stimme.

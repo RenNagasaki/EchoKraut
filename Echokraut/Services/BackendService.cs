@@ -547,6 +547,8 @@ public class BackendService : IBackendService, IDisposable
 
         if (picked != null)
             _log.Debug(nameof(GetVoiceOrRandom), $"Voice: {picked} for NPC: {npcData.Name}", eventId);
+        else if (!_config.HasLiveGeneration)
+            _log.Debug(nameof(GetVoiceOrRandom), $"No voice for NPC: {npcData.Name} (Audio Files Only, not needed)", eventId);
         else
             _log.Error(nameof(GetVoiceOrRandom), $"Couldn't find voice for NPC: {npcData.Name}", eventId);
     }

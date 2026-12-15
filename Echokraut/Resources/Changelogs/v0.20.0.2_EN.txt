@@ -30,6 +30,7 @@ BUG FIXES
   The Discord buttons on Home and in the first-time setup did nothing on
   macOS and Linux.
 
-[Audio Files Only] No error for lines without a saved file
+[Audio Files Only] No more needless errors in the log
   In Audio Files Only mode every line without a saved audio file logged
-  "Failed to generate audio". Such lines are now skipped quietly.
+  "Failed to generate audio", and every newly met NPC "Couldn't find voice
+  for NPC". Both are now quiet; the mode needs no voice.
