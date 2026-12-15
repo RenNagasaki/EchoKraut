@@ -68,6 +68,59 @@ public sealed class E2eAudioFileWatchTests : IDisposable
         Assert.Equal("audio file(s) written during the game-voice part: <install>/tmpab12.wav", Unix(Assert.Single(watch.Stop().Problems)));
     }
 
+    [Fact]
+    public void EngineResponseCache_UnderTheInstallRoot_Passes_AndIsCounted()
+    {
+        var watch = Start();
+        var shard = Path.Combine(_root, "echokrautts", "cache", "tts", "xtts", "1-ebc4", "10");
+        Directory.CreateDirectory(shard);
+        File.WriteAllBytes(Path.Combine(shard, "10af.pcm"), [1]);
+        watch.Record(Path.Combine(shard, "07ab.pcm"));
+
+        var (problems, detail) = watch.Stop();
+
+        Assert.Empty(problems);
+        Assert.Equal("no audio file written (1 root(s), 1 audio file(s) before); engine response cache: 2 file(s)", detail);
+    }
+
+    [Theory]
+    [InlineData("echokrautts/cache/x.pcm", "<install>/echokrautts/cache/x.pcm")]
+    [InlineData("echokrautts/cache/ttsx/a.pcm", "<install>/echokrautts/cache/ttsx/a.pcm")]
+    [InlineData("echokrautts/samples/ref.wav", "<install>/echokrautts/samples/ref.wav")]
+    [InlineData("cache/tts/a.pcm", "<install>/cache/tts/a.pcm")]
+    public void AudioOutsideTheEngineResponseCache_StillFails(string relative, string reported)
+    {
+        var watch = Start();
+        var file = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, [1]);
+
+        Assert.Equal($"audio file(s) written during the game-voice part: {reported}", Unix(Assert.Single(watch.Stop().Problems)));
+    }
+
+    [Fact]
+    public void EngineCacheLayout_UnderAnotherRoot_StillFails()
+    {
+        var watch = E2eAudioFileWatch.Start([("<temp>", _root)], watch: false);
+        var shard = Path.Combine(_root, "echokrautts", "cache", "tts");
+        Directory.CreateDirectory(shard);
+        File.WriteAllBytes(Path.Combine(shard, "a.pcm"), [1]);
+
+        Assert.Equal("audio file(s) written during the game-voice part: <temp>/echokrautts/cache/tts/a.pcm", Unix(Assert.Single(watch.Stop().Problems)));
+    }
+
+    [Fact]
+    public void EngineCache_NextToARealViolation_FailsWithOnlyTheViolation()
+    {
+        var watch = Start();
+        var shard = Path.Combine(_root, "echokrautts", "cache", "tts", "pocket");
+        Directory.CreateDirectory(shard);
+        File.WriteAllBytes(Path.Combine(shard, "a.pcm"), [1]);
+        File.WriteAllBytes(Path.Combine(_root, "leak.wav"), [1]);
+
+        Assert.Equal("audio file(s) written during the game-voice part: <install>/leak.wav", Unix(Assert.Single(watch.Stop().Problems)));
+    }
+
     [Theory]
     [InlineData("a.ogg", true)]
     [InlineData("a.scd", true)]

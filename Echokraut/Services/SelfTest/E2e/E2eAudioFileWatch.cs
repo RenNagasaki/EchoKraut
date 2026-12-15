@@ -13,11 +13,16 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// renamed while the part runs — that also catches a temp file deleted again before the part ends (f5's
 /// <c>NamedTemporaryFile</c> path, which the wrapper avoids). <see cref="Stop"/> lists again and judges both.
 /// Reported paths start with the root's label (<c>&lt;install&gt;\…</c>), never with a user folder.
+/// The engine's own response cache (<see cref="EngineResponseCache"/> under the install root) is allowed and only
+/// counted: TTS output generated from a game-voice reference may be cached on the engine side (user decision 2026-12-15).
 /// </summary>
 public sealed class E2eAudioFileWatch : IDisposable
 {
     /// <summary>What counts as audio: the plugin's and the wrapper's formats plus the game's container.</summary>
     internal static readonly string[] AudioExtensions = [".wav", ".ogg", ".flac", ".mp3", ".pcm", ".raw", ".scd", ".opus"];
+
+    /// <summary>The wrapper's <c>/tts</c> response cache, as a labelled path prefix (install root only).</summary>
+    internal const string EngineResponseCache = @"<install>\echokrautts\cache\tts\";
 
     private readonly IReadOnlyList<(string Label, string Path)> _roots;
     private readonly Dictionary<string, (long Size, DateTime Write)> _before;
@@ -116,6 +121,8 @@ public sealed class E2eAudioFileWatch : IDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        var engineCache = touched.Count(IsEngineResponseCache);
+        touched = touched.Where(p => !IsEngineResponseCache(p)).ToList();
         var problems = new List<string>();
         if (touched.Count > 0)
             problems.Add($"audio file(s) written during the game-voice part: {string.Join(", ", touched.Take(5))}" +
@@ -123,9 +130,13 @@ public sealed class E2eAudioFileWatch : IDisposable
         var errors = _errors.ToList();
         // A lost watcher buffer can hide a file: the snapshot still judges what is left on disk.
         var detail = $"no audio file written ({_roots.Count} root(s), {_before.Count} audio file(s) before)" +
+                     (engineCache > 0 ? $"; engine response cache: {engineCache} file(s)" : "") +
                      (errors.Count > 0 ? $"; watcher: {string.Join("; ", errors.Take(2))}" : "");
         return (problems, problems.Count > 0 ? string.Join("; ", problems) : detail);
     }
+
+    internal static bool IsEngineResponseCache(string labelledPath) =>
+        labelledPath.Replace('/', '\\').StartsWith(EngineResponseCache, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Files new in <paramref name="after"/> or with another size or write time.</summary>
     internal static IEnumerable<string> Diff(IReadOnlyDictionary<string, (long Size, DateTime Write)> before,

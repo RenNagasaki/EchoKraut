@@ -153,7 +153,8 @@ EchokrauTTS instance (local or remote; the UI states it must be their own privat
 MS-ADPCM clips of **the same NPC** are decoded in memory and passed
 as a zero-shot reference. OGG entries are skipped without reading their payload — no decryption code
 (XOR or otherwise) may exist in this repo. Only clip ids are persisted. Clips generated from a
-game reference are excluded from `.ekpack` export and Drive sync. The voice pack stays the
+game reference are excluded from `.ekpack` export and Drive sync. Their TTS output may be cached on the engine
+side only (wrapper `/tts` response cache, user decision 2026-12-15). The voice pack stays the
 default and the fallback. Anything beyond this (files on disk, other NPCs, AllTalk,
 training in the plugin) is still forbidden.
 
