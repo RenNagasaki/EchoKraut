@@ -43,7 +43,7 @@ The only path that may use game audio (root `CLAUDE.md` › hard constraint). **
 (`Configuration.GameVoiceReferenceEnabled`); switched on only via the opt-in dialog in the Voices tab
 (phase 5, see "Opt-in + output isolation" below and `Windows/CLAUDE.md`).
 - **Pieces:** `GameVoiceDataSource` (Lumina adapter: `cut_scene/*` rows, ENpcResident names, SCD →
-  `echoscd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
+  `EchoData.Scd.ScdVoiceDecoder` → 24 kHz mono PCM, all in memory) · pure helpers in
   `Helper/Functional/GameVoice/` (`GameVoiceTextIndex`, `GameVoiceSpeakerMap`, `GameVoiceRanking`,
   `WordErrorRate`, `InlineReferenceAssembler`, phase 6: `StoryProgressTable`, `GameVoiceEpochs`,
   `SpeakerChangeDetector`, `GameVoiceMatchSuggester`; game-voice characters: `GameVoiceCharacterId`,

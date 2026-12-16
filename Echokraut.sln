@@ -21,9 +21,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UI", "Echotools\UI\UI.cspro
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EchokrautLocalInstaller.Tests", "EchokrautLocalInstaller.Tests\EchokrautLocalInstaller.Tests.csproj", "{1EA3AE94-A249-4AAD-BB84-58B2D646CA8B}"
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "echoscd", "echoscd", "{E9A60BAF-E01A-22AB-5308-53D34611BEE5}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "echodata", "echodata", "{E9A60BAF-E01A-22AB-5308-53D34611BEE5}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EchoScd", "echoscd\EchoScd\EchoScd.csproj", "{C62B8276-0AC2-4282-B8F2-89129D624851}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EchoData", "echodata\EchoData\EchoData.csproj", "{C62B8276-0AC2-4282-B8F2-89129D624851}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Echokraut.ReleaseTool", "Echokraut.ReleaseTool\Echokraut.ReleaseTool.csproj", "{1D9AA895-8813-4E00-93F2-B393B1AFA497}"
 EndProject

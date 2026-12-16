@@ -63,7 +63,7 @@ public sealed class GameVoiceCharacter
     /// <summary>Takes part in validation and resolution: not hidden and not superseded by the base.</summary>
     public bool IsActive => !Deleted && Origin != GameVoiceCharacterOrigin.SupersededByBase;
 
-    /// <summary>Owner string reported for its tokens (<c>character:&lt;id&gt;</c>), also the echoscd split key.</summary>
+    /// <summary>Owner string reported for its tokens (<c>character:&lt;id&gt;</c>), also the echodata split key.</summary>
     public string OwnerKey => OwnerKeyOf(Id);
 
     public static string OwnerKeyOf(string characterId) => "character:" + characterId;

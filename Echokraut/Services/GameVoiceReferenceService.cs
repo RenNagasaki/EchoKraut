@@ -18,7 +18,7 @@ using Echokraut.Helper.Functional.GameVoice;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
-using EchoScd;
+using EchoData.Scd;
 
 namespace Echokraut.Services;
 

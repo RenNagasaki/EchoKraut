@@ -7,6 +7,6 @@
 [submodule "KamiToolKit"]
 	path = KamiToolKit
 	url = https://github.com/MidoriKami/KamiToolKit.git
-[submodule "echoscd"]
-	path = echoscd
-	url = ../echoscd.git
+[submodule "echodata"]
+	path = echodata
+	url = https://github.com/RenNagasaki/EchoData.git

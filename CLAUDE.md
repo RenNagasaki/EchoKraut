@@ -115,8 +115,8 @@ Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
                            standalone UI builds against echotools' own KamiToolKit submodule
 OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)
-echoscd/                 — Git submodule (DO NOT EDIT here; work in ../echoscd) — SCD reader (MS-ADPCM only),
-                           decoder, resampler, signal metrics, text filter, voice-actor splits (netstandard2.0)
+echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) — EchoData.Scd: SCD reader (MS-ADPCM
+                           only), decoder, resampler, signal metrics, text filter, voice-actor splits
 ```
 
 ## Architecture Overview
@@ -165,10 +165,12 @@ patch range); without one, the exact-name match applies. Safety nets that must s
 (`???`) only as context names, ids expanded from a name only when they carry one English name, and
 any conflict or multi-hit means no game voice, never a foreign one.
 
-The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echoscd`
-(`../echoscd`, netstandard2.0, AGPL-3.0), included as the submodule `echoscd/` (URL
-`echotools/echoscd` on the private GitLab, relative URL `../echoscd.git`). Change it in `../echoscd`, commit there, then bump
-the submodule pointer here — never edit `echoscd/` in place.
+The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echodata` (namespace `EchoData.Scd`,
+net10, AGPL-3.0; GitLab `echotools/echodata`, local clone still in `../echoscd`), included as the submodule
+`echodata/` with the GitHub mirror URL `https://github.com/RenNagasaki/EchoData.git` (the plugin build clones
+submodules from GitHub). Change it in the local clone, commit there, wait until its pipeline has mirrored `main`
+to GitHub, then bump the submodule pointer here — never edit `echodata/` in place. Its Lumina packages are
+`PrivateAssets`: the plugin output and release zip must never contain a `Lumina*.dll` (Dalamud provides Lumina).
 The rule replaces the blanket ban from v0.19.3.0 (approved 2026-11-08).
 
 The in-game self-test's game-voice check goes through `IGameVoiceReferenceService.SelfCheckAsync`
@@ -176,7 +178,7 @@ The in-game self-test's game-voice check goes through `IGameVoiceReferenceServic
 
 `VoiceScdPaths` and `VoiceExtractKey` answer *"does FFXIV already voice this line?"* for the
 dialog harvest filter and parse text keys. The only code that reads sample data through them is
-`GameVoiceDataSource` (in memory, via echoscd) — details in `docs/claude/services/game-voice-and-packages.md` ›
+`GameVoiceDataSource` (in memory, via echodata) — details in `docs/claude/services/game-voice-and-packages.md` ›
 "Game-voice reference"
 
 ## In-game self-test

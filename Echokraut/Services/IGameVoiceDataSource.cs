@@ -2,14 +2,14 @@ using System.Collections.Generic;
 using System.Threading;
 using Dalamud.Game;
 using Echokraut.Helper.Functional.GameVoice;
-using EchoScd;
+using EchoData.Scd;
 
 namespace Echokraut.Services;
 
 /// <summary>
 /// Thin adapter between <see cref="GameVoiceReferenceService"/> and the user's game files
 /// (Lumina via <c>IDataManager</c>). Everything stays in memory: rows and names are text, voice
-/// files are decoded with <c>echoscd</c> straight from the byte array Lumina returns — no file is
+/// files are decoded with <c>echodata</c> straight from the byte array Lumina returns — no file is
 /// written, Ogg-coded entries are skipped by the reader without touching their payload.
 /// Kept separate so the service's logic is testable without game data.
 /// </summary>

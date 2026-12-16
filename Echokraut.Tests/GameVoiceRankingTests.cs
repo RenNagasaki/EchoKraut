@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional.GameVoice;
-using EchoScd;
+using EchoData.Scd;
 using Xunit;
 
 namespace Echokraut.Tests;

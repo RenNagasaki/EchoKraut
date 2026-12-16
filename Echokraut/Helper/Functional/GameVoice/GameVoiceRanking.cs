@@ -1,5 +1,5 @@
 using System;
-using EchoScd;
+using EchoData.Scd;
 
 namespace Echokraut.Helper.Functional.GameVoice;
 

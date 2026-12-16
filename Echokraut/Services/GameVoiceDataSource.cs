@@ -10,7 +10,7 @@ using Echokraut.Helper.Functional.GameVoice;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
-using EchoScd;
+using EchoData.Scd;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using Lumina.Text.ReadOnly;

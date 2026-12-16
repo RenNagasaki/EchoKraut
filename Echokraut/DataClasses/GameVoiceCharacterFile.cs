@@ -109,7 +109,7 @@ public sealed class GameVoiceCharacterContextName
     };
 }
 
-/// <summary>Voice-actor split of a character in one dub language (fed into <c>EchoScd.VoiceActorSplits</c>).</summary>
+/// <summary>Voice-actor split of a character in one dub language (fed into <c>EchoData.Scd.VoiceActorSplits</c>).</summary>
 public sealed class GameVoiceCharacterSplit
 {
     [JsonPropertyName("language")]

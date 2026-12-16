@@ -6,7 +6,7 @@ namespace Echokraut.Helper.Functional.GameVoice;
 
 /// <summary>
 /// Voice-actor epoch choice by story progress (plan game-voice-reference §11.4, F4 new).
-/// Epoch names come from <c>EchoScd.VoiceActorSplits</c>: <c>""</c> (no split), <c>Pre{b1}</c>
+/// Epoch names come from <c>EchoData.Scd.VoiceActorSplits</c>: <c>""</c> (no split), <c>Pre{b1}</c>
 /// (before the first boundary), <c>Post{b}</c> / <c>From{bk}</c> (from boundary token <c>b</c>).
 /// </summary>
 public static class GameVoiceEpochs

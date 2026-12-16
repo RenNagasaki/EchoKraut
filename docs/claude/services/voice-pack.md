@@ -3,7 +3,7 @@
   files (MS-ADPCM → PCM → resample) and wrote them out as cloning references. That was removed
   in v0.19.3.0 for legal reasons. The voice pack is the **default voice source and the fallback**.
   Game audio may only come back through the opt-in `IGameVoiceReferenceService` described in the
-  root `CLAUDE.md` › "Hard constraint" (same NPC only, decoded in memory via `echoscd`, never written
+  root `CLAUDE.md` › "Hard constraint" (same NPC only, decoded in memory via `echodata`, never written
   to disk, OGG never read). Never re-add an extractor that writes WAVs or a starter set from game audio.
   (`VoiceScdPaths.Exists` / `LanguageCodeForScd` survive, but only to answer "does FFXIV voice this
   line?" for the harvest filter — they never read sample data.)

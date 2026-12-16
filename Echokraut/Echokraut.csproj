@@ -152,8 +152,8 @@
     <ProjectReference Include="..\KamiToolKit\KamiToolKit.csproj" />
     <ProjectReference Include="..\Echotools\Logging\Logging.csproj" />
     <ProjectReference Include="..\Echotools\UI\UI.csproj" />
-    <!-- echoscd (submodule, AGPL-3.0): SCD reader (MS-ADPCM only, Ogg-coded entries never read),
+    <!-- echodata (submodule, AGPL-3.0): SCD reader (MS-ADPCM only, Ogg-coded entries never read),
          decoder, resampler, signal metrics, text filter, voice-actor splits. In memory only. -->
-    <ProjectReference Include="..\echoscd\EchoScd\EchoScd.csproj" />
+    <ProjectReference Include="..\echodata\EchoData\EchoData.csproj" />
   </ItemGroup>
 </Project>

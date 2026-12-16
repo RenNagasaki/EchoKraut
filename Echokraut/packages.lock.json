@@ -300,7 +300,7 @@
           "System.CodeDom": "7.0.0"
         }
       },
-      "echoscd": {
+      "echodata": {
         "type": "Project"
       },
       "Echotools.Logging": {
