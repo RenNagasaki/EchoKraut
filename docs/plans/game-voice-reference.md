@@ -190,12 +190,12 @@ Kein Training aus Spieldaten, auch kein Laden eines daraus trainierten Modells i
 1. **CLAUDE.md-Regel ersetzen** (erst nach Freigabe, Textvorschlag §10) + Changelog-Eintrag.
 2. **Funktionaler Kern**: SCD-Leser (ADPCM-only), MS-ADPCM-Dekoder, Resampler, Signalmetriken,
    IsSpeech, VoiceActorSplits – alles ohne DI, mit synthetischen Testdaten.
-   - ✅ 2026-11-08 Repo `../echoscd` (statt `Helper/Functional/GameAudio/`, gemäß F6): SCD-Leser,
+   - ✅ 2026-11-08 Repo `echodata` (statt `Helper/Functional/GameAudio/`, gemäß F6): SCD-Leser,
      MS-ADPCM-Dekoder, Resampler, `ScdVoiceDecoder`, 58 xUnit-Tests inkl. OGG-Nie-lesen-Wächter.
      Noch nicht eingebunden (kein Submodul), noch nicht committet.
-   - ✅ 2026-11-08 ebenfalls in `echoscd`: `SignalAnalyzer` (WavEffectGate-Port, gleiche Schwellen),
+   - ✅ 2026-11-08 ebenfalls in `echodata`: `SignalAnalyzer` (WavEffectGate-Port, gleiche Schwellen),
      `SpeechTextFilter.IsSpeech`, `SampleSelector.PickDiverse`, `VoiceActorSplits` (Schlüssel
-     NPC-Name + Sprache, JSON liest der Aufrufer), 149 Tests. Begründung für echoscd statt Plugin:
+     NPC-Name + Sprache, JSON liest der Aufrufer), 149 Tests. Begründung für echodata statt Plugin:
      eigenständig testbar, ohne Dalamud-Abhängigkeit.
 3. **Wrapper**: Inline-Referenz, `/asr-check`, `inline_reference` in `/health`, Tests in `wrapper/tests`.
    - ✅ 2026-11-08 in `echokrautts` (nicht committet, live/GPU ungetestet): `/tts` mit `ref_audio` +
@@ -205,8 +205,8 @@ Kein Training aus Spieldaten, auch kein Laden eines daraus trainierten Modells i
      (Vendor nimmt nur Pfade) → `inline_reference: false`, Plugin fällt dort aufs Voice-Pack zurück (§5.3).
 4. **Plugin-Service** `IGameVoiceReferenceService` + DB v14 + Backend-Erweiterung
    `EchokrauTtsBackend` (Inline-Referenz) + Sperrlogik.
-   - ✅ 2026-11-09 umgesetzt (nicht committet, ingame ungetestet): `echoscd` als Submodul (Erst-Commit
-     `5ef13d2`, Projekt `echotools/echoscd` im privaten GitLab – Remote noch anzulegen),
+   - ✅ 2026-11-09 umgesetzt (nicht committet, ingame ungetestet): `echodata` als Submodul (Erst-Commit
+     `5ef13d2`, Projekt `echotools/echodata` im privaten GitLab – Remote noch anzulegen),
      `GameVoiceReferenceService` + `GameVoiceDataSource` + Helfer in `Helper/Functional/GameVoice/`,
      Inline-Referenz/`/asr-check`/`/health`-Flags im `EchokrauTtsBackend`, Rückfall aufs Voice-Pack bei
      Ablehnung, `BatchOperation.GameVoiceIndex`. **DB-Version ist v6, nicht v14** (die Migrationskette
@@ -240,7 +240,7 @@ Kein Training aus Spieldaten, auch kein Laden eines daraus trainierten Modells i
 - **F5** **Einmaliger Batch** „Index aufbauen“ (Button, Fortschrittsbalken, über
   `IBatchModeService` wie andere Bulk-Läufe) **plus Option** „Beim Gesprächsstart den aktuellen
   NPC sofort ranken“ (Standard an), falls er noch keinen Index hat. Ohne Index → Voice-Pack.
-- **F6** **Neues kleines Repo** (netstandard2.0-Bibliothek, Arbeitsname `echoscd`, AGPL-3.0),
+- **F6** **Neues kleines Repo** (netstandard2.0-Bibliothek, Name `echodata`, AGPL-3.0),
   eingebunden als Submodul im Plugin; eigene Tests dort.
 - **F7** **Ja**: Hinweis in README und pluginmaster-Beschreibung (KI-Sprachausgabe, optional
   Spielstimme als Referenz, standardmäßig aus).
@@ -411,7 +411,7 @@ Auftrag wörtlich, nur der Abschnitt „Ausgabe“ ist auf die bestehende Logik 
 1. **Recherche-Dokument** `docs/research/game-voice-actor-splits-de.md` (im Plugin-Repo): die Tabelle
    wie oben plus Spalte **Grenz-Token**, Abschnitt „Offene Fragen“, Quellen je Zeile.
 2. **Einträge im Format von `Echokraut/Resources/GameVoiceActorSplits.json`** (Schema `version: 2`,
-   gelesen von `echoscd/EchoScd/VoiceActorSplits.cs`) — KEINE eigene JSON-Datei mit eigenem Schema:
+   gelesen von `echodata/EchoData/Scd/VoiceActorSplits.cs`) — KEINE eigene JSON-Datei mit eigenem Schema:
    ```json
    { "npcName": "Y'shtola", "language": "DE", "boundaryPatches": ["06100"],
      "comment": "Annette Schreier -> Birge Tetzner ab 6.1 (~2022-04); bestätigt; <Quelle-URL>" }

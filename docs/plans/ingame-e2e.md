@@ -791,7 +791,7 @@ B5's sweep presses only buttons without side effects.
   placeholder; after a fast batch the Backend-tab count still says 667 outdated (fast index counts as outdated while Whisper is
   available — intended per the docs, the hint text may need it); xtts first generation after a fresh start 17-18 s in both runs.
 - Deploy: after the KTK reorg the dev folder needs the whole dependency set (`KamiToolKit`, `Echotools.UI`, `Echotools.Logging`,
-  `EchoScd`, `Echokraut` last) — copying only `Echokraut.dll` ended in a `TypeLoadException` and the request was never read.
+  `EchoData`, `Echokraut` last) — copying only `Echokraut.dll` ended in a `TypeLoadException` and the request was never read.
 - Batch ETA lines now restart per phase (ranking, then detection; one clock in the service) — unit-tested, not yet in a game run.
 - Test plan: R5 first line of a new NPC ticked; sub-items with evidence for R2 phase 6, after the batch, voice-change detection,
   assign + export, character field, R5 game voice / no WAV / Qwen-Pocket / MOSS.

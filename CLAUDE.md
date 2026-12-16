@@ -166,7 +166,7 @@ patch range); without one, the exact-name match applies. Safety nets that must s
 any conflict or multi-hit means no game voice, never a foreign one.
 
 The SCD reader / MS-ADPCM decoder / resampler live in the separate repo `echodata` (namespace `EchoData.Scd`,
-net10, AGPL-3.0; GitLab `echotools/echodata`, local clone still in `../echoscd`), included as the submodule
+net10, AGPL-3.0; GitLab `echotools/echodata`), included as the submodule
 `echodata/` with the GitHub mirror URL `https://github.com/RenNagasaki/EchoData.git` (the plugin build clones
 submodules from GitHub). Change it in the local clone, commit there, wait until its pipeline has mirrored `main`
 to GitHub, then bump the submodule pointer here — never edit `echodata/` in place. Its Lumina packages are

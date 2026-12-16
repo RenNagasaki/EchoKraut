@@ -724,7 +724,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
         return result;
     }
 
-    /// <summary>echoscd splits keyed by <c>character:&lt;id&gt;</c> for every active character with a split.</summary>
+    /// <summary>echodata splits keyed by <c>character:&lt;id&gt;</c> for every active character with a split.</summary>
     private VoiceActorSplits SplitsOf(GameVoiceCharacterSet set)
     {
         var file = new VoiceActorSplitsFile { Version = 2 };
@@ -1537,7 +1537,7 @@ public sealed class GameVoiceReferenceService : IGameVoiceReferenceService, IGam
     private static string LruKey(IEnumerable<TokenEpoch> selection) =>
         string.Join(" ", selection.Select(p => p.ToString()).OrderBy(s => s, StringComparer.Ordinal));
 
-    /// <summary>echoscd language code (also what <c>SpeechTextFilter</c>, splits and context names use).</summary>
+    /// <summary>echodata language code (also what <c>SpeechTextFilter</c>, splits and context names use).</summary>
     internal static string LanguageCode(ClientLanguage language) => GameVoiceCharacterResolver.LanguageCode(language);
 
     /// <summary>The data source already resamples to 24 kHz mono; this guards a source that does not.</summary>

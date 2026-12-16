@@ -226,7 +226,7 @@ Daraus und aus den Sprechern je Blatt (Zeilen gezählt):
   < 06100 < 06505 < 07000), deshalb funktioniert `VoiceActorSplits.EpochName` so wie er ist.
 - **Grenz-Tokens sollten auf `XXY00` bzw. `XX505` normiert sein.** Das Beispiel `06010` in
   `GameVoiceActorSplits.json` (`_comment`), `VoiceActorSplitEntry.BoundaryPatches`-Doku, Plan §11.6
-  und `EchoScd.Tests/VoiceActorSplitsTests.cs` sortiert zwar zufällig richtig (es gibt kein Blatt
+  und `EchoData.Tests/Scd/VoiceActorSplitsTests.cs` sortiert zwar zufällig richtig (es gibt kein Blatt
   zwischen 06006 und 06100), bedeutet aber nach dem Schema „6.0, Teil 10“ — eine Abbildung Token →
   Patch → Quest würde daraus **6.0** machen und die neue Stimme zu früh wählen. Für „ab 6.1“ ist
   `06100` richtig.
@@ -406,7 +406,7 @@ Für NPC + Sprache mit Grenzen `b1 < … < bn` (normierte Tokens):
 4. Fortschritt ändert sich → nur der Schnappschuss wechselt; der nächste Satz wählt neu (Index hat
    alle Epochen).
 
-Umsetzungshinweis: `VoiceActorSplits` (EchoScd, ohne Spielabhängigkeit) bekommt eine reine Funktion
+Umsetzungshinweis: `VoiceActorSplits` (EchoData.Scd, ohne Spielabhängigkeit) bekommt eine reine Funktion
 `EpochForProgress(npc, lang, Func<string, bool?> reached)` o. ä.; die Spiel-Abfrage bleibt im Plugin
 hinter einem Interface (`IStoryProgress`), damit die Auswahl mit Fakes testbar ist.
 
@@ -466,7 +466,7 @@ Alles im Client per Debug-Befehl/Log, Charakter mit bekanntem Stand. IDs aus §2
   `02200` = älteste Epoche). Für eine Grenze `02100` existiert kein Clip, die Grenze trennt also
   praktisch nichts.
 - Die Beispiel-/Test-Token `06010` in `GameVoiceActorSplits.json` (`_comment`),
-  `echoscd/EchoScd/VoiceActorSplits.cs` (Doku) und `echoscd/EchoScd.Tests/VoiceActorSplitsTests.cs`
+  `echodata/EchoData/Scd/VoiceActorSplits.cs` (Doku) und `echodata/EchoData.Tests/Scd/VoiceActorSplitsTests.cs`
   auf `06100` umstellen, wenn §11.4 umgesetzt wird (hier bewusst nicht geändert).
 
 ## 6. Quellen
