@@ -14,7 +14,7 @@ using Echotools.Logging.Enums;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
@@ -82,7 +82,7 @@ public sealed unsafe partial class NativeConfigWindow
     public const string CharactersConfirmId = "EKCharactersConfirm";
 
     /// <summary>The "Delete saved" popup, exposed so <c>NativeWindowManager.OwnedWindows</c> covers it.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? CharactersConfirmWindow => _charConfirmWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon? CharactersConfirmWindow => _charConfirmWindow;
 
     private CharacterBatchRunner Batch => _batch ??= new CharacterBatchRunner(GenerateBatch, OnCharacterLoadError);
 

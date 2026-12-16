@@ -2,7 +2,7 @@ using System;
 using System.Numerics;
 using Echokraut.Helper.Functional;
 using Echokraut.Localization;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;

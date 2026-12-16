@@ -8,7 +8,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
@@ -42,7 +42,7 @@ public sealed unsafe partial class NativeConfigWindow
     private volatile bool _vpRemapVoices;
 
     /// <summary>The "replace the voices?" popup while open; part of the dialogue-advance hit test.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? VoicePackConfirmWindow => _vpConfirmWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon? VoicePackConfirmWindow => _vpConfirmWindow;
 
     /// <summary>The panel at <paramref name="position"/>, its height the sum of its controls (it never scrolls).</summary>
     private void SetupVoicePackPanel(Vector2 position, float w)

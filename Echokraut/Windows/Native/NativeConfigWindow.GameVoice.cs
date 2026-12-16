@@ -12,7 +12,7 @@ using Echotools.Logging.Enums;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 
@@ -62,7 +62,7 @@ public sealed unsafe partial class NativeConfigWindow
     private volatile bool _gvDeleteRunning;
 
     /// <summary>The opt-in / delete popup while open — part of the dialogue-advance hit test.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? GameVoiceConfirmWindow => _gvConfirmWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon? GameVoiceConfirmWindow => _gvConfirmWindow;
 
     /// <summary>
     /// The game voice panel of the voice sources page. The game-voice characters button sits in the page header instead

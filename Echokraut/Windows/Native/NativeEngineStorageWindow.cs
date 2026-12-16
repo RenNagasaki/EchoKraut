@@ -13,7 +13,7 @@ using Echotools.Logging.Services;
 using Echotools.UI.Nodes;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
@@ -87,7 +87,7 @@ public sealed unsafe class NativeEngineStorageWindow : NativeAddon, E2eUi.IE2eSw
     }
 
     /// <summary>The "Remove engine?" popup while it exists, part of the dialogue-advance hit test and the probe.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? ConfirmWindow => _confirmWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon? ConfirmWindow => _confirmWindow;
 
     E2eUi.E2eSweepSteps E2eUi.IE2eSweepable.SweepSteps()
     {

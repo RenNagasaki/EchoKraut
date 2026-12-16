@@ -17,7 +17,7 @@ using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
 namespace Echokraut.Windows.Native;
@@ -96,7 +96,7 @@ public sealed unsafe class NativeGameVoiceCharactersWindow : NativeAddon, E2eUi.
     }
 
     /// <summary>The "drop own copies?" popup while open, part of the dialogue-advance hit test.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? ConfirmWindow => _confirmWindow;
+    internal KamiToolKit.Core.Primitives.NativeAddon? ConfirmWindow => _confirmWindow;
 
     /// <summary>
     /// E2E stage <c>ui</c>: the three lists and the detail of the first visible character (a view). The search field is a

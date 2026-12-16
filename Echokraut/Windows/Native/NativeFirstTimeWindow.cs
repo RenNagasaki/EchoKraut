@@ -15,7 +15,7 @@ using Echokraut.Windows.E2eUi;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 
 using static Echokraut.Windows.Native.NativeNodeFactory;
@@ -154,7 +154,7 @@ public sealed unsafe class NativeFirstTimeWindow : NativeAddon, E2eUi.IE2eSweepa
     }
 
     /// <summary>The engine switch popup while open; part of the dialogue-advance hit test.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
+    internal KamiToolKit.Core.Primitives.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
 
     /// <summary>Internal name of the wizard's "Switch from AllTalk to EchokrauTTS?" popup (closing it = Cancel).</summary>
     public const string EngineSwitchConfirmId = "EKWizardEngineSwitchConfirm";

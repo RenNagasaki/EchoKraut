@@ -8,7 +8,7 @@ using Echokraut.Helper.Functional;
 using Echokraut.Localization;
 using Echotools.UI.Nodes;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 using EKConfig = Echokraut.DataClasses.Configuration;
 

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using Echokraut.Services;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 namespace Echokraut.Windows.E2eUi;
 

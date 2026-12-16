@@ -19,7 +19,7 @@ using KamiToolKit;
 using KamiToolKit.Services.Controllers;
 using KamiToolKit.Core.Enums;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 using ManagedBass;
 using EKConfig = Echokraut.DataClasses.Configuration;
@@ -142,12 +142,12 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
         _talkController = new AddonController
         {
             AddonName = "Talk",
-            OnSetup = OnAttach,
-            OnUpdate = OnUpdate,
+            OnPostSetup = OnAttach,
+            OnPostUpdate = OnUpdate,
             OnFinalize = OnDetach,
         };
         // KamiToolKit (latest) asserts the main/framework thread inside
-        // AddonController.Enable() (and OnSetup runs synchronously there if Talk is
+        // AddonController.Enable() (and OnPostSetup runs synchronously there if Talk is
         // already open). Plugin construction runs off the framework thread, so enable
         // on the framework thread to satisfy the assert. Runs synchronously if we're
         // already on it.

@@ -6,7 +6,7 @@ using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Windows.E2eUi;
 using Echotools.UI;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 
 namespace Echokraut.Windows.Native;
 

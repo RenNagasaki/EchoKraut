@@ -20,7 +20,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
 using KamiToolKit.Core.Enums;
 using KamiToolKit.UI.Nodes;
-using KamiToolKit.UI.Nodes.ComponentNode;
+using KamiToolKit.UI.Nodes.Components;
 using KamiToolKit.UI.Nodes.Layout;
 using EKConfig = Echokraut.DataClasses.Configuration;
 
@@ -1245,7 +1245,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     private void SwitchEngine(TTSBackends target) => Task.Run(() => _voiceSync.SwitchEngine(target));
 
     /// <summary>The engine switch popup while open; part of the dialogue-advance hit test.</summary>
-    internal KamiToolKit.Core.Primitives.NativeAddon.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
+    internal KamiToolKit.Core.Primitives.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
 
     private void DisposeEngineSwitchConfirm()
     {
