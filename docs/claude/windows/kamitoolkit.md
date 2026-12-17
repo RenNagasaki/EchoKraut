@@ -18,11 +18,11 @@ Done to fix the dialog voice-switch crash. Full detail: `docs/plans/ktk-update-m
 
 ## KamiToolKit version + which shared workarounds still apply (checked 2026-11-23)
 
-Pinned at `62349f6` ("Remove redundant interface", 2026-11-22), updated from `6b7b191` (71 commits).
-Echotools' own `KamiToolKit` submodule (standalone build only) is on the same commit. The shared KTK
-workarounds for all plugins were written against older pins, so this is what re-checking them against
-`62349f6` found. **Re-check this list on the next KTK bump** — a workaround kept past its cause is
-worse than none, because it hides the real API.
+The pin is Echotools' `KamiToolKit` gitlink, the only copy in the build since 2026-12-17 (`15ef2f4` then); a bump
+is an Echotools pointer move. The list below was last re-checked at `62349f6` ("Remove redundant interface",
+2026-11-22, updated from `6b7b191`). The shared KTK workarounds for all plugins were written against older pins,
+so this is what re-checking them against `62349f6` found. **Re-check this list on the next KTK bump** — a
+workaround kept past its cause is worse than none, because it hides the real API.
 
 - **Setting the text of a hidden, empty `TextNode` shows it again (ed99707, measured 2026-12-06).** A tab hidden in
   `OnSetup` whose labels were created with `""` and filled later showed on top of the active tab until the next

@@ -84,7 +84,7 @@ let units = Array.isArray(args) ? args : (args && args.units) || null
 if (!units) {
   phase('Discover')
   const d = await agent(
-    'Discover the review units for a DRY/KISS/SOLID audit of the Echokraut plugin. Using Bash/Glob from the repo root, list every C# source file under the Echokraut/ project directory, EXCLUDING obj/ and bin/, the git submodules (KamiToolKit/, Echotools/, echodata/), the Echokraut.Tests/ project, and EchokrautLocalInstaller/. Group files into units of at most 12 by their immediate subdirectory under Echokraut/ (Services, DataClasses, Windows, Helper, Enums, ...). Split oversized directories into numbered chunks (Services-1, Services-2, ...). Merge leftover units of <=2 files into a single "Misc" unit. Return the units array.',
+    'Discover the review units for a DRY/KISS/SOLID audit of the Echokraut plugin. Using Bash/Glob from the repo root, list every C# source file under the Echokraut/ project directory, EXCLUDING obj/ and bin/, the git submodules (Echotools/, echodata/), the Echokraut.Tests/ project, and EchokrautLocalInstaller/. Group files into units of at most 12 by their immediate subdirectory under Echokraut/ (Services, DataClasses, Windows, Helper, Enums, ...). Split oversized directories into numbered chunks (Services-1, Services-2, ...). Merge leftover units of <=2 files into a single "Misc" unit. Return the units array.',
     { label: 'discover', phase: 'Discover', schema: DISCOVER_SCHEMA, model: 'sonnet' }
   )
   units = d.units

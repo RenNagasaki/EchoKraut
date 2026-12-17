@@ -64,7 +64,7 @@ sonarqube:
     - cp Echokraut/Services/DriveAuthProvider.Secrets.cs.example Echokraut/Services/DriveAuthProvider.Secrets.cs
     - dotnet tool install --global dotnet-sonarscanner
     - export PATH="$PATH:$HOME/.dotnet/tools"
-    - dotnet sonarscanner begin /key:"$SONAR_PROJECT_KEY" /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN" /d:sonar.exclusions="KamiToolKit/**,Echotools/**,EchokrautLocalInstaller/**"
+    - dotnet sonarscanner begin /key:"$SONAR_PROJECT_KEY" /d:sonar.host.url="$SONAR_HOST_URL" /d:sonar.token="$SONAR_TOKEN" /d:sonar.exclusions="Echotools/**,EchokrautLocalInstaller/**"
     - dotnet build
     - dotnet test --no-build --filter "Category!=Live"
     - dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"

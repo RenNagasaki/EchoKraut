@@ -1,0 +1,8 @@
+<Project>
+  <!-- A leftover root KamiToolKit (old checkouts keep the folder after the submodule was removed) would win in
+       Echotools/UI/UI.csproj while Echokraut uses Echotools/KamiToolKit: two incompatible KamiToolKit assemblies. -->
+  <Target Name="NoRootKamiToolKit" BeforeTargets="BeforeBuild">
+    <Error Condition="Exists('$(MSBuildThisFileDirectory)KamiToolKit')"
+           Text="Leftover root KamiToolKit folder at $(MSBuildThisFileDirectory)KamiToolKit: KamiToolKit now comes from Echotools/KamiToolKit. Delete that folder and run git submodule update --init --recursive." />
+  </Target>
+</Project>

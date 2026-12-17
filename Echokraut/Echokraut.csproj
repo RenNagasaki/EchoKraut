@@ -149,7 +149,7 @@
   -->
 
   <ItemGroup>
-    <ProjectReference Include="..\KamiToolKit\KamiToolKit.csproj" />
+    <ProjectReference Include="..\Echotools\KamiToolKit\KamiToolKit.csproj" />
     <ProjectReference Include="..\Echotools\Logging\Logging.csproj" />
     <ProjectReference Include="..\Echotools\UI\UI.csproj" />
     <!-- echodata (submodule, AGPL-3.0): SCD reader (MS-ADPCM only, Ogg-coded entries never read),

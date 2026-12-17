@@ -8,8 +8,13 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 fix when one is missing.
 
 Prerequisites on a fresh checkout (any OS):
-- `git submodule update --init` — not recursive: Echotools' own nested `KamiToolKit` is not needed,
-  `Echotools/UI` builds against the plugin's root `KamiToolKit` when it exists.
+- `git submodule update --init --recursive`: KamiToolKit comes only from `Echotools/KamiToolKit` (no root copy since
+  2026-12-17), so Echotools pins the one version and a KTK bump is an Echotools pointer move.
+- Old checkouts: delete any root `KamiToolKit/` (even a partial one) after pulling. Two copies give incompatible
+  assemblies; the root `Directory.Build.targets` guard fails the build (BeforeBuild of every project, UI included)
+  and verify.js stops first. Limits: restore runs before it and resolves UI against the leftover (it did not
+  fail, measured 2026-12-17); design-time IDE builds skip it; an old worktree without its own copy of the file is
+  guarded by the enclosing checkout's; a Directory.Build file added inside Echotools would stop the import there.
 - `Echokraut/Services/DriveAuthProvider.Secrets.cs` (gitignored): copy the real one from the PC; CI
   uses the `.example` file instead (builds, but Drive auth doesn't work).
 
@@ -33,7 +38,7 @@ macOS (Apple Silicon, set up 2026-11-08):
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`
-- Exclusions: `KamiToolKit/**`, `Echotools/**`, `EchokrautLocalInstaller/**`
+- Exclusions: `Echotools/**`, `EchokrautLocalInstaller/**` (`Echotools/**` covers its nested KamiToolKit)
 - ⚠ **Pass them on the `begin` command every time** — they are per-analysis, not stored on the
   project. A run without them pulls the submodules back into the issue list (once measured:
   685 → 1226 open issues). Quoting matters: `/d:sonar.exclusions="..."` inside a `cmd //c "..."`
@@ -45,7 +50,6 @@ macOS (Apple Silicon, set up 2026-11-08):
 ## Hook Enforcement (some CLAUDE.md rules are now deterministic gates)
 Plan/design: `docs/plans/claude-md-rules-to-hooks.md`.
 - **Global** (`~/.claude/hooks/`, registered in `~/.claude/settings.json`): `git-guard.js` (deny push / AI-attribution, ask on `git commit`), `block-submodule-edits.js` (deny edits under any `.gitmodules` path), `no-stray-docs.js` (ask on new stray `.md`).
-- **Dalamud tier** (same dir, self-scoped via the `KamiToolKit` submodule marker): `dalamud-mark-dirty.js` (PostToolUse) + `dalamud-verify-on-stop.js` (Stop → build+test gate, only when `.cs/.csproj` changed), `dalamud-log-method-warn.js` (advisory).
 - **Echokraut tier** (committed in-repo): `.claude/hooks/echokraut-commit-gate.js` (PreToolUse Bash → deny `git commit` unless a changelog file is staged, EN/DE in sync, and `<Version>` > latest GitHub tag; merge commits exempt). ⚠ It inspects the index *before* the command runs: `git add … && git commit` in one Bash call is denied — stage in one call, commit in the next. It also fires for commits in sibling repos (e.g. `../echokrautts`) when the session runs from here; there use `(no changelog: wrapper repo …)`. Registered in the **committed** `.claude/settings.json`; the repo's own `.gitignore` ignores `.claude/*` and re-includes `.claude/settings.json` + `.claude/hooks/`.
 - **Dalamud log hook** (committed in-repo): `.claude/hooks/dalamud-log-method-warn.js` (PostToolUse advisory: warns when a log call passes an empty method name instead of `nameof(Method)`); self-test `dalamud-log-method-warn.test.js` runs first in `.claude/verify.js`.
 - A `type: "agent"` Stop hook runs a conservative DRY/KISS/SOLID review globally (experimental; fires a subagent at every turn-end — remove that one entry in `~/.claude/settings.json` to disable).
@@ -108,12 +112,13 @@ EchokrautLocalInstaller/ — Standalone local installer for EchokrauTTS (+ start
                            Linux: runs inside Wine, starts the wrapper natively via launch_linux.sh
                            → see EchokrautLocalInstaller/CLAUDE.md
 EchokrautLocalInstaller.Tests/ — xUnit tests for the installer
-KamiToolKit/             — Git submodule (DO NOT EDIT)
+Directory.Build.targets  — guard: build fails while a leftover root KamiToolKit/ exists
 Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI components
+  KamiToolKit/           — nested submodule, the only KamiToolKit of the build (Echotools pins it)
   Logging/               — ILogService, EchoEventId, TextSource
   UI/                    — Native UI nodes; DropDownRegistry collapses a window's open dropdowns (PaginationBar unused)
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
-                           standalone UI builds against echotools' own KamiToolKit submodule
+                           UI.csproj still prefers a root KamiToolKit when one exists (hence the guard)
 echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) — EchoData.Scd: SCD reader (MS-ADPCM
                            only), decoder, resampler, signal metrics, text filter, voice-actor splits
 ```
