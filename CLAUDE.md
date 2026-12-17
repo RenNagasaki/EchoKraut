@@ -8,8 +8,8 @@ FFXIV Dalamud plugin — NPC dialogue TTS via AllTalk_TTS.
 fix when one is missing.
 
 Prerequisites on a fresh checkout (any OS):
-- `git submodule update --init --recursive` — **recursive**: OtterGui has its own submodule
-  `OtterGuiInternal`, without it OtterGui fails with CS0246.
+- `git submodule update --init` — not recursive: Echotools' own nested `KamiToolKit` is not needed,
+  `Echotools/UI` builds against the plugin's root `KamiToolKit` when it exists.
 - `Echokraut/Services/DriveAuthProvider.Secrets.cs` (gitignored): copy the real one from the PC; CI
   uses the `.example` file instead (builds, but Drive auth doesn't work).
 
@@ -33,7 +33,7 @@ macOS (Apple Silicon, set up 2026-11-08):
 
 ## SonarQube
 - Project key: `echotools_echokraut_9b9e9dc6-3913-4c86-9a4d-57f0a73cf354`
-- Exclusions: `KamiToolKit/**`, `Echotools/**`, `EchokrautLocalInstaller/**`, `OtterGui/**`
+- Exclusions: `KamiToolKit/**`, `Echotools/**`, `EchokrautLocalInstaller/**`
 - ⚠ **Pass them on the `begin` command every time** — they are per-analysis, not stored on the
   project. A run without them pulls the submodules back into the issue list (once measured:
   685 → 1226 open issues). Quoting matters: `/d:sonar.exclusions="..."` inside a `cmd //c "..."`
@@ -114,7 +114,6 @@ Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI
   UI/                    — Native UI nodes; DropDownRegistry collapses a window's open dropdowns (PaginationBar unused)
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
                            standalone UI builds against echotools' own KamiToolKit submodule
-OtterGui/                — Git submodule (DO NOT EDIT) — ImGui utilities (unused, kept for submodule)
 echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) — EchoData.Scd: SCD reader (MS-ADPCM
                            only), decoder, resampler, signal metrics, text filter, voice-actor splits
 ```
@@ -227,58 +226,6 @@ nächsten Release ersetzen, nicht daneben einen zweiten anlegen.
 - **Keep CLAUDE.md files up to date**: Update the relevant CLAUDE.md whenever you discover patterns, constraints, gotchas, or conventions. If a rule applies to all Dalamud plugins, add it to `../CLAUDE.md` instead.
 
 ## Changelog Maintenance (mandatory per commit)
-
-Every commit must contribute to a changelog file under `Echokraut/Resources/Changelogs/`. The user-facing changelog popup (`NativeChangelogWindow` + `IChangelogService`) reads these embedded files and shows entries between `Configuration.LastSeenChangelogVersion` and the current `Plugin.PluginVersion` to every user after a plugin update — so a commit without a changelog touch silently disappears from the user's "what's new" view.
-
-### Per-commit workflow
-
-Before staging a commit, run these steps in order:
-
-1. **Compare project version against the latest release tag — on GitHub.**
-   - "Latest release tag" means the highest-versioned tag on the GitHub mirror, **excluding any tag that starts with `ELI-`** (those tags belong to the standalone `EchokrautLocalInstaller` project, not the plugin, and must never influence Echokraut versioning).
-   - Authoritative lookup command:
-     ```bash
-     git ls-remote --tags github 2>/dev/null \
-       | awk -F/ '{print $NF}' \
-       | grep -v '\^{}$' \
-       | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' \
-       | sort -V \
-       | tail -1
-     ```
-     The strict `X.Y.Z.W` regex excludes both `ELI-*` (EchokrautLocalInstaller) and any one-off marker tags (`TEST`, etc.). `\^{}` strips peeled tags; `sort -V` sorts `0.10.0.0` after `0.9.9.9`.
-   - Why GitHub: users install from GitHub Releases; local tags may never be pushed and GitLab tags can be in flight. The mirror pushes GitLab → GitHub, so GitHub is the authoritative release record.
-   - Project version: `<Version>` element in `Echokraut/Echokraut.csproj`.
-2. **If `<Version>` ≤ latest tag**, bump it before committing.
-   - Default bump is **patch** (last segment +1). Example: tag `0.19.0.0`, project `0.19.0.0` → bump to `0.19.0.1`.
-   - Bump **minor** (`0.19.0.0` → `0.19.1.0`) when the commit ships a user-visible feature significant enough to call out in release notes.
-   - Bump **major/minor manually** for breaking changes — never do that automatically.
-   - The `<Version>` value drives `Plugin.PluginVersion`, which is what `IChangelogService` compares against. A version that's not strictly greater than the latest released tag means the changelog popup logic can't distinguish "you're on the released version" from "you've got newer commits from the build pipeline".
-3. **Update both changelog files** for the post-bump version: `Echokraut/Resources/Changelogs/v{NEW_VERSION}_EN.txt` and `_DE.txt`. Two cases:
-   - **First commit on a new version** (file doesn't exist yet): create both files. Use any existing `v{X}_EN/DE.txt` as a template — `MAJOR NEW FEATURES` / `IMPROVEMENTS` / `BUG FIXES`, ASCII section headers, blank lines between entries (the section splitter in `NativeChangelogWindow` relies on those for rendering). **Also add two `<EmbeddedResource Include="Resources\Changelogs\v{NEW_VERSION}_{LANG}.txt" />` lines** to `Echokraut/Echokraut.csproj` (mirror the pattern of the existing entries). Without those, MSBuild won't embed the new files and the runtime resource enumeration silently misses them.
-   - **Subsequent commits on the same version**: append a new bullet to the appropriate section (`MAJOR NEW FEATURES` for `[NEW]` items, `IMPROVEMENTS` for refinements, `BUG FIXES` for fixes). Keep the bullet prose short — match the existing tone (concrete + user-visible, not implementation detail).
-   - **Multi-section commits**: a single commit can legitimately touch multiple sections (e.g. a bug fix that ships a small UX tweak alongside it). Write a bullet in each affected section.
-4. **Both languages must stay in sync.** When you add an entry to `_EN.txt`, add the corresponding German translation to `_DE.txt` in the same position. FR/JA fall back to EN at runtime (no FR/JA changelog files yet).
-5. **Internal-only refactors / test churn / CI tweaks** that have zero user-visible effect can skip the changelog with a one-line note in the commit message (`(no changelog: internal refactor)`). Use this sparingly — when in doubt, write the entry. The `INTERNAL / DEVELOPER` section was deliberately removed from `v0.19.0.0` because it noised up the user-facing popup; do not reintroduce it.
-6. **Merge commits are exempt.** A `--no-ff` merge from a feature branch into `main` doesn't introduce content beyond what's already in the feature-branch commits (which already updated the changelog when they were made). Don't bump or touch the changelog on the merge.
-
-### Worked example
-
-Latest tag is `0.19.0.0`. csproj `<Version>` is `0.19.0.0`. You're about to commit a None-mode UI fix.
-
-- Step 2: bump csproj `<Version>` to `0.19.0.1`.
-- Step 3: file `v0.19.0.1_EN.txt` doesn't exist → create it with a `BUG FIXES` section containing the new bullet. Same for `v0.19.0.1_DE.txt`.
-- csproj entry added to `<EmbeddedResource>` block (mirror the pattern used for `v0.19.0.0_*`).
-- Stage csproj + both new changelog files + the actual fix → commit.
-
-Next commit on the same version:
-
-- Step 1: latest tag is still `0.19.0.0`, project is `0.19.0.1` (> tag) → no bump needed.
-- Step 3: append the new bullet to the existing `v0.19.0.1_*.txt` files.
-
-When a release tag is created (e.g. `0.19.0.1`):
-
-- The next commit triggers step 2 again (project equals tag) → bump to `0.19.0.2` → new pair of changelog files created → cycle continues.
-
-### Why this is per-commit, not per-PR
-
-Echokraut commits go directly to the GitLab `main` branch (only larger features use feature branches). There's no PR review chokepoint where a "changelog reminder" would be enforced. The rule lives here so anyone making a commit (Claude or human) checks before staging.
+Every commit adds to `Echokraut/Resources/Changelogs/v{VERSION}_EN.txt` + `_DE.txt` (in sync), with `<Version>` above the
+latest GitHub `X.Y.Z.W` tag (never `ELI-*`) and new files embedded in the csproj; internal-only commits use
+`(no changelog: <reason>)`, merge commits are exempt. **Read `docs/claude/changelog.md` before every commit** (full workflow).
