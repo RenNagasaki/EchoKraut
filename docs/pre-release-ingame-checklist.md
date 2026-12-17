@@ -38,6 +38,53 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
+## 🎯 Release-Testplan: EchokrauTTS 0.0.4.0 · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
+
+> Wrapper release after 0.0.3.2 (echokrautts `6173895`..`5a89931`; release text: echokrautts
+> `docs/RELEASE_NOTES.md` › `Unreleased`). No new engine, `engines.json` unchanged. The plugin side of
+> the engines feature is tested in the 0.20.0.1 block below (U1-U3); the forever choice in the plugin
+> is a separate, not yet built plugin change and gets its own items then. Platforms as in the 0.20.0.0
+> block (**W** / **L** / **A** / **D** / **M**).
+>
+> **Release order:** zip (`build-release-zip.py`) -> tag 0.0.4.0 + GitHub release (also starts the
+> Docker build) -> `RemoteUrls.json` `echokrauTtsVersion` -> plugin with
+> `EngineStorageMinWrapperVersion = "0.0.4.0"`. No installer release for this tag; whether arg 13/15
+> forwards `-1` is checked (`EchokrauTtsServeArgsTests`) by the plugin forever change, not here.
+
+### Covered by unit tests (do NOT test by hand)
+Disk cache: hit, expiry, sweep, `-1` = forever, stale-days auto only with `parent_pid`
+(`test_response_cache.py`, `test_config.py`) · old `response_cache_max_mb` key ignored
+(`test_config.py::test_old_response_cache_max_mb_key_is_ignored`) · uninstall targets, shared roots,
+path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight location
+(`test_xtts_backend.py`, `test_hfcache.py`) · image matrix and tags, container refusals
+(`test_docker_images.py`, `test_container.py`).
+
+### V1. Update an existing install (W, test install, via the plugin's wrapper update)
+- [ ] **W** 0.0.3.2 with XTTS active -> 0.0.4.0: XTTS downloads once into `models/`, then speaks; the second start downloads nothing; the old `hub/models--tts-hub--XTTS-v2` in the home HF cache is left alone
+- [ ] **W** 0.0.3.2 -> 0.0.4.0 with another engine active (e.g. OmniVoice): no new download, first line speaks
+- [ ] **W** Cache with the plugin default (`""` = 5 min): the same line twice is served from `cache/tts/<engine>/` (second one immediate); after a wrapper restart within the window it is still a hit
+- [ ] **W** Plugin checkbox off (`"0"`): nothing is written under `cache/tts/`
+- [ ] **W** `/health` `response_cache` reports dir, size (mb), `forever` false, `stale_days` 30 for the plugin-started instance
+
+### V2. Mixed states
+- [ ] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused
+- [ ] **W** New plugin 0.20.0.1 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0
+- [ ] **M** `-1` sent to a wrapper < 0.0.4.0 means OFF there (negative clamped to 0): the plugin must never send it to an older wrapper (decision 2026-12-17, item for the plugin forever change)
+
+### V3. Docker (D)
+- [ ] **D** Tag build creates all 12 images plus `latest`, `latest-rocm`, `latest-cpu` and the version tags (workflow run on the 0.0.4.0 tag)
+- [ ] **D** `latest` (omnivoice-cuda) with GPU: ready + `/tts`; the `/data/cache` volume holds the cache and survives `docker compose down/up`
+- [ ] **D** `pocket-cpu` without `--gpus`: ready + `/tts`
+- [ ] **D** Foreign `F5W_TTS_BACKEND` on an image is refused with the image name to use, before any download
+- [ ] **D** XTTS image: weights land under `/data/models`, a container restart downloads nothing
+
+### V4. Other platforms
+- [ ] **L** Linux/Wine: update to 0.0.4.0, first line speaks, cache folder created
+- [ ] **A** AMD (rocm_win or ROCm Linux): update to 0.0.4.0, first line speaks
+- [ ] **M** Full `node .claude/verify.js` green on the release tree (echokrautts)
+
+---
+
 ## 🎯 Release-Testplan: Plugin 0.20.0.1 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page) · Engine page (plan 2026-12-13-ui-engine-page)
 
 > Block for the release after 0.20.0.0; the 0.20.0.0 block below stays as it is. Platforms as in that
