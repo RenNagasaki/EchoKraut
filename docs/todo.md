@@ -77,6 +77,21 @@ without stealing focus); needs an ELI release. Own session.
 
 ---
 
+## 5. Playback speed for local files (0.5x - 2x)
+
+Make the playback speed of local audio files adjustable from 0.5x to 2x: one global setting plus an
+override per NPC and per voice. Own session.
+
+---
+
+## 6. Real phonetic corrections
+
+Pronunciation entries today replace text before TTS (`phonetic_corrections`). Add real phonetic
+corrections (pronunciation given as phonemes, not as a respelled word). Scope and engine support
+still to be clarified. Own session.
+
+---
+
 ---
 
 ## See also
