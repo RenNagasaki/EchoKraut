@@ -1,0 +1,36 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.2
+================================================================================
+
+
+==============================================================================
+IMPROVEMENTS
+==============================================================================
+
+[macOS] Local hosting is marked as not available yet
+  On macOS (XIV on Mac) the local TTS engine cannot run yet. "Local TTS" is
+  greyed out in the Engine tab and in the first-time setup, with a short
+  note; use a remote server or Audio Files Only. A setup that was already on
+  Local stays there but never starts, and Home says why.
+
+[Linux] GPU options show up on Linux
+  Echokraut now finds an NVIDIA or ROCm GPU on Linux, so the GPU-only engine
+  options appear there too.
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[macOS] No more error about the CUDA check at startup
+  On macOS every plugin start logged an error while checking for CUDA.
+
+[Links] Discord links open again on macOS and Linux
+  The Discord buttons on Home and in the first-time setup did nothing on
+  macOS and Linux.
+
+[Audio Files Only] No more needless errors in the log
+  In Audio Files Only mode every line without a saved audio file logged
+  "Failed to generate audio", and every newly met NPC "Couldn't find voice
+  for NPC". Both are now quiet; the mode needs no voice.

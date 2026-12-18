@@ -1,0 +1,182 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.1
+================================================================================
+
+
+==============================================================================
+MAJOR NEW FEATURES
+==============================================================================
+
+[Window] One Echokraut window with a Home page
+  /ek now opens the Echokraut window on its new Home page instead of the Voice
+  Clip Manager. The window has the tabs Home, Characters, Voices, Engine and
+  Settings (plus Developer in developer mode). /ekconfig opens the same
+  window on the Settings overview; the same command again closes it.
+
+  - Home shows the engine status with Start/Stop, playback on/off and volume,
+    what is voiced (dialogue, battle dialogue, bubbles, chat), the last spoken
+    line with "Edit this character", and links to What's new and Discord.
+  - "What's new" shows the changelog of your installed version at any time.
+
+[Characters] All characters, their voices and clips on one page
+  The Characters tab replaces the Voice Clip Manager, its clip window and the
+  NPC edit popup.
+
+  - The list shows every NPC or player (switch "Show") with race and gender,
+    voice and "saved / total" clips; search by name or voice, filter by
+    quest type. "Generate all missing" and its counter work on exactly the
+    characters the list shows.
+  - A click opens the character page in the same window: Back returns to the
+    list, the arrows step to the previous or next character (wrapping around).
+  - Voice, volume and "Voice this character" are saved as soon as you change
+    them; race and gender corrections sit under "Advanced". There is no Save
+    button any more.
+  - The clips are grouped by quest type (click a group to open or close it),
+    with play, regenerate and the full text on click. "Generate missing" and
+    "Delete saved" work on all clips of the character; deleting asks first.
+  - The music note in the dialogue toolbar and "Edit this character" on Home
+    open the page of that character.
+
+[Engine] Remove EchokrauTTS engines you no longer use
+  Engine tab -> Local -> "Engines and disk space..."
+  lists every engine of your local EchokrauTTS with the space removing it
+  frees. Remove deletes one engine you are not using; the active engine stays.
+  Switching back to a removed engine installs it again on the next start.
+
+  - Needs a newer EchokrauTTS; with the current one the window says so and
+    changes nothing.
+  - Files Windows still holds open are deleted after "Restart EchokrauTTS".
+
+[Voices] Every voice gets its own page
+  "Configure" in the Voices tab now opens the voice's page in the same window
+  instead of a popup.
+
+  - Left: enabled, random NPC voice, narrator, adult/child/elder, note and
+    volume. Right: allowed genders and races. Every change is saved at once.
+  - Back returns to the list, the arrows step to the previous or next voice of
+    the (searched) list and wrap around.
+  - "Voice sources" next to the search opens the voice pack download and the
+    game voice reference on their own page; the list is no longer covered by
+    folded sections.
+
+[Voices] Hear a voice before you pick it
+  "Play voice sample" on a voice page and next to the voice dropdown of a
+  character page speaks a short sample; "Stop" ends it. It only ever stops
+  its own sample, never a running NPC line.
+
+
+==============================================================================
+IMPROVEMENTS
+==============================================================================
+
+[Install] Much smaller download
+  The plugin download shrank from about 20 MB to about 6 MB. Updates on slow
+  connections no longer run into Dalamud's 100-second download limit.
+
+[Settings] Developer mode keeps maintainer tools out of the way
+  Settings -> Developer mode -> "Developer mode" (off by default). Without it
+  the Developer tab (logs), Game Data Tools (/ekdata), the game voice character editor and a
+  few maintainer options (custom engine data, alias variants, Whisper
+  checks, reload remote mappings) stay hidden. Turn it on when a maintainer
+  asks you for logs or tests.
+
+[Voices] Voice pack and audio packages moved to where you use them
+  - The voice pack download now sits in Voices -> "Voice sources".
+    When the target folder already holds voices, Echokraut asks before it
+    replaces them, and the voice list refreshes after the download.
+  - Export and import of audio packages moved to Settings -> Storage and
+    sharing -> "Audio package" and now also work in "Audio Files Only" mode.
+
+[Settings] Settings as an overview with one page per section
+  - The Settings tab opens on an overview: one line per section (Dialogue,
+    NPC Bubbles, Chat, 3D audio, Text, Storage and sharing, Reset Data,
+    Developer mode) with a short summary of what is on. Click a section to open its
+    page; "Back" returns, "Previous" and "Next" step through the sections and
+    wrap around.
+  - The engine settings have their own tab (Engine) next to Settings.
+  - The pronunciation list moved to Settings -> Text -> "Pronunciation list".
+  - One "Audible range" slider for all 3D audio instead of three.
+  - One "Reset mapping" with a choice (NPCs, players, bubbles) instead of
+    three buttons.
+  - "Audio Files Only" mode no longer repeats the folder and Google Drive
+    fields on the Engine tab; it points to Settings -> Storage and sharing.
+  - The AllTalk GitHub link is gone from the settings and the setup wizard.
+
+[Engine] Engine tab and setup wizard look alike and show less at once
+  - Local and Remote are plain sections; the Local header shows the engine
+    status.
+  - Response cache, the per-model options and (in developer mode) the custom
+    engine data sit under "[+] Advanced", closed by default, in the Engine
+    tab and in the setup wizard alike.
+  - The chosen mode is shown in gold; clicking it again does nothing.
+  - The result of the remote connection test is shown in your language.
+  - AllTalk is only offered while it is your current engine. Switching from
+    AllTalk to EchokrauTTS asks first, because AllTalk cannot be chosen
+    again afterwards.
+
+[Storage] The audio folder is created only when a clip is saved
+  Echokraut no longer creates the local audio folder at every line, only when
+  it saves a clip. A folder that cannot be created (or a relative path) no
+  longer stops playback: the clip is not saved and the Dalamud log says so
+  once.
+
+[Settings] Failures point to the Dalamud log
+  Failed voice pack downloads, package jobs and NPC edits now say
+  "details in the Dalamud log (/xllog)".
+
+[Game Data Tools] Player Name Cleanup removed
+  The one-off cleanup tool for player names in the database is gone.
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[Windows] No more game crash when a window opens after another one closed
+  Opening an Echokraut window could crash the game when another Echokraut
+  window had been opened from the settings and closed again just before
+  (for example Game Data Tools, then the Voice Clip Manager). The game kept
+  the keyboard focus on a part of the settings window that no longer existed.
+  Echokraut now clears such focus leftovers before the game uses them.
+
+[Windows] No game crash when a window is closed or a page is switched while a dropdown is open
+  Closing an Echokraut window, switching its tab or page, or the dialogue box
+  disappearing while one of its dropdowns was open could crash the game.
+  Echokraut now closes open dropdowns first. A dialogue that ends while the
+  voice dropdown is open no longer keeps its paused voice.
+
+[Voices] Voice settings are saved again
+  Changes to a voice (enabled, note, volume, allowed races and genders, child
+  or elder voice, random NPC voice) were lost after a restart; only the
+  narrator pick was kept. They are now saved at once and used right away.
+
+[Voices] Voice samples no longer go silent
+  After a clip of the Characters page had been stopped, every later voice
+  sample stayed silent and its button stuck on "Stop".
+
+[Dialogue] No more freeze when a dialogue starts
+  With many characters in the database (several thousand) the game could
+  freeze for several seconds whenever a dialogue started. Saving a character
+  now updates only that character instead of reloading all of them.
+
+[Bubbles] Speech bubbles are voiced again
+  NPC speech bubbles stayed silent, and unnamed bubble NPCs of a zone shared
+  one voice. Echokraut now reads the speaker in the game's own thread before
+  it works in the background.
+
+[Voices] NPCs keep their voice between lines
+  An NPC could get a new random voice on every line, even though its stored
+  voice fitted. A fitting stored voice is now kept, and a child line no
+  longer changes the voice or body type stored for its character, also when
+  it is generated from the Characters page.
+
+[Dialogue] Toolbar clicks no longer cut the voice off
+  Clicking Auto-advance, Mute or the voice selection below a dialogue stopped
+  the line and greyed out Play until the dialogue was closed. These clicks now
+  leave the line playing.
+
+[Dialogue] No more stutter when a dialogue starts
+  The first dialogue after loading the plugin could hold the game for half a
+  second. Echokraut now prepares every line in the background; only reading the
+  speaker stays in the game's own frame.

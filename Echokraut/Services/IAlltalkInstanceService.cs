@@ -1,0 +1,24 @@
+using Echokraut.DataClasses;
+using Echotools.Logging.DataClasses;
+using System;
+
+namespace Echokraut.Services;
+
+/// <summary>
+/// Start and stop of an existing local AllTalk install. New installs are no longer offered
+/// (0.20.0.0): the AllTalk download is gone and EchokrauTTS replaced it.
+/// </summary>
+public interface IAlltalkInstanceService
+{
+    event Action? OnInstanceReady;
+
+    bool InstanceRunning { get; }
+    bool InstanceStarting { get; }
+    bool InstanceStopping { get; }
+    bool IsWindows { get; }
+    /// <summary>False on a host where local engines cannot run yet (macOS); every start is refused there.</summary>
+    bool LocalHostingSupported { get; }
+
+    void StartInstance();
+    void StopInstance(EKEventId eventId);
+}

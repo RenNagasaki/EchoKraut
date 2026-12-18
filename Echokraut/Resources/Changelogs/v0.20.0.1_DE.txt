@@ -1,0 +1,195 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.1
+================================================================================
+
+
+==============================================================================
+GROSSE NEUERUNGEN
+==============================================================================
+
+[Fenster] Ein Echokraut-Fenster mit Startseite
+  /ek oeffnet jetzt das Echokraut-Fenster auf seiner neuen Startseite statt des
+  Voice Clip Managers. Das Fenster hat die Tabs Startseite, Charaktere,
+  Stimmen, Engine und Einstellungen (im Entwicklermodus zusaetzlich Entwickler).
+  /ekconfig oeffnet dasselbe Fenster auf der Einstellungs-Uebersicht; derselbe
+  Befehl noch einmal schliesst es.
+
+  - Die Startseite zeigt den Engine-Status mit Starten/Stopp, Wiedergabe an/aus
+    und Lautstaerke, was vertont wird (Dialoge, Kampfdialoge, Sprechblasen,
+    Chat), die zuletzt gesprochene Zeile mit "Diesen Charakter bearbeiten" und
+    Links zu Neuigkeiten und Discord.
+  - "Neuigkeiten" zeigt jederzeit den Changelog deiner installierten Version.
+
+[Charaktere] Alle Charaktere, ihre Stimmen und Clips auf einer Seite
+  Der Charaktere-Tab ersetzt den Voice Clip Manager, sein Clip-Fenster und das
+  NPC-Bearbeiten-Fenster.
+
+  - Die Liste zeigt jeden NPC oder Spieler (Auswahl "Anzeigen") mit Rasse und
+    Geschlecht, Stimme und "gespeichert / gesamt" Clips; Suche nach Name oder
+    Stimme, Filter nach Quest-Typ. "Alle fehlenden generieren" und sein Zaehler
+    gelten genau fuer die Charaktere, die die Liste zeigt.
+  - Ein Klick oeffnet die Charakterseite im selben Fenster: Zurueck fuehrt zur
+    Liste, die Pfeile springen zum vorherigen oder naechsten Charakter (am Ende
+    wieder von vorn).
+  - Stimme, Lautstaerke und "Diesen Charakter vertonen" werden sofort
+    gespeichert; Korrekturen von Rasse und Geschlecht liegen unter "Erweitert".
+    Einen Speichern-Button gibt es nicht mehr.
+  - Die Clips sind nach Quest-Typ gruppiert (Klick auf eine Gruppe klappt sie
+    auf oder zu), mit Abspielen, Neu generieren und dem ganzen Text per Klick.
+    "Fehlende generieren" und "Gespeicherte loeschen" gelten fuer alle Clips des
+    Charakters; Loeschen fragt vorher nach.
+  - Die Musiknote in der Dialogleiste und "Diesen Charakter bearbeiten" auf der
+    Startseite oeffnen die Seite dieses Charakters.
+
+[Engine] Nicht mehr genutzte EchokrauTTS-Engines entfernen
+  Engine-Tab -> Lokal -> "Engines und Speicherplatz ..."
+  listet jede Engine deines lokalen EchokrauTTS mit dem Platz, den ihr Entfernen
+  freigibt. Entfernen loescht eine Engine, die du gerade nicht nutzt; die aktive
+  Engine bleibt. Wechselst du spaeter zurueck, wird sie beim naechsten Start neu
+  installiert.
+
+  - Braucht ein neueres EchokrauTTS; mit dem aktuellen sagt das Fenster das und
+    aendert nichts.
+  - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
+    geloescht.
+
+[Stimmen] Jede Stimme bekommt ihre eigene Seite
+  "Konfigurieren" im Stimmen-Tab oeffnet jetzt die Seite der Stimme im selben
+  Fenster statt eines Popups.
+
+  - Links: aktiviert, zufaellige NPC-Stimme, Erzaehler, Erwachsene/Kind/Alt,
+    Notiz und Lautstaerke. Rechts: erlaubte Geschlechter und Rassen. Jede
+    Aenderung wird sofort gespeichert.
+  - Zurueck fuehrt zur Liste, die Pfeile springen zur vorherigen oder
+    naechsten Stimme der (gesuchten) Liste, am Ende wieder von vorn.
+  - "Stimmquellen" neben der Suche oeffnet den Stimmenpaket-Download und die
+    Spielstimmen-Referenz auf einer eigenen Seite; aufgeklappte Bereiche
+    verdecken die Liste nicht mehr.
+
+[Stimmen] Eine Stimme anhoeren, bevor du sie waehlst
+  "Stimmprobe abspielen" auf einer Stimmenseite und neben der Stimmenauswahl
+  einer Charakterseite spricht eine kurze Probe; "Stopp" beendet sie. Es
+  stoppt nur die eigene Probe, nie eine laufende NPC-Zeile.
+
+
+==============================================================================
+VERBESSERUNGEN
+==============================================================================
+
+[Installation] Deutlich kleinerer Download
+  Der Plugin-Download ist von etwa 20 MB auf etwa 6 MB geschrumpft. Updates bei
+  langsamer Verbindung laufen nicht mehr in Dalamuds 100-Sekunden-Grenze.
+
+[Einstellungen] Entwicklermodus haelt Werkzeuge fuer Maintainer aus dem Weg
+  Einstellungen -> Entwicklermodus -> "Entwicklermodus" (standardmaessig aus).
+  Ohne ihn bleiben der Entwickler-Tab (Protokolle), die Spieldaten-Werkzeuge (/ekdata), der Editor
+  fuer Spielstimmen-Charaktere und einige Maintainer-Optionen (eigene
+  Engine-Daten, Alias-Varianten, Whisper-Pruefung, Remote-Zuordnungen neu
+  laden) verborgen. Schalte ihn ein, wenn ein Maintainer dich um Logs oder
+  Tests bittet.
+
+[Stimmen] Stimmenpaket und Audiopakete dort, wo du sie brauchst
+  - Der Download des Stimmenpakets sitzt jetzt unter Stimmen -> "Stimmquellen".
+    Liegen im Zielordner schon Stimmen, fragt Echokraut vor dem Ersetzen nach,
+    und die Stimmenliste aktualisiert sich nach dem Download.
+  - Export und Import von Audiopaketen liegen jetzt unter Einstellungen ->
+    Speicher und Teilen -> "Audiopaket" und funktionieren auch im Modus "Nur Audiodateien".
+
+[Einstellungen] Einstellungen als Uebersicht mit einer Seite pro Bereich
+  - Der Einstellungen-Tab oeffnet mit einer Uebersicht: eine Zeile pro Bereich
+    (Dialog, NPC-Sprechblasen, Chat, 3D-Audio, Text, Speicher und Teilen,
+    Daten zuruecksetzen, Entwicklermodus) mit einer Kurzinfo, was an ist. Ein
+    Klick oeffnet die Seite des Bereichs; "Zurueck" fuehrt zurueck, "Vorherige"
+    und "Weiter" blaettern durch die Bereiche, am Ende wieder von vorn.
+  - Die Engine-Einstellungen haben einen eigenen Tab (Engine) neben den
+    Einstellungen.
+  - Die Ausspracheliste liegt jetzt unter Einstellungen -> Text -> "Ausspracheliste".
+  - Ein Regler "Hoerweite" fuer alles 3D-Audio statt drei.
+  - Ein "Zuordnung zuruecksetzen" mit Auswahl (NPCs, Spieler, Sprechblasen)
+    statt drei Buttons.
+  - Der Modus "Nur Audiodateien" wiederholt Ordner und Google Drive nicht mehr
+    im Engine-Tab; er verweist auf Einstellungen -> Speicher und Teilen.
+  - Der AllTalk-GitHub-Link ist aus den Einstellungen und dem
+    Einrichtungsassistenten verschwunden.
+
+[Engine] Engine-Tab und Einrichtungsassistent sehen gleich aus und zeigen weniger auf einmal
+  - Lokal und Remote sind einfache Abschnitte; die Lokal-Ueberschrift zeigt
+    den Engine-Status.
+  - Antwort-Cache, die Optionen des Modells und (im Entwicklermodus) die
+    eigenen Engine-Daten liegen unter "[+] Erweitert", standardmaessig zu,
+    im Engine-Tab wie im Einrichtungsassistenten.
+  - Der gewaehlte Modus ist golden; ein erneuter Klick darauf tut nichts.
+  - Das Ergebnis des Remote-Verbindungstests erscheint in deiner Sprache.
+  - AllTalk wird nur noch angeboten, solange es deine aktuelle Engine ist.
+    Der Wechsel von AllTalk zu EchokrauTTS fragt vorher nach, weil AllTalk
+    danach nicht mehr gewaehlt werden kann.
+
+[Speicher] Der Audio-Ordner wird erst beim Speichern eines Clips angelegt
+  Echokraut legt den lokalen Audio-Ordner nicht mehr bei jeder Zeile an,
+  sondern erst, wenn ein Clip gespeichert wird. Ein Ordner, der sich nicht
+  anlegen laesst (oder ein relativer Pfad), stoppt die Wiedergabe nicht mehr:
+  der Clip wird nicht gespeichert, das Dalamud-Log sagt es einmal.
+
+[Einstellungen] Fehler verweisen auf das Dalamud-Log
+  Fehlgeschlagene Stimmenpaket-Downloads, Paket-Jobs und NPC-Aenderungen
+  sagen jetzt "Details im Dalamud-Log (/xllog)".
+
+[Spieldaten-Werkzeuge] Spielernamen-Bereinigung entfernt
+  Das einmalige Bereinigungswerkzeug fuer Spielernamen in der Datenbank ist weg.
+
+
+==============================================================================
+FEHLERBEHEBUNGEN
+==============================================================================
+
+[Fenster] Kein Spielabsturz mehr, wenn ein Fenster nach dem Schliessen eines anderen aufgeht
+  Das Oeffnen eines Echokraut-Fensters konnte das Spiel abstuerzen lassen,
+  wenn kurz davor ein anderes Echokraut-Fenster aus den Einstellungen
+  geoeffnet und wieder geschlossen worden war (zum Beispiel erst die
+  Spieldaten-Werkzeuge, dann der Voice Clip Manager). Das Spiel hielt den
+  Tastaturfokus auf einem Teil des Einstellungsfensters, den es nicht mehr gab.
+  Echokraut raeumt solche Fokusreste jetzt weg, bevor das Spiel sie benutzt.
+
+[Fenster] Kein Spielabsturz mehr, wenn ein Fenster geschlossen oder die Seite gewechselt wird, waehrend eine Auswahlliste offen ist
+  Ein Echokraut-Fenster zu schliessen, seinen Tab oder seine Seite zu wechseln
+  oder das Verschwinden des Dialogfensters, waehrend eine seiner Auswahllisten
+  offen war, konnte das Spiel abstuerzen lassen. Echokraut schliesst offene
+  Auswahllisten jetzt vorher. Endet ein Dialog bei offener Stimmenauswahl,
+  bleibt seine angehaltene Stimme nicht mehr haengen.
+
+[Stimmen] Stimmeinstellungen werden wieder gespeichert
+  Aenderungen an einer Stimme (aktiviert, Notiz, Lautstaerke, erlaubte Rassen
+  und Geschlechter, Kinder- oder Altenstimme, zufaellige NPC-Stimme) gingen
+  nach einem Neustart verloren; nur die Erzaehler-Wahl blieb. Sie werden jetzt
+  sofort gespeichert und gleich verwendet.
+
+[Stimmen] Stimmproben bleiben nicht mehr stumm
+  Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
+  weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".
+
+[Dialog] Kein Einfrieren mehr beim Start eines Dialogs
+  Mit vielen Charakteren in der Datenbank (mehrere Tausend) konnte das Spiel
+  bei jedem Dialogstart einige Sekunden einfrieren. Beim Speichern eines
+  Charakters wird jetzt nur dieser aktualisiert statt alle neu zu laden.
+
+[Sprechblasen] Sprechblasen werden wieder vertont
+  NPC-Sprechblasen blieben stumm, und namenlose Sprechblasen-NPCs einer Zone
+  teilten sich eine Stimme. Echokraut liest den Sprecher jetzt im Spiel-Thread,
+  bevor es im Hintergrund weiterarbeitet.
+
+[Stimmen] NPCs behalten ihre Stimme von Zeile zu Zeile
+  Ein NPC konnte bei jeder Zeile eine neue zufaellige Stimme bekommen, obwohl
+  seine gespeicherte Stimme passte. Eine passende gespeicherte Stimme bleibt
+  jetzt, und eine Kinderzeile aendert Stimme oder Koerpertyp des Charakters
+  nicht mehr, auch nicht beim Erzeugen auf der Charakter-Seite.
+
+[Dialog] Klicks in der Dialog-Leiste brechen die Stimme nicht mehr ab
+  Ein Klick auf Auto-Weiter, Stumm oder die Stimmauswahl unter einem Dialog
+  stoppte die Zeile und graute Abspielen aus, bis der Dialog geschlossen war.
+  Die Zeile laeuft jetzt weiter.
+
+[Dialog] Kein Ruckler mehr beim Start eines Dialogs
+  Der erste Dialog nach dem Laden des Plugins konnte das Spiel eine halbe
+  Sekunde anhalten. Echokraut bereitet jede Zeile jetzt im Hintergrund vor; nur
+  das Auslesen des Sprechers bleibt im Spiel-Frame.
