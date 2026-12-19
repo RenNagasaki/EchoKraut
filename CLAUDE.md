@@ -192,6 +192,9 @@ character. New features with a game-side part should get a check in `SelfTestCat
 Plan, coverage and limits: `docs/plans/ingame-self-test.md`.
 
 ## Release-Vorabprüfung
+Live files (running clients read them raw from GitHub `main`; git-guard reports the test plan on commits that touch them):
+release-check: testplan=docs/pre-release-ingame-checklist.md live=Echokraut/Resources/RemoteUrls.json,Echokraut/Resources/VoiceNames*.json,Echokraut/Resources/QuestNpcAliases.json,Echokraut/Resources/NpcRaces.json,Echokraut/Resources/NpcGenders.json,Echokraut/Resources/GameVoiceCharacters.json,Echokraut/Resources/Emoticons.json,Echokraut.png,GUIDE.md
+
 `tools/release/preflight.sh` (Mac, nur lesend): Versionen/Tags, Changelog, `RemoteUrls.json` lokal vs GitLab vs GitHub,
 alle URLs, `engines.json`, Wrapper-Zip, Pipelines, beide `verify.js`. Bekannte Defekte stehen in `KNOWN_BAD` (WARN statt FAIL).
 Abdeckung des Testplans durch Tests/E2E/Skripte: `docs/plans/ingame-e2e.md` › Coverage.
