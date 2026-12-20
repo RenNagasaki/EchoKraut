@@ -10,6 +10,9 @@ fix when one is missing.
 Prerequisites on a fresh checkout (any OS):
 - `git submodule update --init --recursive`: KamiToolKit comes only from `Echotools/KamiToolKit` (no root copy since
   2026-12-17), so Echotools pins the one version and a KTK bump is an Echotools pointer move.
+- Echotools pin (2026-12-20): `ee7642b` with KamiToolKit `2e5f35e` (was `15ef2f4`; 909ef1e INode interface, 2e5f35e
+  list collision update on option reset). The build needed no change, but the next Echokraut tag is the first with
+  `2e5f35e`: check the native UI in game (windows, lists, dropdowns) before tagging it.
 - Old checkouts: delete any root `KamiToolKit/` (even a partial one) after pulling. Two copies give incompatible
   assemblies; the root `Directory.Build.targets` guard fails the build (BeforeBuild of every project, UI included)
   and verify.js stops first. Limits: restore runs before it and resolves UI against the leftover (it did not
@@ -117,6 +120,8 @@ Echotools/               — Git submodule (DO NOT EDIT) — shared logging + UI
   KamiToolKit/           — nested submodule, the only KamiToolKit of the build (Echotools pins it)
   Logging/               — ILogService, EchoEventId, TextSource
   UI/                    — Native UI nodes; DropDownRegistry collapses a window's open dropdowns (PaginationBar unused)
+  ReleaseTool/           — shared release tool (Echotools.ReleaseTool, tests in ReleaseTool.Tests/), used by CI
+  ci/plugin-release.gitlab-ci.yml — shared release job templates included by .gitlab-ci.yml
   Echotools.Tests/       — tests for Logging/UI (e.g. NodeState) live THERE, not in Echokraut.Tests;
                            UI.csproj still prefers a root KamiToolKit when one exists (hence the guard)
 echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) — EchoData.Scd: SCD reader (MS-ADPCM
@@ -143,6 +148,14 @@ echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) �
 - GitHub `RenNagasaki/Echokraut`: full-history mirror of `main` and tags, pushed only by the shared CI template
   `mirror-to-github` after `gitleaks` (whole history, `GIT_DEPTH: 0`) and `privacy-gate`; an existing GitHub tag is
   never moved (re-tag = new name). History rewritten 2026-12-20 (S17): every tag sits on `main`.
+
+## Release pipeline
+Tag `X.Y.Z.W` -> `release-build`, manual `github-release` (testing channel), daily schedule `pluginmaster-promote`
+(promotes every plugin's rollout file, Echosync's too). Jobs extend the Echotools template
+`ci/plugin-release.gitlab-ci.yml`; tool `Echotools/ReleaseTool` (the old `Echokraut.ReleaseTool` moved there
+2026-12-20). The include `ref:` and `ECHOTOOLS_REF` are the literal full SHA of the `Echotools` submodule commit;
+job `echotools-ref-check` fails when they disagree, so a pointer move changes all three, and Echotools is pushed
+first. Details, variables, recovery: `docs/claude/release-pipeline.md`.
 
 ## Website content (`site/`)
 `site/` (meta.json, de.md, en.md, images/icon.png = copy of `Echokraut.png`) feeds the project page on the

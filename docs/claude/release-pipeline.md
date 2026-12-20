@@ -1,9 +1,30 @@
 # Release pipeline (GitLab CI)
 
 How a plugin tag becomes a GitHub release, a testing build and, three days later, a stable build.
-Jobs live in `.gitlab-ci.yml`; the logic sits in the console tool `Echokraut.ReleaseTool`
-(commands `check-inputs`, `github-release`, `pluginmaster-beta`, `pluginmaster-promote`).
-Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
+Jobs live in `.gitlab-ci.yml` and extend the hidden jobs of the shared Echotools template
+`ci/plugin-release.gitlab-ci.yml`; the logic sits in the shared console tool `Echotools.ReleaseTool`
+(`Echotools/ReleaseTool/`, commands `check-inputs`, `github-release`, `pluginmaster-beta`,
+`pluginmaster-promote`; Echotools `README.md` > Release tool). Echosync releases through the same tool
+and template. Plan: `docs/plans/archive/2026-12-10-github-release-job.md` (moved to Echotools by the
+Echosync plan `2026-12-20-release-pipeline`).
+
+## Template include and Echotools ref
+
+- `.gitlab-ci.yml` includes `ci/plugin-release.gitlab-ci.yml` from `echotools/echotools` with `ref:` =
+  the literal full 40-character SHA of the commit the `Echotools` submodule points to, and sets
+  `ECHOTOOLS_REF` to the same SHA. Template and tool therefore always come from the same commit.
+- Job `echotools-ref-check` (stage `security`, branch and tag pipelines, never schedules) and the first
+  template line of `release-build` fail when the submodule gitlink, `ECHOTOOLS_REF` and the include
+  line disagree. An Echotools pointer move changes all three in one commit; push Echotools (and wait
+  until GitLab has the commit) before the Echokraut commit, or the include does not resolve.
+- Plugin variables (global `variables:`): `RELEASE_PLUGIN=Echokraut`, `RELEASE_SOLUTION`,
+  `RELEASE_CSPROJ`, `RELEASE_OUTPUT_DIR`, `RELEASE_BUILD_ARGS` (empty), `RELEASE_TEST_ARGS=--filter
+  Category!=Live`, `RELEASE_CHANGELOG_ARGS=--changelogs Echokraut/Resources/Changelogs`,
+  `RELEASE_CHECKLIST_ARGS=--checklist Testing/checklist.json`. The `*_ARGS` values are expanded
+  unquoted: no quotes, no space inside one argument.
+- `release-build` lists the Drive secrets step and then `!reference [.plugin-release-build, script]`
+  (`extends` alone would replace the whole script); `github-release` and `pluginmaster-promote` only
+  `extends` their template job.
 
 ## Overview
 
@@ -23,6 +44,7 @@ Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
 |---|---|---|---|
 | `gitleaks`, `sonarqube` | security, analysis | branch pipelines, never schedule | automatic |
 | `privacy-gate`, `mirror-to-github` | privacy, mirror | `main` and tag pipelines, never schedule | automatic |
+| `echotools-ref-check` | security | branch and tag pipelines, never schedule | automatic |
 | `release-build` | release | plugin tag pipelines | automatic, `needs: []` |
 | `github-release` | release | plugin tag pipelines | manual, `allow_failure: true` |
 | `pluginmaster-promote` | release | schedule pipelines with `PLUGINMASTER_PROMOTE == "1"` | automatic |
@@ -40,7 +62,9 @@ Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
 - `.post` waits for every earlier job: a failed `release-build` also skips the tag's `site-check`
   and `update-website` until it is retried green.
 - `github-release` and `pluginmaster-promote` share `resource_group: pluginmaster`, so they never
-  edit the pluginmaster repo at the same time.
+  edit the pluginmaster repo at the same time within this project. A resource group is per project:
+  Echosync's `github-release` and this project's promote are not serialized, though both edit the
+  pluginmaster repo; the push retry covers one collision.
 - Both pluginmaster jobs share the shell helpers of the hidden job `.pluginmaster-git`
   (`pm_clone`, `pm_commit_push`, `pm_trigger`, `pm_publish`).
 
@@ -50,9 +74,10 @@ Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
    `Echokraut/Services/DriveAuthProvider.Secrets.cs`. The `.example` file is never used here.
 2. Dalamud references from `https://goatcorp.github.io/dalamud-distrib/latest.zip` (unpinned, as
    in `sonarqube`); the log shows the zip's sha256 and the Dalamud file/product version.
-3. `dotnet build Echokraut.sln -c Release`, `dotnet test Echokraut.sln -c Release --no-build
-   --filter "Category!=Live"`.
-4. `dotnet publish Echokraut.ReleaseTool -c Release -o tool`, then `check-inputs` (tag ==
+3. Echotools ref check (see above), then `dotnet build Echokraut.sln -c Release`, `dotnet test
+   Echokraut.sln -c Release --no-build --filter Category!=Live` (from `RELEASE_TEST_ARGS`).
+4. `dotnet publish Echotools/ReleaseTool/ReleaseTool.csproj -c Release -o tool`, then
+   `check-inputs --plugin Echokraut` (tag ==
    csproj `<Version>` == checklist version == manifest `AssemblyVersion`, changelog files and
    EmbeddedResource lines, zip contents). It writes `RELEASE_API_LEVEL` to `release.env`.
 5. Artifacts (30 days): `latest.zip`, `tool/`, and `release.env` as a dotenv report, which reaches
@@ -70,12 +95,21 @@ Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
    stable version is refused here, before any GitHub write.
 5. `github-release`: create or finish the release, upload or verify `latest.zip`, publish.
 6. `pluginmaster-beta` for real, commit `Echokraut <tag>: testing channel` only when
-   `git status --porcelain` shows a change, push.
+   `git status --porcelain` shows a change, push. Commit user `Echokraut CI`.
+
+`RELEASE_ALSO_STABLE=1`, set by the release owner when starting the manual job, passes
+`--also-stable` to both `pluginmaster-beta` runs: the stable fields get the same version at once, the
+commit reads `Echokraut <tag>: testing and stable channel`, and the rollout file is still written, so
+the next promote prints `already promoted`. Only for a release whose stable channel must not wait
+(Echosync 1.0.0.1); the normal Echokraut release leaves it unset.
 
 ### pluginmaster-promote
 
-Login check, publish the tool, clone and push dry run as above, `pluginmaster-promote
---min-age-days 3`, commit `Promote testing to stable` only on change, push.
+Login check, publish the tool from the `Echotools` submodule (`GIT_SUBMODULE_STRATEGY: normal`,
+KamiToolKit not cloned), clone and push dry run as above, `pluginmaster-promote --min-age-days 3`,
+commit `Promote testing to stable` (commit user `Release CI`) only on change, push. It promotes every
+rollout file in the pluginmaster repo, so this schedule also promotes Echosync, which has no promote
+job of its own.
 
 ### Push retry
 
@@ -119,6 +153,8 @@ Never write values into files, logs or messages; check presence with key listing
 - One pipeline schedule on `main`, daily (for example 06:00 local time), variable
   `PLUGINMASTER_PROMOTE=1`, owner = the release owner.
 - It also serves `github-about` as its drift correction run.
+- It promotes every plugin's rollout file, Echosync's included. Do not start Echosync's
+  `github-release` while this schedule runs (see resource group above).
 - The schedule runs as its owner. If someone else takes ownership, the login check fails every day
   until ownership returns to the release owner.
 - Without `PLUGINMASTER_PROMOTE=1` the schedule would hold only `.post` jobs, and GitLab creates no
@@ -192,5 +228,5 @@ A local `dotnet build Echokraut.sln -c Release` (macOS, 2026-12-10) and the CI b
   `AssemblyVersion` from `<Version>`, `DalamudApiLevel`)
 - `x64` comes from the Dalamud SDK forcing `PlatformTarget=x64`; a change of SDK or packager can
   move these paths, and `check-inputs` then fails on the missing file.
-- tool: `tool/Echokraut.ReleaseTool.dll` (from `dotnet publish`), run as `dotnet
-  tool/Echokraut.ReleaseTool.dll <command>`.
+- tool: `tool/Echotools.ReleaseTool.dll` (from `dotnet publish Echotools/ReleaseTool/ReleaseTool.csproj
+  -c Release -o tool`), run as `dotnet tool/Echotools.ReleaseTool.dll <command>`.
