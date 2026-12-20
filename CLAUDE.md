@@ -140,7 +140,9 @@ echodata/                — Git submodule (DO NOT EDIT; see Hard constraint) �
 
 ## Git Remotes
 - `origin` → the private GitLab project `echotools/echokraut` (primary)
-- `github` → `https://github.com/RenNagasaki/Echokraut.git` (mirror, auto-pushed via GitLab CI on master)
+- GitHub `RenNagasaki/Echokraut`: full-history mirror of `main` and tags, pushed only by the shared CI template
+  `mirror-to-github` after `gitleaks` (whole history, `GIT_DEPTH: 0`) and `privacy-gate`; an existing GitHub tag is
+  never moved (re-tag = new name). History rewritten 2026-12-20 (S17): every tag sits on `main`.
 
 ## Website content (`site/`)
 `site/` (meta.json, de.md, en.md, images/icon.png = copy of `Echokraut.png`) feeds the project page on the

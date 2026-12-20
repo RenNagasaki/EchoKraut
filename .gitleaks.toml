@@ -13,4 +13,6 @@ paths = [
   '''.*\.example$''',
   # Changelog + doc text may quote setting names; never real secrets.
   '''Echokraut/Resources/Changelogs/.*''',
+  # Anamnesis pose files embed base64 JPEG thumbnails; one contains a Google API key look-alike.
+  '''Echokraut/Anamnesis/Data/.*\.pose$''',
 ]
