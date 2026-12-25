@@ -18,6 +18,7 @@ public interface IAudioFileService
     /// </summary>
     string? TryFindExistingLocalAudio(string localSaveLocation, VoiceMessage voiceMessage);
     string RemovePlayerNameInText(string text);
+    /// <summary>On-disk file name stem of a text, see <see cref="Helper.Functional.AudioFileName.Stem"/>.</summary>
     string VoiceMessageToFileName(string voiceMessage);
     Task<bool> WriteStreamToFile(EKEventId eventId, VoiceMessage voiceMessage, Stream stream, string localSaveLocation, bool googleDriveUpload);
     bool RemoveSavedNpcFiles(string localSaveLocation, string speaker);

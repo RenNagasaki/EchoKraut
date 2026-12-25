@@ -6,6 +6,7 @@
 - `DeleteAudioForVoiceClip()` calls `StopPlayback()` + `Thread.Sleep(100)` before delete (BASS holds file lock).
 - `GetAudioPath()` uses `SavePath` from DB if available, falls back to computed path.
 - `GenerateForVoiceClip()` stores the path through `LogVoiceClipGeneration`.
+- **Discard cached long lines** (`CountLegacyTruncatedClips` / `DiscardLegacyTruncatedClips`, Settings > Storage and sharing): every generation whose WAV has a legacy truncated stem goes (rows via `DeleteGenerationsAndClearClipPaths`, then the files; returns distinct clips). Shape only: a text of exactly 120 normalized chars has the same stem as a truncated one and is discarded too (it regenerates under the same name). A file is kept when a generation row still names it after the delete (a row written meanwhile); a file that cannot be deleted is logged and skipped. Raises `VoiceClipUpdated`.
 - **Characters tab data** (all run in `Task.Run` and honour the token, `OperationCanceledException` on cancel):
   - `LoadCharacterRows(CharacterRowQuery)`: one `CharacterRow` per mapped character of the kind and language that has a
     DB character, sorted by name. Without a quest filter `0 / 0` rows are included; with one only characters with clips

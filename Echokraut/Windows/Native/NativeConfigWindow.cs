@@ -322,6 +322,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         DisposeSampleButtons();
         DisposeCharacters();
         DisposeGameVoice();
+        DisposeLongLineCache();
         DisposeVoicePack();
         DisposeAudioPackage();
         DisposeEngineSwitchConfirm();
@@ -779,6 +780,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         UpdateGameVoice();
         UpdateVoicePack();
         UpdateAudioPackage();
+        UpdateLongLineCache();
         UpdateVoiceSelection(liveGen);
         UpdatePhonetics();
         UpdateLogs();

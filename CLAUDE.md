@@ -98,6 +98,8 @@ Echokraut/
     WrapperUpdatePolicy  — "is a newer EchokrauTTS wrapper available?" + its version label
     LipSyncPlan          — lip sync target (visible only) + length (real audio, else text estimate)
     PcmDuration          — PCM byte count → clip length
+    AudioFileName        — WAV stem: normalized text, over 120 chars prefix + '_' + 8-hex SHA-256 (Echolines keeps the old cut)
+    LongLineCacheText    — texts of the Storage page "Discard cached long lines" (legacy 120-char stems)
     InstallStatusText    — install-bar texts shared by AllTalk + EchokrauTTS (localized; never parse the status)
     VoiceClipGenerationText — clip generation summary / per-clip reason texts (localized)
     NarratorVoicePolicy  — which voice narrates (user pick from Configuration.NarratorVoice,

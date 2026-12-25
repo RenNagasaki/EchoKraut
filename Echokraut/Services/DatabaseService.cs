@@ -1162,12 +1162,14 @@ public class DatabaseService : IDatabaseService
             // a live encounter would otherwise duplicate the row. If the caller supplied a
             // wav_file_name, try matching on (character_id, wav_file_name) — that's the
             // hash the backfill recorded. On a hit, fill in the now-known text + base id
-            // so subsequent text-based lookups find the same row directly.
+            // so subsequent text-based lookups find the same row directly. Only text-less rows
+            // match: a row with text is another line that shares a truncated legacy name.
             if (existing == null && !string.IsNullOrEmpty(voiceClip.WavFileName))
             {
                 existing = _context.VoiceClips
                     .FirstOrDefault(vc => vc.CharacterId == voiceClip.CharacterId
-                        && vc.WavFileName == voiceClip.WavFileName);
+                        && vc.WavFileName == voiceClip.WavFileName
+                        && string.IsNullOrEmpty(vc.OriginalText));
                 if (existing != null)
                 {
                     existing.NpcBaseId = voiceClip.NpcBaseId;
@@ -1540,6 +1542,58 @@ public class DatabaseService : IDatabaseService
             _context.VoiceClipGenerations.RemoveRange(rows);
             _context.SaveChanges();
             return rows.Count;
+        }
+    }
+
+    public List<VoiceClipGenerationEntity> GetLegacyTruncatedGenerations()
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<VoiceClipGenerationEntity>();
+            return _context.VoiceClipGenerations.AsNoTracking()
+                .Where(g => g.SavePath.Length >= AudioFileName.MaxStemLength)
+                .AsEnumerable()
+                .Where(g => AudioFileName.IsLegacyTruncatedStem(Path.GetFileNameWithoutExtension(g.SavePath)))
+                .ToList();
+        }
+    }
+
+    public int DeleteGenerationsAndClearClipPaths(IReadOnlyCollection<int> generationIds)
+    {
+        lock (_writeLock)
+        {
+            if (_disposed || generationIds.Count == 0) return 0;
+            var ids = generationIds.ToHashSet();
+            using var tx = _context.Database.BeginTransaction();
+
+            var rows = _context.VoiceClipGenerations.Where(g => ids.Contains(g.Id)).ToList();
+            var deletedPaths = IDatabaseService.SavePathSet(rows.Select(r => r.SavePath));
+            if (deletedPaths.Count > 0)
+            {
+                foreach (var clip in _context.VoiceClips.Where(c => c.SavePath != "").ToList())
+                {
+                    if (!deletedPaths.Contains(IDatabaseService.SavePathKey(clip.SavePath))) continue;
+                    clip.SavePath = "";
+                    clip.SavedToDisk = false;
+                }
+            }
+
+            _context.VoiceClipGenerations.RemoveRange(rows);
+            _context.SaveChanges();
+            tx.Commit();
+            return rows.Count;
+        }
+    }
+
+    public List<string> GetGenerationSavePaths()
+    {
+        lock (_writeLock)
+        {
+            if (_disposed) return new List<string>();
+            return _context.VoiceClipGenerations.AsNoTracking()
+                .Where(g => g.SavePath != "")
+                .Select(g => g.SavePath)
+                .ToList();
         }
     }
 

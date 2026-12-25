@@ -310,6 +310,7 @@ public static class E2eCatalog
             new ChatFcScenario(config, chat, queue, playback, speaker),
             new ChatChannelsScenario(config, chat, playback, speaker),
             new LocalSaveScenario(config, chat, queue, playback, speaker),
+            new LongLineSaveScenario(config, chat, queue, playback, speaker),
             new VolumeScenario(config, gameSound, queue, playback, speaker),
             new BubbleScenario(config, queue),
             new HarvestScenario(c.GetService<IDialogHarvestService>(), db, () => clientState.ClientLanguage),

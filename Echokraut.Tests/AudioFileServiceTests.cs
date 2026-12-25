@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
@@ -96,5 +97,42 @@ public class AudioFileServiceTests : System.IDisposable
         File.WriteAllBytes(expected, new byte[] { 0x52, 0x49, 0x46, 0x46 });
 
         Assert.Equal(expected, _svc.TryFindExistingLocalAudio(_tempRoot, message));
+    }
+    [Fact]
+    public void GetLocalAudioPath_LongLinesOfOneSpeaker_GetSeparateFiles()
+    {
+        var hvergelmir = _svc.GetLocalAudioPath(_tempRoot, MakeMessage("Gerolt", AudioFileNameTests.Hvergelmir));
+        var draconomicon = _svc.GetLocalAudioPath(_tempRoot, MakeMessage("Gerolt", AudioFileNameTests.Draconomicon));
+
+        Assert.Equal($"{AudioFileNameTests.HvergelmirStem}.wav", Path.GetFileName(hvergelmir));
+        Assert.Equal($"{AudioFileNameTests.DraconomiconStem}.wav", Path.GetFileName(draconomicon));
+        Assert.Equal(Path.GetDirectoryName(hvergelmir), Path.GetDirectoryName(draconomicon));
+    }
+
+    [Fact]
+    public void GetLocalAudioPath_ShortLine_KeepsTheOldName()
+    {
+        var path = _svc.GetLocalAudioPath(_tempRoot, MakeMessage("Y'shtola", "Well met, friend."));
+
+        Assert.Equal("wellmetfriend.wav", Path.GetFileName(path));
+    }
+
+    [Fact]
+    public async Task WriteStreamToFile_UploadsUnderTheWrittenFileName()
+    {
+        var drive = new Mock<IGoogleDriveSyncService>();
+        string? uploadedName = null;
+        drive.Setup(d => d.UploadFile(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EKEventId>()))
+            .Callback<string, string, string, EKEventId>((_, name, _, _) => uploadedName = name)
+            .ReturnsAsync(true);
+        var svc = new AudioFileService(new Mock<ILogService>().Object, _gameObjects.Object, drive.Object);
+        var message = MakeMessage("Gerolt", AudioFileNameTests.Draconomicon);
+
+        Assert.True(await svc.WriteStreamToFile(new EKEventId(0, Echotools.Logging.Enums.TextSource.None), message,
+            new MemoryStream(new byte[4800]), _tempRoot, googleDriveUpload: true));
+        await svc.LastUpload.WaitAsync(System.TimeSpan.FromSeconds(5));
+
+        Assert.True(File.Exists(Path.Combine(_tempRoot, "Gerolt", $"{AudioFileNameTests.DraconomiconStem}.wav")));
+        Assert.Equal($"{AudioFileNameTests.DraconomiconStem}.wav", uploadedName);
     }
 }

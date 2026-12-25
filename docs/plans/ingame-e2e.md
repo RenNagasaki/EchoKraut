@@ -624,7 +624,7 @@ installed build).
 | B4 | stage `wrapper-http`: cache miss/hit/bypass/shared, cancel refcount + GPU drop, VCM regenerate, repeat hit | R1, R2 (≈ 5) | M |
 | B5 | stage `ui`: commands, config/Backend close-reopen, wizard sections + test connection, engine dropdown texts, changelog popup, window sweep (dropdowns, tabs, pagination, VCM tree), clamp, loc fallback | ⚡, R2, 1, 2, 3, 6, 9, 10 (≈ 20) | L |
 | B6 | game voice extended: local qwen/pocket/moss, first line without index (2 NPCs), no-files snapshot, character field, alias assign/export; opt-in `game-voice-index` (abort/resume, Whisper, splits) | R2, R5 (≈ 9) | M-L |
-| B7 | scenarios: narrator, phonetics, voice reassign, reload voices, local-save hit, volume, chat channels, passive bubble, harvest, AllTalk switch-off | R5, 5, 6, 7, 8 (≈ 12) | M |
+| B7 | scenarios: narrator, phonetics, voice reassign, reload voices, local-save hit, local-save-long (two long lines, two hashed WAVs), volume, chat channels, passive bubble, harvest, AllTalk switch-off | R5, 5, 6, 7, 8 (≈ 12) | M |
 | B8 | request field `wrapperVersion` (older release in `first-time`) + mixed-state checks | R3 (1, recurring) | M |
 | B9 | game start + login from the Mac (scheduled task in the user session, XIVLauncher auto-login); character select needs a decision (below) | ⚡, 1, WORKLOG "Login + /ektest" (≈ 3) | M |
 | B10 | `tools/e2e/wrapper-cli.sh`: the install path of `../echokrautts/tools/windows-test.sh` (own PC script: that one takes no `--language`/free args) with `--language fr/ja`, `pocket-6`, forced CPU backend, judges the NDJSON (no wrapper code change); done, see B10 — result | R1, R2, R4 (≈ 4) | S |

@@ -471,6 +471,42 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         return removed;
     }
 
+    public int CountLegacyTruncatedClips()
+        => _db.GetLegacyTruncatedGenerations().Select(g => g.VoiceClipId).Distinct().Count();
+
+    public int DiscardLegacyTruncatedClips()
+    {
+        var eventId = new EKEventId(0, TextSource.None);
+        var rows = _db.GetLegacyTruncatedGenerations();
+        if (rows.Count == 0) return 0;
+
+        StopPlayback();
+        var removed = _db.DeleteGenerationsAndClearClipPaths(rows.Select(r => r.Id).ToList());
+        // Read after the delete: a row written meanwhile (live line, import) keeps its file.
+        var kept = IDatabaseService.SavePathSet(_db.GetGenerationSavePaths());
+        var filesDeleted = 0;
+        foreach (var path in rows.Select(r => r.SavePath).Where(p => !string.IsNullOrEmpty(p)).Distinct())
+        {
+            if (kept.Contains(IDatabaseService.SavePathKey(path))) continue;
+            try
+            {
+                if (!File.Exists(path)) continue;
+                File.Delete(path);
+                filesDeleted++;
+            }
+            catch (Exception ex)
+            {
+                _log.Warning(nameof(DiscardLegacyTruncatedClips), $"Could not delete {path}: {ex.Message}", eventId);
+            }
+        }
+
+        var clips = rows.Select(r => r.VoiceClipId).Distinct().Count();
+        _log.Info(nameof(DiscardLegacyTruncatedClips),
+            $"Discarded {removed} legacy long-line generation(s) of {clips} clip(s), {filesDeleted} file(s).", eventId);
+        VoiceClipUpdated?.Invoke();
+        return clips;
+    }
+
     private const int AllClipsLimit = 100000;
 
     public Task<IReadOnlyList<CharacterRow>> LoadCharacterRows(CharacterRowQuery query, CancellationToken ct = default)

@@ -19,6 +19,13 @@ IMPROVEMENTS
   options appear there too.
 
 
+[Storage] Discard cached long lines
+  Settings > Storage and sharing has a new button "Discard cached long
+  lines". Older versions could store two long lines of one NPC under the
+  same audio file; the button removes those cached clips after asking, and
+  they are generated again the next time they play.
+
+
 ==============================================================================
 BUG FIXES
 ==============================================================================
@@ -34,3 +41,8 @@ BUG FIXES
   In Audio Files Only mode every line without a saved audio file logged
   "Failed to generate audio", and every newly met NPC "Couldn't find voice
   for NPC". Both are now quiet; the mode needs no voice.
+
+[Voice lines] Long lines no longer play the audio of another line
+  Two long lines of one NPC that only differed near the end (for example
+  the relic name in "Finding Your Voice") shared one audio file, so the
+  second time the old line played. Each long line now gets its own file.

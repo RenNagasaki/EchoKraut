@@ -801,8 +801,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor, IDisposable
             // the file. Stored on every live-path clip so DatabaseService.LogOrUpdateVoiceClip
             // can rescue legacy "orphan" rows the audio backfill created (clips with a
             // wav_file_name but no text yet). When this dialog re-fires in-game and lands
-            // here for the first time, the orphan-resolve fallback finds the existing row
-            // by (CharacterId, WavFileName) and promotes it instead of inserting a duplicate.
+            // here for the first time, the orphan-resolve fallback finds the existing text-less
+            // row by (CharacterId, WavFileName) and promotes it instead of inserting a duplicate.
             var wavFileName = _audioFiles.VoiceMessageToFileName(
                 _audioFiles.RemovePlayerNameInText(originalText));
 

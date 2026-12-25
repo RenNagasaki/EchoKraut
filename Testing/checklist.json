@@ -229,7 +229,8 @@
           "items": [
             { "id": "db-migrate", "text": "An existing echokraut.db migrates without data loss", "critical": true },
             { "id": "db-fresh", "text": "A fresh install creates the database without errors" },
-            { "id": "db-restart", "text": "Settings, voices and phonetics survive a game restart" }
+            { "id": "db-restart", "text": "Settings, voices and phonetics survive a game restart" },
+            { "id": "db-long-lines-distinct", "text": "Two long lines of one NPC that differ only near the end each play their own audio", "hint": "With local saving on, run the E2E scenario local-save-long, or replay a quest line whose end changes (for example the relic name in \"Finding Your Voice\"). The second line must be generated, not loaded from the first one's file.", "new": true }
           ]
         },
         {
@@ -249,7 +250,8 @@
             { "id": "pkg-import", "text": "Importing a package on another installation assigns every file to the right NPC, language and voice", "hint": "Settings -> Storage and sharing, Audio package group -> Import Package, also in Audio Files Only mode. Take the package to an installation that never harvested those NPCs. After Import Package the Voice Clip Manager lists the NPCs and their lines, the clips count as generated, and playing one plays the imported audio.", "critical": true },
             { "id": "pkg-import-keep", "text": "An import never overwrites audio you generated yourself", "hint": "Import a package whose lines you already generated locally. The result line counts them under \"Already present\" and your own audio file is unchanged." },
             { "id": "pkg-import-twice", "text": "Importing the same package twice changes nothing the second time", "hint": "Run the import again on the same package: no new characters, no new dialogues, no duplicated entries in the Characters tab." },
-            { "id": "pkg-import-bad", "text": "A file that is not an Echokraut package is refused with a readable message", "hint": "Point the import at any other zip or a non-existent path. It must report the problem in the output area and leave the database untouched, not fail silently." }
+            { "id": "pkg-import-bad", "text": "A file that is not an Echokraut package is refused with a readable message", "hint": "Point the import at any other zip or a non-existent path. It must report the problem in the output area and leave the database untouched, not fail silently." },
+            { "id": "storage-discard-long-lines", "text": "Settings > Storage and sharing: \"Discard cached long lines\" asks with the number of clips and removes them", "hint": "With cached long lines from an older version the confirm window names the count; Keep cached lines changes nothing, Discard deletes their audio files and the result line shows the count. Without any it says there is nothing to discard. The button is greyed out while batch generation runs.", "new": true }
           ]
         },
         {

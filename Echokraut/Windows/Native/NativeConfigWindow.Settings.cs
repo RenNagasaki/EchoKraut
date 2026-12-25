@@ -479,6 +479,7 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eSecretRoots
         AddSettingsNode(page, _gdShareLinkInput);
         AddSettingsNode(page, _gdDownloadNowButton);
 
+        BuildLongLineCacheSection(page, w);
         AddSettingsNode(page, Separator(w));
         AddSettingsNode(page, Label(Loc.S("Audio package"), w));
         BuildAudioPackageSection(page, w);

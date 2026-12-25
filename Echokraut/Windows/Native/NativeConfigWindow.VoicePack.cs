@@ -94,8 +94,7 @@ public sealed unsafe partial class NativeConfigWindow
         }
 
         var replaces = string.Format(Loc.S("Replaces the voices in {0}."), target.EngineFolder);
-        _vpConfirmWindow?.Dispose();
-        _vpConfirmWindow = new NativeConfirmWindow(
+        OpenConfirm(ref _vpConfirmWindow, VoicePackConfirmId, new Vector2(520, 300),
             [Loc.S("Replace the voices?"), replaces,
              Loc.S("The voices in this folder are deleted first; the voice pack takes their place.")],
             Loc.S("Download Voice Pack"), Loc.S("Cancel"),
@@ -104,13 +103,7 @@ public sealed unsafe partial class NativeConfigWindow
                 // The world may have moved while the popup was open.
                 if (!_voicePack.IsRunning && !_batchMode.IsActive) StartVoicePackDownload(VoicePackTarget.For(_config));
             },
-            () => { })
-        {
-            InternalName = VoicePackConfirmId,
-            Title = Loc.S("Replace the voices?"),
-            Size = new Vector2(520, 300),
-        };
-        _vpConfirmWindow.Open();
+            () => { });
     }
 
     private void StartVoicePackDownload(VoicePackTarget target)
@@ -206,8 +199,6 @@ public sealed unsafe partial class NativeConfigWindow
         _vpCts?.Cancel();
         _vpCts?.Dispose();
         _vpCts = null;
-        _vpConfirmWindow?.Close();
-        _vpConfirmWindow?.Dispose();
-        _vpConfirmWindow = null;
+        CloseConfirm(ref _vpConfirmWindow);
     }
 }

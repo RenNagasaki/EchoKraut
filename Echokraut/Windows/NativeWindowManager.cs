@@ -435,6 +435,7 @@ public class NativeWindowManager : IWindowManager
         yield return _changelogWindow;
         yield return _textViewWindow;
         yield return _configWindow.GameVoiceConfirmWindow;
+        yield return _configWindow.LongLineConfirmWindow;
         yield return _configWindow.VoicePackConfirmWindow;
         yield return _configWindow.CharactersConfirmWindow;
         yield return _configWindow.EngineSwitchConfirmWindow;

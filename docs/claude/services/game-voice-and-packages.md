@@ -26,6 +26,9 @@ developer mode; default path `PackagePaths.DefaultPackagePath`).
   row records what the audio was actually made with.
 - **Existing local audio is never overwritten.** The file is kept and counted under
   `SkippedExistingFile`, but the DB row is still written so the clip counts as generated.
+- **Legacy file names are kept on import**: an older package can name two long lines of one NPC by the
+  same truncated 120-char file and `WavFileName`; both entries become their own clip row and their
+  generations share that one file (the `WavFileName` fallback of `LogOrUpdateVoiceClip` only matches text-less rows).
 - **Zip-slip guarded** via `ResolveImportTarget`; entries resolving outside `LocalSaveLocation` are
   counted as failures.
 - **Idempotent**: a second import of the same package creates no characters, no clips and no

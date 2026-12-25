@@ -538,4 +538,133 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
 
         Assert.Equal(new[] { msq.Id, chat.Id }, saved.Select(c => c.Id));
     }
+
+    // ── Discard cached long lines (legacy truncated stems) ──────────
+
+    private static string Letters(string seed, int length) =>
+        string.Concat(Enumerable.Repeat(seed, length / seed.Length + 1))[..length];
+
+    private static string LegacyStem(string text) => AudioFileName.Normalize(text)[..AudioFileName.MaxStemLength];
+
+    private string Wav(string stem)
+    {
+        var path = Path.Combine(_audioDir, stem + ".wav");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+        return path;
+    }
+
+    private EchokrautDbContext FreshContext() =>
+        new(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(_connection).Options);
+
+    private sealed record LegacyCache(VoiceClipEntity LongLine, string[] Discarded, string ShortFile, string HashedFile,
+        VoiceClipEntity ShortLine);
+
+    /// <summary>
+    /// Three clips with legacy stems (one long line with a player row and both alias rows, an import name with
+    /// <c>_2</c>, a text of exactly 120 normalized chars) and two that stay (119 chars, hashed stem).
+    /// </summary>
+    private LegacyCache SeedLegacyCache()
+    {
+        var gerolt = Letters("gerolt", 132);
+        var longLine = Clip("Gerolt", "Male_Hyur.wav", gerolt);
+        var player = Wav(LegacyStem(gerolt));
+        var male = Wav(LegacyStem(Letters("adventurer", 140)));
+        var female = Wav(LegacyStem(Letters("adventuress", 140)));
+        _db.LogVoiceClipGeneration(longLine.Id, 42, "Test Player", player, "Male_Hyur.wav");
+        _db.LogVoiceClipGeneration(longLine.Id, 0, "", male, "Male_Hyur.wav", aliasGender: 1);
+        _db.LogVoiceClipGeneration(longLine.Id, 0, "", female, "Male_Hyur.wav", aliasGender: 2);
+        _db.UpdateVoiceClipSaved(longLine.Id, true, player);
+
+        var tataru = Letters("tataru", 150);
+        var imported = Wav(LegacyStem(tataru) + "_2");
+        _db.LogVoiceClipGeneration(Clip("Tataru", "Female_Lalafell.wav", tataru).Id, 0, "", imported, "Female_Lalafell.wav");
+
+        var exactText = Letters("alphinaud", 120);
+        var exact = Wav(AudioFileName.Stem(exactText));
+        _db.LogVoiceClipGeneration(Clip("Alphinaud", "Male_Elezen.wav", exactText).Id, 0, "", exact, "Male_Elezen.wav");
+
+        var shortText = Letters("alisaie", 119);
+        var shortLine = Clip("Alisaie", "Female_Elezen.wav", shortText);
+        var shortFile = Wav(AudioFileName.Stem(shortText));
+        _db.LogVoiceClipGeneration(shortLine.Id, 0, "", shortFile, "Female_Elezen.wav");
+        _db.UpdateVoiceClipSaved(shortLine.Id, true, shortFile);
+
+        var hashedText = Letters("urianger", 140);
+        var hashedFile = Wav(AudioFileName.Stem(hashedText));
+        _db.LogVoiceClipGeneration(Clip("Urianger", "Male_Elezen.wav", hashedText).Id, 0, "", hashedFile, "Male_Elezen.wav");
+
+        return new LegacyCache(longLine, [player, male, female, imported, exact], shortFile, hashedFile, shortLine);
+    }
+
+    [Fact]
+    public void CountLegacyTruncatedClips_CountsDistinctClips_TouchesNothing()
+    {
+        var seeded = SeedLegacyCache();
+
+        Assert.Equal(3, _sut.CountLegacyTruncatedClips());
+
+        Assert.All(seeded.Discarded, path => Assert.True(File.Exists(path), path));
+        Assert.Equal(7, _db.GetGenerationSavePaths().Count);
+    }
+
+    [Fact]
+    public void DiscardLegacyTruncatedClips_RemovesLegacyGenerationsAndFiles_KeepsShortAndHashedLines()
+    {
+        var seeded = SeedLegacyCache();
+        var updates = 0;
+        _sut.VoiceClipUpdated += () => updates++;
+
+        var discarded = _sut.DiscardLegacyTruncatedClips();
+
+        Assert.Equal(3, discarded);
+        Assert.Equal(1, updates);
+        Assert.All(seeded.Discarded, path => Assert.False(File.Exists(path), path));
+        Assert.True(File.Exists(seeded.ShortFile));
+        Assert.True(File.Exists(seeded.HashedFile));
+        Assert.Equal(new[] { seeded.HashedFile, seeded.ShortFile }.Order(),
+            _db.GetGenerationSavePaths().Order());
+        using var ctx = FreshContext();
+        var longRow = ctx.VoiceClips.AsNoTracking().Single(c => c.Id == seeded.LongLine.Id);
+        Assert.Equal("", longRow.SavePath);
+        Assert.False(longRow.SavedToDisk);
+        var shortRow = ctx.VoiceClips.AsNoTracking().Single(c => c.Id == seeded.ShortLine.Id);
+        Assert.Equal(seeded.ShortFile, shortRow.SavePath);
+        Assert.True(shortRow.SavedToDisk);
+        Assert.Equal(0, _sut.CountLegacyTruncatedClips());
+    }
+
+    [Fact]
+    public void DiscardLegacyTruncatedClips_FileNamedByARowWrittenMeanwhile_StaysWithThatRow()
+    {
+        var text = Letters("estinien", 130);
+        var legacyClip = Clip("Estinien", "Male_Elezen.wav", text);
+        var path = Wav(LegacyStem(text));
+        _db.LogVoiceClipGeneration(legacyClip.Id, 0, "", path, "Male_Elezen.wav");
+        var importedClip = Clip("Aymeric", "Male_Elezen.wav", "Imported line.");
+        // An import lands while the discard stops playback: its row is not part of the discard.
+        _playback.Setup(p => p.ClearQueue(TextSource.VoiceTest))
+            .Callback(() => _db.LogVoiceClipGeneration(importedClip.Id, 0, "", path, "Male_Elezen.wav"));
+
+        var discarded = _sut.DiscardLegacyTruncatedClips();
+
+        Assert.Equal(1, discarded);
+        Assert.True(File.Exists(path));
+        Assert.Null(_db.GetVoiceClipGeneration(legacyClip.Id, 0));
+        Assert.Equal(path, _db.GetVoiceClipGeneration(importedClip.Id, 0)!.SavePath);
+    }
+
+    [Fact]
+    public void DiscardLegacyTruncatedClips_NothingLegacy_ReturnsZeroWithoutUpdate()
+    {
+        var text = Letters("alisaie", 60);
+        var path = Wav(AudioFileName.Stem(text));
+        _db.LogVoiceClipGeneration(Clip("Alisaie", "Female_Elezen.wav", text).Id, 0, "", path, "Female_Elezen.wav");
+        var updates = 0;
+        _sut.VoiceClipUpdated += () => updates++;
+
+        Assert.Equal(0, _sut.DiscardLegacyTruncatedClips());
+
+        Assert.Equal(0, updates);
+        Assert.True(File.Exists(path));
+    }
 }

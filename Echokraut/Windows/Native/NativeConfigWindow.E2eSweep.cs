@@ -173,6 +173,8 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string PackageImportStep = "action:package-import";
     internal const string PackageExportControl = "package-export";
     internal const string PackageImportControl = "package-import";
+    /// <summary>Probe <c>Controls</c>: "Discard cached long lines" (enabled state only; never clicked, it deletes data).</summary>
+    internal const string LongLineDiscardControl = "long-line-discard";
 
     /// <summary>Dropdown name of the OmniVoice diffusion steps (steps <c>dropdown:omnivoice-steps:open/close</c>).</summary>
     public const string OmniVoiceStepsDropDown = DropDownNames.OmniVoiceSteps;
@@ -420,7 +422,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     internal const string VoicePackButtonControl = "voice-pack-download";
 
     /// <summary>The Storage and sharing page's audio package: the language pick (a field the next Export reads) and the
-    /// path; Export/Import only as actions, never swept: both start a job.</summary>
+    /// path; Export/Import only as actions, never swept: both start a job. The long-line discard button: state only.</summary>
     private void AddAudioPackageControls(E2eSweepSteps steps)
     {
         steps.Pick(DropDownNames.PackageLanguage, _pkgLanguageDropDown);
@@ -429,6 +431,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
         steps.Type(PackagePathField, _pkgPathInput);
         steps.Button(PackageExportControl, _pkgExportButton);
         steps.Button(PackageImportControl, _pkgImportButton);
+        steps.Button(LongLineDiscardControl, _llDiscardButton);
         steps.Action(PackageExportStep, OnPackageExportClick);
         steps.Action(PackageImportStep, OnPackageImportClick);
     }

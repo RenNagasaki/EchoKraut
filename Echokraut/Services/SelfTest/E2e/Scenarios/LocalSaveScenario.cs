@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Dalamud.Game.Text;
 using Echokraut.DataClasses;
 using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest.Checks;
@@ -50,8 +49,8 @@ public sealed class LocalSaveScenario : E2eScenario
         var text = _speaker.TestText;
         try
         {
-            var entry = await PrintAndWaitAsync(text, ct).ConfigureAwait(false);
-            if (entry == null) return NotQueued("first");
+            var entry = await _lines.PrintFcAndWaitAsync(text, ct).ConfigureAwait(false);
+            if (entry == null) return E2eChatLines.FcLineNotQueued("first");
             first = entry.Message;
             _lines.Record(ctx, first, newCharacter, name);
             if (first.LoadedLocally)
@@ -62,8 +61,8 @@ public sealed class LocalSaveScenario : E2eScenario
             if (wav == null)
                 return SelfTestResult.Fail($"No WAV within {E2eChatLines.WavWait.TotalSeconds:0} s after the first line played.");
 
-            entry = await PrintAndWaitAsync(text, ct).ConfigureAwait(false);
-            if (entry == null) return NotQueued("second");
+            entry = await _lines.PrintFcAndWaitAsync(text, ct).ConfigureAwait(false);
+            if (entry == null) return E2eChatLines.FcLineNotQueued("second");
             second = entry.Message;
             if (!second.LoadedLocally)
                 return SelfTestResult.Fail($"The second line was generated again instead of loaded from {System.IO.Path.GetFileName(wav)}.");
@@ -83,14 +82,4 @@ public sealed class LocalSaveScenario : E2eScenario
             ctx.Save();
         }
     }
-
-    private async Task<VoiceMessageEntry?> PrintAndWaitAsync(string text, CancellationToken ct)
-    {
-        var since = DateTime.UtcNow;
-        await _lines.PrintAsync(XivChatType.FreeCompany, _lines.OwnName!, text).ConfigureAwait(false);
-        return await _lines.WaitForEntryAsync(text, since, E2eChatLines.QueueWait, ct).ConfigureAwait(false);
-    }
-
-    private static SelfTestResult NotQueued(string which) =>
-        SelfTestResult.Fail($"The {which} printed FC line did not reach the queue within {E2eChatLines.QueueWait.TotalSeconds:0} s.");
 }

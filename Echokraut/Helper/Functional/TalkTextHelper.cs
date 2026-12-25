@@ -581,14 +581,11 @@ namespace Echokraut.Helper.Functional
             }
         }
 
+        // Truncated without a hash on purpose: Echolines hashes and VoiceLine file names depend on it.
         public static string VoiceMessageToFileName(string voiceMessage)
         {
-            var fileName = voiceMessage;
-            var temp = fileName.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries);
-            fileName = string.Join("", temp).ToLower().Replace(" ", "").Replace(".", "").Replace("!", "").Replace(",", "").Replace("-", "").Replace("_", "");
-            if (fileName.Length > 120)
-                fileName = fileName.Substring(0, 120);
-            return fileName;
+            var fileName = AudioFileName.Normalize(voiceMessage);
+            return fileName.Length > AudioFileName.MaxStemLength ? fileName[..AudioFileName.MaxStemLength] : fileName;
         }
 
         public static string RemovePlayerNameInText(string text, string playerName)

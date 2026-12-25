@@ -35,6 +35,16 @@ public interface IVoiceClipManagerService
     /// </summary>
     int DeleteGameVoiceClips();
 
+    /// <summary>Number of distinct clips with a generation whose WAV has a legacy truncated stem.</summary>
+    int CountLegacyTruncatedClips();
+
+    /// <summary>
+    /// Discards every generation whose WAV has a legacy truncated stem: deletes the file unless a remaining
+    /// generation row still names it, deletes the rows and clears the clip rows that pointed at a deleted
+    /// file. Returns the number of distinct clips.
+    /// </summary>
+    int DiscardLegacyTruncatedClips();
+
     /// <summary>
     /// One row per mapped character of the query's kind and language, sorted by name. Without a quest filter
     /// characters without clips are included (0 / 0); with one only characters that have clips of that type,

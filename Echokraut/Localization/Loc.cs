@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Dalamud.Game;
+using Echokraut.Helper.Functional;
 
 namespace Echokraut.Localization;
 
@@ -1215,6 +1216,16 @@ public static class Loc
         ["Replace the voices?"] = new() { { DE, "Stimmen ersetzen?" }, { FR, "Remplacer les voix ?" }, { JP, "ボイスを置き換えますか？" } },
         ["The voices in this folder are deleted first; the voice pack takes their place."] = new() { { DE, "Die Stimmen in diesem Ordner werden zuerst gelöscht; das Stimmenpaket tritt an ihre Stelle." }, { FR, "Les voix de ce dossier sont d'abord supprimées ; le pack de voix les remplace." }, { JP, "このフォルダー内のボイスは先に削除され、ボイスパックに置き換えられます。" } },
         ["Custom model/voice data is set (developer mode)."] = new() { { DE, "Eigene Modell-/Stimmdaten sind eingetragen (Entwicklermodus)." }, { FR, "Des données de modèle/voix personnalisées sont définies (mode développeur)." }, { JP, "カスタムのモデル/ボイスデータが設定されています（開発者モード）。" } },
+        // ── Settings › Storage and sharing › discard cached long lines (LongLineCacheText) ──────────
+        [LongLineCacheText.Explanation] = new() { { DE, "Ältere Versionen konnten zwei lange Zeilen eines NPCs unter derselben Audiodatei speichern, daher kann eine gespeicherte lange Zeile die Audio einer anderen Zeile abspielen. Verwerfen entfernt diese gespeicherten Clips; sie werden beim nächsten Abspielen oder über die Stapelgenerierung neu erzeugt." }, { FR, "Les anciennes versions pouvaient enregistrer deux longues répliques d'un même PNJ sous le même fichier audio ; une longue réplique en cache peut donc lire l'audio d'une autre réplique. Supprimer retire ces clips en cache ; ils sont générés à nouveau à la prochaine lecture ou par la génération par lots." }, { JP, "以前のバージョンでは、同じNPCの長いセリフ2つが同じ音声ファイルに保存されることがあり、保存済みの長いセリフが別のセリフの音声を再生する場合があります。破棄するとこれらの保存済みクリップが削除され、次に再生したときか一括生成で再生成されます。" } },
+        [LongLineCacheText.Button] = new() { { DE, "Gespeicherte lange Zeilen verwerfen" }, { FR, "Supprimer les longues répliques en cache" }, { JP, "保存済みの長いセリフを破棄" } },
+        [LongLineCacheText.ConfirmTitle] = new() { { DE, "Gespeicherte lange Zeilen verwerfen?" }, { FR, "Supprimer les longues répliques en cache ?" }, { JP, "保存済みの長いセリフを破棄しますか？" } },
+        [LongLineCacheText.ConfirmBody] = new() { { DE, "{0} gespeicherte(r) Clip(s) langer Zeilen werden verworfen. Ihre Audiodateien werden gelöscht und beim nächsten Abspielen der Zeile oder über die Stapelgenerierung neu erzeugt." }, { FR, "{0} clip(s) de longues répliques en cache vont être supprimé(s). Leurs fichiers audio sont effacés et générés à nouveau à la prochaine lecture de la réplique ou par la génération par lots." }, { JP, "長いセリフの保存済みクリップ{0}件を破棄します。音声ファイルは削除され、次にそのセリフを再生したときか一括生成で再生成されます。" } },
+        [LongLineCacheText.Confirm] = new() { { DE, "Verwerfen" }, { FR, "Supprimer" }, { JP, "破棄" } },
+        [LongLineCacheText.Cancel] = new() { { DE, "Gespeicherte Zeilen behalten" }, { FR, "Conserver les répliques en cache" }, { JP, "保存済みのセリフを残す" } },
+        [LongLineCacheText.Running] = new() { { DE, "Gespeicherte lange Zeilen werden verworfen..." }, { FR, "Suppression des longues répliques en cache..." }, { JP, "保存済みの長いセリフを破棄しています..." } },
+        [LongLineCacheText.NoneFound] = new() { { DE, "Keine gespeicherten langen Zeilen zum Verwerfen." }, { FR, "Aucune longue réplique en cache à supprimer." }, { JP, "破棄する保存済みの長いセリフはありません。" } },
+        [LongLineCacheText.Discarded] = new() { { DE, "{0} gespeicherte(r) Clip(s) langer Zeilen verworfen." }, { FR, "{0} clip(s) de longues répliques en cache supprimé(s)." }, { JP, "長いセリフの保存済みクリップを{0}件破棄しました。" } },
         // ── In-game self-test (/ektest, Dalamud self-test window) ──────────
         ["Logged-in character"] = new() { { DE, "Eingeloggter Charakter" }, { FR, "Personnage connecté" }, { JP, "ログイン中のキャラクター" } },
         ["Game data"] = new() { { DE, "Spieldaten" }, { FR, "Données du jeu" }, { JP, "ゲームデータ" } },

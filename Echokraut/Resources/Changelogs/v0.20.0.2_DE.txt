@@ -20,6 +20,13 @@ VERBESSERUNGEN
   GPU-Optionen der Engines auch dort erscheinen.
 
 
+[Speicher] Gespeicherte lange Zeilen verwerfen
+  Einstellungen > Speicher und Teilen hat einen neuen Button "Gespeicherte
+  lange Zeilen verwerfen". Aeltere Versionen konnten zwei lange Zeilen eines
+  NPCs unter derselben Audiodatei speichern; der Button entfernt diese Clips
+  nach einer Rueckfrage, und sie werden beim naechsten Abspielen neu erzeugt.
+
+
 ==============================================================================
 FEHLERBEHEBUNGEN
 ==============================================================================
@@ -37,3 +44,9 @@ FEHLERBEHEBUNGEN
   "Failed to generate audio" protokolliert, jedes neu getroffene NPC
   "Couldn't find voice for NPC". Beides ist jetzt still; der Modus braucht
   keine Stimme.
+
+[Sprachausgabe] Lange Zeilen spielen nicht mehr die Audio einer anderen Zeile
+  Zwei lange Zeilen eines NPCs, die sich erst gegen Ende unterschieden (zum
+  Beispiel der Reliktname in "Finding Your Voice"), teilten sich eine
+  Audiodatei, sodass beim zweiten Mal die alte Zeile lief. Jede lange Zeile
+  bekommt jetzt ihre eigene Datei.

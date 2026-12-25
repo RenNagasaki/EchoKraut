@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
@@ -160,6 +162,42 @@ public interface IDatabaseService : IDisposable
 
     /// <summary>Deletes the rows of <see cref="GetGameVoiceGenerations"/>; the files are the caller's job. Returns the row count.</summary>
     int DeleteGameVoiceGenerations();
+
+    /// <summary>
+    /// Every generation (all <c>alias_gender</c> values) whose save path stem is a legacy truncated one
+    /// (<see cref="Helper.Functional.AudioFileName.IsLegacyTruncatedStem"/>): long lines that may share one WAV.
+    /// </summary>
+    List<VoiceClipGenerationEntity> GetLegacyTruncatedGenerations();
+
+    /// <summary>
+    /// Deletes the generation rows with these ids and, in the same transaction, clears <c>SavePath</c> and
+    /// <c>SavedToDisk</c> of every clip row whose save path names the file of a deleted row
+    /// (<see cref="SavePathSet"/>). The files are the caller's job. Returns the row count.
+    /// </summary>
+    int DeleteGenerationsAndClearClipPaths(IReadOnlyCollection<int> generationIds);
+
+    /// <summary>The non-empty save paths of every generation row.</summary>
+    List<string> GetGenerationSavePaths();
+
+    /// <summary>
+    /// A set of save paths that answers "names the same file" for <see cref="SavePathKey"/> keys:
+    /// full paths, ordinal ignore case. Empty paths are left out.
+    /// </summary>
+    static HashSet<string> SavePathSet(IEnumerable<string> paths) =>
+        new(paths.Where(p => !string.IsNullOrEmpty(p)).Select(SavePathKey), StringComparer.OrdinalIgnoreCase);
+
+    static string SavePathKey(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
+    }
+
     void DeleteVoiceClipGeneration(int voiceClipId, long playerContentId, int aliasGender = 0);
     VoiceClipGenerationEntity? GetVoiceClipGeneration(int voiceClipId, long playerContentId, int aliasGender = 0);
     int GetGeneratedCountForCharacter(int characterId, long playerContentId, int? questTypeFilter = null);

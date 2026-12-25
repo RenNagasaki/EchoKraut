@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Services;
 using Echotools.Logging.Services;
 using Microsoft.Data.Sqlite;
@@ -1253,5 +1255,90 @@ public class DatabaseServiceTests : IDisposable
         Assert.Equal(ids.Where(id => id % 2 == 0), _db.GetNpcs().Select(c => c.Id));
         Assert.Equal(ids.Where(id => id % 2 != 0), _db.GetPlayers().Select(c => c.Id));
         AssertCacheMatchesFullReload();
+    }
+
+    // ── Legacy truncated audio stems (discard cached long lines) ──────────
+
+    private static readonly string LegacyDir = Path.Combine(Path.GetTempPath(), "ek-db-legacy");
+
+    private static string Letters(string seed, int length) =>
+        string.Concat(Enumerable.Repeat(seed, length / seed.Length + 1))[..length];
+
+    private static string LegacyStem(string text) => AudioFileName.Normalize(text)[..AudioFileName.MaxStemLength];
+
+    private static string WavPath(string stem) => Path.Combine(LegacyDir, stem + ".wav");
+
+    private VoiceClipEntity AddClip(CharacterEntity character, string text, string savePath = "") =>
+        _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = character.Id, NpcBaseId = 1, TextSource = 2, Language = 1,
+            OriginalText = text, CleanedText = text, SavePath = savePath, SavedToDisk = savePath != "",
+        });
+
+    private int AddGeneration(VoiceClipEntity clip, string savePath, long playerContentId = 0, int aliasGender = 0)
+    {
+        _db.LogVoiceClipGeneration(clip.Id, playerContentId, "Test Player", savePath, "Male_Hyur.wav", aliasGender);
+        return _db.GetVoiceClipGeneration(clip.Id, playerContentId, aliasGender)!.Id;
+    }
+
+    private EchokrautDbContext FreshContext() =>
+        new(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(_connection).Options);
+
+    [Fact]
+    public void GetLegacyTruncatedGenerations_ReturnsEveryLegacyStem_AllAliasVariantsAndImportSuffix()
+    {
+        var character = AddCharacter("Gerolt");
+        var longLine = AddClip(character, Letters("gerolt", 132));
+        var player = AddGeneration(longLine, WavPath(LegacyStem(Letters("gerolt", 132))), playerContentId: 42);
+        var male = AddGeneration(longLine, WavPath(LegacyStem(Letters("adventurer", 140))), aliasGender: 1);
+        var female = AddGeneration(longLine, WavPath(LegacyStem(Letters("adventuress", 140))), aliasGender: 2);
+        var imported = AddGeneration(AddClip(character, Letters("tataru", 150)), WavPath(LegacyStem(Letters("tataru", 150)) + "_2"));
+        var exact = AddGeneration(AddClip(character, Letters("alphinaud", 120)), WavPath(AudioFileName.Stem(Letters("alphinaud", 120))));
+        AddGeneration(AddClip(character, Letters("alisaie", 119)), WavPath(AudioFileName.Stem(Letters("alisaie", 119))));
+        AddGeneration(AddClip(character, Letters("urianger", 140)), WavPath(AudioFileName.Stem(Letters("urianger", 140))));
+        AddGeneration(AddClip(character, "No file yet."), "");
+
+        var ids = _db.GetLegacyTruncatedGenerations().Select(g => g.Id).OrderBy(id => id);
+
+        Assert.Equal(new[] { player, male, female, imported, exact }.OrderBy(id => id), ids);
+    }
+
+    [Fact]
+    public void DeleteGenerationsAndClearClipPaths_DeletesOnlyTheGivenRows_ClearsClipRowsThatNamedTheirFile()
+    {
+        var character = AddCharacter("Gerolt");
+        var stem = LegacyStem(Letters("gerolt", 132));
+        // Same file, other spelling: a parent hop and other case.
+        var otherSpelling = Path.Combine(LegacyDir, "sub", "..", stem.ToUpperInvariant() + ".wav");
+        var legacyClip = AddClip(character, Letters("gerolt", 132), otherSpelling);
+        var keptClip = AddClip(character, "Short line.", WavPath("shortline"));
+        var legacy = AddGeneration(legacyClip, WavPath(stem));
+        AddGeneration(keptClip, WavPath("shortline"));
+
+        var removed = _db.DeleteGenerationsAndClearClipPaths(new[] { legacy });
+
+        Assert.Equal(1, removed);
+        using var ctx = FreshContext();
+        var clearedRow = ctx.VoiceClips.AsNoTracking().Single(c => c.Id == legacyClip.Id);
+        Assert.Equal("", clearedRow.SavePath);
+        Assert.False(clearedRow.SavedToDisk);
+        var keptRow = ctx.VoiceClips.AsNoTracking().Single(c => c.Id == keptClip.Id);
+        Assert.Equal(WavPath("shortline"), keptRow.SavePath);
+        Assert.True(keptRow.SavedToDisk);
+        Assert.Equal(new[] { WavPath("shortline") }, ctx.VoiceClipGenerations.AsNoTracking().Select(g => g.SavePath).ToArray());
+    }
+
+    [Fact]
+    public void DeleteGenerationsAndClearClipPaths_NoIds_ChangesNothing()
+    {
+        var character = AddCharacter("Gerolt");
+        var clip = AddClip(character, Letters("gerolt", 132), WavPath(LegacyStem(Letters("gerolt", 132))));
+        AddGeneration(clip, WavPath(LegacyStem(Letters("gerolt", 132))));
+
+        Assert.Equal(0, _db.DeleteGenerationsAndClearClipPaths(Array.Empty<int>()));
+
+        Assert.Equal(new[] { WavPath(LegacyStem(Letters("gerolt", 132))) }, _db.GetGenerationSavePaths().ToArray());
+        using var ctx = FreshContext();
+        Assert.True(ctx.VoiceClips.AsNoTracking().Single(c => c.Id == clip.Id).SavedToDisk);
     }
 }

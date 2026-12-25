@@ -56,14 +56,16 @@ public class VoiceClipEntity
 
     /// <summary>
     /// On-disk file name (without extension) the audio file lives under, e.g. the result of
-    /// <c>AudioFileService.VoiceMessageToFileName(RemovePlayerNameInText(originalText))</c>.
-    /// Empty for clips first encountered through the live runtime path — that path never
-    /// needs the column because it already has the original text. Set by the legacy audio
-    /// backfill in <c>MigrateFromConfig</c> for orphan files we discover on disk without a
-    /// matching <c>voice_clips</c> row, so the live runtime can later upgrade the orphan to
-    /// a fully-textualised row when the same dialog re-occurs in-game (lookup
-    /// <c>(character_id, wav_file_name)</c> as the fallback after the text-based match misses).
-    /// Indexed for that fallback path.
+    /// <c>AudioFileService.VoiceMessageToFileName(RemovePlayerNameInText(originalText))</c>
+    /// (<see cref="Helper.Functional.AudioFileName.Stem"/>: texts over 120 normalized chars get a
+    /// hashed stem; rows written before that keep the truncated 120-char name, also from
+    /// <c>.ekpack</c> imports, so several rows of one character can share a value).
+    /// Set by the live runtime path, by imports and by the legacy audio backfill in
+    /// <c>MigrateFromConfig</c> for orphan files we discover on disk without a matching
+    /// <c>voice_clips</c> row, so the live runtime can later upgrade the orphan to a
+    /// fully-textualised row when the same dialog re-occurs in-game (lookup
+    /// <c>(character_id, wav_file_name)</c> on text-less rows only, as the fallback after the
+    /// text-based match misses). Indexed for that fallback path.
     /// </summary>
     [Column("wav_file_name")]
     public string WavFileName { get; set; } = "";

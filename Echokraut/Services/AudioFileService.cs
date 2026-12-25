@@ -81,16 +81,7 @@ public class AudioFileService : IAudioFileService
         return text;
     }
 
-    public string VoiceMessageToFileName(string voiceMessage)
-    {
-        var fileName = voiceMessage;
-        var temp = fileName.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries);
-        fileName = string.Join("", temp).ToLower().Replace(" ", "").Replace(".", "").Replace("!", "").Replace(",", "").Replace("-", "").Replace("_", "");
-        if (fileName.Length > 120)
-            fileName = fileName.Substring(0, 120);
-
-        return fileName;
-    }
+    public string VoiceMessageToFileName(string voiceMessage) => AudioFileName.Stem(voiceMessage);
 
     public async Task<bool> WriteStreamToFile(EKEventId eventId, VoiceMessage voiceMessage, Stream stream, string localSaveLocation, bool googleDriveUpload)
     {
@@ -126,7 +117,7 @@ public class AudioFileService : IAudioFileService
         {
             var driveFilePath = filePath;
             var parentFolder = GetParentFolderPath(string.Empty, voiceMessage);
-            var driveFileName = $"{VoiceMessageToFileName(RemovePlayerNameInText(voiceMessage.OriginalText))}.wav";
+            var driveFileName = Path.GetFileName(filePath);
             LastUpload = Task.Run(async () =>
             {
                 try

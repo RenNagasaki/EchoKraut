@@ -212,6 +212,37 @@ public class LogOrUpdateVoiceClipOrphanTests : System.IDisposable
         Assert.Equal("yshtola line", rows[1].OriginalText);
     }
 
+    [Fact]
+    public void SharedLegacyWavFileName_DoesNotOverwriteARowThatHasText()
+    {
+        // Old live path and old .ekpack manifests stored the truncated 120-char name, so two
+        // long lines of one NPC arrive with the same WavFileName.
+        var first = _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = _character.Id,
+            NpcBaseId = 1010,
+            OriginalText = AudioFileNameTests.Hvergelmir,
+            CleanedText = AudioFileNameTests.Hvergelmir,
+            WavFileName = AudioFileNameTests.LegacyGeroltStem,
+        });
+
+        var second = _db.LogOrUpdateVoiceClip(new VoiceClipEntity
+        {
+            CharacterId = _character.Id,
+            NpcBaseId = 1010,
+            OriginalText = AudioFileNameTests.Draconomicon,
+            CleanedText = AudioFileNameTests.Draconomicon,
+            WavFileName = AudioFileNameTests.LegacyGeroltStem,
+        });
+
+        Assert.NotEqual(first.Id, second.Id);
+        var rows = _context.VoiceClips.AsNoTracking().OrderBy(r => r.Id).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(AudioFileNameTests.Hvergelmir, rows[0].OriginalText);
+        Assert.Equal(AudioFileNameTests.Hvergelmir, rows[0].CleanedText);
+        Assert.Equal(AudioFileNameTests.Draconomicon, rows[1].OriginalText);
+    }
+
     // ── CleanedTextChanged (sentence continuation cache check) ──────────
 
     [Theory]

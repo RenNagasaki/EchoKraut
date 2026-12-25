@@ -335,4 +335,59 @@ public class AudioPackageServiceTests : IDisposable
         Assert.NotNull(result.Error);
         Assert.Equal(0, result.Imported);
     }
+    [Fact]
+    public async Task Import_TwoLongLinesSharingOneLegacyFile_KeepsBothLines()
+    {
+        // Packages from older versions name both long lines by the same truncated 120-char stem.
+        var file = $"Gerolt/{AudioFileNameTests.LegacyGeroltStem}.wav";
+        var package = Path.Combine(_root, $"legacy{AudioPackageFormat.Extension}");
+        WritePackage(package, file,
+            LegacyEntry(file, AudioFileNameTests.Hvergelmir),
+            LegacyEntry(file, AudioFileNameTests.Draconomicon));
+
+        var result = await _receiver.Service.ImportAsync(package);
+
+        Assert.Null(result.Error);
+        Assert.Equal(2, result.Imported);
+        Assert.Equal(2, result.CreatedClips);
+        var character = _receiver.Db.FindCharacter("Gerolt", Genders.Male, NpcRaces.Roegadyn, 1);
+        var clips = _receiver.Db.GetVoiceClipsForCharacter(character!.Id).OrderBy(c => c.Id).ToList();
+        Assert.Equal(new[] { AudioFileNameTests.Hvergelmir, AudioFileNameTests.Draconomicon },
+            clips.Select(c => c.OriginalText).ToArray());
+
+        var expectedPath = Path.Combine(_receiver.Config.LocalSaveLocation, "Gerolt", $"{AudioFileNameTests.LegacyGeroltStem}.wav");
+        Assert.Equal(expectedPath, _receiver.Db.GetVoiceClipGeneration(clips[0].Id, 0L)!.SavePath);
+        Assert.Equal(expectedPath, _receiver.Db.GetVoiceClipGeneration(clips[1].Id, 0L)!.SavePath);
+        Assert.True(File.Exists(expectedPath));
+    }
+
+    private static AudioPackageEntry LegacyEntry(string file, string text) => new()
+    {
+        File = file,
+        NpcName = "Gerolt",
+        Gender = (int)Genders.Male,
+        Race = (int)NpcRaces.Roegadyn,
+        RaceStr = "Roegadyn",
+        ObjectKind = (int)Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventNpc,
+        Language = 1,
+        NpcBaseId = 1010,
+        TextSource = (int)TextSource.AddonTalk,
+        OriginalText = text,
+        CleanedText = text,
+        WavFileName = AudioFileNameTests.LegacyGeroltStem,
+        VoiceKey = "Male_Roegadyn_Gerolt.wav",
+    };
+
+    private static void WritePackage(string package, string file, params AudioPackageEntry[] entries)
+    {
+        var manifest = new AudioPackageManifest { CreatedUtc = DateTime.UnixEpoch, Language = 1 };
+        manifest.Entries.AddRange(entries);
+        using var fs = new FileStream(package, FileMode.Create);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        using (var writer = new StreamWriter(zip.CreateEntry(AudioPackageFormat.ManifestName).Open()))
+            writer.Write(System.Text.Json.JsonSerializer.Serialize(manifest,
+                new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+        using var audio = zip.CreateEntry($"{AudioPackageFormat.AudioFolder}/{file}").Open();
+        audio.Write(new byte[] { 1, 2, 3, 4 });
+    }
 }

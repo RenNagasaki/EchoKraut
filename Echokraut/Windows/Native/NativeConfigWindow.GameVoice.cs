@@ -178,17 +178,8 @@ public sealed unsafe partial class NativeConfigWindow
         Task.Run(() => _gameVoice.RefreshAvailabilityAsync(new EKEventId(0, TextSource.None)));
     }
 
-    private void OpenGameVoiceConfirm(string[] paragraphs, string confirm, string cancel, Action onConfirm, Action onCancel)
-    {
-        _gvConfirmWindow?.Dispose();
-        _gvConfirmWindow = new NativeConfirmWindow(paragraphs, confirm, cancel, onConfirm, onCancel)
-        {
-            InternalName = "EKGameVoiceConfirm",
-            Title = paragraphs[0],
-            Size = new Vector2(560, 420),
-        };
-        _gvConfirmWindow.Open();
-    }
+    private void OpenGameVoiceConfirm(string[] paragraphs, string confirm, string cancel, Action onConfirm, Action onCancel) =>
+        OpenConfirm(ref _gvConfirmWindow, "EKGameVoiceConfirm", new Vector2(560, 420), paragraphs, confirm, cancel, onConfirm, onCancel);
 
     private void DeleteGameVoiceClips()
     {
@@ -363,10 +354,5 @@ public sealed unsafe partial class NativeConfigWindow
         }
     }
 
-    private void DisposeGameVoice()
-    {
-        _gvConfirmWindow?.Close();
-        _gvConfirmWindow?.Dispose();
-        _gvConfirmWindow = null;
-    }
+    private void DisposeGameVoice() => CloseConfirm(ref _gvConfirmWindow);
 }

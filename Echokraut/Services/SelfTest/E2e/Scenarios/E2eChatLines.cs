@@ -83,6 +83,17 @@ public sealed class E2eChatLines
         return Find(text, since);
     }
 
+    /// <summary>Prints <paramref name="text"/> as an FC line of the own character and waits for its queue entry.</summary>
+    public async Task<VoiceMessageEntry?> PrintFcAndWaitAsync(string text, CancellationToken ct)
+    {
+        var since = DateTime.UtcNow;
+        await PrintAsync(XivChatType.FreeCompany, OwnName!, text).ConfigureAwait(false);
+        return await WaitForEntryAsync(text, since, QueueWait, ct).ConfigureAwait(false);
+    }
+
+    public static SelfTestResult FcLineNotQueued(string which) =>
+        SelfTestResult.Fail($"The {which} printed FC line did not reach the queue within {QueueWait.TotalSeconds:0} s.");
+
     /// <summary>Lists the character (if new) and the clip row before anything can go wrong.</summary>
     public void Record(E2eContext ctx, VoiceMessage message, bool newCharacter, string name)
     {

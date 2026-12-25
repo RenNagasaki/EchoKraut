@@ -18,7 +18,8 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | Sentence continuation across Talk boxes (rows the game splits over boxes, row pairs, ellipsis rule) | `docs/claude/services/sentence-continuation.md` |
 | Dialog Harvest: quest dialogs, NPC aliases, live alias resolution, voice-name suggestions | `docs/claude/services/dialog-harvest.md` |
 | Dialog Harvest: cut_scene + scripted sheets, placeholder filter, `LuabParser`, `LgbParser` | `docs/claude/services/dialog-harvest-sources.md` |
-| Database service, changelog on update, Echolines client | `docs/claude/services/database.md` |
+| Database service, changelog on update | `docs/claude/services/database.md` |
+| Echolines community line database client (submission, import, paged flag) | `docs/claude/services/echolines-client.md` |
 | Voice clip service (Characters tab data, generation results/summary, batch generation that yields to live lines `GenerateBatchVoiceAsync`, preemption) | `docs/claude/services/voice-clip-manager.md` |
 | Audio packages (`*.ekpack`), game-voice reference | `docs/claude/services/game-voice-and-packages.md` |
 | Voice Pack: service, narrator policy, pack v1.0.0 / v1.1.0 | `docs/claude/services/voice-pack.md` |
