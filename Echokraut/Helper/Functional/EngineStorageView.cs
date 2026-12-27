@@ -20,7 +20,7 @@ public sealed record EngineStorageRowView(
 public static class EngineStorageView
 {
     /// <summary>First wrapper release with <c>GET /engines</c>.</summary>
-    internal const string? EngineStorageMinWrapperVersion = "0.0.4.0";
+    internal const string EngineStorageMinWrapperVersion = "0.0.4.0";
 
     internal const string WindowTitle = "Engines and disk space";
     internal const string OpenButton = "Engines and disk space...";
@@ -43,7 +43,6 @@ public static class EngineStorageView
     internal const string HintLoading = "Loading engines...";
     internal const string HintNotRunning = "Start EchokrauTTS to see its engines.";
     internal const string HintUnsupportedFormat = "Removing engines needs EchokrauTTS {0} or newer.";
-    internal const string HintUnsupportedNewer = "Removing engines needs a newer EchokrauTTS.";
     internal const string HintNotManaged = "This EchokrauTTS was not set up by the Echokraut installer, so its engines cannot be removed here.";
     internal const string HintFailedFormat = "Could not load the engines: {0}";
 
@@ -52,7 +51,7 @@ public static class EngineStorageView
         WindowTitle, OpenButton, RemoveButton, RefreshButton, RestartButton, Removing,
         StateActive, StateInstalled, StateLeftovers, StateNotInstalled, FreesFormat, WhyNotManaged, WhyBlockedFormat,
         TrashFormat, StillInUse,
-        HintLoading, HintNotRunning, HintUnsupportedFormat, HintUnsupportedNewer, HintNotManaged, HintFailedFormat,
+        HintLoading, HintNotRunning, HintUnsupportedFormat, HintNotManaged, HintFailedFormat,
     ];
 
     public static string DisplayName(EchokrauTtsEngineRow row) => string.IsNullOrWhiteSpace(row.name) ? row.id : row.name;
@@ -111,15 +110,10 @@ public static class EngineStorageView
     {
         EngineStorageState.Loading => Loc.S(HintLoading),
         EngineStorageState.NotRunning => Loc.S(HintNotRunning),
-        EngineStorageState.Unsupported => UnsupportedHint(EngineStorageMinWrapperVersion),
+        EngineStorageState.Unsupported => string.Format(Loc.S(HintUnsupportedFormat), EngineStorageMinWrapperVersion),
         EngineStorageState.NotManaged => Loc.S(HintNotManaged),
         EngineStorageState.Failed => string.Format(Loc.S(HintFailedFormat),
             refusal == null ? string.Empty : EngineUninstallText.Refusal(refusal)),
         _ => string.Empty,
     };
-
-    internal static string UnsupportedHint(string? minWrapperVersion)
-        => minWrapperVersion == null
-            ? Loc.S(HintUnsupportedNewer)
-            : string.Format(Loc.S(HintUnsupportedFormat), minWrapperVersion);
 }

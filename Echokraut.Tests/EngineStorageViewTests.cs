@@ -177,9 +177,5 @@ public class EngineStorageViewTests
             EngineStorageView.StatusHint(EngineStorageState.Failed, new EngineStorageRefusal(EngineStorageRefusal.Timeout, null)));
 
     [Fact]
-    public void UnsupportedHint_WithAVersion_NamesIt()
-        => Assert.Equal("Removing engines needs EchokrauTTS 0.0.4.0 or newer.", EngineStorageView.UnsupportedHint("0.0.4.0"));
-
-    [Fact]
     public void AllKeys_AreTranslated() => LocAssert.Translated(EngineStorageView.Keys);
 }
