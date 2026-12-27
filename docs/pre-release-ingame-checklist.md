@@ -38,19 +38,26 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
-## 🎯 Release-Testplan: EchokrauTTS 0.0.4.0 · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
+## 🎯 Release-Testplan: EchokrauTTS 0.0.4.1 (code of 0.0.4.0) · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
 
 > Wrapper release after 0.0.3.2 (echokrautts `0.0.3.2..0.0.4.0`, first commit `4d31efd` engines
 > endpoint; the history was rewritten on 2026-12-18, older SHAs in this file no longer resolve; release text: echokrautts
-> `docs/RELEASE_NOTES.md` › `Unreleased`). No new engine, `engines.json` unchanged. The plugin side of
+> `docs/RELEASE_NOTES.md`). No new engine, `engines.json` unchanged. The plugin side of
 > the engines feature is tested in the 0.20.0.1 block below (U1-U3); the forever choice in the plugin
 > is a separate, not yet built plugin change and gets its own items then. Platforms as in the 0.20.0.0
 > block (**W** / **L** / **A** / **D** / **M**).
 >
-> **Release order:** zip (`build-release-zip.py`) -> tag 0.0.4.0 + GitHub release (also starts the
-> Docker build) -> `RemoteUrls.json` `echokrauTtsVersion` -> plugin with
-> `EngineStorageMinWrapperVersion = "0.0.4.0"`. No installer release for this tag; whether arg 13/15
-> forwards `-1` is checked (`EchokrauTtsServeArgsTests`) by the plugin forever change, not here.
+> **Shipped as tag 0.0.4.1** (2026-12-27): tag 0.0.4.0 (`d4b22ab`) was set before the release pipeline
+> existed and a tag pipeline reads `.gitlab-ci.yml` at the tag commit, so 0.0.4.0 stays without a release.
+> 0.0.4.1 has the same wrapper runtime code (the zip only adds `wrapper/tests/test_check_release.py`);
+> the items below tested the 0.0.4.0 zip and hold for 0.0.4.1. Release notes: echokrautts
+> `docs/RELEASE_NOTES.md` › `0.0.4.1`.
+>
+> **Release order** (echokrautts `docs/claude/release-pipeline.md`, the developer starts every manual job):
+> tag 0.0.4.1 -> `release-build` green -> manual `github-release` (also starts the Docker build) -> manual
+> `plugin-bump` (echokraut `wrapper-bump` sets `RemoteUrls.json`) -> plugin with
+> `EngineStorageMinWrapperVersion = "0.0.4.0"` (0.0.4.1 satisfies it). No installer release for this tag;
+> whether arg 13/15 forwards `-1` is checked (`EchokrauTtsServeArgsTests`) by the plugin forever change, not here.
 
 ### Covered by unit tests (do NOT test by hand)
 Disk cache: hit, expiry, sweep, `-1` = forever, stale-days auto only with `parent_pid`
@@ -69,12 +76,13 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** `/health` `response_cache` reports dir, size (mb), `forever` false, `stale_days` 30 for the plugin-started instance (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`)
 
 ### V2. Mixed states
-- [ ] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused
+- [x] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused (2026-12-27 in game on the gaming PC: plugin built from tag 0.20.0.0 as dev load, wrapper zip from echokrautts `d4b22ab` = tag 0.0.4.0 as test wrapper, E2E `20261227-164852` omnivoice 16/2/0 and `20261227-165842` xtts 15/2/2; first-time, engine, options, `wrapper-http:cache`/`vcm-regenerate`/`repeat-hit` pass, 0.20.0.0 reads the changed `/health` `response_cache` fine; the `"0"` path is covered by V1)
+  - `wrapper-http:cancel` red in both runs, not a wrapper defect: with xtts the refcount part passed (first client 42 KB, second to the end 3 MB, both cancelled -> `cancelled`, then a miss), only the GPU judge failed because a second game (Escape Simulator 2, 16-65 %) and FFXIV (33-82 %) kept the GPU at 97-100 %; with omnivoice the first client already had the whole clip (one `generate` per line, no streaming), so the part cannot tell the two clients apart
 - [ ] **W** New plugin 0.20.0.1 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0
 - [ ] **M** `-1` sent to a wrapper < 0.0.4.0 means OFF there (negative clamped to 0): the plugin must never send it to an older wrapper (decision 2026-12-17, item for the plugin forever change)
 
 ### V3. Docker (D)
-- [ ] **D** Tag build creates all 12 images plus `latest`, `latest-rocm`, `latest-cpu` and the version tags (workflow run on the 0.0.4.0 tag)
+- [ ] **D** Tag build creates all 12 images plus `latest`, `latest-rocm`, `latest-cpu` and the version tags (workflow run on the 0.0.4.1 release)
 - [ ] **D** `latest` (omnivoice-cuda) with GPU: ready + `/tts`; the `/data/cache` volume holds the cache and survives `docker compose down/up`
   - Cache part ran pre-tag with `pocket-cpu` (`docker run`, named volumes, container removed and recreated): same line was a hit with identical bytes in 17 ms; the GPU part and compose are still open
 - [x] **D** `pocket-cpu` without `--gpus`: ready + `/tts` (pre-tag check 2026-12-27: image built from echokrautts `909934a` on a Docker host without GPU, not the tag build)
@@ -83,7 +91,9 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 
 ### V4. Other platforms
 - [ ] **L** Linux/Wine: update to 0.0.4.0, first line speaks, cache folder created
+  - Not run: risk accepted by the developer for the 0.0.4.0 tag (2026-12-27). No platform code changed since 0.0.3.2 (bootstrap, torch pins, rocm_win untouched); the disk cache path is platform-neutral and unit-tested
 - [ ] **A** AMD (rocm_win or ROCm Linux): update to 0.0.4.0, first line speaks
+  - Not run: risk accepted by the developer for the 0.0.4.0 tag (2026-12-27), same reasoning as L
 - [x] **M** Full `node .claude/verify.js` green on the release tree (echokrautts) (2026-12-27 on 909934a + release-notes/doc edits, wrapper unchanged: 1193 passed, 4 skipped; release zip sha1 `1d0deb6a`, byte-identical to the one tested in V1)
 
 ---

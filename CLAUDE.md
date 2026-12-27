@@ -158,6 +158,9 @@ Tag `X.Y.Z.W` -> `release-build`, manual `github-release` (testing channel), dai
 2026-12-20). The include `ref:` and `ECHOTOOLS_REF` are the literal full SHA of the `Echotools` submodule commit;
 job `echotools-ref-check` fails when they disagree, so a pointer move changes all three, and Echotools is pushed
 first. Details, variables, recovery: `docs/claude/release-pipeline.md`.
+Job `wrapper-bump` (only with `WRAPPER_TAG`, triggered by echokrautts' manual `plugin-bump`) points `RemoteUrls.json`
+at a published EchokrauTTS release via `tools/release/wrapper-bump.py`; Claude never starts it
+(`docs/claude/release-pipeline.md` › EchokrauTTS bump).
 
 ## Website content (`site/`)
 `site/` (meta.json, de.md, en.md, images/icon.png = copy of `Echokraut.png`) feeds the project page on the

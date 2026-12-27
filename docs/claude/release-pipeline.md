@@ -8,6 +8,27 @@ Jobs live in `.gitlab-ci.yml` and extend the hidden jobs of the shared Echotools
 and template. Plan: `docs/plans/archive/2026-12-10-github-release-job.md` (moved to Echotools by the
 Echosync plan `2026-12-20-release-pipeline`).
 
+## EchokrauTTS bump
+
+Job `wrapper-bump` (stage `release`, `needs: []`) runs only in a pipeline on `main` that echokrautts' manual job
+`plugin-bump` triggered with `WRAPPER_TAG` (multi-project trigger, runs as the starting user). Only the release
+owner (`RELEASE_ALLOWED_USER`) may run it; Claude never starts it. `sonarqube` is off in that pipeline
+(`$WRAPPER_TAG` -> `when: never`); `gitleaks`, `echotools-ref-check`, privacy gate and mirror run as usual on the
+unchanged commit.
+
+1. `tools/release/wrapper-bump.py <tag>` (standard library) refuses unless the tag has four numbers and is newer
+   than `echokrauTtsVersion`, the GitHub release of the tag is published (a draft is a 404 without a token) with
+   `EchokrauTTS.zip`, and the download URL and `engines.json` at the tag answer 200. The GitHub repo comes from the
+   current `echokrauTtsUrl`. It then rewrites only `echokrauTtsVersion` and `echokrauTtsUrl` in place.
+2. Commit on the current `origin/main`, sent with the job token (project setting "Allow Git push requests to
+   the repository", on since 2026-12-27).
+3. A commit sent by the job token creates no pipeline, so the job starts one through the trigger API with the
+   job token; that pipeline has no `WRAPPER_TAG` and mirrors the bump to GitHub, where the clients read
+   `RemoteUrls.json`. If the trigger is refused the job fails after the commit: run the `main` pipeline in the
+   web UI.
+
+Contract and release order on the wrapper side: echokrautts `docs/claude/release-pipeline.md`.
+
 ## Template include and Echotools ref
 
 - `.gitlab-ci.yml` includes `ci/plugin-release.gitlab-ci.yml` from `echotools/echotools` with `ref:` =

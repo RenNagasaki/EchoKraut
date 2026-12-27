@@ -70,6 +70,8 @@ sonarqube:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
+    - if: $WRAPPER_TAG
+      when: never
     - if: $CI_COMMIT_BRANCH
   before_script:
     - apt-get update && apt-get install -y unzip
@@ -117,3 +119,35 @@ github-release:
 
 pluginmaster-promote:
   extends: .plugin-pluginmaster-promote
+
+# EchokrauTTS bump (docs/claude/release-pipeline.md > EchokrauTTS bump): started only by echokrautts' manual
+# job plugin-bump, which triggers this pipeline with WRAPPER_TAG. The script refuses unless the GitHub release
+# of the tag is published with EchokrauTTS.zip. A job-token push creates no pipeline, so the job starts a new
+# main pipeline itself; that one carries no WRAPPER_TAG and mirrors the bump to GitHub.
+wrapper-bump:
+  stage: release
+  image: python:3.12-alpine
+  needs: []
+  rules:
+    - if: $WRAPPER_TAG && $CI_PIPELINE_SOURCE == "pipeline" && $CI_COMMIT_BRANCH == "main"
+  resource_group: wrapper-bump
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  script:
+    - test -n "$RELEASE_ALLOWED_USER" && test "$GITLAB_USER_LOGIN" = "$RELEASE_ALLOWED_USER" || { echo "this job may only be started by the release owner"; exit 1; }
+    - apk add --no-cache git curl > /dev/null
+    - git fetch -q origin main
+    - git checkout -q -B main origin/main
+    - python3 tools/release/wrapper-bump.py "$WRAPPER_TAG"
+    - git config user.name "Echokraut CI"
+    - git config user.email "ci@example.org"
+    - 'git commit -q -m "chore: EchokrauTTS $WRAPPER_TAG in RemoteUrls.json (no changelog: live file only)" -- Echokraut/Resources/RemoteUrls.json'
+    - git push -q "${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${CI_PROJECT_PATH}.git" HEAD:main
+    - |
+      if curl -sSf -o /dev/null -X POST --form "token=${CI_JOB_TOKEN}" --form ref=main \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/trigger/pipeline"; then
+        echo "main pipeline started (mirrors the bump to GitHub)"
+      else
+        echo "ERROR: committed, but the main pipeline did not start; run the echokraut main pipeline in the web UI so the mirror publishes RemoteUrls.json."
+        exit 1
+      fi
