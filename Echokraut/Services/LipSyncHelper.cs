@@ -1,5 +1,4 @@
 using Echotools.Logging.Services;
-using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Concurrent;
@@ -8,7 +7,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Task = System.Threading.Tasks.Task;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
-using FFXIVClientStructs.FFXIV.Client.Game.Object;
 using Echokraut.Helper.Functional;
 using Echokraut.DataClasses;
 using System.Threading;
@@ -19,18 +17,21 @@ namespace Echokraut.Services
     {
         private readonly ILogService _log;
         private readonly IFramework _framework;
-        private readonly IObjectTable _objectTable;
+        private readonly ILipSyncActors _actors;
+        // Framework thread only.
+        private readonly LipSyncHolds _holds = new();
 
-        public LipSyncHelper(ILogService log, IFramework framework, IObjectTable objectTable)
+        public LipSyncHelper(ILogService log, IFramework framework, ILipSyncActors actors)
         {
             _log = log ?? throw new ArgumentNullException(nameof(log));
             _framework = framework ?? throw new ArgumentNullException(nameof(framework));
-            _objectTable = objectTable ?? throw new ArgumentNullException(nameof(objectTable));
+            _actors = actors ?? throw new ArgumentNullException(nameof(actors));
         }
 
         // ActionTimeline exd sheet; the speak timeline loops for as long as the override is set.
         private const ushort SpeakNone = 0;
         private const ushort SpeakNormalLong = GameLipsHold.SpeakNormalLong;
+        private const byte EmoteLoop = (byte)CharacterModes.EmoteLoop;
 
         private const int PollMs = 50;
         private const uint LipsSlot = 7;
@@ -53,9 +54,11 @@ namespace Echokraut.Services
             TryStopLipSync(message);
             ReleaseGameLips(GetTaskId(message));
 
-            IntPtr character =
-                await _framework.RunOnFrameworkThread(() => FindSpeaker(message));
-            if (character == IntPtr.Zero)
+            // Read once: the queue clears SpeakerObj as soon as the line is cancelled or done.
+            uint baseId = message.NpcBaseId != 0 ? message.NpcBaseId : message.SpeakerObj?.BaseId ?? 0;
+            string speakerName = message.Speaker.Name;
+
+            if (!await _framework.RunOnFrameworkThread(() => PrepareSpeaker(speakerName, baseId)))
             {
                 _log.Debug(nameof(TryLipSync),
                                 $"No lipsync target found for speaker {message.Speaker.Name} ({message.NpcBaseId})",
@@ -74,7 +77,7 @@ namespace Echokraut.Services
             }
 
             CancellationToken token = cts.Token;
-            CharacterModes initialCharacterMode = TryGetCharacterMode(character);
+            LipSyncActor? animated = null;
             bool moving = false;
             var started = DateTime.UtcNow;
 
@@ -92,8 +95,15 @@ namespace Echokraut.Services
                         _log.Debug(nameof(TryLipSync),
                                    $"Lips {(moving ? "start" : "stop")} after {(DateTime.UtcNow - started).TotalMilliseconds:0}ms",
                                    message.EventId);
-                        await ApplyLips(message, moving ? CharacterModes.EmoteLoop : initialCharacterMode,
-                                        moving ? SpeakNormalLong : SpeakNone);
+                        if (moving)
+                        {
+                            animated = await _framework.RunOnFrameworkThread(() => StartLips(speakerName, baseId, cts));
+                        }
+                        else
+                        {
+                            await StopLips(animated, cts, message.EventId);
+                            animated = null;
+                        }
                     }
 
                     await Task.Delay(PollMs, token);
@@ -106,7 +116,7 @@ namespace Echokraut.Services
             }
             finally
             {
-                await ApplyLips(message, initialCharacterMode, SpeakNone);
+                await StopLips(animated, cts, message.EventId);
 
                 // Only our own entry: a newer line of the same speaker may already have registered.
                 _runningTasks.TryRemove(new KeyValuePair<string, CancellationTokenSource>(taskId, cts));
@@ -132,13 +142,45 @@ namespace Echokraut.Services
             }
         }
 
-        private Task ApplyLips(VoiceMessage message, CharacterModes mode, ushort speak)
-            => _framework.RunOnFrameworkThread(() =>
+        private bool PrepareSpeaker(string name, uint baseId)
+        {
+            if (FindActor(name, baseId) is not { } actor) return false;
+            // A one-frame kick of the released game-lips hold can still be pending on the face.
+            if (!_holds.IsHeld(actor) && _actors.ReadPose(actor.Address).LipsOverride == SpeakNormalLong)
+                _actors.SetLipsOverride(actor.Address, SpeakNone);
+            return true;
+        }
+
+        private LipSyncActor? StartLips(string name, uint baseId, object owner)
+        {
+            if (FindActor(name, baseId) is not { } actor) return null;
+            _holds.Take(actor, owner, _actors.ReadPose(actor.Address), EmoteLoop);
+            _actors.SetMode(actor.Address, EmoteLoop, 0);
+            _actors.SetLipsOverride(actor.Address, SpeakNormalLong);
+            return actor;
+        }
+
+        // Resets the very character StartLips changed, visible or not: a new search by name can miss it,
+        // and a character left in EmoteLoop slides instead of walking.
+        private Task StopLips(LipSyncActor? animated, object owner, EKEventId eventId)
+        {
+            if (animated is not { } actor) return Task.CompletedTask;
+            return _framework.RunOnFrameworkThread(() =>
             {
-                IntPtr c = FindSpeaker(message);
-                TrySetCharacterMode(c, mode);
-                TrySetLipsOverride(c, speak);
+                if (_holds.Release(actor, owner) is not { } original) return;
+                if (!_actors.Candidates().Any(c => c.IsCharacter && c.Address == actor.Address && c.ObjectId == actor.ObjectId))
+                {
+                    _log.Debug(nameof(StopLips), "Animated character is gone, nothing to reset", eventId);
+                    return;
+                }
+
+                var current = _actors.ReadPose(actor.Address);
+                if (current.Mode == EmoteLoop)
+                    _actors.SetMode(actor.Address, original.Mode, original.ModeParam);
+                if (current.LipsOverride == SpeakNormalLong)
+                    _actors.SetLipsOverride(actor.Address, SpeakNone);
             });
+        }
 
         public void HoldGameLips(string speakerName, uint baseId, EKEventId eventId)
         {
@@ -226,65 +268,30 @@ namespace Echokraut.Services
 
         // Clearing the slot id alone leaves the running animation on the face (measured 2026-12-02).
         // Returns the game timeline it replaced by a kick, 0 otherwise.
-        private unsafe ushort HoldStep(string speakerName, uint baseId, bool kickPending, bool kickAllowed = true)
+        private ushort HoldStep(string speakerName, uint baseId, bool kickPending, bool kickAllowed = true)
         {
-            Character* character = (Character*)TryFindCharacter(speakerName, baseId);
-            if (character == null) return 0;
-            ushort current = character->Timeline.TimelineSequencer.GetSlotTimeline(LipsSlot);
-            switch (GameLipsHold.Next(character->Timeline.LipsOverride, current, _runningTasks.ContainsKey(speakerName), kickPending))
+            if (FindActor(speakerName, baseId) is not { } actor) return 0;
+            ushort current = _actors.ReadSlotTimeline(actor.Address, LipsSlot);
+            switch (GameLipsHold.Next(_actors.ReadPose(actor.Address).LipsOverride, current, _runningTasks.ContainsKey(speakerName), kickPending))
             {
                 case GameLipsStep.DropKick:
-                    character->Timeline.SetLipsOverrideTimeline(SpeakNone);
+                    _actors.SetLipsOverride(actor.Address, SpeakNone);
                     return 0;
                 case GameLipsStep.Kick when kickAllowed:
-                    character->Timeline.SetLipsOverrideTimeline(SpeakNormalLong);
+                    _actors.SetLipsOverride(actor.Address, SpeakNormalLong);
                     return current;
                 default:
                     return 0;
             }
         }
 
-        private IntPtr FindSpeaker(VoiceMessage message)
-            => TryFindCharacter(message.Speaker.Name, message.SpeakerObj?.BaseId ?? 0);
-
-        private unsafe void TrySetLipsOverride(IntPtr _character, ushort lipsOverride)
+        private LipSyncActor? FindActor(string name, uint baseId)
         {
-            Character* character = (Character*)_character;
-            if (character == null) return;
-            character->Timeline.SetLipsOverrideTimeline(lipsOverride);
-        }
-
-        private unsafe CharacterModes TryGetCharacterMode(IntPtr _character)
-        {
-            Character* character = (Character*)_character;
-            if (character == null) return CharacterModes.None;
-            return character->Mode;
-        }
-
-        private unsafe void TrySetCharacterMode(IntPtr _character, CharacterModes mode)
-        {
-            Character* character = (Character*)_character;
-            if (character == null) return;
-            character->SetMode(mode, 0);
-        }
-
-        public IntPtr TryFindCharacter(string name, uint? baseId)
-            => LipSyncPlan.SelectTarget(Candidates(), name, baseId ?? 0);
-
-        private IEnumerable<LipSyncCandidate> Candidates()
-        {
-            foreach (IGameObject gameObject in _objectTable)
-            {
-                bool isCharacter = gameObject is ICharacter;
-                yield return new LipSyncCandidate(gameObject.Address, gameObject.Name.TextValue, gameObject.BaseId,
-                                                  isCharacter, isCharacter && IsVisible(gameObject.Address));
-            }
-        }
-
-        private static unsafe bool IsVisible(IntPtr address)
-        {
-            var obj = (GameObject*)address;
-            return obj != null && obj->RenderFlags == VisibilityFlags.None;
+            var candidates = _actors.Candidates().ToList();
+            IntPtr address = LipSyncPlan.SelectTarget(candidates, name, baseId);
+            return address == IntPtr.Zero
+                ? null
+                : new LipSyncActor(address, candidates.First(c => c.Address == address).ObjectId);
         }
     }
 }

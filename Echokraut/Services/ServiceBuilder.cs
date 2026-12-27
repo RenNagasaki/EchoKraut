@@ -148,10 +148,11 @@ public static class ServiceBuilder
             c.GetService<IJsonDataService>(),
             c.GetService<ILogService>()));
 
+        container.RegisterFactory<ILipSyncActors>(_ => new LipSyncActors(objectTable));
         container.RegisterFactory<ILipSyncHelper>(c => new LipSyncHelper(
             c.GetService<ILogService>(),
             framework,
-            objectTable));
+            c.GetService<ILipSyncActors>()));
 
         // Register queue system
         container.RegisterFactory<IVoiceMessageQueue>(c => new VoiceMessageQueue());

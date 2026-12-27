@@ -1,0 +1,15 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.2
+================================================================================
+
+
+==============================================================================
+BUG FIXES
+==============================================================================
+
+[Dialogue] NPCs walk normally again after they have spoken
+  An NPC could keep moving its mouth after a line and then slide away
+  instead of walking. Echokraut now always gives back exactly the NPC it
+  animated, also when the line is clicked away or the NPC is hidden for a
+  moment.

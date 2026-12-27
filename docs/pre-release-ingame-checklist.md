@@ -38,6 +38,19 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
+## 🎯 Release-Testplan: Plugin 0.20.0.2 (hotfix) · NPCs slide and keep talking after a line
+
+> Tag 0.20.0.1 plus one fix in `LipSyncHelper` (reset of the animated NPC). No installer, wrapper, config or database
+> schema change. Its
+> release runs from the branch `hotfix/0.20.0.2`; `main` carries the same fix.
+
+- [ ] **W** Dialogue line clicked away while the voice speaks: mouth closes, the NPC walks away normally
+- [ ] **W** Dialogue line played to its end: mouth closes, the NPC walks away normally
+- [ ] **W** Speech bubble of a walking or unnamed NPC: mouth closes, the NPC walks on normally
+- [ ] **W** E2E run with the stages `engine` and `scenarios` without a failure
+- [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
+- [ ] **M** All steps of `node .claude/verify.js` green on the release tree
+
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.1 (code of 0.0.4.0) · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
 
 > Wrapper release after 0.0.3.2 (echokrautts `0.0.3.2..0.0.4.0`, first commit `4d31efd` engines

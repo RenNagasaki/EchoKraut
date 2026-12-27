@@ -1,0 +1,15 @@
+﻿================================================================================
+ECHOKRAUT CHANGELOG
+v0.20.0.2
+================================================================================
+
+
+==============================================================================
+FEHLERBEHEBUNGEN
+==============================================================================
+
+[Dialog] NPCs laufen nach dem Sprechen wieder normal
+  Ein NPC konnte nach einer Zeile den Mund weiterbewegen und danach
+  wegrutschen statt zu laufen. Echokraut setzt jetzt immer genau den NPC
+  zurueck, den es animiert hat, auch wenn die Zeile weggeklickt wird oder der
+  NPC kurz ausgeblendet ist.
