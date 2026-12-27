@@ -22,8 +22,7 @@ Endpoints: `GET /engines`, `POST /engines/{id}/uninstall` with `{"confirm":"<id>
     a wrapper started by hand shows "start EchokrauTTS" in the window.
   - **Feature gate:** `/health.features` must contain `engines`; otherwise state `Unsupported`, and no
     request beyond `/health`. The Backend-tab button stays visible; the window shows the hint
-    (`EngineStorageMinWrapperVersion` null = "a newer EchokrauTTS"; set it once the wrapper release
-    with the feature is tagged, nothing else changes).
+    with `EngineStorageMinWrapperVersion` (`0.0.4.0`, the first wrapper release with the feature).
   - States: `Idle`, `NotRunning`, `Loading`, `Unsupported`, `Loaded`, `NotManaged` (`managed: false`,
     e.g. Docker), `Failed`. `Changed` fires on the calling thread; listeners only mark dirty.
   - Own `HttpClient` without a global timeout; per request: `/health` 5 s, `GET /engines` 2 min (the

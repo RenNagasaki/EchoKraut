@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -35,7 +34,7 @@ public class DropDownRegistrationTests
             for (var i = 0; i < lines.Length; i++)
             {
                 if (lines[i].TrimStart().StartsWith("//") || !Construction.IsMatch(lines[i])) continue;
-                fileSites.Add(new Site(Path.GetRelativePath(RepoRoot(), file), i + 1, MemberStartOf(lines, i)));
+                fileSites.Add(new Site(Path.GetRelativePath(TestPaths.RepoRoot, file), i + 1, MemberStartOf(lines, i)));
             }
             sites.AddRange(fileSites);
             foreach (var member in fileSites.GroupBy(s => s.MemberStart))
@@ -76,8 +75,5 @@ public class DropDownRegistrationTests
         return text[open..];
     }
 
-    private static string WindowsFolder() => Path.Combine(RepoRoot(), "Echokraut", "Windows");
-
-    private static string RepoRoot([CallerFilePath] string thisFile = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", ".."));
+    private static string WindowsFolder() => Path.Combine(TestPaths.RepoRoot, "Echokraut", "Windows");
 }

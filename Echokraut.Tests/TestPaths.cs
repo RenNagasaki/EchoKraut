@@ -25,6 +25,12 @@ internal static class TestPaths
     /// </summary>
     public static string PluginManifestPath { get; } = ResolveRepoFile("Echokraut/Echokraut.json");
 
+    /// <summary>
+    /// Root folder of the source tree. Never derive it from <c>[CallerFilePath]</c>: CI builds map that to <c>/_/</c>.
+    /// </summary>
+    public static string RepoRoot { get; } =
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ResolveRepoFile("Echokraut/Echokraut.csproj"))!, ".."));
+
     private static string ResolveRepoFile(string relative)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

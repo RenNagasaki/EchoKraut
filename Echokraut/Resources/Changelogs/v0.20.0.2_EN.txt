@@ -44,8 +44,8 @@ MAJOR NEW FEATURES
   frees. Remove deletes one engine you are not using; the active engine stays.
   Switching back to a removed engine installs it again on the next start.
 
-  - Needs a newer EchokrauTTS; with the current one the window says so and
-    changes nothing.
+  - Needs EchokrauTTS 0.0.4.0 or newer; with an older one the window says so
+    and changes nothing.
   - Files Windows still holds open are deleted after "Restart EchokrauTTS".
 
 [Voices] Every voice gets its own page

@@ -49,8 +49,8 @@ GROSSE NEUERUNGEN
   Engine bleibt. Wechselst du spaeter zurueck, wird sie beim naechsten Start neu
   installiert.
 
-  - Braucht ein neueres EchokrauTTS; mit dem aktuellen sagt das Fenster das und
-    aendert nichts.
+  - Braucht EchokrauTTS 0.0.4.0 oder neuer; mit einem aelteren sagt das Fenster
+    das und aendert nichts.
   - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
     geloescht.
 

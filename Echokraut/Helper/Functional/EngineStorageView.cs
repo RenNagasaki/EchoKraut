@@ -19,8 +19,8 @@ public sealed record EngineStorageRowView(
 /// </summary>
 public static class EngineStorageView
 {
-    /// <summary>First wrapper release with <c>GET /engines</c>; null until that release is tagged.</summary>
-    internal const string? EngineStorageMinWrapperVersion = null;
+    /// <summary>First wrapper release with <c>GET /engines</c>.</summary>
+    internal const string? EngineStorageMinWrapperVersion = "0.0.4.0";
 
     internal const string WindowTitle = "Engines and disk space";
     internal const string OpenButton = "Engines and disk space...";

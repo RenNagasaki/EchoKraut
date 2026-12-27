@@ -165,7 +165,7 @@ public class EngineStorageViewTests
     [InlineData(EngineStorageState.Loading, EngineStorageView.HintLoading)]
     [InlineData(EngineStorageState.NotRunning, EngineStorageView.HintNotRunning)]
     [InlineData(EngineStorageState.NotManaged, EngineStorageView.HintNotManaged)]
-    [InlineData(EngineStorageState.Unsupported, EngineStorageView.HintUnsupportedNewer)]
+    [InlineData(EngineStorageState.Unsupported, "Removing engines needs EchokrauTTS 0.0.4.0 or newer.")]
     [InlineData(EngineStorageState.Loaded, "")]
     [InlineData(EngineStorageState.Idle, "")]
     public void StatusHint_PerState(EngineStorageState state, string expected)

@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Echokraut.Helper.Functional;
 using Echokraut.Windows.Native;
 using Xunit;
@@ -52,12 +51,12 @@ public class NativeConfigWindowMainShellTests
     {
         Assert.Equal(("button:engine:mode-local", "button:engine:mode-remote"),
             (NativeConfigWindow.EngineModeLocalControl, NativeConfigWindow.EngineModeRemoteControl));
-        var source = File.ReadAllText(Path.Combine(RepoRoot(), "Echokraut", "Windows", "Native", "NativeConfigWindow.E2eSweep.cs"));
+        var source = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "Echokraut", "Windows", "Native", "NativeConfigWindow.E2eSweep.cs"));
         Assert.Contains("AddClickableButton(steps, EngineModeLocalControl, _modeLocalBtn,", source);
         Assert.Contains("AddClickableButton(steps, EngineModeRemoteControl, _modeRemoteBtn,", source);
         Assert.Equal(("button:first-time:mode-local", "wizard-remote-url"),
             (NativeFirstTimeWindow.ModeLocalControl, NativeFirstTimeWindow.RemoteUrlControl));
-        var wizard = File.ReadAllText(Path.Combine(RepoRoot(), "Echokraut", "Windows", "Native", "NativeFirstTimeWindow.cs"));
+        var wizard = File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "Echokraut", "Windows", "Native", "NativeFirstTimeWindow.cs"));
         Assert.Contains("steps.Button(ModeLocalControl, _choiceLocalBtn);", wizard);
         Assert.Contains("steps.Type(RemoteUrlControl, _ekRemoteNodes?.BaseUrlInput);", wizard);
     }
@@ -87,7 +86,7 @@ public class NativeConfigWindowMainShellTests
     [Fact]
     public void VoicesSweep_RegistersTheStepsInTheFixedOrder()
     {
-        var body = MethodBody(File.ReadAllText(Path.Combine(RepoRoot(), "Echokraut", "Windows", "Native",
+        var body = MethodBody(File.ReadAllText(Path.Combine(TestPaths.RepoRoot, "Echokraut", "Windows", "Native",
             "NativeConfigWindow.VoicesE2e.cs")), "private void AddVoicesSweep(");
         string[] order =
         [
@@ -133,7 +132,4 @@ public class NativeConfigWindowMainShellTests
         }
         return source[open..];
     }
-
-    private static string RepoRoot([CallerFilePath] string thisFile = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, ".."));
 }
