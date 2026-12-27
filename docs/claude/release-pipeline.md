@@ -42,7 +42,7 @@ Plan: `docs/plans/archive/2026-12-10-github-release-job.md`.
 - `github-release` and `pluginmaster-promote` share `resource_group: pluginmaster`, so they never
   edit the pluginmaster repo at the same time.
 - Both pluginmaster jobs share the shell helpers of the hidden job `.pluginmaster-git`
-  (`pm_clone`, `pm_commit_push`, `pm_publish`).
+  (`pm_clone`, `pm_commit_push`, `pm_trigger`, `pm_publish`).
 
 ### release-build
 
@@ -82,6 +82,17 @@ Login check, publish the tool, clone and push dry run as above, `pluginmaster-pr
 A rejected push removes `pm/`, clones again, repeats the edit command and the commit once (the tool
 is idempotent). A second rejection fails the job.
 
+### Starting the pluginmaster pipeline
+
+The push carries `-o ci.skip`; after a successful push `pm_trigger` starts the pluginmaster pipeline on
+`master` through `PLUGINMASTER_TRIGGER_TOKEN`. Reason (first release, 2026-12-10, pipeline 3147): a
+pipeline created by a push runs as the pushing user, here the bot of `MYDALAMUDPLUGINS_TOKEN`, which
+cannot read the pluginmaster's includes from the private config project; the pipeline failed with a CI
+configuration error, no job ran and nothing was mirrored. A trigger pipeline runs as the trigger token's
+owner. `pm_clone` fails the job before anything public happens when the variable is missing. A trigger
+that fails after the push fails the job; then run a pipeline on the pluginmaster's `master` by hand.
+Giving the bot read access to the config project was rejected: anyone with the token could read it.
+
 ## CI variables
 
 Never write values into files, logs or messages; check presence with key listings only.
@@ -93,6 +104,7 @@ Never write values into files, logs or messages; check presence with key listing
 | `PLUGINMASTER_PROJECT` | project, variable | yes | no | path of the pluginmaster repo; never in a file |
 | `MYDALAMUDPLUGINS_TOKEN` | project, variable | yes | yes | project access token on the pluginmaster repo, role Maintainer (only Maintainers push to `master`), scope `write_repository` |
 | `GITHUB_USER`, `GITHUB_PAT` | group, variable | yes | PAT yes | shared with the mirror and `github-about`; the PAT needs contents write (releases) |
+| `PLUGINMASTER_TRIGGER_TOKEN` | project, variable | yes | yes | pipeline trigger token of the pluginmaster repo, owned by the release owner (the trigger pipeline runs as its owner) |
 | `PLUGINMASTER_PROMOTE` | schedule variable | - | - | `1` enables `pluginmaster-promote` |
 
 - Protected variables reach only protected refs: `main` and all tags are protected, so tag and
@@ -133,7 +145,8 @@ else stays on the stable `AssemblyVersion` until the promotion.
 
 A push to the pluginmaster repo's `master` is not yet live. That repo's own `privacy-gate` and
 `mirror-to-github` must pass; users read the GitHub copy (raw file). A failed mirror there means
-nothing is live, also when this pipeline is green.
+nothing is live, also when this pipeline is green. The log line `pluginmaster pipeline started`
+means the mirror was started, not that it passed.
 
 ## Re-run and failure recovery
 
