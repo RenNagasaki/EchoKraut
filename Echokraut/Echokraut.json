@@ -2,6 +2,7 @@
     "Author": "Ren Nagasaki",
     "Name": "Echokraut",
     "InternalName": "Echokraut",
+    "RepoUrl": "https://github.com/RenNagasaki/Echokraut",
     "Description": "A TTS Plugin that breaks the silence! For self hosted TTS Services. /ek",
     "Punchline": "A TTS Plugin that breaks the silence! For self hosted TTS Services.",
     "ApplicableVersion": "any",

@@ -366,3 +366,7 @@ FEHLERBEHEBUNGEN
   /echokraut war nicht registriert, nur /ek oeffnete die
   Sprachaufnahmen-Verwaltung. Jetzt oeffnen beide sie (waehrend der
   Ersteinrichtung oeffnen beide die Einrichtung).
+
+[Installer] "Receive plugin testing versions" funktioniert wieder
+  Die Option war im Dalamud-Plugin-Installer ausgegraut, weil das Manifest
+  des Plugins sein Repository nicht angab.
