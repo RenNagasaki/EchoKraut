@@ -44,8 +44,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ### H1. In game (W, build of the hotfix branch)
 - [x] **W** First Talk after a plugin reload and warm Talk starts: frame gap below 100 ms in dalamud.log (2026-12-27, 18 real Talk lines: first 55 ms, the others at most 31 ms; database with 24 characters, so the large-database case is covered by unit tests only)
-- [ ] **W** Speech bubbles are voiced, no "Not on main thread" in dalamud.log
-  - Run 20261227-215638: `scenarios:bubble` skipped, no bubble within 120 s; still open
+- [x] **W** Speech bubbles are voiced, no "Not on main thread" in dalamud.log (2026-12-27, three unnamed NPCs, three bubbles played with three voices)
 - [x] **W** The same NPC keeps its voice over several lines, no repeated "EnsureFittingVoice ... replaced unfitting" (2026-12-27, two NPCs, same voice as in their older clips)
 - [ ] **W** Clicking quickly through a dialogue: no overlap, no old line, order kept; BattleTalk and choices still speak
   - Partly covered by run 20261227-215638 (`queue-order`, `epoch-cancel` with test lines); real Talk 2026-12-27: 7 lines clicked away before their voice, none played later; BattleTalk and choices still open
@@ -54,6 +53,8 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ### H2. Mixed states
 - [ ] **W** Update from 0.20.0.0 with an existing database: settings, characters and voices kept, popup shows only 0.20.0.1
+  - Not run as a real update. Evidence: no change to Configuration, database entities or schema since 0.20.0.0; popup part passed in
+    run 20261227-215638 (`ui:changelog`)
 - [x] **W** Hotfix with the live `RemoteUrls.json` (wrapper 0.0.3.x): engine starts and speaks (run 20261227-215638, fresh install of 0.0.3.2, xtts)
 
 ### H3. Build
