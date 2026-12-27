@@ -61,11 +61,12 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 (`test_docker_images.py`, `test_container.py`).
 
 ### V1. Update an existing install (W, test install, via the plugin's wrapper update)
-- [ ] **W** 0.0.3.2 with XTTS active -> 0.0.4.0: XTTS downloads once into `models/`, then speaks; the second start downloads nothing; the old `hub/models--tts-hub--XTTS-v2` in the home HF cache is left alone
-- [ ] **W** 0.0.3.2 -> 0.0.4.0 with another engine active (e.g. OmniVoice): no new download, first line speaks
-- [ ] **W** Cache with the plugin default (`""` = 5 min): the same line twice is served from `cache/tts/<engine>/` (second one immediate); after a wrapper restart within the window it is still a hit
-- [ ] **W** Plugin checkbox off (`"0"`): nothing is written under `cache/tts/`
-- [ ] **W** `/health` `response_cache` reports dir, size (mb), `forever` false, `stale_days` 30 for the plugin-started instance
+- [x] **W** 0.0.3.2 with XTTS active -> 0.0.4.0: speaks, no download (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`)
+  - Expectation corrected: every native release since 0.0.0.4 sets `HF_HOME`/`HF_HUB_CACHE` to `models/` in the bootstrap, so 0.0.3.2 already kept XTTS in `models/models--tts-hub--XTTS-v2` (1,876,060,822 bytes) and the home HF cache stayed empty; after the update the model step says "present" and the size is unchanged. Only Docker (no bootstrap) was affected, checked in V3
+- [x] **W** 0.0.3.2 -> 0.0.4.0 with another engine active (e.g. OmniVoice): no new download, first line speaks (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`): OmniVoice 3.27 GB unchanged, ready in 36 s, 2.7 s audio in 1.7 s
+- [x] **W** Cache with the plugin default (`""` = 5 min): the same line twice is served from `cache/tts/<engine>/` (second one immediate); after a wrapper restart within the window it is still a hit (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`): first line 11.96 s, after the restart 0.36 s with 3 entries loaded from `cache/tts/`
+- [x] **W** Plugin checkbox off (`"0"`): nothing is written under `cache/tts/` (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`): `--response-cache-minutes 0`, `/health` `enabled` false, no file under `cache/`
+- [x] **W** `/health` `response_cache` reports dir, size (mb), `forever` false, `stale_days` 30 for the plugin-started instance (emulated 2026-12-27 on the gaming PC: real 0.0.3.2 asset, 0.0.4.0 zip from echokrautts `909934a` unpacked over it like the installer, `--parent-pid` as the plugin passes it; script `v1-update.ps1`)
 
 ### V2. Mixed states
 - [ ] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused
@@ -83,7 +84,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 ### V4. Other platforms
 - [ ] **L** Linux/Wine: update to 0.0.4.0, first line speaks, cache folder created
 - [ ] **A** AMD (rocm_win or ROCm Linux): update to 0.0.4.0, first line speaks
-- [ ] **M** Full `node .claude/verify.js` green on the release tree (echokrautts)
+- [x] **M** Full `node .claude/verify.js` green on the release tree (echokrautts) (2026-12-27 on 909934a + release-notes/doc edits, wrapper unchanged: 1193 passed, 4 skipped; release zip sha1 `1d0deb6a`, byte-identical to the one tested in V1)
 
 ---
 
