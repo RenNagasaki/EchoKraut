@@ -40,7 +40,8 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.0 · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
 
-> Wrapper release after 0.0.3.2 (echokrautts `6173895`..`5a89931`; release text: echokrautts
+> Wrapper release after 0.0.3.2 (echokrautts `0.0.3.2..0.0.4.0`, first commit `4d31efd` engines
+> endpoint; the history was rewritten on 2026-12-18, older SHAs in this file no longer resolve; release text: echokrautts
 > `docs/RELEASE_NOTES.md` › `Unreleased`). No new engine, `engines.json` unchanged. The plugin side of
 > the engines feature is tested in the 0.20.0.1 block below (U1-U3); the forever choice in the plugin
 > is a separate, not yet built plugin change and gets its own items then. Platforms as in the 0.20.0.0
@@ -74,9 +75,10 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 ### V3. Docker (D)
 - [ ] **D** Tag build creates all 12 images plus `latest`, `latest-rocm`, `latest-cpu` and the version tags (workflow run on the 0.0.4.0 tag)
 - [ ] **D** `latest` (omnivoice-cuda) with GPU: ready + `/tts`; the `/data/cache` volume holds the cache and survives `docker compose down/up`
-- [ ] **D** `pocket-cpu` without `--gpus`: ready + `/tts`
-- [ ] **D** Foreign `F5W_TTS_BACKEND` on an image is refused with the image name to use, before any download
-- [ ] **D** XTTS image: weights land under `/data/models`, a container restart downloads nothing
+  - Cache part ran pre-tag with `pocket-cpu` (`docker run`, named volumes, container removed and recreated): same line was a hit with identical bytes in 17 ms; the GPU part and compose are still open
+- [x] **D** `pocket-cpu` without `--gpus`: ready + `/tts` (pre-tag check 2026-12-27: image built from echokrautts `909934a` on a Docker host without GPU, not the tag build)
+- [x] **D** Foreign `F5W_TTS_BACKEND` on an image is refused with the image name to use, before any download (pre-tag check 2026-12-27: image built from echokrautts `909934a` on a Docker host without GPU, not the tag build): `pocket-cpu` with `xtts` exits 2 naming `latest-xtts-cuda`
+- [x] **D** XTTS image: weights land under `/data/models`, a container restart downloads nothing (pre-tag check 2026-12-27: image built from echokrautts `909934a` on a Docker host without GPU, not the tag build): 1.8 GB in `/data/models/models--tts-hub--XTTS-v2`, nothing under `/root/.cache/huggingface/hub`; restart ready after 21 s instead of 51 s, same size, `/tts` cache hit
 
 ### V4. Other platforms
 - [ ] **L** Linux/Wine: update to 0.0.4.0, first line speaks, cache folder created
