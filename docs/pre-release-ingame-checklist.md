@@ -36,6 +36,28 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
+## 🎯 Release-Testplan: Plugin 0.20.0.1 (hotfix) · dialogue freeze and stutter, bubbles, kept voices
+
+> Tag 0.20.0.0 plus the backports of 573f98f, 13d3157 and 4fdc5ff. No installer, wrapper, config or database schema
+> change. Runs on `main` with the same speech code (2026-12-14: 6 Talk starts, frame gap 19-26 ms, first Talk 26 ms,
+> before 482 ms) are only a hint: tick an item after it ran on a build of this branch.
+
+### H1. In game (W, build of the hotfix branch)
+- [ ] **W** First Talk after a plugin reload and warm Talk starts: frame gap below 100 ms in dalamud.log
+- [ ] **W** Speech bubbles are voiced, no "Not on main thread" in dalamud.log
+- [ ] **W** The same NPC keeps its voice over several lines, no repeated "EnsureFittingVoice ... replaced unfitting"
+- [ ] **W** Clicking quickly through a dialogue: no overlap, no old line, order kept; BattleTalk and choices still speak
+- [ ] **W** Closing a dialogue before its voice starts: nothing plays afterwards (cancel on advance on)
+- [ ] **W** E2E run with the stages `engine`, `ui` and `game-voice` without a failure
+
+### H2. Mixed states
+- [ ] **W** Update from 0.20.0.0 with an existing database: settings, characters and voices kept, popup shows only 0.20.0.1
+- [ ] **W** Hotfix with the live `RemoteUrls.json` (wrapper 0.0.3.x): engine starts and speaks
+
+### H3. Build
+- [x] **M** All steps of `node .claude/verify.js` green on the release tree (2026-12-27: Debug build 0 errors, 2960 passed, 0 failed, 8 skipped; test steps run in parallel parts)
+- [x] **M** `check-inputs` of the release tool green on the Release build (2026-12-27, tag 0.20.0.1, Dalamud API level 15)
+
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
 > **Extended 2026-12-03 (user decision: OmniVoice ships with plugin 0.19.3.3):** wrapper 0.0.3.0 (engine
