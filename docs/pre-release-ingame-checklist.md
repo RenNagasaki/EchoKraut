@@ -43,13 +43,13 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 > before 482 ms) are only a hint: tick an item after it ran on a build of this branch.
 
 ### H1. In game (W, build of the hotfix branch)
-- [ ] **W** First Talk after a plugin reload and warm Talk starts: frame gap below 100 ms in dalamud.log
+- [x] **W** First Talk after a plugin reload and warm Talk starts: frame gap below 100 ms in dalamud.log (2026-12-27, 18 real Talk lines: first 55 ms, the others at most 31 ms; database with 24 characters, so the large-database case is covered by unit tests only)
 - [ ] **W** Speech bubbles are voiced, no "Not on main thread" in dalamud.log
   - Run 20261227-215638: `scenarios:bubble` skipped, no bubble within 120 s; still open
-- [ ] **W** The same NPC keeps its voice over several lines, no repeated "EnsureFittingVoice ... replaced unfitting"
+- [x] **W** The same NPC keeps its voice over several lines, no repeated "EnsureFittingVoice ... replaced unfitting" (2026-12-27, two NPCs, same voice as in their older clips)
 - [ ] **W** Clicking quickly through a dialogue: no overlap, no old line, order kept; BattleTalk and choices still speak
-  - Partly covered by run 20261227-215638 (`queue-order`, `epoch-cancel` with test lines); real dialogue windows still open
-- [ ] **W** Closing a dialogue before its voice starts: nothing plays afterwards (cancel on advance on)
+  - Partly covered by run 20261227-215638 (`queue-order`, `epoch-cancel` with test lines); real Talk 2026-12-27: 7 lines clicked away before their voice, none played later; BattleTalk and choices still open
+- [x] **W** Closing a dialogue before its voice starts: nothing plays afterwards (cancel on advance on) (2026-12-27, closed 0.7 s after the line, voice never started)
 - [x] **W** E2E run with the stages `engine`, `ui` and `game-voice` without a failure (run 20261227-215638, plus `scenarios`: 57 passed, 0 failed, 5 skipped)
 
 ### H2. Mixed states
