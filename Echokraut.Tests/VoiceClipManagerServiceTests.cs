@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Dalamud.Game;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
 using Echokraut.Enums;
@@ -29,8 +31,9 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
     private readonly DatabaseService _db;
     private readonly Mock<IBackendService> _backend = new();
     private readonly Mock<IAudioFileService> _audioFiles = new();
-    private readonly Mock<INpcDataService> _npcData = new();
+    private readonly NpcDataService _npcData;
     private readonly Mock<IGameObjectService> _gameObjects = new();
+    private readonly List<VoiceMessage> _sentToBackend = new();
     private readonly Configuration _config = new() { BackendSelection = TTSBackends.EchokrauTTS };
     private readonly List<byte[]> _written = new();
     private readonly VoiceClipManagerService _sut;
@@ -44,9 +47,9 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             new EchokrautDbContext(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(_connection).Options));
         _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
 
-        _npcData.Setup(n => n.MappedNpcs).Returns(new List<NpcMapData>());
-        _npcData.Setup(n => n.MappedPlayers).Returns(new List<NpcMapData>());
-        _npcData.Setup(n => n.GetEchokrautVoices()).Returns(new List<EchokrautVoice>());
+        var jsonData = new Mock<IJsonDataService>();
+        jsonData.Setup(j => j.ModelGenderMap).Returns(new List<NpcGenderRaceMap>());
+        _npcData = new NpcDataService(log.Object, _db, jsonData.Object);
         _gameObjects.Setup(g => g.LocalPlayerName).Returns("Test Player");
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
         _audioFiles.Setup(a => a.GetLocalAudioPath(It.IsAny<string>(), It.IsAny<VoiceMessage>())).Returns("C:/audio/clip.wav");
@@ -61,7 +64,7 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             });
 
         _sut = new VoiceClipManagerService(_db, _backend.Object, _audioFiles.Object,
-            new Mock<IAudioPlaybackService>().Object, _npcData.Object, _gameObjects.Object, log.Object, _config);
+            new Mock<IAudioPlaybackService>().Object, _npcData, _gameObjects.Object, log.Object, _config);
     }
 
     public void Dispose()
@@ -91,10 +94,73 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
         _backend.Setup(b => b.GenerateBatchVoiceAsync(It.IsAny<VoiceMessage>(), It.IsAny<CancellationToken>()))
             .Returns<VoiceMessage, CancellationToken>((m, _) =>
             {
+                _sentToBackend.Add(m);
                 var (result, audio) = queue.Dequeue();
                 if (audio != null) m.Stream = new MemoryStream(audio);
                 return Task.FromResult(result);
             });
+    }
+
+    private NpcMapData CachedThancred(string voiceKey)
+    {
+        _npcData.SaveCharacter(new NpcMapData(ObjectKind.None)
+        {
+            Name = "Thancred", Race = NpcRaces.Hyur, RaceStr = "Hyur", Gender = Genders.Male,
+            BodyType = BodyType.Adult, Language = ClientLanguage.English, voice = voiceKey,
+        });
+        return _npcData.MappedNpcs.Single(n => n.Name == "Thancred");
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_ChildClipOfCachedAdult_MessageIsChild_CacheKeepsBodyTypeAndVoice()
+    {
+        var clip = Clip("Thancred", "Male_Hyur.wav");
+        clip.BodyType = (int)BodyType.Child;
+        var cached = CachedThancred("Male_Hyur.wav");
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        var sent = Assert.Single(_sentToBackend);
+        Assert.Equal(BodyType.Child, sent.Speaker.BodyType);
+        Assert.Equal("Male_Hyur.wav", sent.Speaker.voice);
+        Assert.Equal(BodyType.Adult, cached.BodyType);
+        Assert.Equal("Male_Hyur.wav", cached.voice);
+        Assert.Same(cached, _npcData.MappedNpcs.Single(n => n.Name == "Thancred"));
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_CachedEntryWithoutVoice_GetsThePick_MessageAndClipUseIt()
+    {
+        var clip = Clip("Thancred", "");
+        var cached = CachedThancred("");
+        _backend.Setup(b => b.EnsureFittingVoice(It.IsAny<NpcMapData>(), It.IsAny<EKEventId>()))
+            .Returns<NpcMapData, EKEventId>((n, _) =>
+            {
+                n.voice = "Picked.wav";
+                return true;
+            });
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal("Picked.wav", cached.voice);
+        Assert.Equal(BodyType.Adult, cached.BodyType);
+        Assert.Equal("Picked.wav", Assert.Single(_sentToBackend).Speaker.voice);
+        Assert.Equal("Picked.wav", _db.GetVoiceClips().Single(c => c.Id == clip.Id).VoiceKey);
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_CachedEntryWithoutVoice_ClipPinsVoice_CacheAndMessageUseTheClipVoice()
+    {
+        var clip = Clip("Thancred", "Pinned.wav");
+        var cached = CachedThancred("");
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        await _sut.GenerateForVoiceClip(clip);
+
+        Assert.Equal("Pinned.wav", cached.voice);
+        Assert.Equal("Pinned.wav", Assert.Single(_sentToBackend).Speaker.voice);
     }
 
     [Fact]

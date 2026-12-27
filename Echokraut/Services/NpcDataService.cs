@@ -339,7 +339,7 @@ public class NpcDataService : INpcDataService
 
                 if (raceless != null)
                 {
-                    data.Voice = raceless.Voice;
+                    data.voice = raceless.voice;
                     RemoveFromCacheLocked(which, raceless);
                     staleToDelete = raceless;
                 }

@@ -10,6 +10,7 @@ Hook into game addon lifecycle to capture dialog events:
 - `IAddonBubbleHelper` — NPC speech bubbles
 - `IChatTalkHelper` — chat-based dialog
 - `ISoundHelper` — hooks game sound to mute original VO. Fires `TalkVoiceLine`/`BattleBubbleVoiceLine`.
+- **Speaker snapshot (threading rule):** `IGameObject` members and the object table throw `Not on main thread!` off the framework thread. `IVoiceMessageProcessor.CaptureSpeaker(speaker, eventId)` reads identity, position, race/gender/model body (child/elder `BodyType` comes from the sheet by BaseId), local player and spawned NPC base ids into an immutable `SpeakerSnapshot` on the framework thread; the core of `ProcessSpeechAsync` reads only the snapshot (the live object only rides on `VoiceMessage.SpeakerObj`/`SpeakerFollowObj` for 3D/lip sync on the framework thread). The bubble detour captures before its `Task.Run`; the old `ProcessSpeechAsync(eventId, IGameObject?, ...)` captures synchronously before its first await (chat swaps to LocalPlayer first). The stored voice is read through `IBackendService.ResolveVoice`, never `NpcMapData.Voice`.
 - Both helpers create their hooks through `IGameHookFactory` (a failed hook only turns its feature off, self-test `game-hooks`); reload exhaustion (D1) and details: `docs/claude/services/echokrautts-install.md` › Game hooks.
 
 ## Player-name placeholders (`-PlayerName-` / `-PlayerFirstName-` / `-PlayerLastName-`)

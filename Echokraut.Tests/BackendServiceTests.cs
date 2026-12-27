@@ -449,6 +449,136 @@ public class BackendServiceTests
         npcData.Verify(n => n.SaveCharacter(npc), Times.Once);
     }
 
+    // The startup cache seeded every entry with the emptied legacy voice list, so the stored key
+    // resolved to nothing and each line re-picked a random voice and saved it.
+    [Fact]
+    public void EnsureFittingVoice_StoredFittingVoice_EntryWithEmptyVoiceList_KeptOnEveryLine_NothingSaved()
+    {
+        var female = Voice("Female_Gnath.wav", "Female_Gnath_NPC001", [Genders.Female], [NpcRaces.Gnath]);
+        var male = Voice("Male_Gnath.wav", "Male_Gnath_NPC002", [Genders.Male], [NpcRaces.Gnath]);
+        using var svc = Build(out _, out var npcData, new[] { female, male });
+        npcData.Setup(n => n.IsGenderedRace(NpcRaces.Gnath)).Returns(false);
+
+        var npc = Npc("Gnath Worker", Genders.Male, NpcRaces.Gnath);
+        npc.Voices = new List<EchokrautVoice>();
+        npc.voice = "Female_Gnath.wav";
+
+        for (var line = 0; line < 5; line++)
+            Assert.False(svc.EnsureFittingVoice(npc, new EKEventId(line, TextSource.AddonTalk)));
+
+        Assert.Equal("Female_Gnath.wav", npc.voice);
+        npcData.Verify(n => n.SaveCharacter(It.IsAny<NpcMapData>()), Times.Never);
+    }
+
+    [Fact]
+    public void GetVoiceOrRandom_StoredFittingVoice_EntryWithoutVoiceList_KeptAndNotSaved()
+    {
+        var a = Voice("A.wav", "Female_Elezen_NPC001", [Genders.Female], [NpcRaces.Elezen]);
+        var b = Voice("B.wav", "Female_Elezen_NPC002", [Genders.Female], [NpcRaces.Elezen]);
+        using var svc = Build(out _, out var npcData, new[] { a, b });
+
+        var npc = Npc("Someone", Genders.Female, NpcRaces.Elezen);
+        npc.voice = "B.wav";
+
+        svc.GetVoiceOrRandom(new EKEventId(0, TextSource.AddonTalk), npc);
+
+        Assert.Equal("B.wav", npc.voice);
+        npcData.Verify(n => n.SaveCharacter(It.IsAny<NpcMapData>()), Times.Never);
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_StoredKeyMissingFromDb_ReplacedWithFittingVoiceAndSavedOnce()
+    {
+        var fitting = Voice("Female.wav", "Female_Elezen_NPC001", [Genders.Female], [NpcRaces.Elezen]);
+        var unfitting = Voice("Male.wav", "Male_Hyur_NPC002", [Genders.Male], [NpcRaces.Hyur]);
+        using var svc = Build(out _, out var npcData, new[] { fitting, unfitting });
+
+        var npc = Npc("Someone", Genders.Female, NpcRaces.Elezen);
+        npc.voice = "Deleted.wav";
+
+        Assert.True(svc.EnsureFittingVoice(npc, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("Female.wav", npc.voice);
+        npcData.Verify(n => n.SaveCharacter(npc), Times.Once);
+    }
+
+    [Fact]
+    public void EnsureFittingVoice_TrulyUnfittingVoice_EntryWithoutVoiceList_ReplacedWithFittingVoice()
+    {
+        var male = Voice("Male.wav", "Male_Elezen_NPC001", [Genders.Male], [NpcRaces.Elezen]);
+        var female = Voice("Female.wav", "Female_Elezen_NPC002", [Genders.Female], [NpcRaces.Elezen]);
+        using var svc = Build(out _, out var npcData, new[] { male, female });
+
+        var npc = Npc("Someone", Genders.Female, NpcRaces.Elezen);
+        npc.Voices = new List<EchokrautVoice>();
+        npc.voice = "Male.wav";
+
+        Assert.True(svc.EnsureFittingVoice(npc, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("Female.wav", npc.voice);
+        npcData.Verify(n => n.SaveCharacter(npc), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(Genders.Male, "Female_Gnath.wav")]
+    [InlineData(Genders.Female, "Male_Gnath.wav")]
+    public void EnsureFittingVoice_UngenderedRace_KeepsVoiceOfEitherGender(Genders npcGender, string storedKey)
+    {
+        var female = Voice("Female_Gnath.wav", "Female_Gnath_NPC001", [Genders.Female], [NpcRaces.Gnath]);
+        var male = Voice("Male_Gnath.wav", "Male_Gnath_NPC002", [Genders.Male], [NpcRaces.Gnath]);
+        using var svc = Build(out _, out var npcData, new[] { female, male });
+        npcData.Setup(n => n.IsGenderedRace(NpcRaces.Gnath)).Returns(false);
+
+        var npc = Npc("Gnath Worker", npcGender, NpcRaces.Gnath);
+        npc.voice = storedKey;
+
+        Assert.False(svc.EnsureFittingVoice(npc, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal(storedKey, npc.voice);
+        npcData.Verify(n => n.SaveCharacter(It.IsAny<NpcMapData>()), Times.Never);
+    }
+
+    [Fact]
+    public void PickVoice_StoredKey_ResolvedAgainstTheGivenList()
+    {
+        var a = Voice("A.wav", "Female_Elezen_NPC001", [Genders.Female], [NpcRaces.Elezen]);
+        var b = Voice("B.wav", "Female_Elezen_NPC002", [Genders.Female], [NpcRaces.Elezen]);
+        b.UseAsRandom = false; // only the stored key can yield it, never the random pick
+        using var svc = Build(out _, out _);
+
+        var npc = Npc("Someone", Genders.Female, NpcRaces.Elezen);
+        npc.voice = "B.wav";
+
+        Assert.Same(b, svc.PickVoice(npc, new List<EchokrautVoice> { a, b }));
+    }
+
+    [Fact]
+    public void ResolveVoice_KeyInDb_ReturnsThatVoice()
+    {
+        var a = Voice("A.wav", "Female_Elezen_NPC001", [Genders.Female], [NpcRaces.Elezen]);
+        var b = Voice("B.wav", "Male_Hyur_NPC002", [Genders.Male], [NpcRaces.Hyur]);
+        using var svc = Build(out _, out _, new[] { a, b });
+
+        var npc = Npc("Someone");
+        npc.voice = "B.wav";
+
+        var resolved = svc.ResolveVoice(npc);
+
+        Assert.Equal("B.wav", resolved?.BackendVoice);
+        Assert.Equal([Genders.Male], resolved!.AllowedGenders);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Deleted.wav")]
+    public void ResolveVoice_EmptyOrUnknownKey_IsNull(string key)
+    {
+        var a = Voice("A.wav", "Female_Elezen_NPC001", [Genders.Female], [NpcRaces.Elezen]);
+        using var svc = Build(out _, out _, new[] { a });
+
+        var npc = Npc("Someone");
+        npc.voice = key;
+
+        Assert.Null(svc.ResolveVoice(npc));
+    }
+
     [Fact]
     public void EnsureFittingVoice_NoReplacementAvailable_RestoresOldKey()
     {

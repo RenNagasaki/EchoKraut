@@ -117,8 +117,8 @@ public class TextProcessingService : ITextProcessingService
         return TalkTextHelper.StripWorldFromNames(message, out worldRowId);
     }
 
-    public string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, IGameObject? speaker, string text)
+    public string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, System.Numerics.Vector3? position)
     {
-        return TalkTextHelper.GetBubbleName(territory, speaker, text);
+        return TalkTextHelper.GetBubbleName(territory, position);
     }
 }

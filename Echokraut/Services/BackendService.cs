@@ -525,12 +525,12 @@ public class BackendService : IBackendService, IDisposable
     public void GetVoiceOrRandom(EKEventId eventId, NpcMapData npcData)
     {
         _log.Debug(nameof(GetVoiceOrRandom),
-            $"Searching voice: {npcData.Voice?.VoiceName ?? ""} for NPC: {npcData.Name}", eventId);
+            $"Searching voice: {npcData.voice} for NPC: {npcData.Name}", eventId);
 
         var ekVoices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         var picked = PickVoice(npcData, ekVoices);
 
-        if (picked != npcData.Voice)
+        if ((picked?.BackendVoice ?? "") != (npcData.voice ?? ""))
         {
             npcData.Voice = picked;
             if (picked != null)
@@ -541,6 +541,14 @@ public class BackendService : IBackendService, IDisposable
             _log.Debug(nameof(GetVoiceOrRandom), $"Voice: {picked} for NPC: {npcData.Name}", eventId);
         else
             _log.Error(nameof(GetVoiceOrRandom), $"Couldn't find voice for NPC: {npcData.Name}", eventId);
+    }
+
+    public EchokrautVoice? ResolveVoice(NpcMapData npcData)
+    {
+        var key = npcData.voice;
+        if (string.IsNullOrEmpty(key)) return null;
+        var entity = _db.GetVoices().Find(v => v.BackendVoice == key);
+        return entity == null ? null : VoiceEntityMapper.ToVoice(entity);
     }
 
     /// <summary>
@@ -582,7 +590,7 @@ public class BackendService : IBackendService, IDisposable
 
     /// <summary>
     /// If the NPC's currently-assigned voice doesn't fit (race/gender/body-type mismatch, disabled,
-    /// or none assigned), re-pick via PickVoice and persist the new assignment to the character.
+    /// none assigned, or its key is not in the voice store), re-pick via PickVoice and persist the new assignment to the character.
     /// Returns true if a change was made.
     /// </summary>
     public bool EnsureFittingVoice(NpcMapData npcData, EKEventId eventId)
@@ -608,20 +616,16 @@ public class BackendService : IBackendService, IDisposable
             return true;
         }
 
-        if (IsVoiceFittingForNpc(npcData.Voice, npcData)) return false;
+        if (IsVoiceFittingForNpc(ResolveVoice(npcData), npcData)) return false;
 
         var oldVoiceKey = npcData.voice ?? "";
-        npcData.voice = ""; // clear so PickVoice's short-circuit doesn't keep the bad assignment
         var voices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
-        var picked = PickVoice(npcData, voices);
+        var picked = PickVoice(npcData, voices, ignoreCurrentVoice: true);
 
-        if (picked == null)
-        {
-            npcData.voice = oldVoiceKey; // restore so callers see the original key in their warnings
+        if (picked == null || picked.BackendVoice == oldVoiceKey)
             return false;
-        }
 
-        npcData.Voice = picked;
+        npcData.voice = picked.BackendVoice;
         _npcData.SaveCharacter(npcData);
         _log.Info(nameof(EnsureFittingVoice),
             $"Auto-assigned voice '{picked.BackendVoice}' for {npcData.Name} " +
@@ -633,8 +637,15 @@ public class BackendService : IBackendService, IDisposable
     }
 
     public EchokrautVoice? PickVoice(NpcMapData npcData, IList<EchokrautVoice> voices)
+        => PickVoice(npcData, voices, ignoreCurrentVoice: false);
+
+    // ignoreCurrentVoice instead of blanking npcData.voice: the entry is the shared cache
+    // instance, and other threads must never see it without a voice mid-pick.
+    private EchokrautVoice? PickVoice(NpcMapData npcData, IList<EchokrautVoice> voices, bool ignoreCurrentVoice)
     {
-        var voiceItem = npcData.Voice;
+        var voiceItem = ignoreCurrentVoice || string.IsNullOrEmpty(npcData.voice)
+            ? null
+            : FindByKey(voices, npcData.voice);
         var bodyType = npcData.BodyType;
 
         // The user's narrator pick overrules the flagged default; an empty or stale pick falls
@@ -679,6 +690,16 @@ public class BackendService : IBackendService, IDisposable
             return matches[_random.Next(0, matches.Count)];
 
         return defaultVoice;
+    }
+
+    private static EchokrautVoice? FindByKey(IList<EchokrautVoice> voices, string key)
+    {
+        for (var i = 0; i < voices.Count; i++)
+        {
+            if (voices[i].BackendVoice == key)
+                return voices[i];
+        }
+        return null;
     }
 
     /// <summary>

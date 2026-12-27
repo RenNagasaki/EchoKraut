@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.DataClasses.Database;
@@ -1032,5 +1033,225 @@ public class DatabaseServiceTests : IDisposable
         _db.WipeAll();
 
         Assert.Empty(_db.GetGameVoiceIndex(2, "yshtola"));
+    }
+
+    // ── Character cache: per-entity update vs. full reload ──
+
+    private CharacterEntity AddCharacter(string name, string voiceKey = "")
+        => _db.UpsertCharacter(new CharacterEntity
+        {
+            Name = name,
+            Race = (int)NpcRaces.Hyur,
+            Gender = (int)Genders.Male,
+            Language = 1,
+            VoiceKey = voiceKey,
+        });
+
+    private static List<string> Snapshot(IEnumerable<CharacterEntity> list)
+        => list.Select(c => $"{c.Id}|{c.Name}|{c.VoiceKey}|{c.BodyType}|{c.GenderOverride}|{c.RaceOverride}|" +
+                            string.Join(",", c.Contexts.OrderBy(x => x.ContextType)
+                                .Select(x => $"{x.ContextType}:{x.IsEnabled}:{x.Volume}")))
+            .ToList();
+
+    private (List<string> npcs, List<string> players) FullReload()
+    {
+        // A second service on the same connection builds its caches through the startup path.
+        using var context = new EchokrautDbContext(new DbContextOptionsBuilder<EchokrautDbContext>()
+            .UseSqlite(_connection).Options);
+        var fresh = new DatabaseService(new Mock<ILogService>().Object, context);
+        return (Snapshot(fresh.GetNpcs()), Snapshot(fresh.GetPlayers()));
+    }
+
+    private void AssertCacheMatchesFullReload()
+    {
+        var (npcs, players) = FullReload();
+        Assert.Equal(npcs, Snapshot(_db.GetNpcs()));
+        Assert.Equal(players, Snapshot(_db.GetPlayers()));
+    }
+
+    [Fact]
+    public void CharacterCache_UpsertCharacter_ReplacesRowWithNewVoice()
+    {
+        var a = AddCharacter("Alpha", "old_voice");
+        _db.EnsureContext(a.Id, "npc");
+        var b = AddCharacter("Beta");
+        _db.EnsureContext(b.Id, "npc");
+
+        _db.UpsertCharacter(new CharacterEntity
+        {
+            Name = "Alpha", Race = (int)NpcRaces.Hyur, Gender = (int)Genders.Male, Language = 1,
+            VoiceKey = "new_voice", BodyType = (int)BodyType.Child,
+        });
+
+        Assert.Equal(new[] { ("Alpha", "new_voice", (int)BodyType.Child), ("Beta", "", (int)BodyType.Adult) },
+            _db.GetNpcs().Select(c => (c.Name, c.VoiceKey, c.BodyType)));
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_UpsertCharacter_NewRowWithoutContextIsInNoList()
+    {
+        AddCharacter("Loner");
+
+        Assert.Empty(_db.GetNpcs());
+        Assert.Empty(_db.GetPlayers());
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_EnsureContext_KeepsIdOrderWhenContextsArriveOutOfOrder()
+    {
+        var first = AddCharacter("First");
+        var second = AddCharacter("Second");
+        var third = AddCharacter("Third");
+
+        _db.EnsureContext(third.Id, "npc");
+        _db.EnsureContext(first.Id, "npc");
+        _db.EnsureContext(second.Id, "npc");
+
+        Assert.Equal(new[] { first.Id, second.Id, third.Id }, _db.GetNpcs().Select(c => c.Id));
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_EnsureContext_RowWithNpcAndPlayerContextIsInBothLists()
+    {
+        var both = AddCharacter("Both");
+        _db.EnsureContext(both.Id, "npc");
+        _db.EnsureContext(both.Id, "player");
+
+        Assert.Equal("npc:True:1,player:True:1", Snapshot(_db.GetNpcs()).Single().Split('|').Last());
+        Assert.Equal(new[] { both.Id }, _db.GetPlayers().Select(c => c.Id));
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_EnsureContext_BubbleOnlyRowIsInNoList()
+    {
+        var bubble = AddCharacter("Bubbly");
+        _db.EnsureContext(bubble.Id, "bubble");
+
+        Assert.Empty(_db.GetNpcs());
+        Assert.Empty(_db.GetPlayers());
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_UpsertContext_UpdatesContextValuesOfCachedRow()
+    {
+        var c = AddCharacter("Volume");
+        _db.UpsertContext(c.Id, "player", isEnabled: true, volume: 1.0f);
+
+        _db.UpsertContext(c.Id, "player", isEnabled: false, volume: 0.25f);
+
+        var ctx = _db.GetPlayers().Single().Contexts.Single();
+        Assert.Equal((false, 0.25f), (ctx.IsEnabled, ctx.Volume));
+        Assert.Empty(_db.GetNpcs());
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_SetIdentityOverride_ShowsOverrideInCache()
+    {
+        var c = AddCharacter("Override");
+        _db.EnsureContext(c.Id, "npc");
+
+        _db.SetIdentityOverride(c.Id, (int)Genders.Female, (int)NpcRaces.Elezen);
+
+        var cached = _db.GetNpcs().Single();
+        Assert.Equal(((int?)Genders.Female, (int?)NpcRaces.Elezen), (cached.GenderOverride, cached.RaceOverride));
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_DeleteCharacter_RemovesRowFromBothLists()
+    {
+        var keep = AddCharacter("Keep");
+        _db.EnsureContext(keep.Id, "npc");
+        var gone = AddCharacter("Gone");
+        _db.EnsureContext(gone.Id, "npc");
+        _db.EnsureContext(gone.Id, "player");
+
+        _db.DeleteCharacter(gone.Id);
+
+        Assert.Equal(new[] { keep.Id }, _db.GetNpcs().Select(c => c.Id));
+        Assert.Empty(_db.GetPlayers());
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_DeleteCharacterIfEmpty_RemovesRow()
+    {
+        var empty = AddCharacter("Empty");
+        _db.EnsureContext(empty.Id, "npc");
+
+        Assert.True(_db.DeleteCharacterIfEmpty(empty.Id));
+
+        Assert.Empty(_db.GetNpcs());
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_DeleteCharacterIfEmpty_InBulkModeLeavesCacheToTheBulkReload()
+    {
+        var empty = AddCharacter("EmptyBulk");
+        _db.EnsureContext(empty.Id, "npc");
+
+        _db.BulkMode = true;
+        Assert.True(_db.DeleteCharacterIfEmpty(empty.Id));
+
+        Assert.Equal(new[] { empty.Id }, _db.GetNpcs().Select(c => c.Id));
+
+        _db.BulkMode = false;
+        _db.RefreshCaches();
+
+        Assert.Empty(_db.GetNpcs());
+    }
+
+    [Fact]
+    public void CharacterCache_EndOfBulkMode_ReloadsFullDbState()
+    {
+        var before = AddCharacter("Before", "v1");
+        _db.EnsureContext(before.Id, "npc");
+
+        _db.BulkMode = true;
+        var added = AddCharacter("Added");
+        _db.EnsureContext(added.Id, "player");
+        _db.SetIdentityOverride(before.Id, (int)Genders.Female, null);
+        Assert.Empty(_db.GetPlayers());
+
+        _db.BulkMode = false;
+        _db.RefreshCaches();
+
+        Assert.Equal(new[] { added.Id }, _db.GetPlayers().Select(c => c.Id));
+        Assert.Equal((int?)Genders.Female, _db.GetNpcs().Single().GenderOverride);
+        AssertCacheMatchesFullReload();
+    }
+
+    [Fact]
+    public void CharacterCache_WipeAll_EmptiesBothListsAfterPerEntityUpdates()
+    {
+        var c = AddCharacter("Wiped");
+        _db.EnsureContext(c.Id, "npc");
+        _db.EnsureContext(c.Id, "player");
+
+        _db.WipeAll();
+
+        Assert.Empty(_db.GetNpcs());
+        Assert.Empty(_db.GetPlayers());
+    }
+
+    [Fact]
+    public void CharacterCache_ConcurrentWriters_KeepEveryUpdate()
+    {
+        var ids = Enumerable.Range(0, 40).Select(i => AddCharacter($"Parallel{i}").Id).ToList();
+
+        System.Threading.Tasks.Parallel.ForEach(ids,
+            new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 },
+            id => _db.EnsureContext(id, id % 2 == 0 ? "npc" : "player"));
+
+        Assert.Equal(ids.Where(id => id % 2 == 0), _db.GetNpcs().Select(c => c.Id));
+        Assert.Equal(ids.Where(id => id % 2 != 0), _db.GetPlayers().Select(c => c.Id));
+        AssertCacheMatchesFullReload();
     }
 }

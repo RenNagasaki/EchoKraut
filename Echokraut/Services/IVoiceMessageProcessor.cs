@@ -18,7 +18,8 @@ public interface IVoiceMessageProcessor
     event System.Action<EKEventId>? AlreadySpoken;
 
     /// <summary>
-    /// Process a speech event and queue it for voice generation.
+    /// Process a speech event and queue it for voice generation. Reads <paramref name="speaker"/>
+    /// before its first await, so call it on the framework thread (see <see cref="CaptureSpeaker"/>).
     /// </summary>
     /// <returns>True when the line was handed to the backend, false when it was dropped (no backend,
     /// muted, volume 0, nothing speakable, error).</returns>
@@ -26,6 +27,20 @@ public interface IVoiceMessageProcessor
     /// used to enrich Race/Gender via Lodestone lookup when the player isn't currently visible.</param>
     Task<bool> ProcessSpeechAsync(EKEventId eventId, IGameObject? speaker, SeString speakerName, string textValue,
         string worldEnglish = "");
+
+    /// <summary>
+    /// Reads what the pipeline needs from <paramref name="speaker"/>. Must run on the framework
+    /// thread (Dalamud throws elsewhere); hand the result to the snapshot overload of
+    /// <see cref="ProcessSpeechAsync(EKEventId, SpeakerSnapshot, IGameObject?, SeString, string, string)"/>.
+    /// </summary>
+    SpeakerSnapshot CaptureSpeaker(IGameObject? speaker, EKEventId eventId);
+
+    /// <summary>
+    /// The same pipeline for a speaker captured with <see cref="CaptureSpeaker"/>; safe on any thread.
+    /// <paramref name="speaker"/> is only carried on the message for 3D playback and lip sync.
+    /// </summary>
+    Task<bool> ProcessSpeechAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,
+        SeString speakerName, string textValue, string worldEnglish = "");
 
     /// <summary>
     /// The same pipeline for a line of the in-game self-test (speaker without game object). The source

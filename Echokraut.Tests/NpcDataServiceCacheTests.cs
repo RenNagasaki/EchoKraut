@@ -114,6 +114,22 @@ public class NpcDataServiceCacheTests
         Assert.Single(svc.MappedNpcs);                          // raceless entry is gone
     }
 
+    [Fact]
+    public void GetAddCharacterMapData_KnownRace_InheritsRacelessVoiceKey_EvenWithoutAVoiceList()
+    {
+        var svc = Build(out _, out var backend);
+
+        var raceless = Npc("Mystery");
+        raceless.Race = NpcRaces.Unknown;
+        svc.GetAddCharacterMapData(raceless, TalkEvent(), backend.Object);
+        raceless.Voices = new List<EchokrautVoice>();
+        raceless.voice = "Female_Hyur_NPC001.wav";
+
+        var result = svc.GetAddCharacterMapData(Npc("Mystery"), TalkEvent(), backend.Object);
+
+        Assert.Equal("Female_Hyur_NPC001.wav", result.voice);
+    }
+
     // ── removal keeps DB and cache in step ────────────────────────────────────
 
     [Fact]

@@ -65,6 +65,9 @@ namespace Echokraut.DataClasses
             this.ObjectKind = objectKind;
         }
 
+        /// <summary>Shallow copy: the voice list is shared, every value field is the copy's own.</summary>
+        internal NpcMapData Copy() => (NpcMapData)MemberwiseClone();
+
         public override string ToString()
         {
             // Shows what voice selection actually uses, and marks a corrected entry so a user

@@ -1,6 +1,5 @@
 using Dalamud.Game;
 using Dalamud.Game.Text.SeStringHandling;
-using Dalamud.Game.ClientState.Objects.Types;
 using Echokraut.DataClasses;
 using System.Collections.Generic;
 
@@ -26,5 +25,5 @@ public interface ITextProcessingService
     bool TryGetEntityName(SeString seString, out string entityName);
     string StripWorldFromNames(SeString message);
     string StripWorldFromNames(SeString message, out uint worldRowId);
-    string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, IGameObject? speaker, string text);
+    string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, System.Numerics.Vector3? position);
 }

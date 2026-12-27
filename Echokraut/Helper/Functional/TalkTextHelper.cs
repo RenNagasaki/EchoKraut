@@ -15,6 +15,7 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Game;
 using Humanizer;
 using System.Globalization;
+using System.Numerics;
 using GameObject = Dalamud.Game.ClientState.Objects.Types.IGameObject;
 
 namespace Echokraut.Helper.Functional
@@ -546,27 +547,41 @@ namespace Echokraut.Helper.Functional
             return playerName.TextValue;
         }
 
-        public static unsafe string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, GameObject? speaker, string text)
+        public static string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, Vector3? position)
+            => GetBubbleName(territory?.PlaceName.Value.Name.ToString() ?? "Unknown", MapParametersOf(territory), position);
+
+        /// <summary>Name of an unnamed bubble speaker: zone plus map coordinates when both map and position are known.</summary>
+        public static string GetBubbleName(string zoneName, MapParameters? map, Vector3? position)
         {
-            var zoneName = territory?.PlaceName.Value.Name.ToString() ?? "Unknown";
+            if (map is not { } m || position is not { } pos)
+                return $"BB-{zoneName}";
 
-            // Get map coordinates from speaker position
-            var coordStr = "";
-            if (speaker != null && territory != null)
+            var (mapX, mapY) = MapCoordinates(m, pos);
+            return $"BB-{zoneName} ({mapX:F1}, {mapY:F1})";
+        }
+
+        /// <summary>World position to the in-game map coordinates (the "X: 12.3 Y: 4.5" the player sees).</summary>
+        public static (float X, float Y) MapCoordinates(MapParameters map, Vector3 position)
+        {
+            var sf = map.SizeFactor / 100.0f;
+            var mapX = 41.0f / sf * ((position.X + map.OffsetX) * sf + 1024.0f) / 2048.0f + 1.0f;
+            var mapY = 41.0f / sf * ((position.Z + map.OffsetY) * sf + 1024.0f) / 2048.0f + 1.0f;
+            return (mapX, mapY);
+        }
+
+        public static MapParameters? MapParametersOf(Lumina.Excel.Sheets.TerritoryType? territory)
+        {
+            if (territory == null) return null;
+            try
             {
-                try
-                {
-                    var pos = speaker.Position;
-                    var map = territory.Value.Map.Value;
-                    var sf = map.SizeFactor / 100.0f;
-                    var mapX = 41.0f / sf * ((pos.X + map.OffsetX) * sf + 1024.0f) / 2048.0f + 1.0f;
-                    var mapY = 41.0f / sf * ((pos.Z + map.OffsetY) * sf + 1024.0f) / 2048.0f + 1.0f;
-                    coordStr = $" ({mapX:F1}, {mapY:F1})";
-                }
-                catch { /* Map data unavailable for some territories */ }
+                var map = territory.Value.Map.Value;
+                return new MapParameters(map.SizeFactor, map.OffsetX, map.OffsetY);
             }
-
-            return $"BB-{zoneName}{coordStr}";
+            catch
+            {
+                // Map data unavailable for some territories
+                return null;
+            }
         }
 
         public static string VoiceMessageToFileName(string voiceMessage)
@@ -703,4 +718,7 @@ namespace Echokraut.Helper.Functional
             return text;
         }
     }
+
+    /// <summary>The map sheet values <see cref="TalkTextHelper.MapCoordinates"/> needs.</summary>
+    public readonly record struct MapParameters(ushort SizeFactor, short OffsetX, short OffsetY);
 }

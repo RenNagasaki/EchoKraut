@@ -120,6 +120,16 @@ public class CharacterDataService : ICharacterDataService
         return raceEnum;
     }
 
+    public BodyType GetBodyType(EKEventId eventId, uint baseId)
+    {
+        return _lumina.GetENpcBase(baseId, eventId)?.BodyType switch
+        {
+            4 => BodyType.Child,
+            3 => BodyType.Elder,
+            _ => BodyType.Adult
+        };
+    }
+
     private static string GetRaceEng(string race)
     {
         return NpcRacesMap.TryGetValue(race, out var mappedRace) ? mappedRace : race;
