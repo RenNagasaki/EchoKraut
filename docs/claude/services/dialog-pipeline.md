@@ -48,7 +48,7 @@ of them reproduces a bug that was live in 0.19.3.0:
   (`AudioFileService.RemovePlayerNameInText`). They deliberately normalise to the same on-disk
   name — that is what lets the harvested row, the live row and a restored backup share one file.
 
-The one-off player-name database cleanup tool was removed in 0.20.0.2.
+The one-off player-name database cleanup tool was removed in 0.21.0.0.
 
 ## Live-path orphan WAV adoption
 - `VoiceMessageProcessor.TryLoadCachedAudio` (Step 8.5 in `ProcessSpeechAsync`) does a **two-stage cache lookup** before handing the message to the backend:

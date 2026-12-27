@@ -28,7 +28,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
   - From the main window shell (plan 2026-12-12-ui-main-shell) `/ek` no longer opens the Voice Clip Manager; the runs below checked the old commands
   - E2E `20261205-143341` (`ui:commands`): alle vier Fensterbefehle öffnen + schließen ihr Fenster
   - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
-  - From 0.20.0.2 `/ekdata` opens Game Data Tools only with developer mode on; without it, it prints one chat line and opens nothing (`ui:dev-off`, `ui:commands` runs with the mode on)
+  - From 0.21.0.0 `/ekdata` opens Game Data Tools only with developer mode on; without it, it prints one chat line and opens nothing (`ui:dev-off`, `ui:commands` runs with the mode on)
 - [ ] Einen NPC ansprechen → Dialog wird vertont
 - [ ] Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
 - [ ] Config → Backend: Fenster schließen + wieder öffnen → **Backend-Sektion noch da** (beide Engines)
@@ -43,7 +43,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 > Wrapper release after 0.0.3.2 (echokrautts `0.0.3.2..0.0.4.0`, first commit `4d31efd` engines
 > endpoint; the history was rewritten on 2026-12-18, older SHAs in this file no longer resolve; release text: echokrautts
 > `docs/RELEASE_NOTES.md`). No new engine, `engines.json` unchanged. The plugin side of
-> the engines feature is tested in the 0.20.0.2 block below (U1-U3); the forever choice in the plugin
+> the engines feature is tested in the 0.21.0.0 block below (U1-U3); the forever choice in the plugin
 > is a separate, not yet built plugin change and gets its own items then. Platforms as in the 0.20.0.0
 > block (**W** / **L** / **A** / **D** / **M**).
 >
@@ -78,7 +78,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 ### V2. Mixed states
 - [x] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused (2026-12-27 in game on the gaming PC: plugin built from tag 0.20.0.0 as dev load, wrapper zip from echokrautts `d4b22ab` = tag 0.0.4.0 as test wrapper, E2E `20261227-164852` omnivoice 16/2/0 and `20261227-165842` xtts 15/2/2; first-time, engine, options, `wrapper-http:cache`/`vcm-regenerate`/`repeat-hit` pass, 0.20.0.0 reads the changed `/health` `response_cache` fine; the `"0"` path is covered by V1)
   - `wrapper-http:cancel` red in both runs, not a wrapper defect: with xtts the refcount part passed (first client 42 KB, second to the end 3 MB, both cancelled -> `cancelled`, then a miss), only the GPU judge failed because a second game (Escape Simulator 2, 16-65 %) and FFXIV (33-82 %) kept the GPU at 97-100 %; with omnivoice the first client already had the whole clip (one `generate` per line, no streaming), so the part cannot tell the two clients apart
-- [ ] **W** New plugin 0.20.0.2 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0
+- [ ] **W** New plugin 0.21.0.0 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0
 - [ ] **M** `-1` sent to a wrapper < 0.0.4.0 means OFF there (negative clamped to 0): the plugin must never send it to an older wrapper (decision 2026-12-17, item for the plugin forever change)
 
 ### V3. Docker (D)
@@ -98,7 +98,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 
 ---
 
-## 🎯 Release-Testplan: Plugin 0.20.0.2 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page) · Engine page (plan 2026-12-13-ui-engine-page)
+## 🎯 Release-Testplan: Plugin 0.21.0.0 · engine uninstall (plan 2026-12-07-engine-uninstall) · developer mode (plan 2026-12-11-ui-developer-mode) · Characters page (plan 2026-12-12-ui-characters-page) · Engine page (plan 2026-12-13-ui-engine-page)
 
 > Block for the UI redesign (planned as 0.20.0.1 until the hotfix of 2026-12-27 took that number); the 0.20.0.0 block below stays as it is. Platforms as in that
 > block (**W** / **L** / **M**). Test install only (separate E2E root or a throwaway install), never the
@@ -431,7 +431,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [x] Commands: `/ek`, Toggle-Command, `/ekfirst`, Kurz-Alias
   - E2E `20261205-143341` (`ui:commands`, `ui:alias`): vier Fensterbefehle öffnen + schließen, sieben Schalter kippen und zurück, `/echokraut` registriert
   - E2E `20261125-180742`: `/ek` `/ekconfig` `/ekfirst` `/ekdata` öffnen + schließen ihr Fenster, die sieben `/ekt*`-Schalter kippen und zurück (`ui:commands`). **Fehler (`ui:alias`): `/echokraut` ist nicht registriert**, obwohl die Tester-Checkliste (`inst-cmd`) es verlangt
-  - From 0.20.0.2 `/ekdata` needs developer mode (Settings -> Developer); `ui:commands` turns it on, `ui:dev-off` checks the refusal
+  - From 0.21.0.0 `/ekdata` needs developer mode (Settings -> Developer); `ui:commands` turns it on, `ui:dev-off` checks the refusal
 - [x] Plugin-Unload → DB-Datei freigegeben/löschbar
   - wie ⚡ (`reset` in `20261205-035749` + `20261205-130537`)
 
@@ -492,7 +492,7 @@ wählbar**, und der alte Installer 1.3.1.0 reicht nur `--tts-backend` weiter.
 - [ ] (falls genutzt) Google-Drive Up-/Download
 
 ## 8. Game Data Tools
-> From 0.20.0.2 Game Data Tools open only with developer mode (Settings -> Developer). The voice pack download moved to
+> From 0.21.0.0 Game Data Tools open only with developer mode (Settings -> Developer). The voice pack download moved to
 > Voices -> "Voice sources" -> "Voice pack", audio packages to the Audio package group on Settings -> Storage and sharing; Player Name Cleanup is gone.
 
 - [x] Dialog-Harvest läuft
