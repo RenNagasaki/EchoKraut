@@ -235,9 +235,7 @@ public sealed unsafe partial class NativeConfigWindow
         _charLoad?.Dispose();
         _batch?.Stop();
         DisposeCharacterPage();
-        _charConfirmWindow?.Close();
-        _charConfirmWindow?.Dispose();
-        _charConfirmWindow = null;
+        CloseConfirm(ref _charConfirmWindow);
     }
 
     // ── Visibility ───────────────────────────────────────────────────────────

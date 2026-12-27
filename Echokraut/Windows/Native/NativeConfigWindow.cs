@@ -1216,10 +1216,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
         return true;
     }
 
-    private void OpenEngineSwitchConfirm(TTSBackends target)
-    {
-        _engineSwitchConfirm?.Dispose();
-        _engineSwitchConfirm = new NativeConfirmWindow(
+    private void OpenEngineSwitchConfirm(TTSBackends target) =>
+        OpenConfirm(ref _engineSwitchConfirm, EngineSwitchConfirmId, new Vector2(520, 240),
             [Loc.S("Switch from AllTalk to EchokrauTTS?"),
              Loc.S("After the switch, AllTalk can no longer be selected as the engine.")],
             Loc.S("Switch"), Loc.S("Cancel"),
@@ -1231,14 +1229,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
                     && EngineChoiceView.IsOffered(target, current))
                     SwitchEngine(target);
             },
-            () => { })
-        {
-            InternalName = EngineSwitchConfirmId,
-            Title = Loc.S("Switch from AllTalk to EchokrauTTS?"),
-            Size = new Vector2(520, 240),
-        };
-        _engineSwitchConfirm.Open();
-    }
+            () => { });
 
     /// <summary>
     /// SwitchEngine flushes the queue, copies voices old→new, persists the selection, and reconnects the backend.
@@ -1249,12 +1240,7 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
     /// <summary>The engine switch popup while open; part of the dialogue-advance hit test.</summary>
     internal KamiToolKit.Core.Primitives.NativeAddon? EngineSwitchConfirmWindow => _engineSwitchConfirm;
 
-    private void DisposeEngineSwitchConfirm()
-    {
-        _engineSwitchConfirm?.Close();
-        _engineSwitchConfirm?.Dispose();
-        _engineSwitchConfirm = null;
-    }
+    private void DisposeEngineSwitchConfirm() => CloseConfirm(ref _engineSwitchConfirm);
 
     // ─────────────────────────────────────────────────────────────────────────
     // Node factory helpers

@@ -17,7 +17,7 @@ namespace Echokraut.Windows.Native;
 /// <para>Exactly one of the two callbacks runs, once: a button click, or <c>onCancel</c> when the
 /// window is closed any other way (X, Escape, close-all). Callers pass already-localised text.</para>
 /// </summary>
-public sealed unsafe class NativeConfirmWindow : NativeAddon
+public sealed unsafe class NativeConfirmWindow : NativeAddon, IConfirmPopup
 {
     private readonly IReadOnlyList<string> _paragraphs;
     private readonly string _confirmLabel;

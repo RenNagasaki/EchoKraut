@@ -837,17 +837,10 @@ public sealed unsafe partial class NativeConfigWindow
         _pageDeleteFor = null;
         if (target?.CharacterId != row.CharacterId || clips.Count == 0) return;
         _pageDeleteClips = clips;
-        _charConfirmWindow?.Dispose();
         var question = string.Format(System.Globalization.CultureInfo.InvariantCulture,
             Loc.S("Delete {0} saved clips of {1}?"), clips.Count, row.Name);
-        _charConfirmWindow = new NativeConfirmWindow([question], Loc.S("Delete"), Loc.S("Cancel"),
-            OnDeleteSavedConfirmed, OnDeleteSavedCancelled)
-        {
-            InternalName = CharactersConfirmId,
-            Title = Loc.S("Delete saved"),
-            Size = new Vector2(460, 240),
-        };
-        _charConfirmWindow.Open();
+        OpenConfirm(ref _charConfirmWindow, CharactersConfirmId, new Vector2(460, 240), [question],
+            Loc.S("Delete"), Loc.S("Cancel"), OnDeleteSavedConfirmed, OnDeleteSavedCancelled, Loc.S("Delete saved"));
     }
 
     private void OnDeleteSavedConfirmed()
