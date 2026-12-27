@@ -44,7 +44,7 @@ namespace Echokraut.Services
         private string GetTaskId(VoiceMessage message)
         {
             if (!string.IsNullOrEmpty(message.Speaker?.Name)) return message.Speaker.Name;
-            if (message.SpeakerObj != null) return message.SpeakerObj.BaseId.ToString();
+            if (message.NpcBaseId != 0) return message.NpcBaseId.ToString();
             return message.EventId.Id.ToString();
         }
 
@@ -58,7 +58,7 @@ namespace Echokraut.Services
             if (character == IntPtr.Zero)
             {
                 _log.Debug(nameof(TryLipSync),
-                                $"No lipsync target found for speaker {message.Speaker.Name} ({message.SpeakerObj?.BaseId})",
+                                $"No lipsync target found for speaker {message.Speaker.Name} ({message.NpcBaseId})",
                                 message.EventId);
                 return;
             }
