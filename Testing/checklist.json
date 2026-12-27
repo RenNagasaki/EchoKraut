@@ -1,6 +1,6 @@
 {
   "plugin": "Echokraut",
-  "version": "0.20.0.1",
+  "version": "0.20.0.2",
   "intro": "Items marked NEW were added or changed in this version — please test those first. CRITICAL means: if it fails, the version must not ship.",
   "components": [
     {
@@ -93,16 +93,17 @@
           "title": "Playback in game",
           "items": [
             { "id": "play-dialog", "text": "NPC dialogue windows are read out", "critical": true },
-            { "id": "play-dialog-no-stutter", "text": "The game does not stutter or freeze when a dialogue starts", "hint": "Reload the plugin or restart the game, then talk to an NPC: the very first dialogue must open without a visible hitch. Repeat with several NPCs, ideally with a large character database (after a dialogue harvest).", "critical": true, "new": true },
-            { "id": "play-voice-kept", "text": "An NPC keeps its voice between lines and after a restart", "hint": "Talk to the same NPC several times, restart the game and talk to it again: always the same voice, unless you picked another one.", "critical": true, "new": true },
-            { "id": "play-bubble", "text": "Speech bubbles are read out", "hint": "Turn bubbles on (in a city also \"bubbles in cities\") and wait near talking NPCs. Different unnamed NPCs must not all share one voice.", "new": true },
+            { "id": "play-dialog-no-stutter", "text": "The game does not stutter or freeze when a dialogue starts", "hint": "Reload the plugin or restart the game, then talk to an NPC: the very first dialogue must open without a visible hitch. Repeat with several NPCs, ideally with a large character database (after a dialogue harvest).", "critical": true },
+            { "id": "play-voice-kept", "text": "An NPC keeps its voice between lines and after a restart", "hint": "Talk to the same NPC several times, restart the game and talk to it again: always the same voice, unless you picked another one.", "critical": true },
+            { "id": "play-bubble", "text": "Speech bubbles are read out", "hint": "Turn bubbles on (in a city also \"bubbles in cities\") and wait near talking NPCs. Different unnamed NPCs must not all share one voice." },
             { "id": "play-battle", "text": "Battle talk and cutscene lines are read out" },
             { "id": "play-chat", "text": "Chat messages are read out according to the configured settings" },
-            { "id": "play-stop", "text": "Dismissing a dialogue stops playback immediately", "hint": "Also close it right after a box opens, before the voice starts: nothing may play afterwards. Needs \"Cancel voice on text advance\" switched on.", "new": true },
-            { "id": "play-queue", "text": "Clicking rapidly through dialogue never overlaps or leaves playback stuck", "critical": true, "new": true },
+            { "id": "play-stop", "text": "Dismissing a dialogue stops playback immediately", "hint": "Also close it right after a box opens, before the voice starts: nothing may play afterwards. Needs \"Cancel voice on text advance\" switched on." },
+            { "id": "play-queue", "text": "Clicking rapidly through dialogue never overlaps or leaves playback stuck", "critical": true },
             { "id": "play-voiced", "text": "Lines already voiced by the game are not spoken a second time" },
             { "id": "play-volume", "text": "The volume slider takes effect immediately" },
             { "id": "play-lipsync", "text": "The talking NPC moves its lips while the line plays and stops when it ends", "hint": "Talk to a quest NPC with several lines, once with 3D audio on and once off. The visible NPC must move its mouth (also in quest scenes where the same NPC is present twice). The mouth must start with the voice, not when the box opens (no short movement before the voice), and stop with it - for freshly generated lines too and for lines longer than 10 seconds. A muted NPC keeps the game's own short mouth movement." },
+            { "id": "play-lipsync-walk-away", "text": "After speaking an NPC closes its mouth and walks away with its normal walking animation", "hint": "Talk to NPCs that leave after the dialogue (quest scenes), once letting the line end and once clicking it away while the voice is still speaking. The NPC must not slide and must not keep moving its mouth. Also watch an NPC that walks on after a speech bubble.", "critical": true, "new": true },
             { "id": "play-lipsync-battle-bubble", "text": "Battle dialogue and speech bubbles: the visible speaker moves its lips only while our voice plays", "hint": "Battle dialogue in a duty whose speaker stands on the field, and an NPC speech bubble (bubbles on; in a city also \"bubbles in cities\"). The mouth must not move before the voice starts and must stop with it. With battle dialogue queued, two lines of the same NPC in a row: the mouth keeps moving through the first line." },
             { "id": "play-dialog-voice-dropdown-refresh", "text": "In-dialogue options: the voice dropdown shows newly added and removed voices", "hint": "While a dialogue is open, add or remove voices in the voice folder and reload the voices in the Backend tab. Open the dropdown in the in-dialogue options again - added voices must be listed, removed ones must be gone, without restarting the game." },
             { "id": "play-dialog-voice-dropdown-external", "text": "In-dialogue options: a voice changed elsewhere is shown there too", "hint": "While the NPC is talking, change that NPC's voice in the Voice Clip Manager (Edit Character). The dropdown in the in-dialogue options must show the new voice, not the old one." },

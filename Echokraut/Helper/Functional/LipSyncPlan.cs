@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 namespace Echokraut.Helper.Functional;
 
-public readonly record struct LipSyncCandidate(IntPtr Address, string Name, uint BaseId, bool IsCharacter, bool IsVisible);
+public readonly record struct LipSyncCandidate(IntPtr Address, string Name, uint BaseId, bool IsCharacter, bool IsVisible,
+                                               ulong ObjectId = 0);
 
 public enum VoiceAudibility { Silent, Audible, Ended }
 

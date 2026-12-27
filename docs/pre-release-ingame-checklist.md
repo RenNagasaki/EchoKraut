@@ -36,6 +36,18 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ---
 
+## 🎯 Release-Testplan: Plugin 0.20.0.2 (hotfix) · NPCs slide and keep talking after a line
+
+> Tag 0.20.0.1 plus one fix in `LipSyncHelper` (reset of the animated NPC). No installer, wrapper, config or database
+> schema change. The items of 0.20.0.1 below stay valid.
+
+- [ ] **W** Dialogue line clicked away while the voice speaks: mouth closes, the NPC walks away normally
+- [ ] **W** Dialogue line played to its end: mouth closes, the NPC walks away normally
+- [ ] **W** Speech bubble of a walking or unnamed NPC: mouth closes, the NPC walks on normally
+- [ ] **W** E2E run with the stages `engine` and `scenarios` without a failure
+- [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
+- [ ] **M** All steps of `node .claude/verify.js` green on the release tree
+
 ## 🎯 Release-Testplan: Plugin 0.20.0.1 (hotfix) · dialogue freeze and stutter, bubbles, kept voices
 
 > Tag 0.20.0.0 plus the backports of 573f98f, 13d3157 and 4fdc5ff. No installer, wrapper, config or database schema
