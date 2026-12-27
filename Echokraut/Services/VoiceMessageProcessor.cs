@@ -11,6 +11,7 @@ using Echotools.Logging.Enums;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Echokraut.Services;
@@ -19,7 +20,7 @@ namespace Echokraut.Services;
 /// Orchestrates the complete voice message processing pipeline
 /// Replaces the massive Plugin.Say() method with clean, testable architecture
 /// </summary>
-public class VoiceMessageProcessor : IVoiceMessageProcessor
+public class VoiceMessageProcessor : IVoiceMessageProcessor, IDisposable
 {
     private readonly ILogService _log;
     private readonly ITextProcessingService _textProcessing;
@@ -40,6 +41,10 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
     private readonly IDialogStateService _dialogState;
     private readonly ILineSubmissionService _lineSubmission;
     private readonly IDialogContinuationService _continuation;
+    private readonly TaskScheduler _scheduler;
+    private readonly object _laneLock = new();
+    private readonly Dictionary<TextSource, Task> _laneTails = new();
+    private volatile bool _disposed;
 
     /// <inheritdoc/>
     public event Action<EKEventId>? AlreadySpoken;
@@ -63,7 +68,8 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         Queue.IVoiceMessageQueue queue,
         IDialogStateService dialogState,
         ILineSubmissionService lineSubmission,
-        IDialogContinuationService continuation)
+        IDialogContinuationService continuation,
+        TaskScheduler? scheduler = null)
     {
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _textProcessing = textProcessing ?? throw new ArgumentNullException(nameof(textProcessing));
@@ -84,6 +90,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         _dialogState = dialogState ?? throw new ArgumentNullException(nameof(dialogState));
         _lineSubmission = lineSubmission ?? throw new ArgumentNullException(nameof(lineSubmission));
         _continuation = continuation ?? throw new ArgumentNullException(nameof(continuation));
+        _scheduler = scheduler ?? TaskScheduler.Default;
         if (_config.JoinSplitSentences) _ = _continuation.Prepare(_clientState.ClientLanguage);
     }
 
@@ -165,6 +172,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         var gender = _characterData.GetCharacterGender(eventId, speaker, race, out var modelBody);
         var objectKind = speaker?.ObjectKind ?? ObjectKind.None;
         var localPlayer = _gameObjects.LocalPlayer;
+        var (zoneName, map) = ReadZone();
 
         return new SpeakerSnapshot
         {
@@ -185,36 +193,73 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             SpawnedNpcBaseIds = eventId.TextSource != TextSource.Chat && objectKind != ObjectKind.Pc
                 ? _gameObjects.GetSpawnedNpcBaseIds()
                 : new HashSet<uint>(),
+            GameVoiceVolume = _volume.GetVoiceVolume(eventId),
+            ZoneName = zoneName,
+            Map = map,
         };
+    }
+
+    private (string? ZoneName, MapParameters? Map) ReadZone()
+    {
+        try
+        {
+            var territory = _lumina.GetTerritory();
+            return territory == null
+                ? (null, null)
+                : (territory.Value.PlaceName.Value.Name.ToString(), TalkTextHelper.MapParametersOf(territory));
+        }
+        catch
+        {
+            return (null, null); // Place name or map data missing for some territories.
+        }
+    }
+
+    public void Dispose() => _disposed = true;
+
+    // Synchronous and so ordered before the pipeline moved off the framework thread: lines of one of
+    // these sources still run one after another (alias tie-break, voice re-pick, queue order).
+    private static bool IsOrderedSource(TextSource source)
+        => source is TextSource.AddonTalk or TextSource.AddonBattleTalk
+            or TextSource.AddonSelectString or TextSource.AddonCutsceneSelectString;
+
+    private sealed record LaneSlot(Task Previous, TaskCompletionSource Done);
+
+    private LaneSlot? TakeLaneSlot(TextSource source)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_laneLock)
+        {
+            var previous = _laneTails.TryGetValue(source, out var tail) ? tail : Task.CompletedTask;
+            _laneTails[source] = done.Task;
+            return new LaneSlot(previous, done);
+        }
     }
 
     /// <summary>
     /// The pipeline behind <see cref="ProcessSpeechAsync"/>. <paramref name="selfTest"/> marks the
     /// message (<see cref="VoiceMessage.IsSelfTest"/>: never saved to disk / Drive) and is otherwise
     /// the very same path, so the self-test proves what a real line goes through.
+    /// Runs on the caller's thread (the framework thread for addon lines) only up to the sentence
+    /// continuation; the rest (DB, voice pick, queue) runs on <see cref="_scheduler"/>.
     /// </summary>
-    private async Task<SelfTestSpeech> ProcessCoreAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,
+    private Task<SelfTestSpeech> ProcessCoreAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,
         SeString speakerName, string textValue, string worldEnglish, bool selfTest)
     {
-        // Stamped as early as possible — everything below can await, and the player may skip past
-        // this line while we're still working on it. Whoever cancels the source bumps the epoch,
-        // so this message is then recognised as belonging to a line already left behind.
-        var cancelEpoch = _queue.GetEpoch(eventId.TextSource);
-
-        // Before the first await: boxes must reach the continuation in display order, it remembers
-        // what it appended to this box to strip it from the next one. OriginalText stays the box
-        // text (DB key, WAV name); only the spoken text changes.
-        var continuation = _continuation.Apply(textValue, eventId.TextSource, _clientState.ClientLanguage);
-        if (continuation.Changed)
-            _log.Info(nameof(ProcessSpeechAsync),
-                $"Sentence continuation: {(continuation.StrippedHead ? "start already spoken by the previous box" : "")}{(continuation.StrippedHead && continuation.AppendedHead != null ? ", " : "")}{(continuation.AppendedHead != null ? $"appended \"{continuation.AppendedHead}\"" : "")}", eventId);
-
-        // What the self-test needs to see and to clean up; ProcessSpeechAsync discards it.
-        NpcMapData? resolvedSpeaker = null;
-        SelfTestSpeech Stopped(string? error = null) => new(null, resolvedSpeaker, error);
-
         try
         {
+            // Stamped as early as possible: the player may skip past this line while we're still
+            // working on it. Whoever cancels the source bumps the epoch, so this message is then
+            // recognised as belonging to a line already left behind.
+            var cancelEpoch = _queue.GetEpoch(eventId.TextSource);
+
+            // Boxes must reach the continuation in display order, it remembers what it appended to
+            // this box to strip it from the next one. OriginalText stays the box text (DB key, WAV
+            // name); only the spoken text changes.
+            var continuation = _continuation.Apply(textValue, eventId.TextSource, _clientState.ClientLanguage);
+            if (continuation.Changed)
+                _log.Info(nameof(ProcessSpeechAsync),
+                    $"Sentence continuation: {(continuation.StrippedHead ? "start already spoken by the previous box" : "")}{(continuation.StrippedHead && continuation.AppendedHead != null ? ", " : "")}{(continuation.AppendedHead != null ? $"appended \"{continuation.AppendedHead}\"" : "")}", eventId);
+
             // Step 1: Check backend availability
             var onlyRequest = false;
             if (!_backend.IsBackendAvailable())
@@ -225,26 +270,72 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 {
                     _log.Info(nameof(ProcessSpeechAsync), "No backend available yet, skipping!", eventId);
                     _log.End(nameof(ProcessSpeechAsync), eventId);
-                    return Stopped();
+                    return Task.FromResult(new SelfTestSpeech(null, null));
                 }
             }
 
-            var source = eventId.TextSource;
-            var language = _clientState.ClientLanguage;
-            _log.Debug(nameof(ProcessSpeechAsync), $"Preparing for Inference: {speakerName} - {textValue} - {source}", eventId);
+            _log.Debug(nameof(ProcessSpeechAsync), $"Preparing for Inference: {speakerName} - {textValue} - {eventId.TextSource}", eventId);
 
-            // Step 2: Clean and normalize text. Chat lines can revise the language (detected from
-            // the text) and the speaker, so both come back out of this call.
-            var originalText = textValue;
             if (continuation.StrippedHead && string.IsNullOrWhiteSpace(continuation.Text))
             {
                 _log.Info(nameof(ProcessSpeechAsync), "Box is only the end of the previous box's sentence, already spoken.", eventId);
                 _log.End(nameof(ProcessSpeechAsync), eventId);
-                // No audio, so no playback end advances the box — its owner has to.
+                // No audio, so no playback end advances the box: its owner has to.
                 if (!selfTest) AlreadySpoken?.Invoke(eventId);
-                return Stopped();
+                return Task.FromResult(new SelfTestSpeech(null, null));
             }
-            var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language);
+
+            var line = new PendingLine(eventId, snapshot, speaker, speakerName, textValue, worldEnglish, selfTest,
+                cancelEpoch, _dialogState.DialogNumber, continuation, onlyRequest);
+            var slot = !selfTest && IsOrderedSource(eventId.TextSource) ? TakeLaneSlot(eventId.TextSource) : null;
+            try
+            {
+                return Task.Factory.StartNew(() => ProcessOffThreadAsync(line, slot), CancellationToken.None,
+                    TaskCreationOptions.DenyChildAttach, _scheduler).Unwrap();
+            }
+            catch
+            {
+                slot?.Done.TrySetResult();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.Error(nameof(ProcessSpeechAsync), $"Error while starting voice inference: {ex}", eventId);
+            return Task.FromResult(new SelfTestSpeech(null, null, $"{ex.GetType().Name}: {ex.Message}"));
+        }
+    }
+
+    private sealed record PendingLine(EKEventId EventId, SpeakerSnapshot Snapshot, IGameObject? Speaker,
+        SeString SpeakerName, string TextValue, string WorldEnglish, bool SelfTest, long CancelEpoch,
+        long DialogNumber, ContinuationResult Continuation, bool OnlyRequest);
+
+    private bool IsLeftBehind(PendingLine line) => _queue.GetEpoch(line.EventId.TextSource) != line.CancelEpoch;
+
+    private async Task<SelfTestSpeech> ProcessOffThreadAsync(PendingLine line, LaneSlot? slot)
+    {
+        var eventId = line.EventId;
+        var snapshot = line.Snapshot;
+        var selfTest = line.SelfTest;
+        var continuation = line.Continuation;
+        var onlyRequest = line.OnlyRequest;
+
+        // What the self-test needs to see and to clean up; ProcessSpeechAsync discards it.
+        NpcMapData? resolvedSpeaker = null;
+        SelfTestSpeech Stopped(string? error = null) => new(null, resolvedSpeaker, error);
+
+        try
+        {
+            if (slot != null) await slot.Previous.ConfigureAwait(false);
+            if (_disposed) return Stopped();
+
+            var source = eventId.TextSource;
+            var language = _clientState.ClientLanguage;
+
+            // Step 2: Clean and normalize text. Chat lines can revise the language (detected from
+            // the text), so it comes back out of this call.
+            var originalText = line.TextValue;
+            var cleaned = await CleanTextAsync(continuation.Text, source, eventId, language).ConfigureAwait(false);
             language = cleaned.Language;
             var cleanText = cleaned.Text;
 
@@ -255,11 +346,18 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 return Stopped();
             }
 
-            // Step 3: Get or create NPC data. Never null — INpcDataService.GetAddCharacterMapData
-            // returns the freshly-added `data` when it finds no existing mapping, so every path
-            // yields a character. (There used to be a null check here; it could not fire.)
-            var npcData = await GetOrCreateNpcDataAsync(snapshot, speakerName, source, eventId, worldEnglish);
+            // Step 3: Get or create NPC data. Never null: INpcDataService.GetAddCharacterMapData
+            // returns the freshly-added `data` when it finds no existing mapping.
+            var (npcData, aliasCharacterId) = await GetOrCreateNpcDataAsync(snapshot, line.SpeakerName, source, eventId, line.WorldEnglish).ConfigureAwait(false);
             resolvedSpeaker = npcData;
+            if (_disposed) return Stopped();
+
+            // A line the player already skipped, or whose dialog closed meanwhile (also when closing does
+            // not cancel it), must not become the toolbar's speaker or count for the alias tie-break of
+            // the dialogue that is shown now.
+            var leftBehind = IsLeftBehind(line) || _dialogState.DialogNumber != line.DialogNumber;
+            if (aliasCharacterId is { } aliasId && !leftBehind)
+                _dialogState.MarkSpeakerResolved(aliasId);
 
             // Step 3.5: Build the message shell and publish it as the current dialogue speaker.
             // This deliberately happens BEFORE the skip checks below (muted NPC, no voice
@@ -269,6 +367,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // dropdown stayed empty and the user could never assign the voice that would have
             // made the line play (same for un-muting a muted NPC). Volume is filled in at
             // step 6 once the voice is known.
+            var speaker = line.Speaker;
             var is3d = ShouldUse3DAudio(source);
             var isDialogue = source is TextSource.AddonTalk or TextSource.AddonBattleTalk
                              or TextSource.AddonCutsceneSelectString or TextSource.AddonSelectString
@@ -287,12 +386,12 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                 OnlyRequest = onlyRequest,
                 IsLastInDialogue = isDialogue,  // each processed line is self-contained → always the last
                 Is3D = is3d,
-                CancelEpoch = cancelEpoch,
+                CancelEpoch = line.CancelEpoch,
                 SentenceJoined = continuation.Changed,
                 IsSelfTest = selfTest
             };
 
-            if (isDialogue)
+            if (isDialogue && !leftBehind)
                 _dialogState.CurrentVoiceMessage = voiceMessage;
 
             // Step 3.5b: offer the line to the community database. Deliberately HERE and not at
@@ -344,7 +443,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
 
             // Step 6: Calculate final volume
             var npcVolume = GetNpcVolume(npcData, source);
-            var finalVolume = _volume.GetVoiceVolume(eventId) * (voice?.Volume ?? 1) * npcVolume;
+            var finalVolume = snapshot.GameVoiceVolume * (voice?.Volume ?? 1) * npcVolume;
             _log.Debug(nameof(ProcessSpeechAsync), $"Voice volume: {finalVolume}", eventId);
 
             if (finalVolume <= 0)
@@ -378,16 +477,32 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             // currently-assigned voice for that (clip, player) pair.
             // Also adopts orphan WAVs (file on disk, no DB row yet) — covers backups copied
             // from another install. See TryLoadCachedAudio.
+            if (IsLeftBehind(line) || _disposed)
+            {
+                _log.Info(nameof(ProcessSpeechAsync), "Line was skipped or closed before it was queued.", eventId);
+                _log.End(nameof(ProcessSpeechAsync), eventId);
+                return Stopped();
+            }
+
             TryLoadCachedAudio(voiceMessage, eventId);
 
             // Step 9: Process the voice message
             _backend.ProcessVoiceMessage(voiceMessage);
             return new SelfTestSpeech(voiceMessage, npcData);
         }
+        catch (ObjectDisposedException ex) when (_disposed)
+        {
+            _log.Debug(nameof(ProcessSpeechAsync), $"Plugin unloading, line dropped: {ex.Message}", eventId);
+            return Stopped();
+        }
         catch (Exception ex)
         {
             _log.Error(nameof(ProcessSpeechAsync), $"Error while starting voice inference: {ex}", eventId);
             return Stopped($"{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            slot?.Done.TrySetResult();
         }
     }
 
@@ -547,8 +662,9 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         return hit;
     }
 
-    private async Task<NpcMapData> GetOrCreateNpcDataAsync(SpeakerSnapshot snapshot, SeString speakerName, TextSource source, EKEventId eventId, string worldEnglish = "")
+    private async Task<(NpcMapData NpcData, int? AliasCharacterId)> GetOrCreateNpcDataAsync(SpeakerSnapshot snapshot, SeString speakerName, TextSource source, EKEventId eventId, string worldEnglish = "")
     {
+        int? aliasCharacterId = null;
         var cleanSpeakerName = _textProcessing.NormalizePunctuation(speakerName.TextValue);
         // Chat senders are always Players. Without forcing this, off-map senders (speaker==null)
         // would fall through with ObjectKind.None and skip the Pc-only Lodestone enrichment
@@ -589,10 +705,9 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
                     if (aliasChar != null && !string.IsNullOrEmpty(aliasChar.Name))
                     {
                         npcData.Name = aliasChar.Name;
-                        // Track that this character has now been "used" via alias resolution
-                        // in this dialog session. Drives the disambiguation tie-breaker for
-                        // future multi-match lookups in the same cutscene.
-                        _dialogState.MarkSpeakerResolved(resolvedCharId.Value);
+                        // The caller marks it "used" in this dialog session (tie-breaker for later
+                        // multi-match lookups in the same cutscene) unless the line was left behind.
+                        aliasCharacterId = resolvedCharId.Value;
                     }
                 }
             }
@@ -601,7 +716,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
         if (npcData.Name == "PLAYER")
             npcData.Name = string.IsNullOrEmpty(snapshot.LocalPlayerName) ? "PLAYER" : snapshot.LocalPlayerName;
         else if (string.IsNullOrWhiteSpace(npcData.Name) && source == TextSource.AddonBubble)
-            npcData.Name = _textProcessing.GetBubbleName(_lumina.GetTerritory(), snapshot.Position);
+            npcData.Name = TalkTextHelper.GetBubbleName(snapshot.ZoneName ?? "Unknown", snapshot.Map, snapshot.Position);
 
         // Body type (child/elder/adult) before the lookup: a first-time NPC gets its first voice
         // picked for it, instead of an adult pick that the fit check replaces.
@@ -645,7 +760,7 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             _ = TryEnrichPlayerFromLodestoneAsync(npcData, eventId);
         }
 
-        return npcData;
+        return (npcData, aliasCharacterId);
     }
 
     private void LogVoiceClip(VoiceMessage message, SpeakerSnapshot snapshot)
@@ -659,20 +774,11 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor
             if (character == null) return;
 
             // Get zone name and map coordinates
-            var zoneName = "";
+            var zoneName = snapshot.ZoneName ?? "";
             var mapX = 0f;
             var mapY = 0f;
-            try
-            {
-                var territory = _lumina.GetTerritory();
-                if (territory != null)
-                {
-                    zoneName = territory.Value.PlaceName.Value.Name.ToString();
-                    if (snapshot.Position is { } pos && TalkTextHelper.MapParametersOf(territory) is { } map)
-                        (mapX, mapY) = TalkTextHelper.MapCoordinates(map, pos);
-                }
-            }
-            catch { /* Map coordinate calculation may fail for some territories */ }
+            if (snapshot.Position is { } pos && snapshot.Map is { } map)
+                (mapX, mapY) = TalkTextHelper.MapCoordinates(map, pos);
 
             // Create or update character instance with location data
             if (snapshot.BaseId != 0)

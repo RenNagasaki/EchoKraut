@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Numerics;
+using System.Threading;
 using Echokraut.DataClasses;
 
 namespace Echokraut.Services;
@@ -41,6 +42,13 @@ public class DialogStateService : IDialogStateService
     public bool WasSpeakerResolved(int characterId)
         => _speakersResolvedThisDialog.ContainsKey(characterId);
 
-    public void ClearResolvedSpeakers()
-        => _speakersResolvedThisDialog.Clear();
+    private long _dialogNumber;
+
+    public long DialogNumber => Interlocked.Read(ref _dialogNumber);
+
+    public void EndDialog()
+    {
+        _speakersResolvedThisDialog.Clear();
+        Interlocked.Increment(ref _dialogNumber);
+    }
 }

@@ -25,5 +25,4 @@ public interface ITextProcessingService
     bool TryGetEntityName(SeString seString, out string entityName);
     string StripWorldFromNames(SeString message);
     string StripWorldFromNames(SeString message, out uint worldRowId);
-    string GetBubbleName(Lumina.Excel.Sheets.TerritoryType? territory, System.Numerics.Vector3? position);
 }

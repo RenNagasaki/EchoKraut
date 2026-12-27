@@ -18,8 +18,10 @@ public interface IVoiceMessageProcessor
     event System.Action<EKEventId>? AlreadySpoken;
 
     /// <summary>
-    /// Process a speech event and queue it for voice generation. Reads <paramref name="speaker"/>
-    /// before its first await, so call it on the framework thread (see <see cref="CaptureSpeaker"/>).
+    /// Process a speech event and queue it for voice generation. Call it on the framework thread: it
+    /// captures <paramref name="speaker"/> and the game state (<see cref="CaptureSpeaker"/>), applies the
+    /// sentence continuation and returns; DB work, voice pick and queueing run on the thread pool, for
+    /// Talk, BattleTalk, SelectString and CutsceneSelectString one line after another in call order.
     /// </summary>
     /// <returns>True when the line was handed to the backend, false when it was dropped (no backend,
     /// muted, volume 0, nothing speakable, error).</returns>
@@ -36,7 +38,8 @@ public interface IVoiceMessageProcessor
     SpeakerSnapshot CaptureSpeaker(IGameObject? speaker, EKEventId eventId);
 
     /// <summary>
-    /// The same pipeline for a speaker captured with <see cref="CaptureSpeaker"/>; safe on any thread.
+    /// The same pipeline for a speaker captured with <see cref="CaptureSpeaker"/>. Call it where the boxes
+    /// arrive in order (the continuation runs before it returns); the rest runs on the thread pool.
     /// <paramref name="speaker"/> is only carried on the message for 3D playback and lip sync.
     /// </summary>
     Task<bool> ProcessSpeechAsync(EKEventId eventId, SpeakerSnapshot snapshot, IGameObject? speaker,

@@ -23,3 +23,8 @@ BUG FIXES
   seine gespeicherte Stimme passte. Eine passende gespeicherte Stimme bleibt
   jetzt, und eine Kinderzeile aendert Stimme oder Koerpertyp des Charakters
   nicht mehr, auch nicht beim Erzeugen im Voice Clip Manager.
+
+[Dialog] Kein Ruckler mehr beim Start eines Dialogs
+  Der erste Dialog nach dem Laden des Plugins konnte das Spiel eine halbe
+  Sekunde anhalten. Echokraut bereitet jede Zeile jetzt im Hintergrund vor; nur
+  das Auslesen des Sprechers bleibt im Spiel-Frame.

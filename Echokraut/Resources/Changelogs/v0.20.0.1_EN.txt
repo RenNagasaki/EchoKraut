@@ -23,3 +23,8 @@ BUG FIXES
   voice fitted. A fitting stored voice is now kept, and a child line no
   longer changes the voice or body type stored for its character, also when
   it is generated in the Voice Clip Manager.
+
+[Dialogue] No more stutter when a dialogue starts
+  The first dialogue after loading the plugin could hold the game for half a
+  second. Echokraut now prepares every line in the background; only reading the
+  speaker stays in the game's own frame.

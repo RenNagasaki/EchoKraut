@@ -130,7 +130,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
 
         if (isControllerButtonClick || isDialogueAdvancing)
             if (_configuration.CancelSpeechOnTextAdvance)
-                _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
+                _cancelService.Cancel(_dialogState.CurrentVoiceMessage, TextSource.AddonTalk);
     }
 
     private unsafe void OnPostUpdate(AddonEvent type, AddonArgs args)
@@ -163,11 +163,11 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
         _audioPlayback.InDialog = false;
         lastValue = new AddonTalkState();
         if (_configuration.CancelSpeechOnTextAdvance)
-            _cancelService.Cancel(_dialogState.CurrentVoiceMessage, true);
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage, TextSource.AddonTalk, true);
         _dialogState.CurrentVoiceMessage = null;
         // Reset alias-resolution tracking — the next dialog may spawn a different
         // cast of NPCs and the "already spoken" disambiguation must start fresh.
-        _dialogState.ClearResolvedSpeakers();
+        _dialogState.EndDialog();
     }
 
     private unsafe void OnPostDraw(AddonEvent type, AddonArgs args)
@@ -222,7 +222,7 @@ public unsafe class AddonTalkHelper : IAddonTalkHelper
 
         // Notify observers that the addon state was advanced
         if (_configuration.CancelSpeechOnTextAdvance)
-            _cancelService.Cancel(_dialogState.CurrentVoiceMessage);
+            _cancelService.Cancel(_dialogState.CurrentVoiceMessage, TextSource.AddonTalk);
 
         text = _textProcessing.NormalizePunctuation(text);
 
