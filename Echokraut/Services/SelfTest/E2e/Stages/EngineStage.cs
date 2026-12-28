@@ -98,7 +98,7 @@ public sealed partial class EngineStage : E2eStage
         + (_generation?.Timeout ?? TimeSpan.Zero) + (_pipeline?.Timeout ?? TimeSpan.Zero) + TimeSpan.FromMinutes(1);
 
     // Every engine of decision D1, the switch back after the loop, the option restarts (B3), the transcript part (R2b)
-    // and the engine uninstall after the switch back.
+    // and the engine storage parts after the switch back.
     public override TimeSpan Timeout => PerEngine * (E2eRequest.AllEngines.Count + 1) + OptionsTimeout * 3
         + (_gameVoice == null ? TimeSpan.Zero : E2eGameVoiceGeneration.Timeout * E2eRequest.AllEngines.Count)
         + (_generateWithVoice == null ? TimeSpan.Zero : NoTranscriptTimeout + _readyWait)
@@ -166,7 +166,7 @@ public sealed partial class EngineStage : E2eStage
         SkipOmniVoiceStepsWithoutEngine(ctx, outcomes);
         if (CompareFps(ctx) is { } compare) outcomes.Add(compare);
         var back = await SwitchBackAsync(ctx, ct).ConfigureAwait(false);
-        if (await RunUninstallAsync(ctx, back, ct).ConfigureAwait(false) is { } uninstall) outcomes.Add(uninstall);
+        back = await RunStoragePartsAsync(ctx, outcomes, back, ct).ConfigureAwait(false);
         CheckInstallerLog(ctx, outcomes);
 
         var (summary, failed, _) = SummarizeParts(outcomes);
@@ -256,13 +256,16 @@ public sealed partial class EngineStage : E2eStage
             problems.AddRange(Judge(ctx.State, id, tel));
         }
 
-        var detail = $"generation {E2eLogFormat.Kind(gen.Outcome)} {gen.DurationMs} ms: {gen.Detail} | " +
-                     $"pipeline {E2eLogFormat.Kind(pipe.Outcome)}: {pipe.Detail}";
+        var detail = ChecksDetail(gen, pipe);
         if (problems.Count > 0) return SelfTestResult.Fail($"{string.Join("; ", problems)} | {detail}");
         if (gen.Outcome == SelfTestOutcome.Fail || pipe.Outcome == SelfTestOutcome.Fail) return SelfTestResult.Fail(detail);
         if (gen.Outcome != SelfTestOutcome.Pass || pipe.Outcome != SelfTestOutcome.Pass) return SelfTestResult.Skip(detail);
         return SelfTestResult.Pass(detail);
     }
+
+    private static string ChecksDetail(SelfTestReportEntry generation, SelfTestReportEntry pipeline) =>
+        $"generation {E2eLogFormat.Kind(generation.Outcome)} {generation.DurationMs} ms: {generation.Detail} | " +
+        $"pipeline {E2eLogFormat.Kind(pipeline.Outcome)}: {pipeline.Detail}";
 
     /// <summary>
     /// What fails an engine on top of its checks: an operation of this engine froze the game (a frame above

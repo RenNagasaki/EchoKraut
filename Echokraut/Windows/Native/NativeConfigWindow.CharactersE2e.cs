@@ -8,6 +8,7 @@ using Echokraut.Enums;
 using Echokraut.Helper.Functional;
 using Echokraut.Windows.E2eUi;
 using Echotools.UI;
+using KamiToolKit.UI.Nodes.Components;
 
 namespace Echokraut.Windows.Native;
 
@@ -163,6 +164,9 @@ public sealed unsafe partial class NativeConfigWindow
 
     private string? ShownVolume() => PageShown() ? _pageVolumeSlider?.Value.ToString(CultureInfo.InvariantCulture) : null;
 
+    private static string? ProgressText((float Fraction, string Count, string Action)? shown) =>
+        shown is { } state ? $"{state.Count}|{state.Action}" : null;
+
     private string? ShownEnabled() => PageShown() && _pageEnabledCheck != null ? (_pageEnabledCheck.IsChecked ? "on" : "off") : null;
 
     // ── Stage-owned actions ──────────────────────────────────────────────────
@@ -203,14 +207,35 @@ public sealed unsafe partial class NativeConfigWindow
     /// <summary>The slider path with the value, then the debounce flushed so the stage reads the stored value.</summary>
     private bool SetCharacterVolumeForStage(string arg)
     {
+        if (!DragPageVolume(arg)) return false;
+        FlushPageVolume();
+        return true;
+    }
+
+    /// <summary>
+    /// Drag and "next" in one probe: the volume is still pending when <c>OnUpdate</c> changes the page. Two steps would
+    /// not do, a step settles longer than the debounce. Never flushed here.
+    /// </summary>
+    private bool DragVolumeAndNextForStage(string arg)
+    {
+        if (!DragPageVolume(arg)) return false;
+        OnPageNextClick();
+        return true;
+    }
+
+    private bool DragPageVolume(string arg)
+    {
         if (!PageShown() || _pageVolumeSlider == null
             || !int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent)
             || percent is < 0 or > 200) return false;
         _pageVolumeSlider.SetValueSilent(percent);
         OnPageVolumeChanged(percent);
-        FlushPageVolume();
         return true;
     }
+
+    /// <summary>A generate or delete button's click; refused while a generation runs (a generate button then means Stop).</summary>
+    private bool ClickWhileIdleForStage(TextButtonNode? button, Action click) =>
+        !Batch.Running && !_voiceClipManager.IsGenerating && ClickIfUsable(button, click);
 
     /// <summary>
     /// The Talk toolbar path for a line of that speaker: a mapped NPC or player of the client language, else an

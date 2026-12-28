@@ -78,4 +78,20 @@ public class E2eStageTimeoutTests
         Assert.Equal(stage.Timeout, stage.TimeoutFor(Wait60));
         Assert.Equal(stage.TimeoutFor(Wait60) + Extra, stage.TimeoutFor(Wait300));
     }
+
+    [Fact]
+    public void Engine_CoversTheStorageParts_TheReinstallAndItsSwitchBack()
+    {
+        var engine = new Mock<IEchokrauTtsInstanceService>().Object;
+        var ui = new E2eUiDriver(new Mock<IOwnedWindowsService>().Object, _ => Task.CompletedTask, wait: TimeSpan.FromSeconds(10));
+        var part = new E2eEngineUninstallPart(new Mock<IEchokrauTtsEngineStorageService>().Object, _config, ui,
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), loadWait: TimeSpan.FromMinutes(2), uninstallWait: TimeSpan.FromMinutes(10));
+        EngineStage Stage(E2eEngineUninstallPart? uninstall) => new(engine, _config,
+            new E2eEngineWait(engine, new Mock<IBackendService>().Object, new Mock<INpcDataService>().Object), null, null, () => null,
+            readyWait: TimeSpan.FromMinutes(30), voicesWait: TimeSpan.FromMinutes(2), uninstall: uninstall);
+
+        // Window 2 + 1 + 1 min; uninstall 4 + 10 + 1 min + 40 s; reinstall 33 + 4 min; switch back 33 min.
+        Assert.Equal(TimeSpan.FromMinutes(4), part.WindowTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(4 + 15 + 37 + 33) + TimeSpan.FromSeconds(40), Stage(part).Timeout - Stage(null).Timeout);
+    }
 }

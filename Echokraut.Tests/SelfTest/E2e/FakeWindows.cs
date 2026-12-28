@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Echokraut.Helper.Functional;
 using Echokraut.Services;
+using Echokraut.Windows.Native;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
@@ -33,6 +34,10 @@ internal sealed class FakeWindows
         public readonly Dictionary<string, FakeList> Lists = new();
         /// <summary>Runs when the probe opens a closed window (a reopened window starts without its search, like the real one).</summary>
         public Action? OnOpen;
+        /// <summary>Runs when a probe closes the open window, by either close path (a popup's <c>OnHide</c>).</summary>
+        public Action? OnClosed;
+        /// <summary>Every step the probe asked for, refused ones included.</summary>
+        public readonly List<string> Asked = [];
         /// <summary>The dropdown cases and skips the <c>SweepSteps</c> probe answers (the window declares them per config).</summary>
         public Func<IReadOnlyList<OwnedWindowDropDownCase>> Cases = () => [];
         public Func<IReadOnlyList<OwnedWindowDropDownSkip>> Skips = () => [];
@@ -46,6 +51,7 @@ internal sealed class FakeWindows
         /// <summary>Runs <paramref name="step"/>; null when it ran, else the probe's error.</summary>
         internal string? Run(string step)
         {
+            Asked.Add(step);
             if (HasStep(step)) { Steps[step](); return null; }
             if (Guarded.TryGetValue(step, out var guarded) || Actions.TryGetValue(step, out guarded))
                 return guarded() ? null : $"step {step} refused";
@@ -66,6 +72,13 @@ internal sealed class FakeWindows
             Steps[$"list:{name}:end"] = () => list.ScrollTo(int.MaxValue);
             Steps[$"list:{name}:start"] = () => list.ScrollTo(0);
             return list;
+        }
+
+        internal void Close()
+        {
+            if (!Open) return;
+            Open = false;
+            OnClosed?.Invoke();
         }
 
         internal IReadOnlyList<OwnedWindowControl> AllControls() =>
@@ -106,7 +119,8 @@ internal sealed class FakeWindows
     {
         foreach (var id in new[] { OwnedWindowIds.Config, OwnedWindowIds.FirstTime, OwnedWindowIds.GameDataTools,
                      OwnedWindowIds.Changelog, OwnedWindowIds.TextView, OwnedWindowIds.GameVoiceCharacters,
-                     OwnedWindowIds.GameVoiceCharacterDetail, OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm })
+                     OwnedWindowIds.GameVoiceCharacterDetail, OwnedWindowIds.EngineStorage, OwnedWindowIds.EngineStorageConfirm,
+                     NativeConfigWindow.CharactersConfirmId })
             Windows[id] = new Window();
         Service.ProbeRequested += Handle;
     }
@@ -164,7 +178,11 @@ internal sealed class FakeWindows
                 w.Open = true;
                 w.OnOpen?.Invoke();
                 break;
-            case OwnedWindowProbeKind.Close: w.Open = false; break;
+            case OwnedWindowProbeKind.Close: w.Close(); break;
+            case OwnedWindowProbeKind.CloseCallback:
+                if (!w.Open) p.Error = $"{p.WindowId} is not open";
+                w.Close();
+                break;
             case OwnedWindowProbeKind.Move:
                 w.Position = w.Clamps
                     ? Vector2.Clamp(p.Position, -w.Size / 2, Screen - w.Size / 2)

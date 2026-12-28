@@ -121,20 +121,22 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 > (`EngineStorageMinWrapperVersion`; `RemoteUrls.json` names 0.0.4.1 since 2026-12-27). With an older one
 > the window shows the "needs EchokrauTTS 0.0.4.0 or newer" hint.
 > **E2E** = covered by part `engine-uninstall` (stage `engine`) or the `ui` stage; first green run
-> `20261209-004950` (plan branch 066af20, 32 pass / 0 fail / 4 skipped, freed pocket 1.56 GB).
+> `20261209-004950` (plan branch 066af20, 32 pass / 0 fail / 4 skipped, freed pocket 1.56 GB). Since 2026-12-28 also
+> `engine-storage-window`, `engine-reinstall`, `remote:engine-storage-button`, `ui:character-clips` and
+> `ui:character-volume`; first green run `20261228-173407` (wrapper 0.0.4.1, 54 pass / 0 fail / 4 skipped).
 
 ### U1. Engines and disk space (W, in game, test install)
 - [x] **W** **E2E** The window lists every engine with its per-row size (no total) and the free disk space; Start, Stop and "Engines and disk space..." are visible in the Engine tab in all 4 languages (`ui:backend-reopen`, `ui:lang`) (run 20261215-002635, test wrapper echokrautts 5a89931)
 - [x] **W** **E2E** Remove a non-active installed engine: row becomes "not installed", `freed_bytes` > 0, disk space grows, the active engine row is unchanged (run 20261215-002635: pocket removed, 1.57 GB freed)
-- [ ] **W** The active engine cannot be removed and its row says why (unit tests `EngineStorageViewTests`; in game once by eye)
+- [x] **W** **E2E** The active engine cannot be removed and its row says why (`engine-storage-window`, unit tests `EngineStorageViewTests`) (run 20261228-173407, wrapper 0.0.4.1)
 - [ ] **W** Partial with a locked file (hold a file of the engine open, e.g. in an editor): the window lists the `left` reasons and offers "Restart EchokrauTTS"; after the restart the trash is gone, or the window says another program holds the files
-- [ ] **W** Switching to the removed engine installs it again on the next start and it speaks
-- [ ] **W** Remote mode shows no "Engines and disk space..." button
+- [x] **W** **E2E** Switching to the removed engine installs it again on the next start and it speaks (`engine-reinstall`) (run 20261228-173407: pocket removed, installed again, generation and pipeline passed)
+- [x] **W** **E2E** Remote mode shows no "Engines and disk space..." button (`remote:engine-storage-button`) (run 20261228-173407)
 
 ### U2. Mixed states
-- [ ] **W** **E2E (skip path)** New plugin + released wrapper 0.0.3.2 (no `engines` feature): the window shows the "newer EchokrauTTS" hint, only `/health` is called (`EngineStageTests`: `Unsupported` -> Skip; in game once by eye)
-  - E2E part ran: run 20261215-004951 (wrapper 0.0.3.2) `engine-uninstall` skipped with "wrapper has no engines feature"; the hint in the window is still open (by eye)
-- [ ] **W** Old plugin 0.20.0.0 + new wrapper with `engines`: nothing changes (the endpoints are unused)
+- [x] **W** **E2E** New plugin + released wrapper 0.0.3.2 (no `engines` feature): the window shows the "newer EchokrauTTS" hint (`engine-storage-window`), only `/health` is called (unit test `EchokrauTtsEngineStorageServiceTests.Refresh_WrapperWithoutTheEnginesFeature_IsUnsupported_AfterOnlyHealth`) (run 20261228-175802: 16 pass / 0 fail / 4 skipped, hint shown, `engine-uninstall` and `engine-reinstall` skipped)
+  - E2E part ran: run 20261215-004951 (wrapper 0.0.3.2) `engine-uninstall` skipped with "wrapper has no engines feature"
+- [x] **W** **E2E** Old plugin 0.20.0.0 + new wrapper with `engines`: nothing changes (the endpoints are unused) (runs 20261227-164852 omnivoice and 20261227-165842 xtts with wrapper 0.0.4.0; only `wrapper-http:cancel` was red in both, not a wrapper defect, details in V2 above)
 
 ### U3. Other platforms
 - [ ] **L** Linux/Wine: the list loads and one non-active engine is removed; paths in `left`/`blocked_by` are shown as returned (POSIX)
@@ -167,9 +169,10 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Fields written at once: race override set and cleared, voice changed and shown after a reopen, game-voice line + button (`game-voice:npc-edit`); developer mode off hides the button (`ui:dev-off`) (runs 20261212-233854, 20261212-232844)
 - [x] **W** **E2E** Every list and page step runs side-effect free in the sweep (`ui:sweep`, 106 steps incl. the page) (run 20261212-232844)
 - [ ] **W** Clicking around on a page during a dialogue never advances it (in game once by eye, checklist `ui-click-no-advance`)
-- [ ] **W** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary with voiceless NPCs (in game once by eye; the batch runner is unit-tested)
-- [ ] **W** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (in game once by eye)
-- [ ] **W** Dragging the volume and pressing next at once stores the volume for the first character only (unit-tested `KeyedDebounce`; in game once by eye)
+- [x] **W** **E2E** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary; only the page's or the filtered characters get clips (`ui:character-clips`) (run 20261228-173407)
+- [ ] **W** The summary after a batch names voiceless NPCs (the batch runner is unit-tested; not part of the E2E seed, because whether an NPC has no voice depends on the narrator voice in force)
+- [x] **W** **E2E** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (`ui:character-clips`) (run 20261228-173407)
+- [x] **W** **E2E** Dragging the volume and pressing next at once stores the volume for the first character only (`ui:character-volume`, unit-tested `KeyedDebounce`) (run 20261228-173407)
 - [ ] **W** Screenshots of list and page in DE/FR/JA: no cut-off labels (`ui:lang` reads the texts; layout once by eye)
 
 ### U7. Engine page and wizard (plan 2026-12-13-ui-engine-page)

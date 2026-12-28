@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 
@@ -13,7 +15,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// Stage 7 (plan › Stages): the user's private remote EchokrauTTS. Fixed order [BLK-3]: stop the local engine
 /// (thread pool) and wait until its port is closed and no process is tracked, only then switch to Remote with
 /// the request's <c>remoteUrl</c> through <see cref="IBackendService.SwitchInstanceTypeAsync"/> (the Backend
-/// tab's switch) and refresh the voices [H5]. Then backend, generation and pipeline check, and the game voice
+/// tab's switch) and refresh the voices [H5]. Then the Engine tab, which must not offer the
+/// local engine storage window; then backend, generation and pipeline check, and the game voice
 /// (decision D2: starting the run is the opt-in): <c>GameVoiceReferenceEnabled</c> + current consent version in
 /// <c>touchedOptions</c>, <see cref="Checks.GameVoiceCheck"/>, one line for a voiced NPC with its own game voice
 /// (<see cref="E2eGameVoiceGeneration"/>); the opt-in is switched off again at the end of the stage. Each part
@@ -24,6 +27,7 @@ public sealed class RemoteStage : E2eStage
     public const string StageId = "remote";
     public const string PartPrefix = StageId + ":";
     public const string SwitchPart = PartPrefix + "switch";
+    public const string EngineStorageButtonPart = PartPrefix + "engine-storage-button";
     public const string GameVoicePart = PartPrefix + "game-voice";
     public const string GameVoiceGenerationPart = PartPrefix + "game-voice-generation";
 
@@ -39,15 +43,19 @@ public sealed class RemoteStage : E2eStage
     private readonly SelfTestCheck? _gameVoiceCheck;
     private readonly Func<E2eContext, CancellationToken, Task<SelfTestResult>> _gameVoiceGeneration;
     private readonly TimeSpan _voicesWait;
+    private readonly E2eUiDriver? _ui;
 
     /// <param name="stopLocal">Stops the local engines and waits until their ports are closed; null = free
     /// (<see cref="E2eSelfReload.StopEnginesAsync"/>).</param>
     /// <param name="checks">Backend, generation and pipeline check, in that order (null = missing from the catalog).</param>
+    /// <param name="ui">The own windows for <see cref="EngineStorageButtonPart"/>; null = no such part.</param>
     public RemoteStage(IBackendService backend, IEchokrauTtsInstanceService engine, IGameVoiceReferenceService gameVoice,
         Configuration config, Func<E2eContext, CancellationToken, Task<string?>> stopLocal, E2eEngineWait wait,
         IReadOnlyList<SelfTestCheck?> checks, SelfTestCheck? gameVoiceCheck,
-        Func<E2eContext, CancellationToken, Task<SelfTestResult>> gameVoiceGeneration, TimeSpan? voicesWait = null)
+        Func<E2eContext, CancellationToken, Task<SelfTestResult>> gameVoiceGeneration, TimeSpan? voicesWait = null,
+        E2eUiDriver? ui = null)
     {
+        _ui = ui;
         _backend = backend;
         _engine = engine;
         _gameVoice = gameVoice;
@@ -68,6 +76,8 @@ public sealed class RemoteStage : E2eStage
         get
         {
             var t = TimeSpan.FromMinutes(2) + _voicesWait + E2eGameVoiceGeneration.Timeout + (_gameVoiceCheck?.Timeout ?? TimeSpan.Zero);
+            // Open, remote section, close.
+            if (_ui != null) t += _ui.Wait * 3;
             foreach (var c in _checks) t += c?.Timeout ?? TimeSpan.Zero;
             return t;
         }
@@ -91,6 +101,8 @@ public sealed class RemoteStage : E2eStage
         {
             var switched = await RunPartAsync(ctx, outcomes, SwitchPart, null, c => SwitchAsync(ctx, c), ct).ConfigureAwait(false);
             var blocker = switched == SelfTestOutcome.Pass ? null : $"needs {SwitchPart} ({E2eLogFormat.Kind(switched)})";
+            if (_ui is { } ui)
+                await RunPartAsync(ctx, outcomes, EngineStorageButtonPart, blocker, c => EngineStorageButtonAsync(ui, c), ct).ConfigureAwait(false);
             foreach (var check in _checks)
             {
                 if (check == null) continue;
@@ -143,6 +155,27 @@ public sealed class RemoteStage : E2eStage
         return voices == 0
             ? SelfTestResult.Fail($"No enabled voice within {_voicesWait.TotalSeconds:0} s after RefreshBackend on the remote.")
             : SelfTestResult.Pass($"Local engine stopped, port free; remote instance with {voices} enabled voice(s).");
+    }
+
+    /// <summary>The Engine tab in Remote mode shows the remote section and no "Engines and disk space..." button.</summary>
+    private async Task<SelfTestResult> EngineStorageButtonAsync(E2eUiDriver ui, CancellationToken ct)
+    {
+        try
+        {
+            if ((await new E2eBackendTab(ui, _config).OpenAsync(expand: false, ct).ConfigureAwait(false)).Error is { } error)
+                return SelfTestResult.Fail($"Engine tab: {error}");
+            var section = Loc.S(UiStage.RemoteHeaderKey);
+            var button = Loc.S(EngineStorageView.OpenButton);
+            if (await ui.WaitForAsync(OwnedWindowIds.Config, w => w.Shows(section), ui.Wait, ct).ConfigureAwait(false) is not { } state)
+                return SelfTestResult.Fail($"The Engine tab does not show '{section}' within {ui.Wait.TotalSeconds:0} s.");
+            return state.Shows(button)
+                ? SelfTestResult.Fail($"The Engine tab shows '{button}' in Remote mode.")
+                : SelfTestResult.Pass($"Engine tab shows '{section}' and no '{button}'.");
+        }
+        finally
+        {
+            await ui.CloseAsync(OwnedWindowIds.Config, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private void EnableGameVoice(E2eContext ctx) => E2eGameVoiceGeneration.EnableOptIn(ctx, _config);

@@ -590,6 +590,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 4 AllTalk local install | d | AllTalk not in the E2E run (plan › Goal) |
 | 4 EK local install, console, `samples/` with `.txt` | a + b · B3 | `first-time` installs; new: `.txt` next to every `.wav`, install-log mojibake scan |
 | 4 engine switch copies voices / restarts | a + d | XTTS ↔ F5 etc.: engine loop; AllTalk ↔ EK: d |
+| 4 engine storage: active engine not removable, uninstall, reinstall on switch, hint with an old wrapper, no button in Remote mode | a + b | `engine-storage-window`, `engine-uninstall`, `engine-reinstall`, `remote:engine-storage-button` (`20261228-173407`; old wrapper 0.0.3.2: `20261228-175802`) |
 | 5 dialogue (AddonTalk) | d (+a) | real addon hook; pipeline covered |
 | 5 battle talk, choices, cutscene choices, retainer | d | duty/FATE/cutscene/summoning bell |
 | 5 bubbles (3D) | b · B7 | passive stage: stands where it is, waits ≤ 2 min for a bubble with `VoiceBubble` on (skip when none, e.g. inn) |
@@ -597,7 +598,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 5 auto-advance, cancel on advance | d | Talk addon |
 | 5 in-game voice volume slider | b · B7 | set the game's voice volume through `IGameConfig` for the stage (restored), read the BASS channel volume (float read, safe) |
 | 6 voice selection search, reassign, persists | b · B7 | service + reload |
-| 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes); actions through `VoiceClipManagerService` |
+| 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes), `ui:character-clips` (generate all / missing with a live line, delete saved), `ui:character-volume` (drag + next in one step); actions through `VoiceClipManagerService` |
 | 6 phonetics add/change/delete | b · B7 | correction → test line → queued text has the replacement |
 | 6 "reload voices" | b · B7 | voice count stable |
 | 7 local save → second request from disk | b · B7 | non-self-test line twice (like `chat-fc`), second loaded from the WAV |

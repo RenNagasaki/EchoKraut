@@ -69,8 +69,19 @@ in `EngineStage.Timeout`):
   `engine-<id>.done` among `markers`, reloaded row not installed and without removable bytes, active row unchanged; then
   (judged first, the call overwrites `LastResult`) `UninstallAsync(<active>)` through the service must be refused with
   `active_engine`, and `/health` answers with the same `backend`. Detail: engine id + freed bytes.
-- Cost: every run reinstalls all engines anyway (`first-time` empties the root); only with `--keep-models` the removed
-  engine's models are downloaded again by the next run. Until the wrapper release with the uninstall route is tagged, run
-  it with `start.sh --test-wrapper` and a zip that contains echokrautts 6173895 (`tools/e2e/push-test-wrapper.sh`), plus
-  at least two engines (`--engines`), one of them small. No request field of its own.
+- `engine-storage-window` (`E2eEngineUninstallPart.RunWindowAsync`, before `engine-uninstall`, plan
+  2026-12-28-e2e-release-0-21-parts): waits until another passed engine's row reads enabled (a window that has not applied
+  the list dims every row), then the active row is dimmed, the window shows `EngineUninstallText.Refusal("active_engine")`
+  and `action:engine-remove:<active>` opens no popup. `Unsupported` wrapper: Pass when the window shows the "newer
+  EchokrauTTS" hint. No other removable engine or `NotManaged`: Skip.
+- `engine-reinstall` (`EngineStage.Uninstall.cs`, after `engine-uninstall`): switches to exactly the removed engine; the start
+  installs it, generation and pipeline check must pass, the row must read installed and active; then back to the last passed
+  engine (a failed switch back fails the stage). Skips: nothing removed, row still installed, low system drive.
+- Marks: `engine-uninstalled` (saved before the confirm: a reload never removes a second engine, the reinstall still runs)
+  and `engine-reinstall-started` (saved before the activation: a reload resumes it instead of judging the row again).
+- `remote:engine-storage-button` (`RemoteStage`, after a passed `remote:switch`): the Engine tab shows "Remote connection" and no
+  "Engines and disk space..." text. Judged by the texts; the control only says enabled, not shown.
+- Cost: `engine-reinstall` adds two engine starts and downloads the removed engine's models again in the same run (pocket:
+  about 1.6 GB per run with the engine stage and two engines), also with `--keep-models`. Needs wrapper 0.0.4.0 or newer
+  (older ones skip) and at least two engines (`--engines`), one of them small. No request field of its own.
 - Stage `ui` sweeps `EKEngineStorage` too (`UiStage.SweptWindows`; only step `refresh`), so text fit and `loc` cover it.

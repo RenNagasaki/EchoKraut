@@ -77,6 +77,9 @@ public sealed unsafe class NativeConfirmWindow : NativeAddon, IConfirmPopup
     /// <summary>The confirm button's click (E2E): the same deferred path, so the callback runs in <c>OnUpdate</c>.</summary>
     internal void RequestConfirm() => _pending ??= Confirm;
 
+    /// <summary>The cancel button's click (E2E), deferred like <see cref="RequestConfirm"/>.</summary>
+    internal void RequestCancel() => _pending ??= Cancel;
+
     protected override void OnUpdate(AtkUnitBase* addon)
     {
         var action = _pending;

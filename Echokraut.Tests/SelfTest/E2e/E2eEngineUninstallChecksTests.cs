@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Services;
 using Echokraut.Services.SelfTest.E2e;
 using Xunit;
 
@@ -149,6 +152,98 @@ public class E2eEngineUninstallChecksTests
         var list = List(ActiveXtts, Row("pocket", 200));
 
         Assert.Null(E2eEngineUninstallChecks.Candidate(["xtts"], list));
+    }
+
+    // ── the active engine's row in the window ──
+
+    private static readonly string Reason = EngineUninstallText.Refusal("active_engine");
+
+    private static OwnedWindowState Window(params string[] texts) => new(OwnedWindowIds.EngineStorage, true, true, default, default,
+        new Vector2(1920, 1080), texts.Select(t => new OwnedWindowText(t, 300, 50, false)).ToList());
+
+    private static OwnedWindowControl Control(string id, bool enabled) =>
+        new($"engine:{id}", OwnedWindowControlKind.Button, [], null, 0, 0, enabled ? 1 : 0);
+
+    [Fact]
+    public void ActiveRow_DimmedWithTheReason_IsFine()
+    {
+        Assert.Null(E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(Reason), [Control("xtts", false), Control("f5", true)]));
+    }
+
+    [Theory]
+    [InlineData("...")]
+    [InlineData("…")]
+    public void ActiveRow_CutReason_CountsByItsStart(string ellipsis)
+    {
+        Assert.Null(E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(Reason[..20] + ellipsis),
+            [Control("xtts", false), Control("f5", true)]));
+    }
+
+    [Fact]
+    public void ActiveRow_AnotherReason_IsAProblem()
+    {
+        var other = EngineUninstallText.Refusal("invalid_config");
+
+        Assert.Equal($"the window does not show '{Reason}'", E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(other),
+            [Control("xtts", false), Control("f5", true)]));
+    }
+
+    [Fact]
+    public void ActiveRow_EnabledMissingOrListNotApplied_IsAProblem()
+    {
+        Assert.Equal("Remove of the active engine xtts is enabled",
+            E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(Reason), [Control("xtts", true), Control("f5", true)]));
+        Assert.Equal("no row of the active engine xtts",
+            E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(Reason), [Control("f5", true)]));
+        Assert.Equal("f5 is not removable any more, the list is not applied",
+            E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5", Window(Reason), [Control("xtts", false), Control("f5", false)]));
+    }
+
+    [Fact]
+    public void ActiveRow_WindowClosed_IsAProblem()
+    {
+        Assert.Equal("EKEngineStorage is not open", E2eEngineUninstallChecks.ActiveRowProblem("xtts", "f5",
+            Window(Reason) with { IsOpen = false }, [Control("xtts", false), Control("f5", true)]));
+    }
+
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, "Remove of the active engine xtts opened EKEngineStorageConfirm")]
+    [InlineData(false, true, "Remove of the active engine xtts started an uninstall")]
+    public void ActiveRemove_MustOpenNoPopupAndStartNothing(bool popupOpen, bool busy, string? expected)
+    {
+        Assert.Equal(expected, E2eEngineUninstallChecks.ActiveRemoveProblem("xtts", popupOpen, busy));
+    }
+
+    [Fact]
+    public void RemovableOther_IsAPassedRemovableEngine_NeverTheActiveOne()
+    {
+        var list = List(Row("xtts", 100, active: true), Row("moss", 10), Row("f5", 50, removable: false), Row("pocket", 200));
+
+        Assert.Equal("pocket", E2eEngineUninstallChecks.RemovableOther(["xtts", "f5", "pocket"], list)?.id);
+        Assert.Null(E2eEngineUninstallChecks.RemovableOther(["xtts", "f5"], list));
+    }
+
+    // ── the removed engine's row around the reinstall ──
+
+    [Fact]
+    public void NotRemoved_OnlyARowThatIsNotInstalled_CountsAsRemoved()
+    {
+        Assert.Null(E2eEngineUninstallChecks.NotRemovedReason("f5", After()));
+        Assert.Equal("f5: nothing was removed, reinstall not shown.",
+            E2eEngineUninstallChecks.NotRemovedReason("f5", After(removed: Row("f5", 500))));
+        Assert.Equal("moss: nothing was removed, reinstall not shown.", E2eEngineUninstallChecks.NotRemovedReason("moss", After()));
+    }
+
+    [Fact]
+    public void Reinstalled_TheRowMustBeInstalledAndActive()
+    {
+        Assert.Null(E2eEngineUninstallChecks.ReinstalledProblem("f5", List(Row("f5", 500, active: true))));
+        Assert.Equal("f5 after the reinstall: installed True, active False",
+            E2eEngineUninstallChecks.ReinstalledProblem("f5", List(ActiveXtts, Row("f5", 500))));
+        Assert.Equal("f5 after the reinstall: installed False, active True",
+            E2eEngineUninstallChecks.ReinstalledProblem("f5", List(Row("f5", 0, installed: false, active: true))));
+        Assert.Equal("f5 missing from the engine list", E2eEngineUninstallChecks.ReinstalledProblem("f5", List(ActiveXtts)));
     }
 
     // ── active refusal, health, root ──

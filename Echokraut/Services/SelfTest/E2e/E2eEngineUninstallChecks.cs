@@ -3,13 +3,17 @@ using System.Collections.Generic;
 using System.Linq;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
+using Echokraut.Services.SelfTest.E2e.Stages;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
 /// <summary>
-/// The judgements of part <c>engine-uninstall</c> (plan 2026-12-07-engine-uninstall, T3): which engine may go, whether
-/// the wrapper's answer and the reloaded list show it gone with the active engine untouched, and the refusal of the
-/// active engine afterwards. Pure, unit-tested; the part only collects the inputs.
+/// The judgements of the engine storage parts. <c>engine-storage-window</c>: what the window shows for the active engine.
+/// <c>engine-uninstall</c> (plan 2026-12-07-engine-uninstall, T3): which engine may go, whether the wrapper's answer and
+/// the reloaded list show it gone with the active engine untouched, and the refusal of the active engine afterwards.
+/// <c>engine-reinstall</c>: the removed engine's row before and after it is switched on again.
+/// Pure, unit-tested; the parts only collect the inputs.
 /// </summary>
 public static class E2eEngineUninstallChecks
 {
@@ -49,6 +53,52 @@ public static class E2eEngineUninstallChecks
         var rows = inventory.engines.Where(r => passedEngines.Contains(r.id, StringComparer.OrdinalIgnoreCase))
             .Select(r => $"{r.id} (installed {r.installed}, active {r.active}, removable {r.removable}, {Bytes(r)} bytes)");
         return $"No installed, non-active, removable engine with bytes among the passed ones: {string.Join(", ", rows)}.";
+    }
+
+    /// <summary>The first engine passed in this run whose Remove button must be enabled; null when there is none.</summary>
+    public static EchokrauTtsEngineRow? RemovableOther(IReadOnlyCollection<string> passedEngines, EchokrauTtsEnginesResponse inventory) =>
+        inventory.engines.FirstOrDefault(r => passedEngines.Contains(r.id, StringComparer.OrdinalIgnoreCase) && r.removable && !r.active);
+
+    /// <summary>Whether the window's Remove button of that engine is enabled; null when the window has no such row.</summary>
+    public static bool? RowEnabled(IEnumerable<OwnedWindowControl> controls, string id) =>
+        controls.FirstOrDefault(c => c.Name == OwnedWindowActions.EngineRowControl(id)) is { } control ? control.Value == 1 : null;
+
+    /// <summary>
+    /// What is wrong with the active engine's row while <paramref name="otherId"/> is removable: its Remove button must be
+    /// dimmed and the window must say why (a cut label counts by its start); null when both hold.
+    /// </summary>
+    public static string? ActiveRowProblem(string activeId, string otherId, OwnedWindowState? window,
+        IReadOnlyList<OwnedWindowControl> controls)
+    {
+        if (window is not { IsOpen: true }) return $"{OwnedWindowIds.EngineStorage} is not open";
+        var problems = new List<string>();
+        if (RowEnabled(controls, otherId) != true) problems.Add($"{otherId} is not removable any more, the list is not applied");
+        if (RowEnabled(controls, activeId) is not { } enabled) problems.Add($"no row of the active engine {activeId}");
+        else if (enabled) problems.Add($"Remove of the active engine {activeId} is enabled");
+        var reason = EngineUninstallText.Refusal(ActiveEngine);
+        if (!UiStage.ShowsSummary(window, reason)) problems.Add($"the window does not show '{reason}'");
+        return problems.Count == 0 ? null : string.Join("; ", problems);
+    }
+
+    /// <summary>After a click on the active engine's dimmed Remove: no popup and no request; null when so.</summary>
+    public static string? ActiveRemoveProblem(string activeId, bool popupOpen, bool busy)
+    {
+        if (popupOpen) return $"Remove of the active engine {activeId} opened {OwnedWindowIds.EngineStorageConfirm}";
+        return busy ? $"Remove of the active engine {activeId} started an uninstall" : null;
+    }
+
+    /// <summary>Why a reinstall of <paramref name="id"/> would show nothing; null while the list has it as not installed.</summary>
+    public static string? NotRemovedReason(string id, EchokrauTtsEnginesResponse inventory) =>
+        inventory.engines.FirstOrDefault(r => r.id == id) is { installed: false }
+            ? null
+            : $"{id}: nothing was removed, reinstall not shown.";
+
+    /// <summary>After the switch to the removed engine its row must be installed and active; null when it is.</summary>
+    public static string? ReinstalledProblem(string id, EchokrauTtsEnginesResponse inventory)
+    {
+        var row = inventory.engines.FirstOrDefault(r => r.id == id);
+        if (row == null) return $"{id} missing from the engine list";
+        return row is { installed: true, active: true } ? null : $"{id} after the reinstall: installed {row.installed}, active {row.active}";
     }
 
     public sealed record Verdict(IReadOnlyList<string> Problems, IReadOnlyList<string> Notes);

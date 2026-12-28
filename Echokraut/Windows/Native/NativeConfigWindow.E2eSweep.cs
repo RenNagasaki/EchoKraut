@@ -90,6 +90,13 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     public const string CharacterEnabledControl = "character-enabled";
 
     /// <summary>
+    /// Read-only controls of the two generation progress bars, <c>&lt;count text&gt;|&lt;action text&gt;</c>; no value while
+    /// the bar was not written yet (other level shown, filter just changed). The count moves only after a batch ended.
+    /// </summary>
+    public const string CharactersProgressControl = "characters-progress";
+    public const string CharacterPageProgressControl = "character-page-progress";
+
+    /// <summary>
     /// <c>expect:home:dialogue:on|off</c>: runs nothing, accepted only while Home is shown and its Dialogue checkbox
     /// shows that value (the probe has no checkbox control; a toggle command must flip the shown box).
     /// </summary>
@@ -300,13 +307,22 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
             .ReadOnly(CharacterRaceControl, ShownRace, PageIdentityEnabled)
             .ReadOnly(CharacterGenderControl, ShownGender, PageIdentityEnabled)
             .ReadOnly(CharacterVolumeControl, ShownVolume, PageShown)
-            .ReadOnly(CharacterEnabledControl, ShownEnabled, PageShown);
+            .ReadOnly(CharacterEnabledControl, ShownEnabled, PageShown)
+            .ReadOnly(CharactersProgressControl, () => ProgressText(_charProgressShown), () => _charProgressShown != null)
+            .ReadOnly(CharacterPageProgressControl, () => ProgressText(_pageProgressShown), () => _pageProgressShown != null);
 
         steps.GuardedCommand(Services.OwnedWindowActions.EditCharacterPrefix, OpenCharacterByName);
         steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetVoicePrefix, SetCharacterVoiceForStage);
         steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetRacePrefix, SetCharacterRaceForStage);
         steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetGenderPrefix, SetCharacterGenderForStage);
         steps.GuardedCommand(Services.OwnedWindowActions.CharacterSetVolumePrefix, SetCharacterVolumeForStage);
+        steps.GuardedCommand(Services.OwnedWindowActions.CharacterDragVolumeNextPrefix, DragVolumeAndNextForStage);
+        steps.GuardedAction(Services.OwnedWindowActions.CharactersGenerateAll, () => ClickWhileIdleForStage(_charGenerateButton, OnCharactersGenerateAllClick));
+        steps.GuardedAction(Services.OwnedWindowActions.CharacterGenerateMissing, () => ClickWhileIdleForStage(_pageGenerateButton, OnPageGenerateClick));
+        steps.GuardedAction(Services.OwnedWindowActions.CharactersGenerateStop, () => Batch.Running && ClickIfUsable(_charGenerateButton, OnCharactersGenerateAllClick));
+        steps.GuardedAction(Services.OwnedWindowActions.CharacterDeleteSaved, () => ClickWhileIdleForStage(_pageDeleteButton, OnPageDeleteClick));
+        steps.GuardedAction(Services.OwnedWindowActions.CharacterDeleteConfirm, () => AnswerOpenConfirm(_charConfirmWindow, c => c.RequestConfirm()));
+        steps.GuardedAction(Services.OwnedWindowActions.CharacterDeleteCancel, () => AnswerOpenConfirm(_charConfirmWindow, c => c.RequestCancel()));
         steps.GuardedAction(Services.OwnedWindowActions.CharacterGameVoice, RunPageGameVoiceButton);
         steps.GuardedCommand(Services.OwnedWindowActions.ToolbarCharacterPrefix, OpenToolbarCharacterForStage);
     }
@@ -356,12 +372,7 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     private void AddEngineChoiceActions(E2eSweepSteps steps)
     {
         steps.GuardedAction(Services.OwnedWindowActions.EngineRequestEchokrauTts, () => RequestEngine(TTSBackends.EchokrauTTS));
-        steps.GuardedAction(Services.OwnedWindowActions.EngineSwitchConfirm, () =>
-        {
-            if (_engineSwitchConfirm is not { IsOpen: true } confirm) return false;
-            confirm.RequestConfirm();
-            return true;
-        });
+        steps.GuardedAction(Services.OwnedWindowActions.EngineSwitchConfirm, () => AnswerOpenConfirm(_engineSwitchConfirm, c => c.RequestConfirm()));
         steps.GuardedAction(Services.OwnedWindowActions.ModeClickSelected, () =>
         {
             var selected = _config.ActiveInstanceType switch
@@ -389,12 +400,23 @@ public sealed unsafe partial class NativeConfigWindow : IE2eSweepable
     private static void AddClickableButton(E2eSweepSteps steps, string name, TextButtonNode? button, System.Action click)
     {
         steps.Button(name, button);
-        steps.GuardedAction(name, () =>
-        {
-            if (button is not { IsVisible: true } || !Echotools.UI.NodeState.IsEnabled(button)) return false;
-            click();
-            return true;
-        });
+        steps.GuardedAction(name, () => ClickIfUsable(button, click));
+    }
+
+    /// <summary>Runs the button's handler; false (not run) while the button is not shown or dimmed.</summary>
+    private static bool ClickIfUsable(TextButtonNode? button, System.Action click)
+    {
+        if (button is not { IsVisible: true } || !Echotools.UI.NodeState.IsEnabled(button)) return false;
+        click();
+        return true;
+    }
+
+    /// <summary>Answers an open question popup through its deferred click path; false while it is not open.</summary>
+    private static bool AnswerOpenConfirm(NativeConfirmWindow? popup, System.Action<NativeConfirmWindow> answer)
+    {
+        if (popup is not { IsOpen: true }) return false;
+        answer(popup);
+        return true;
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ using Dalamud.Game.Config;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
+using Echokraut.Enums;
 using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
@@ -100,13 +101,10 @@ public static class E2eCatalog
     {
         var engine = c.GetService<IEchokrauTtsInstanceService>();
         var npcData = c.GetService<INpcDataService>();
-        var db = c.GetService<IDatabaseService>();
         var engineWait = new E2eEngineWait(engine, c.GetService<IBackendService>(), npcData);
         var probes = Probes(c, frames, health);
         Func<string, IE2eWrapperLog> wrapperLog = root => new E2eInstallerWrapperLog(root);
-        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
-            c.GetService<ILogService>());
-        var dialog = new E2eDialogSpeaker(speaker, c.GetService<IVoiceMessageQueue>(), c.GetService<IAudioPlaybackService>(), db);
+        var dialog = DialogSpeaker(c, framework, clientState);
         return new EngineStage(engine, config, engineWait, check("generation"), check("pipeline"),
             SystemDriveFree, probes: probes, gameVoice: gameVoice.RunOnEngineAsync,
             generateWithVoice: (key, text, ct) => GenerateWithVoiceAsync(c, clientState, key, text, ct),
@@ -118,6 +116,26 @@ public static class E2eCatalog
             testVoice: () => Checks.LiveGeneration.PickTestVoice(npcData)?.BackendVoice,
             uninstall: new E2eEngineUninstallPart(c.GetService<IEchokrauTtsEngineStorageService>(), config,
                 new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), health));
+    }
+
+    private static E2eDialogSpeaker DialogSpeaker(ServiceContainer c, IFramework framework, IClientState clientState)
+    {
+        var db = c.GetService<IDatabaseService>();
+        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db,
+            c.GetService<INpcDataService>(), c.GetService<ILogService>());
+        return new E2eDialogSpeaker(speaker, c.GetService<IVoiceMessageQueue>(), c.GetService<IAudioPlaybackService>(), db);
+    }
+
+    private static E2eCharacterClipsSeams CharacterClips(ServiceContainer c, IFramework framework, IClientState clientState)
+    {
+        var db = c.GetService<IDatabaseService>();
+        var clips = c.GetService<IVoiceClipManagerService>();
+        return new E2eCharacterClipsSeams(
+            new E2eCharacterClipsSeed(db, c.GetService<INpcDataService>(), c.GetService<IBackendService>(), clips), clips,
+            DialogSpeaker(c, framework, clientState).SpeakAsync,
+            name => db.FindCharacter(name, Genders.Male, NpcRaces.Hyur, (int)clientState.ClientLanguage) is { } character
+                ? db.GetContext(character.Id, "npc")?.Volume
+                : null);
     }
 
     /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>
@@ -179,7 +197,8 @@ public static class E2eCatalog
         var generation = GameVoiceLines(c, framework, clientState);
         return new RemoteStage(backend, engine, gameVoice, config, reload.StopEnginesAsync,
             new E2eEngineWait(engine, backend, npcData),
-            [check("backend"), check("generation"), check("pipeline")], check("game-voice"), generation.RunAsync);
+            [check("backend"), check("generation"), check("pipeline")], check("game-voice"), generation.RunAsync,
+            ui: new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)));
     }
 
     private static MixedWrapperStage MixedWrapper(ServiceContainer c, Configuration config, IFramework framework, E2eFrameMonitor frames)
@@ -216,7 +235,8 @@ public static class E2eCatalog
             backendLog: () => BackendLogAsync(c.GetService<ILogService>(), framework),
             phoneticOriginals: () => npcData.GetPhoneticCorrections().Select(p => p.OriginalText).ToList(),
             npcNames: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
-            playerNames: () => npcData.MappedPlayers.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList());
+            playerNames: () => npcData.MappedPlayers.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
+            characterClips: CharacterClips(c, framework, clientState));
     }
 
     /// <summary>

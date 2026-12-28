@@ -36,6 +36,9 @@ internal sealed class FakeCharactersTab
     public readonly FakeWindows.FakeList List;
     public readonly FakeWindows.FakeList Clips;
     public List<string> Npcs = [];
+    /// <summary>When set, the mapped NPCs are read from it (a part that seeds its own) instead of <see cref="Npcs"/>.</summary>
+    public Func<IReadOnlyList<string>>? NpcSource;
+    private IReadOnlyList<string> MappedNpcs => NpcSource?.Invoke() ?? Npcs;
     public List<string> Players = [];
     /// <summary>Clips of a character (all in one Main Scenario group); 0 = no group.</summary>
     public Func<string, int> ClipsOf = name => name == E2eListSeed.CharacterName(1) ? E2eListSeed.DetailClips : 0;
@@ -49,6 +52,10 @@ internal sealed class FakeCharactersTab
     public Func<string, bool> GameVoiceClick = _ => true;
     /// <summary>Every immediate write of the page: (character, control, value).</summary>
     public readonly List<(string Name, string Control, string Value)> Writes = [];
+    /// <summary>Per page change by previous/next: how many volume writes there had been.</summary>
+    public readonly List<int> VolumeWritesAtPageChange = [];
+    /// <summary>Stores a volume (percent) for a character, as the page's debounce does.</summary>
+    public Action<string, int>? StoreVolume;
 
     public bool KeepsFiltersOnReopen;
     public bool BackToTop;
@@ -61,6 +68,10 @@ internal sealed class FakeCharactersTab
     public bool ToolbarIgnoresUnknown;
     /// <summary>The page's sample button is enabled with live generation even when no voice is assigned.</summary>
     public bool SampleIgnoresVoice;
+    /// <summary>Who gets a volume dragged on the first name when the page changes to the second; default the first.</summary>
+    public Func<string, string, IReadOnlyList<string>> DragStoresFor = (dragged, _) => [dragged];
+    /// <summary>What a dragged character's page shows afterwards; default the dragged value.</summary>
+    public Func<int, int> DragShows = percent => percent;
     public Func<bool> LiveGen = () => true;
     public Func<int, string>? PopupText;
 
@@ -123,16 +134,15 @@ internal sealed class FakeCharactersTab
         window.Extra.Add(() => new OwnedWindowControl(NativeConfigWindow.CharacterSampleControl, OwnedWindowControlKind.Button, [],
             "Play voice sample", 0, 1, PageName != null && LiveGen() && (SampleIgnoresVoice || Of(PageName).Voice != "(none)") ? 1 : 0));
 
-        window.Commands[OwnedWindowActions.EditCharacterPrefix] = name => Npcs.Contains(name) && OpenPage(name, false);
+        window.Commands[OwnedWindowActions.EditCharacterPrefix] = name => MappedNpcs.Contains(name) && OpenPage(name, false);
         window.Commands[OwnedWindowActions.ToolbarCharacterPrefix] = Toolbar;
         window.Commands[OwnedWindowActions.CharacterSetVoicePrefix] = label => VoiceLabels.Contains(label) && Write(label, (f, v) => f.Voice = v, "voice");
         window.Commands[OwnedWindowActions.CharacterSetRacePrefix] = race =>
             Enum.TryParse<NpcRaces>(race, out _) && Write(race, (f, v) => f.Race = v, "race");
         window.Commands[OwnedWindowActions.CharacterSetGenderPrefix] = gender =>
             Enum.TryParse<Genders>(gender, out _) && Write(gender, (f, v) => f.Gender = v, "gender");
-        window.Commands[OwnedWindowActions.CharacterSetVolumePrefix] = arg =>
-            int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent) && percent is >= 0 and <= 200
-            && Write(arg, (f, _) => f.Volume = percent, "volume");
+        window.Commands[OwnedWindowActions.CharacterSetVolumePrefix] = arg => Percent(arg) is { } percent && WriteVolume(PageName, percent, percent);
+        window.Commands[OwnedWindowActions.CharacterDragVolumeNextPrefix] = DragVolumeAndNext;
         window.Actions[OwnedWindowActions.CharacterGameVoice] = () => PageName != null && (_dev() || GameVoiceActionAlways) && GameVoiceClick(PageName);
 
         var previousOpen = window.OnOpen;
@@ -188,7 +198,7 @@ internal sealed class FakeCharactersTab
     {
         var questType = CharacterListView.QuestFilters[QuestIndex].QuestType;
         var term = Search.Trim();
-        return (ShowPlayers ? Players : Npcs)
+        return (ShowPlayers ? Players : MappedNpcs)
             .Where(n => questType == null || HasQuestType(n, questType.Value))
             .Where(n => term.Length == 0 || n.Contains(term, StringComparison.OrdinalIgnoreCase))
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
@@ -262,7 +272,29 @@ internal sealed class FakeCharactersTab
         if (!ShowPage()) return false;
         var index = _pageRows.IndexOf(PageName!);
         var next = NoWrap ? Math.Clamp(index + delta, 0, _pageRows.Count - 1) : ((index + delta) % _pageRows.Count + _pageRows.Count) % _pageRows.Count;
+        VolumeWritesAtPageChange.Add(Writes.Count(w => w.Control == "volume"));
         OpenPage(_pageRows[next], ShowPlayers, _pageRows);
+        return true;
+    }
+
+    private static int? Percent(string arg) =>
+        int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var percent) && percent is >= 0 and <= 200 ? percent : null;
+
+    /// <summary>The value is pending while the page changes and is stored after it, like the window's debounce.</summary>
+    private bool DragVolumeAndNext(string arg)
+    {
+        if (PageName is not { } dragged || Percent(arg) is not { } percent) return false;
+        Neighbor(1);
+        foreach (var name in DragStoresFor(dragged, PageName)) WriteVolume(name, percent, DragShows(percent));
+        return true;
+    }
+
+    private bool WriteVolume(string? name, int percent, int shown)
+    {
+        if (name == null) return false;
+        Of(name).Volume = shown;
+        Writes.Add((name, "volume", percent.ToString(CultureInfo.InvariantCulture)));
+        StoreVolume?.Invoke(name, percent);
         return true;
     }
 
@@ -291,7 +323,7 @@ internal sealed class FakeCharactersTab
 
     private bool Toolbar(string name)
     {
-        if (Npcs.Contains(name)) return OpenPage(name, false);
+        if (MappedNpcs.Contains(name)) return OpenPage(name, false);
         if (Players.Contains(name)) return OpenPage(name, true);
         _selectTab();
         PageName = null;

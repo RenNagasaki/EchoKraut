@@ -148,6 +148,36 @@ public static class OwnedWindowActions
     public static string CharacterSetVolume(int percent) =>
         $"{CharacterSetVolumePrefix}:{percent.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
+    /// <summary>
+    /// Character page: the volume slider dragged to 0-200 (percent) and "next character" clicked before the window's next
+    /// update, so the value is still pending in the debounce when the page changes. Refused without a shown page.
+    /// </summary>
+    public const string CharacterDragVolumeNextPrefix = "action:character-drag-volume-next";
+    public static string CharacterDragVolumeNext(int percent) =>
+        $"{CharacterDragVolumeNextPrefix}:{percent.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>
+    /// Characters list: "Generate all missing" for the filtered rows. Refused while the button is dimmed or not shown and
+    /// while a generation runs (the button then reads "Stop": <see cref="CharactersGenerateStop"/>).
+    /// </summary>
+    public const string CharactersGenerateAll = "action:characters-generate-all";
+
+    /// <summary>Characters list: the same button while the window's batch runs ("Stop"); refused while none runs or a page is shown.</summary>
+    public const string CharactersGenerateStop = "action:characters-generate-stop";
+
+    /// <summary>Character page: "Generate missing"; refused like <see cref="CharactersGenerateAll"/>.</summary>
+    public const string CharacterGenerateMissing = "action:character-generate-missing";
+
+    /// <summary>
+    /// Character page: "Delete saved" (opens the question once the saved clips are collected); refused while the button is
+    /// dimmed: no saved clip, clip groups not loaded yet or a generation running.
+    /// </summary>
+    public const string CharacterDeleteSaved = "action:character-delete-saved";
+
+    /// <summary>Character page: Delete / Cancel of the open "Delete saved" question; refused while it is not open.</summary>
+    public const string CharacterDeleteConfirm = "action:character-delete-confirm";
+    public const string CharacterDeleteCancel = "action:character-delete-cancel";
+
     /// <summary>Character page: the developer-mode game-voice button; refused without developer mode or a shown page.</summary>
     public const string CharacterGameVoice = "action:character-game-voice";
 

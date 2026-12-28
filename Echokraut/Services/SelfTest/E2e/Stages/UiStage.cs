@@ -61,6 +61,7 @@ public sealed partial class UiStage : E2eStage
     private readonly TimeSpan _voicePackWait;
     private readonly TimeSpan _packageWait;
     private readonly IHostPlatformService _platform;
+    private readonly E2eCharacterClipsSeams? _characterClips;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -74,8 +75,9 @@ public sealed partial class UiStage : E2eStage
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
         TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
         Func<IReadOnlyList<string>>? npcNames = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null,
-        Func<IReadOnlyList<string>>? playerNames = null)
+        Func<IReadOnlyList<string>>? playerNames = null, E2eCharacterClipsSeams? characterClips = null)
     {
+        _characterClips = characterClips;
         _platform = platform;
         _voicePackWait = voicePackWait ?? TimeSpan.FromMinutes(10);
         _packageWait = packageWait ?? TimeSpan.FromMinutes(5);
@@ -118,7 +120,7 @@ public sealed partial class UiStage : E2eStage
     public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
 
     private TimeSpan OwnBudget => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
-        + DropDownCloseBudget;
+        + DropDownCloseBudget + CharacterClipsBudget;
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -157,6 +159,9 @@ public sealed partial class UiStage : E2eStage
         new("panel-ends", PanelEndsAsync, Dev: true),
         // Last part on the list seed: it removes the seed (sweep, lists, characters, lang and panel-ends need the rows).
         new("search", SearchAsync),
+        // On their own seed, before the voice pack replaces the voices the clips are generated with.
+        new(CharacterClipsPartId, CharacterClipsAsync),
+        new(CharacterVolumePartId, CharacterVolumeAsync),
         new("voice-pack", VoicePackAsync),
         new("audio-package", AudioPackageAsync),
         new("changelog", ChangelogAsync),

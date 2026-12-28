@@ -112,11 +112,14 @@ public partial class UiStageTests : IDisposable
         remoteUrls: _remoteUrls.Object, wrapperLog: _ => _wrapperLog,
         backendLog: () => Task.FromResult<IReadOnlyList<LogMessage>>(_backendLog.ToList()),
         noRestartWindow: TimeSpan.FromMilliseconds(5), statusWait: TimeSpan.FromMilliseconds(5),
-        voices: () => _voiceList, time: _time,
+        voices: () => _voiceList, time: _partTime ?? _time,
         seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
         voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcNames: () => _npcNames,
-        playerNames: () => _playerNames);
+        playerNames: () => _playerNames, characterClips: _characterClips);
 
+    private E2eCharacterClipsSeams? _characterClips;
+    /// <summary>A clock of its own for a part whose waits must pass without real time.</summary>
+    private TimeProvider? _partTime;
     private IReadOnlyList<string> _phonetics = [];
     private IReadOnlyList<string> _npcNames = [];
     private IReadOnlyList<string> _playerNames = [];
@@ -133,7 +136,7 @@ public partial class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close"];
+        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close", "character-clips", "character-volume"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -3451,9 +3454,10 @@ public partial class UiStageTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(18 * 3 * 13 + 120 + 60), UiStage.DropDownCloseBudget);
         // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 60 s wait, 30 ms port, 50 ms
         // window and 1 min + the budget.
+        var characterParts = TimeSpan.FromMinutes(5 + 11 + 2); // engine wait, clips, volume
         var stage = Stage("x.dll");
         var wait60 = E2eStateStoreTests.State().Request;
-        Assert.Equal(TimeSpan.FromMinutes(40) + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(40) + characterParts + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
         Assert.Equal(stage.Timeout, stage.TimeoutFor(wait60));
         Assert.Equal(stage.Timeout + TimeSpan.FromSeconds(240), stage.TimeoutFor(wait60 with { ReloadWaitSeconds = 300 }));
     }

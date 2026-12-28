@@ -8,7 +8,9 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Helper.Functional.GameVoice;
+using Echokraut.Localization;
 using Echokraut.Services;
 using Echokraut.Services.Queue;
 using Echokraut.Services.SelfTest;
@@ -16,6 +18,7 @@ using Echokraut.Services.SelfTest.Checks;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Scenarios;
 using Echokraut.Services.SelfTest.E2e.Stages;
+using Echokraut.Windows.Native;
 using Echotools.Logging.DataClasses;
 using Echotools.Logging.Enums;
 using Moq;
@@ -61,7 +64,7 @@ public class RemoteStageTests
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
     }
 
-    private RemoteStage Stage() => new(_backend.Object, _engine.Object, _gameVoice.Object, _config,
+    private RemoteStage Stage(E2eUiDriver? ui = null) => new(_backend.Object, _engine.Object, _gameVoice.Object, _config,
         (_, _) =>
         {
             _calls.Add("stop");
@@ -83,7 +86,21 @@ public class RemoteStageTests
             _gameVoiceOnDuringGeneration = _config.GameVoiceReferenceEnabled && _config.GameVoiceConsentVersion == GameVoiceConsent.CurrentVersion;
             return Task.FromResult(SelfTestResult.Pass("game voice"));
         },
-        voicesWait: TimeSpan.FromMilliseconds(30));
+        voicesWait: TimeSpan.FromMilliseconds(30), ui: ui);
+
+    /// <summary>The main window whose Engine tab shows <paramref name="engineTab"/> once the tab step ran.</summary>
+    private static (E2eUiDriver Ui, FakeWindows Windows) EngineTab(params string[] engineTab)
+    {
+        var windows = new FakeWindows();
+        var config = windows[OwnedWindowIds.Config];
+        config.Texts = ["Home"];
+        config.Steps[NativeConfigWindow.EngineTabStep] = () => config.Texts = ["Home", .. engineTab];
+        return (new E2eUiDriver(windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero,
+            TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200)), windows);
+    }
+
+    private static readonly string RemoteSection = Loc.S("Remote connection");
+    private static readonly string StorageButton = Loc.S(EngineStorageView.OpenButton);
 
     private E2eContext Ctx() => new(_state, () => { }, _ => { });
 
@@ -225,5 +242,74 @@ public class RemoteStageTests
     {
         await Stage().RunAsync(Ctx(), CancellationToken.None);
         Assert.DoesNotContain("example.org", _state.ResultOf(RemoteStage.SwitchPart)!.Detail);
+    }
+
+    [Fact]
+    public async Task EngineStorageButton_HiddenInRemoteMode_Passes_RightAfterTheSwitch_AndClosesTheWindow()
+    {
+        var (ui, windows) = EngineTab(RemoteSection);
+
+        var r = await Stage(ui).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Pass, Part(RemoteStage.EngineStorageButtonPart));
+        Assert.Equal(new[] { "remote:switch", "remote:engine-storage-button", "remote:backend" }, _state.StageResults.Take(3).Select(p => p.Id));
+        Assert.False(windows[OwnedWindowIds.Config].Open);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task EngineStorageButton_ShownInRemoteMode_Fails_AndClosesTheWindow()
+    {
+        var (ui, windows) = EngineTab(RemoteSection, StorageButton);
+
+        var r = await Stage(ui).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(RemoteStage.EngineStorageButtonPart));
+        Assert.Equal($"The Engine tab shows '{StorageButton}' in Remote mode.", _state.ResultOf(RemoteStage.EngineStorageButtonPart)!.Detail);
+        Assert.False(windows[OwnedWindowIds.Config].Open);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal(SelfTestOutcome.Pass, Part("remote:backend"));
+    }
+
+    [Fact]
+    public async Task EngineStorageButton_RemoteSectionNotShown_Fails()
+    {
+        var (ui, _) = EngineTab(Loc.S("Local instance"));
+
+        await Stage(ui).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(RemoteStage.EngineStorageButtonPart));
+        Assert.StartsWith($"The Engine tab does not show '{RemoteSection}'", _state.ResultOf(RemoteStage.EngineStorageButtonPart)!.Detail);
+    }
+
+    [Fact]
+    public async Task EngineStorageButton_SwitchFailed_IsSkipped_WithoutOpeningTheWindow()
+    {
+        _portBusy = "Port 8765 still answers";
+        var (ui, windows) = EngineTab(RemoteSection);
+        var opened = 0;
+        windows[OwnedWindowIds.Config].OnOpen = () => opened++;
+
+        await Stage(ui).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Skipped, Part(RemoteStage.EngineStorageButtonPart));
+        Assert.Equal("needs remote:switch (fail)", _state.ResultOf(RemoteStage.EngineStorageButtonPart)!.Detail);
+        Assert.Equal(0, opened);
+    }
+
+    [Fact]
+    public async Task EngineStorageButton_WithoutWindows_IsNoPart()
+    {
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Null(_state.ResultOf(RemoteStage.EngineStorageButtonPart));
+    }
+
+    [Fact]
+    public void EngineStorageButton_ItsUiWaits_AreInTheStageTimeout()
+    {
+        var (ui, _) = EngineTab();
+
+        Assert.Equal(TimeSpan.FromMilliseconds(600), Stage(ui).Timeout - Stage().Timeout);
     }
 }

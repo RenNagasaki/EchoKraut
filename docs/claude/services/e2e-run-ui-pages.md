@@ -14,6 +14,18 @@ Moved verbatim from `e2e-run-ui.md` on 2026-12-14 (size budget). Never loads by 
   changes the clip rows 111 -> 1 -> 111; `action:toolbar-character:<Echokraut Selftest 002>` shows its page,
   `action:toolbar-character:<UiStage.UnknownSpeaker>` the list with the search set to that name and 0 rows. Every wait for
   a page or rows goes through `SettledAsync` (pages open after the rows load off the frame thread).
+- `ui:character-clips` (`E2eCharacterClipsPart`, own seed `Echokraut Selftest Batch A/B/C` with 8/2/1 clips, plan
+  2026-12-28-e2e-release-0-21-parts): "Generate all missing" on the list filtered to A with one live line in between (the
+  progress must say it waits, at most one more clip may be saved meanwhile), "Generate missing" on B, "Delete saved" of A
+  cancelled, closed with X and confirmed. Counts come from `IVoiceClipManagerService.SavedClips`; the progress count of the
+  window moves only after a batch. Needs a running engine. A batch that ends before the live line was sent = Skip, but b and
+  c still run and any problem wins as Fail.
+- `ui:character-volume` (same seed): `action:character-drag-volume-next:37` drags and pages on in ONE probe. Two steps would
+  settle 400 ms, longer than the 300 ms debounce, and never test it. A holds 0.37, B stays 1.0.
+- Actions `action:characters-generate-all|characters-generate-stop|character-generate-missing|character-delete-saved|
+  character-delete-confirm|character-delete-cancel` run the buttons' own handlers and are never sweep steps. The stop presses
+  the list's button, so go Back to the list first. Read-only controls `characters-progress` and `character-page-progress`
+  (`<count>|<action text>`).
 - Voices tab ids (plan 2026-12-13-ui-voices-page; constants `NativeConfigWindow.E2eSweep.cs`, steps `.VoicesE2e.cs`):
   `tab:voices`, list `voices` (end/start show the list level first), `type:voice-search`, `page:voices/page` (first
   filtered voice, refused on an empty list), `button:voices:back|previous|next` (open the first voice's page when none is
@@ -69,7 +81,7 @@ Moved verbatim from `e2e-run-ui.md` on 2026-12-14 (size budget). Never loads by 
 **Part order and the list seed** (`UiStage.Parts`): `lists` seeds (`EnsureSeededAsync`, mark `ui-seed`); `reopen-lists`,
 `characters`, `voice-page`, `sweep`, `clamp`, `loc`, `lang` and `panel-ends` run on the seed, so the Characters page steps, its labels and
 its panel end are really checked (an E2E config after reset maps no character); `search` comes last on the seed and removes
-it, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`. `host-platform` comes right after `dev-off`
+it; then `character-clips` and `character-volume` on their own seed, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`. `host-platform` comes right after `dev-off`
 (it may write `InstanceType` = Local and puts it back before any later part reads the mode).
 
 ## Moved player tools (plan 2026-12-11-ui-developer-mode, `UiStage.Packages.cs`)
