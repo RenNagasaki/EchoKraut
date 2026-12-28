@@ -119,6 +119,7 @@ public sealed unsafe partial class NativeConfigWindow
     private string? _pageGameVoiceTextShown;
     private string? _pageGameVoiceButtonShown;
     private (float Fraction, string Count, string Action)? _pageProgressShown;
+    private readonly BatchProgressBarState _pageBar = new();
 
     /// <summary>The shown character's page, or null on the list (E2E reads and refuses through it).</summary>
     internal CharacterRow? ShownCharacter => _charOnPage ? _pageRow : null;
@@ -664,8 +665,8 @@ public sealed unsafe partial class NativeConfigWindow
         }
         Dim(_pageGenerateButton, CharacterPageView.CanUseGenerateButton(liveGen, running));
         Dim(_pageDeleteButton, CharacterPageView.CanDeleteSaved(running || _voiceClipManager.IsGenerating, saved));
-        ApplyProgress(_pageProgress, ref _pageProgressShown, saved, total,
-            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{saved}/{total}"));
+        ApplyProgress(_pageProgress, ref _pageProgressShown, _pageBar.Shown(saved, total,
+            string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{saved}/{total}")));
     }
 
     private void UpdatePageRows()
@@ -707,6 +708,7 @@ public sealed unsafe partial class NativeConfigWindow
 
         if (_pageGroupsLoad == null || !_pageGroupsLoad.TryTake(out var groups)) return;
         _pageGroups = groups;
+        _pageBar.RowsReloaded(Batch.Running);
         var first = _pageCollapsed == null ? 0 : _pageClipListView?.FirstVisible ?? 0;
         _pageCollapsed ??= CharacterPageView.DefaultCollapsed(groups);
         _pageFacts.Clear();

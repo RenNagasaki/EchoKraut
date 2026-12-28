@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.DataClasses;
@@ -86,6 +87,7 @@ internal sealed class CharacterBatchRunner
         {
             var clips = await collect(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            OnProgress(0, clips.Count);
             summary = await _generate(clips, OnProgress, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -114,4 +116,29 @@ internal sealed class CharacterBatchRunner
             _total = total;
         }
     }
+}
+
+/// <summary>
+/// What a progress bar of the Characters tab shows: the saved clips of its rows, or the running batch. The end of a batch
+/// stays until the rows are reloaded, because their counters are older than the batch.
+/// </summary>
+internal sealed class BatchProgressBarState
+{
+    private (int Done, int Total)? _batch;
+
+    public void Track(bool running, (int Done, int Total) progress)
+    {
+        if (running) _batch = progress.Total > 0 ? progress : null;
+        else if (_batch != null) _batch = progress;
+    }
+
+    public void RowsReloaded(bool running)
+    {
+        if (!running) _batch = null;
+    }
+
+    public (int Done, int Total, string Text) Shown(int saved, int total, string savedText) =>
+        _batch is { } batch
+            ? (batch.Done, batch.Total, string.Create(CultureInfo.InvariantCulture, $"{batch.Done} / {batch.Total}"))
+            : (saved, total, savedText);
 }

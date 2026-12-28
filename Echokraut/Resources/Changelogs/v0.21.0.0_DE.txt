@@ -39,6 +39,8 @@ GROSSE NEUERUNGEN
     auf oder zu), mit Abspielen, Neu generieren und dem ganzen Text per Klick.
     "Fehlende generieren" und "Gespeicherte loeschen" gelten fuer alle Clips des
     Charakters; Loeschen fragt vorher nach.
+  - Waehrend Clips generiert werden, zaehlt der Fortschrittsbalken jeden
+    fertigen Clip mit.
   - Die Musiknote in der Dialogleiste und "Diesen Charakter bearbeiten" auf der
     Startseite oeffnen die Seite dieses Charakters.
 

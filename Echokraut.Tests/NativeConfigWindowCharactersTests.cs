@@ -165,6 +165,53 @@ public class NativeConfigWindowCharactersTests
     }
 
     [Fact]
+    public void Batch_ProgressStartsAtZeroOfTheCollectedClips_BeforeTheFirstOneIsDone()
+    {
+        var reached = new TaskCompletionSource();
+        var go = new TaskCompletionSource<BulkGenerationSummary>();
+        var runner = new CharacterBatchRunner((_, _, _) => { reached.SetResult(); return go.Task; }, _ => { });
+
+        runner.Start(_ => Task.FromResult<IReadOnlyList<VoiceClipEntity>>([Clip(1), Clip(2), Clip(3)]));
+
+        Assert.True(reached.Task.Wait(Deadline));
+        Assert.Equal((0, 3), runner.Progress);
+        go.SetResult(new BulkGenerationSummary());
+        Assert.True(SpinWait.SpinUntil(() => !runner.Running, Deadline));
+    }
+
+    [Fact]
+    public void BatchBar_FollowsTheRun_AndKeepsItsEndUntilTheRowsAreReloaded()
+    {
+        var bar = new BatchProgressBarState();
+
+        bar.Track(running: false, (5, 5));
+        Assert.Equal((4, 30, "4 / 30 clips"), bar.Shown(4, 30, "4 / 30 clips"));
+        bar.Track(running: true, (0, 0));
+        Assert.Equal((4, 30, "4 / 30 clips"), bar.Shown(4, 30, "4 / 30 clips"));
+        bar.Track(running: true, (3, 8));
+        Assert.Equal((3, 8, "3 / 8"), bar.Shown(4, 30, "4 / 30 clips"));
+        bar.RowsReloaded(running: true);
+        Assert.Equal((3, 8, "3 / 8"), bar.Shown(4, 30, "4 / 30 clips"));
+
+        bar.Track(running: false, (8, 8));
+        Assert.Equal((8, 8, "8 / 8"), bar.Shown(4, 30, "4 / 30 clips"));
+        bar.RowsReloaded(running: false);
+        bar.Track(running: false, (8, 8));
+        Assert.Equal((12, 30, "12 / 30 clips"), bar.Shown(12, 30, "12 / 30 clips"));
+    }
+
+    [Fact]
+    public void BatchBar_ANewRunDoesNotShowTheEndOfTheLastOne()
+    {
+        var bar = new BatchProgressBarState();
+        bar.Track(running: true, (8, 8));
+
+        bar.Track(running: true, (0, 0));
+
+        Assert.Equal((4, 30, "x"), bar.Shown(4, 30, "x"));
+    }
+
+    [Fact]
     public void Batch_StopWhileCollecting_EndsWithoutGenerating()
     {
         var generate = new FakeGenerate();

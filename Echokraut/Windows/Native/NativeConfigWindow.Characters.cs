@@ -75,6 +75,7 @@ public sealed unsafe partial class NativeConfigWindow
     private volatile string? _genResultText;
     private string? _charButtonText;
     private (float Fraction, string Count, string Action)? _charProgressShown;
+    private readonly BatchProgressBarState _charBar = new();
 
     private NativeConfirmWindow? _charConfirmWindow;
 
@@ -363,6 +364,9 @@ public sealed unsafe partial class NativeConfigWindow
             MarkCharactersDirty();
             MarkPageDirty();
         }
+        var batchRunning = Batch.Running;
+        _charBar.Track(batchRunning, Batch.Progress);
+        _pageBar.Track(batchRunning, Batch.Progress);
         WriteDueVolume();
         if (_activeTopTab != DeveloperModeView.CharactersTab) return;
 
@@ -458,6 +462,7 @@ public sealed unsafe partial class NativeConfigWindow
     private void ApplyCharacterRows(IReadOnlyList<CharacterRow> rows)
     {
         _charRows = rows;
+        _charBar.RowsReloaded(Batch.Running);
         var mapped = _charShowPlayers ? _npcData.MappedPlayers : _npcData.MappedNpcs;
         _charRaceGender = CharacterListView.RaceGenderTexts(rows, mapped);
         ApplyCharacterFilter(_charLoadToTop);
@@ -494,20 +499,20 @@ public sealed unsafe partial class NativeConfigWindow
         Dim(_charGenerateButton, CharacterPageView.CanUseGenerateButton(liveGen, running));
 
         var (saved, total) = CharacterListView.Totals(_charFiltered);
-        ApplyProgress(_charProgress, ref _charProgressShown, saved, total, CharacterListView.TotalsText(_charFiltered));
+        ApplyProgress(_charProgress, ref _charProgressShown, _charBar.Shown(saved, total, CharacterListView.TotalsText(_charFiltered)));
         RecycledListHover.Update(_charList);
     }
 
     /// <summary>Progress bar texts as the old Voice Clip Manager showed them; written only when they change.</summary>
     private void ApplyProgress(StatusProgressBar? bar, ref (float Fraction, string Count, string Action)? shown,
-        int saved, int total, string countText)
+        (int Done, int Total, string Text) progress)
     {
         if (bar == null) return;
-        var fraction = total > 0 ? (float)saved / total : 0f;
-        var state = (fraction, countText, ProgressActionText());
+        var fraction = progress.Total > 0 ? (float)progress.Done / progress.Total : 0f;
+        var state = (fraction, progress.Text, ProgressActionText());
         if (shown == state) return;
         shown = state;
-        bar.SetProgress(fraction, countText);
+        bar.SetProgress(fraction, progress.Text);
         bar.ActionText = state.Item3;
     }
 

@@ -17,8 +17,8 @@ Moved verbatim from `e2e-run-ui.md` on 2026-12-14 (size budget). Never loads by 
 - `ui:character-clips` (`E2eCharacterClipsPart`, own seed `Echokraut Selftest Batch A/B/C` with 8/2/1 clips, plan
   2026-12-28-e2e-release-0-21-parts): "Generate all missing" on the list filtered to A with one live line in between (the
   progress must say it waits, at most one more clip may be saved meanwhile), "Generate missing" on B, "Delete saved" of A
-  cancelled, closed with X and confirmed. Counts come from `IVoiceClipManagerService.SavedClips`; the progress count of the
-  window moves only after a batch. Needs a running engine. A batch that ends before the live line was sent = Skip, but b and
+  cancelled, closed with X and confirmed. Counts come from `IVoiceClipManagerService.SavedClips`; the list bar
+  counts the running batch (`3 / 8`) and must advance before and after the live line, then shows the totals again. Needs a running engine. A batch that ends before the live line was sent = Skip, but b and
   c still run and any problem wins as Fail.
 - `ui:character-volume` (same seed): `action:character-drag-volume-next:37` drags and pages on in ONE probe. Two steps would
   settle 400 ms, longer than the 300 ms debounce, and never test it. A holds 0.37, B stays 1.0.

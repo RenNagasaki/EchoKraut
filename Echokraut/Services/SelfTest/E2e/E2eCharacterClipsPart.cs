@@ -158,7 +158,13 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         string? line = null;
         if (first.Saved > 0)
         {
-            if (seams.Clips.IsGenerating) line = await LiveLineAsync(run, first.Saved, started + BatchWait, ct).ConfigureAwait(false);
+            if (seams.Clips.IsGenerating)
+            {
+                var before = await BarPastAsync(run, what, 0, KeepWait, ct).ConfigureAwait(false);
+                line = await LiveLineAsync(run, first.Saved, started + BatchWait, ct).ConfigureAwait(false);
+                if (before is { } done && await BarPastAsync(run, what, done, ShowWait, ct).ConfigureAwait(false) is { } later)
+                    line += $", bar {Number(done)} -> {Number(later)} of {Number(E2eCharacterClipsSeed.ClipsA)}";
+            }
             else run.NotCheckable = $"live line not checkable: the batch ended {Seconds(started)} after its start, before the line was sent";
         }
 
@@ -168,6 +174,28 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         await ExpectProgressAsync(run, what, ListProgress, count, E2eCharacterClipsSeed.ClipsA, ct).ConfigureAwait(false);
         var saved = await ExpectSavedAsync(run, what, ct, (A, E2eCharacterClipsSeed.ClipsA), (B, 0), (C, 0)).ConfigureAwait(false);
         run.Done.Add($"{what} {saved} in {length}{(line == null ? "" : ", " + line)}");
+    }
+
+    /// <summary>
+    /// Waits until the list's bar counts more than <paramref name="past"/> clips of the running batch; null when it does not
+    /// (a problem) or the batch ended first (nothing left to see).
+    /// </summary>
+    private async Task<int?> BarPastAsync(Run run, string what, int past, TimeSpan wait, CancellationToken ct)
+    {
+        var (shown, ended) = await PollAsync(
+            async () => (Shown: await SelectedAsync(ListProgress).ConfigureAwait(false), Ended: !seams.Clips.IsGenerating),
+            s => s.Ended || BatchDone(s.Shown) > past, wait, ct).ConfigureAwait(false);
+        if (BatchDone(shown) is { } done && done > past) return done;
+        if (!ended) run.Problems.Add($"{what}: the progress stands still at '{shown}' while the batch goes on");
+        return null;
+    }
+
+    /// <summary>The finished clips of a bar that shows the seeded batch of A ("3 / 8|..."); null for any other text.</summary>
+    private static int? BatchDone(string? progress)
+    {
+        var end = $" / {Number(E2eCharacterClipsSeed.ClipsA)}|";
+        var at = progress?.IndexOf(end, StringComparison.Ordinal) ?? -1;
+        return at > 0 && int.TryParse(progress![..at], NumberStyles.None, CultureInfo.InvariantCulture, out var done) ? done : null;
     }
 
     /// <summary>

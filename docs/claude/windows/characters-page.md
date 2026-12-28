@@ -55,7 +55,8 @@ manager, clip detail or NPC edit window. Harvesting is not triggered here (Game 
   and gender dropdowns (`IdentityOptions<T>`: every enum value, the game's value marked "(game)").
 - Right: "Voice clips - saved / total", "Generate missing" (reads "Stop" while the batch runs) and "Delete saved" for all
   groups of the character, a progress bar (action text: waiting for live lines / generating / last batch summary / last
-  single-clip result, `VoiceClipGenerationText`), static header (play column, Source, Text, Timestamp) and ONE recycled
+  single-clip result, `VoiceClipGenerationText`; count: `BatchProgressBarState`, shared with the list bar: `done / total` of the
+  running batch, else saved / total; the end of a batch stays until the rows are reloaded), static header (play column, Source, Text, Timestamp) and ONE recycled
   `ListNode<PageRow, CharacterClipRowNode>`.
 - **Groups and clips in one list**: `LoadClipGroups` (off the frame thread) returns groups Main Scenario first, then
   ascending quest type, Non-Quest Dialog last; a player has one group labelled "Chat". Clips inside a group by text

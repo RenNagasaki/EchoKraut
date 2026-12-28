@@ -35,6 +35,7 @@ MAJOR NEW FEATURES
   - The clips are grouped by quest type (click a group to open or close it),
     with play, regenerate and the full text on click. "Generate missing" and
     "Delete saved" work on all clips of the character; deleting asks first.
+  - While clips are generated, the progress bar counts every finished clip.
   - The music note in the dialogue toolbar and "Edit this character" on Home
     open the page of that character.
 

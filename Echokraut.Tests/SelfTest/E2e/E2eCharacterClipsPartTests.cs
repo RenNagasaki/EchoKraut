@@ -63,6 +63,7 @@ internal sealed class CharacterClipsRig : IDisposable
     private VoiceClipEntity? _inWork;
     private DateTimeOffset _inWorkDone;
     private int _generated;
+    private int _batchTotal;
     private string? _summary;
     private (int Saved, int Total)? _frozen;
     private string? _barFor;
@@ -85,6 +86,7 @@ internal sealed class CharacterClipsRig : IDisposable
     public bool IgnoresLiveLine;
     public bool OnlySaysItWaits;
     public bool NoSummary;
+    public bool BarStandsStill;
     public bool NeverEndsByItself;
     public bool CancelDeletes;
     public bool CloseDeletes;
@@ -185,6 +187,7 @@ internal sealed class CharacterClipsRig : IDisposable
         _frozen = Totals(names);
         foreach (var clip in names.SelectMany(ClipsOf).Where(c => !_saved.Contains(c.Id)).SkipLast(leaveOut)) _missing.Enqueue(clip);
         _generated = 0;
+        _batchTotal = _missing.Count;
         _summary = null;
         Generates = true;
         Work();
@@ -250,7 +253,7 @@ internal sealed class CharacterClipsRig : IDisposable
         return (clips.Count(c => _saved.Contains(c.Id)), clips.Count);
     }
 
-    /// <summary>Not written yet on the first read after another level or filter is shown; the count stands still while a batch runs.</summary>
+    /// <summary>Not written yet on the first read after another level or filter is shown; counts the batch while one runs.</summary>
     private OwnedWindowControl Progress(string name, string? page, string format)
     {
         var shown = page != null || name == NativeConfigWindow.CharactersProgressControl && Tab.PageName == null;
@@ -262,6 +265,7 @@ internal sealed class CharacterClipsRig : IDisposable
             {
                 var (saved, total) = _frozen ?? Totals(page != null ? [page] : Tab.Filtered());
                 var action = !Generates ? _summary ?? "Generation progress" : (OnlySaysItWaits ? LiveActive : Waits) ? Paused : Generating;
+                if (Generates && !BarStandsStill) (saved, total, format) = (_generated, _batchTotal, "{0} / {1}");
                 text = $"{string.Format(CultureInfo.InvariantCulture, format, saved, total)}|{action}";
             }
             _barFor = level;
@@ -362,6 +366,7 @@ public sealed class E2eCharacterClipsPartTests : IDisposable
         Assert.Contains("Generate missing B 2, C 0 in ", r.Detail);
         Assert.Contains("Cancel and X keep 8, Delete leaves A 0, B 2", r.Detail);
         Assert.Contains("live line 4.0 s, ", r.Detail);
+        Assert.Matches(@"bar 1 -> [2-7] of 8 *", r.Detail);
         Assert.Equal([E2eCharacterClipsSeed.LiveLine(_state.Id)], _rig.Spoken);
         AssertCleanedUp();
     }
@@ -383,6 +388,14 @@ public sealed class E2eCharacterClipsPartTests : IDisposable
 
         Assert.Contains($"Generate all missing: {B} has 2 saved clips instead of 0", r.Detail);
         AssertFailedAndCleanedUp(r, $"Generate all missing: {C} has 1 saved clips instead of 0");
+    }
+
+    [Fact]
+    public async Task Clips_BarStandsStillDuringTheBatch_Fails()
+    {
+        _rig.BarStandsStill = true;
+
+        AssertFailedAndCleanedUp(await Clips(), "Generate all missing: the progress stands still at '0 / 8 clips|");
     }
 
     [Fact]
