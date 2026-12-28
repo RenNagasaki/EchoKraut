@@ -131,9 +131,17 @@ public class EngineStorageViewTests
         Assert.Equal("In the trash: 2.0 KB, freed when EchokrauTTS restarts.", EngineStorageView.TrashLine(2048, Invariant));
     }
 
-    [Fact]
-    public void ShowRestart_AfterAPartialResult()
-        => Assert.True(EngineStorageView.ShowRestart(new EchokrauTtsUninstallResult { status = "partial" }, 0, null));
+    // A target that could not be moved never reached the trash: a restart frees nothing of it.
+    [Theory]
+    [InlineData(false, "rename_failed")]
+    [InlineData(false, "foreign_trash", "marker_failed")]
+    [InlineData(true, "trash_pending")]
+    [InlineData(true, "rename_failed", "trash_pending")]
+    public void ShowRestart_AfterAPartialResult_OnlyWithSomethingInTheTrash(bool expected, params string[] reasons)
+        => Assert.Equal(expected, EngineStorageView.ShowRestart(new EchokrauTtsUninstallResult
+        {
+            status = "partial", left = reasons.Select(r => new EchokrauTtsUninstallLeft { path = "qwen", reason = r }).ToList(),
+        }, 0, null));
 
     [Fact]
     public void ShowRestart_WithTrash()

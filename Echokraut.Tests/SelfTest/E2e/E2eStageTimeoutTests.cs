@@ -86,12 +86,19 @@ public class E2eStageTimeoutTests
         var ui = new E2eUiDriver(new Mock<IOwnedWindowsService>().Object, _ => Task.CompletedTask, wait: TimeSpan.FromSeconds(10));
         var part = new E2eEngineUninstallPart(new Mock<IEchokrauTtsEngineStorageService>().Object, _config, ui,
             _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), loadWait: TimeSpan.FromMinutes(2), uninstallWait: TimeSpan.FromMinutes(10));
-        EngineStage Stage(E2eEngineUninstallPart? uninstall) => new(engine, _config,
+        var locked = new E2eEngineLockedPart(new Mock<IEchokrauTtsEngineStorageService>().Object, engine, TestHost.Windows, _config,
+            new E2eEngineStorageUi(new Mock<IEchokrauTtsEngineStorageService>().Object, _config, ui, TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)),
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(null), readyWait: TimeSpan.FromMinutes(10));
+        EngineStage Stage(E2eEngineUninstallPart? uninstall, E2eEngineLockedPart? lockedPart = null) => new(engine, _config,
             new E2eEngineWait(engine, new Mock<IBackendService>().Object, new Mock<INpcDataService>().Object), null, null, () => null,
-            readyWait: TimeSpan.FromMinutes(30), voicesWait: TimeSpan.FromMinutes(2), uninstall: uninstall);
+            readyWait: TimeSpan.FromMinutes(30), voicesWait: TimeSpan.FromMinutes(2), uninstall: uninstall, locked: lockedPart);
 
         // Window 2 + 1 + 1 min; uninstall 4 + 10 + 1 min + 40 s; reinstall 33 + 4 min; switch back 33 min.
         Assert.Equal(TimeSpan.FromMinutes(4), part.WindowTimeout);
         Assert.Equal(TimeSpan.FromMinutes(4 + 15 + 37 + 33) + TimeSpan.FromSeconds(40), Stage(part).Timeout - Stage(null).Timeout);
+
+        // Lists 6 + uninstalls 20 + restarts 20 + windows 2 + 1 min and twice /health; switch back 33 min.
+        Assert.Equal(TimeSpan.FromMinutes(49 + 33) + EchokrauTtsEngineStorageService.HealthTimeout * 2,
+            Stage(part, locked).Timeout - Stage(part).Timeout);
     }
 }

@@ -115,6 +115,7 @@ public class EngineUninstallTextTests
             [
                 new EchokrauTtsUninstallLeft { path = "qwen", reason = "trash_pending", bytes = 1024 },
                 new EchokrauTtsUninstallLeft { path = ".venv-cuda", reason = "rename_failed", bytes = 512, error = "in use" },
+                new EchokrauTtsUninstallLeft { path = "models/qwen", root = "models", reason = "rename_failed", bytes = 5 },
             ],
         };
 
@@ -122,9 +123,27 @@ public class EngineUninstallTextTests
         [
             "Qwen partly removed, 3.0 KB freed. Not everything could be removed:",
             "1.0 KB of it is freed when EchokrauTTS restarts.",
+            "A file is in use. Close the program that uses it, then remove Qwen again.",
             "qwen: " + EngineUninstallText.TrashPending,
             ".venv-cuda: " + EngineUninstallText.RenameFailed + " (in use)",
+            "models/qwen: " + EngineUninstallText.RenameFailed,
         ], EngineUninstallText.ResultLines(result, "Qwen", Invariant));
+    }
+
+    [Theory]
+    [InlineData("trash_pending", "models")]
+    [InlineData("rename_failed", "cache")] // The row of an engine with only its cache left cannot be removed again.
+    public void ResultLines_Partial_DoesNotAskToRemoveAgain_WhenThatWouldNotHelp(string reason, string root)
+    {
+        var result = new EchokrauTtsUninstallResult
+        {
+            status = "partial", freed_bytes = 1024, left = [new EchokrauTtsUninstallLeft { path = "f5", root = root, reason = reason }],
+        };
+
+        var lines = EngineUninstallText.ResultLines(result, "F5", Invariant);
+
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(EngineUninstallText.Left(result.left[0]), lines[1]);
     }
 
     [Fact]

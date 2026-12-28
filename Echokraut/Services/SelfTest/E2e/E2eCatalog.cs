@@ -106,6 +106,8 @@ public static class E2eCatalog
         var probes = Probes(c, frames, health);
         Func<string, IE2eWrapperLog> wrapperLog = root => new E2eInstallerWrapperLog(root);
         var dialog = DialogSpeaker(c, framework, clientState);
+        var storage = c.GetService<IEchokrauTtsEngineStorageService>();
+        var ui = new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a));
         return new EngineStage(engine, config, engineWait, check("generation"), check("pipeline"),
             SystemDriveFree, probes: probes, gameVoice: gameVoice.RunOnEngineAsync,
             generateWithVoice: (key, text, ct) => GenerateWithVoiceAsync(c, clientState, key, text, ct),
@@ -115,8 +117,9 @@ public static class E2eCatalog
             fps: new E2eFpsPart(probes, wrapperLog, dialog.SpeakAsync,
                 backgroundFpsLimited: () => gameConfig.TryGet(SystemConfigOption.FPSInActive, out uint v) ? v != 0 : null),
             testVoice: () => Checks.LiveGeneration.PickTestVoice(npcData)?.BackendVoice,
-            uninstall: new E2eEngineUninstallPart(c.GetService<IEchokrauTtsEngineStorageService>(), config,
-                new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)), health));
+            uninstall: new E2eEngineUninstallPart(storage, config, ui, health),
+            locked: new E2eEngineLockedPart(storage, engine, c.GetService<IHostPlatformService>(), config,
+                new E2eEngineStorageUi(storage, config, ui), health));
     }
 
     private static E2eDialogSpeaker DialogSpeaker(ServiceContainer c, IFramework framework, IClientState clientState)

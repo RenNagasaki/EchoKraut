@@ -91,14 +91,15 @@ public static class EngineStorageView
         => trashBytes > 0 ? string.Format(Loc.S(TrashFormat), EngineStorageBytes.Format(trashBytes, culture)) : string.Empty;
 
     /// <summary>
-    /// Offer "Restart EchokrauTTS" after a partial uninstall or while the trash holds bytes. After a restart
+    /// Offer "Restart EchokrauTTS" only while something is in the trash: its bytes, or a pending entry of the last result
+    /// (the list may not have reloaded since). A target that could not be moved never got there. After a restart
     /// (<paramref name="trashBytesBeforeRestart"/> set) only a trash that changed counts: an unchanged one
     /// is held by another program, and offering the restart again would loop.
     /// </summary>
     public static bool ShowRestart(EchokrauTtsUninstallResult? lastResult, long trashBytes, long? trashBytesBeforeRestart)
     {
         if (trashBytesBeforeRestart is { } before) return trashBytes > 0 && trashBytes != before;
-        return lastResult?.status == EngineUninstallText.StatusPartial || trashBytes > 0;
+        return trashBytes > 0 || lastResult?.left.Any(l => l.reason == EngineUninstallText.LeftTrashPending) == true;
     }
 
     /// <summary>The "still in use by another program" text when a restart left the trash unchanged, else empty.</summary>

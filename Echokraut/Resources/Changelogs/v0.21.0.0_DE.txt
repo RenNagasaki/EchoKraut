@@ -53,8 +53,9 @@ GROSSE NEUERUNGEN
 
   - Braucht EchokrauTTS 0.0.4.0 oder neuer; mit einem aelteren sagt das Fenster
     das und aendert nichts.
-  - Dateien, die Windows noch offen haelt, werden nach "EchokrauTTS neu starten"
-    geloescht.
+  - Wird eine Datei noch verwendet, sagt das Fenster, was hilft: das Programm
+    schliessen, das sie verwendet, und die Engine erneut entfernen, oder
+    "EchokrauTTS neu starten", wenn die Dateien nur noch im Papierkorb warten.
 
 [Stimmen] Jede Stimme bekommt ihre eigene Seite
   "Konfigurieren" im Stimmen-Tab oeffnet jetzt die Seite der Stimme im selben

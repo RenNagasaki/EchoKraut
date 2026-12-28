@@ -13,6 +13,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <c>engine-uninstall</c> (plan 2026-12-07-engine-uninstall, T3): which engine may go, whether the wrapper's answer and
 /// the reloaded list show it gone with the active engine untouched, and the refusal of the active engine afterwards.
 /// <c>engine-reinstall</c>: the removed engine's row before and after it is switched on again.
+/// <c>engine-storage-locked</c>: answer, list and window while files of the engine are in use.
 /// Pure, unit-tested; the parts only collect the inputs.
 /// </summary>
 public static class E2eEngineUninstallChecks
@@ -20,6 +21,9 @@ public static class E2eEngineUninstallChecks
     public const string StatusOk = "ok";
     public const string StatusPartial = "partial";
     public const string TrashPending = "trash_pending";
+    public const string RenameFailed = "rename_failed";
+    public const string ModelsRoot = "models";
+    public const string RestartControl = "restart";
     public const string ActiveEngine = "active_engine";
 
     /// <summary>Why the part must not touch this install; null on the E2E config whose install root is the run's root.</summary>
@@ -144,6 +148,68 @@ public static class E2eEngineUninstallChecks
                 problems.Add($"active engine {activeBefore.id} changed (installed {active?.installed}, active {active?.active})");
         }
         return new Verdict(problems, notes);
+    }
+
+    /// <summary>
+    /// The uninstall of <paramref name="id"/> while its model files are open: partial, the model folder not moved
+    /// (<c>rename_failed</c>), nothing in the trash, the row not installed but removable again; null when so.
+    /// </summary>
+    public static string? HeldFilesProblem(string id, EchokrauTtsUninstallResult? result, EngineStorageRefusal? refusal,
+        EchokrauTtsEnginesResponse? after)
+    {
+        if (AnswerProblem(result, refusal, RenameFailedModels(result) != null, "a rename_failed models entry") is { } answer) return answer;
+        var row = after?.engines.FirstOrDefault(r => r.id == id);
+        if (row is not { installed: false, removable: true })
+            return $"{id} with files in use: installed {row?.installed}, removable {row?.removable}";
+        return after!.trash_bytes == 0 ? null : $"{after.trash_bytes} bytes in the trash although the folder could not be moved";
+    }
+
+    /// <summary>The first target below the models folder that could not be moved.</summary>
+    public static EchokrauTtsUninstallLeft? RenameFailedModels(EchokrauTtsUninstallResult? result) =>
+        result?.left.FirstOrDefault(l => l is { reason: RenameFailed, root: ModelsRoot });
+
+    /// <summary>The uninstall while a DLL of the folder is loaded: partial, only <c>trash_pending</c>, bytes in the trash.</summary>
+    public static string? LoadedDllProblem(EchokrauTtsUninstallResult? result, EngineStorageRefusal? refusal,
+        EchokrauTtsEnginesResponse? after)
+    {
+        var onlyPending = result is { left.Count: > 0 } && result.left.All(l => l.reason == TrashPending);
+        if (AnswerProblem(result, refusal, onlyPending, $"only {TrashPending}") is { } answer) return answer;
+        return after?.trash_bytes > 0 ? null : "the trash is empty although a DLL in it is loaded";
+    }
+
+    private static string? AnswerProblem(EchokrauTtsUninstallResult? result, EngineStorageRefusal? refusal, bool expected, string what)
+    {
+        if (result == null) return $"refused: {refusal?.Reason ?? "no answer"} {refusal?.Message}".TrimEnd();
+        return result.status == StatusPartial && expected
+            ? null
+            : $"expected {StatusPartial} with {what}, got {result.status} ({string.Join(", ", result.left.Select(l => $"{l.root}/{l.path} {l.reason}"))})";
+    }
+
+    /// <summary>After the release and a restart: empty trash and nothing left of <paramref name="id"/>; null when so.</summary>
+    public static string? ReleasedProblem(string id, EchokrauTtsEnginesResponse after)
+    {
+        if (after.trash_bytes != 0) return $"{after.trash_bytes} bytes still in the trash after the release and a restart";
+        var row = after.engines.FirstOrDefault(r => r.id == id);
+        return row is { installed: false, removable: false } && Bytes(row) == 0
+            ? null
+            : $"{id} after the release: installed {row?.installed}, removable {row?.removable}, {(row == null ? 0 : Bytes(row))} bytes";
+    }
+
+    /// <summary>
+    /// The window must show <paramref name="shown"/> completely, not show <paramref name="hidden"/>, and offer
+    /// "Restart EchokrauTTS" exactly when <paramref name="restart"/>; null when all hold.
+    /// </summary>
+    public static string? AdviceProblem(OwnedWindowState? window, IReadOnlyList<OwnedWindowControl> controls, string? shown,
+        string? hidden, bool restart)
+    {
+        if (window is not { IsOpen: true }) return $"{OwnedWindowIds.EngineStorage} is not open";
+        var problems = new List<string>();
+        if (shown != null && !E2eUiChecks.ShowsWrapped(window.Texts.Where(t => t.InClip), shown))
+            problems.Add(E2eUiChecks.ShowsWrapped(window.Texts, shown) ? $"'{shown}' is cut off" : $"the window does not show '{shown}'");
+        if (hidden != null && E2eUiChecks.ShowsWrapped(window.Texts, hidden)) problems.Add($"the window shows '{hidden}'");
+        var offered = controls.Any(c => c is { Name: RestartControl, Value: 1 });
+        if (offered != restart) problems.Add(restart ? "restart not offered" : "restart offered");
+        return problems.Count == 0 ? null : string.Join("; ", problems);
     }
 
     /// <summary>

@@ -290,4 +290,75 @@ public class E2eEngineUninstallChecksTests
         Assert.Equal("f5: freed 1000 bytes; trash pending: 4 bytes",
             E2eEngineUninstallChecks.Detail("f5", Ok(), new List<string> { "trash pending: 4 bytes" }));
     }
+
+    // -- engine-storage-locked --
+
+    private static EchokrauTtsUninstallResult Partial(params (string Root, string Reason)[] left) => new()
+    {
+        status = "partial",
+        left = left.Select(l => new EchokrauTtsUninstallLeft { path = "pocket", root = l.Root, reason = l.Reason }).ToList(),
+    };
+
+    private static EchokrauTtsEnginesResponse Locked(bool installed, bool removable, long bytes, long trash) => new()
+    {
+        managed = true, trash_bytes = trash,
+        engines = [new EchokrauTtsEngineRow { id = "pocket", installed = installed, removable = removable, model_bytes = bytes }],
+    };
+
+    [Theory]
+    [InlineData("models", "rename_failed", false, true, 0, null)]
+    [InlineData("cache", "rename_failed", false, true, 0, "expected partial with a rename_failed models entry, got partial (cache/pocket rename_failed)")]
+    [InlineData("models", "trash_pending", false, true, 0, "expected partial with a rename_failed models entry, got partial (models/pocket trash_pending)")]
+    [InlineData("models", "rename_failed", true, true, 0, "pocket with files in use: installed True, removable True")]
+    [InlineData("models", "rename_failed", false, false, 0, "pocket with files in use: installed False, removable False")]
+    [InlineData("models", "rename_failed", false, true, 5, "5 bytes in the trash although the folder could not be moved")]
+    public void HeldFiles(string root, string reason, bool installed, bool removable, long trash, string? expected)
+        => Assert.Equal(expected, E2eEngineUninstallChecks.HeldFilesProblem("pocket", Partial((root, reason)), null,
+            Locked(installed, removable, 700, trash)));
+
+    [Fact]
+    public void LockedAnswers_Refused_NameTheReason()
+    {
+        var refusal = new EngineStorageRefusal("busy", "in progress");
+
+        Assert.Equal("refused: busy in progress", E2eEngineUninstallChecks.HeldFilesProblem("pocket", null, refusal, null));
+        Assert.Equal("refused: busy in progress", E2eEngineUninstallChecks.LoadedDllProblem(null, refusal, null));
+    }
+
+    [Fact]
+    public void LoadedDll_OnlyTrashPending_WithBytes()
+    {
+        var pending = Partial(("models", "trash_pending"));
+
+        Assert.Null(E2eEngineUninstallChecks.LoadedDllProblem(pending, null, Locked(false, false, 0, 5)));
+        Assert.Equal("the trash is empty although a DLL in it is loaded",
+            E2eEngineUninstallChecks.LoadedDllProblem(pending, null, Locked(false, false, 0, 0)));
+        Assert.Equal("expected partial with only trash_pending, got partial (models/pocket trash_pending, cache/pocket rename_failed)",
+            E2eEngineUninstallChecks.LoadedDllProblem(Partial(("models", "trash_pending"), ("cache", "rename_failed")), null, Locked(false, false, 0, 5)));
+        Assert.Equal("expected partial with only trash_pending, got ok ()",
+            E2eEngineUninstallChecks.LoadedDllProblem(new EchokrauTtsUninstallResult { status = "ok" }, null, Locked(false, false, 0, 5)));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, 0, null)]
+    [InlineData(false, false, 0, 5, "5 bytes still in the trash after the release and a restart")]
+    [InlineData(true, false, 0, 0, "pocket after the release: installed True, removable False, 0 bytes")]
+    [InlineData(false, true, 7, 0, "pocket after the release: installed False, removable True, 7 bytes")]
+    public void Released(bool installed, bool removable, long bytes, long trash, string? expected)
+        => Assert.Equal(expected, E2eEngineUninstallChecks.ReleasedProblem("pocket", Locked(installed, removable, bytes, trash)));
+
+    [Theory]
+    [InlineData("other", null, true, 1, "the window does not show 'other'")]
+    [InlineData("hint", "hint", true, 1, "the window shows 'hint'")]
+    [InlineData("hint", "other", true, 0, "restart not offered")]
+    [InlineData("hint", "other", false, 1, "restart offered")]
+    [InlineData("hint", "other", true, 1, null)]
+    public void Advice(string? shown, string? hidden, bool restart, int restartEnabled, string? expected)
+    {
+        var window = new OwnedWindowState(OwnedWindowIds.EngineStorage, true, true, default, default, default,
+            [new OwnedWindowText("hint", 100, 50, true)]);
+        var controls = new[] { new OwnedWindowControl("restart", OwnedWindowControlKind.Button, [], null, 0, 1, restartEnabled) };
+
+        Assert.Equal(expected, E2eEngineUninstallChecks.AdviceProblem(window, controls, shown, hidden, restart));
+    }
 }

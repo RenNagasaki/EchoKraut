@@ -44,6 +44,8 @@ public static class EngineUninstallText
     internal const string DiskFormat = "Free space on {0}: {1} -> {2}";
     internal const string TrashPendingFormat = "{0} of it is freed when EchokrauTTS restarts.";
 
+    internal const string CloseAndRemoveFormat = "A file is in use. Close the program that uses it, then remove {0} again.";
+
     internal const string ConfirmTitleFormat = "Remove {0}?";
     internal const string ConfirmFreesFormat = "This frees {0}.";
     internal const string ConfirmReinstall = "Switching back to it later downloads and installs it again on the next start.";
@@ -51,6 +53,8 @@ public static class EngineUninstallText
     internal const string StatusOk = "ok";
     internal const string StatusPartial = "partial";
     internal const string LeftTrashPending = "trash_pending";
+    internal const string LeftRenameFailed = "rename_failed";
+    private const string CacheRoot = "cache";
 
     private static readonly Dictionary<string, string> RefusalKeys = new()
     {
@@ -72,7 +76,7 @@ public static class EngineUninstallText
 
     private static readonly Dictionary<string, string> LeftKeys = new()
     {
-        ["rename_failed"] = RenameFailed,
+        [LeftRenameFailed] = RenameFailed,
         [LeftTrashPending] = TrashPending,
         ["foreign_trash"] = ForeignTrash,
         ["marker_failed"] = MarkerFailed,
@@ -93,7 +97,7 @@ public static class EngineUninstallText
         Unauthorized, NotLocal, CrossOrigin, ConfirmMismatch, JsonRequired, UnknownEngine, WrapperTooOld, NotManaged,
         UnsafeModelsDir, InvalidConfig, ActiveEngine, Busy, Unreachable, Timeout, GenericRefusalFormat,
         RenameFailed, TrashPending, ForeignTrash, MarkerFailed, OutsideModelsDir, SharedRoot, ContainsShared, TrashFailed,
-        GenericLeftFormat, ResultOkFormat, ResultPartialFormat, DiskFormat, TrashPendingFormat,
+        GenericLeftFormat, ResultOkFormat, ResultPartialFormat, DiskFormat, TrashPendingFormat, CloseAndRemoveFormat,
         ConfirmTitleFormat, ConfirmFreesFormat, ConfirmReinstall,
     ];
 
@@ -114,7 +118,7 @@ public static class EngineUninstallText
 
     /// <summary>
     /// The summary line, free space per disk (only when the OS reported both values), the bytes still in the
-    /// trash, then one line per <c>left</c> entry.
+    /// trash, what to do about a file in use, then one line per <c>left</c> entry.
     /// </summary>
     public static IReadOnlyList<string> ResultLines(EchokrauTtsUninstallResult result, string engineName,
         CultureInfo? culture = null)
@@ -131,6 +135,9 @@ public static class EngineUninstallText
         var pending = result.left.Where(l => l.reason == LeftTrashPending).Sum(l => l.bytes);
         if (pending > 0)
             lines.Add(string.Format(Loc.S(TrashPendingFormat), EngineStorageBytes.Format(pending, culture)));
+        // An engine with only its response cache left is not removable, so asking for it would lead nowhere.
+        if (result.left.Any(l => l.reason == LeftRenameFailed && l.root != CacheRoot))
+            lines.Add(string.Format(Loc.S(CloseAndRemoveFormat), engineName));
         lines.AddRange(result.left.Select(Left));
         return lines;
     }

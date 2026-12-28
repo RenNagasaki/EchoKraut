@@ -79,6 +79,16 @@ in `EngineStage.Timeout`):
   engine (a failed switch back fails the stage). Skips: nothing removed, row still installed, low system drive.
 - Marks: `engine-uninstalled` (saved before the confirm: a reload never removes a second engine, the reinstall still runs)
   and `engine-reinstall-started` (saved before the activation: a reload resumes it instead of judging the row again).
+- `engine-storage-locked` (`E2eEngineLockedPart`, after `engine-reinstall` and its switch back, Windows only, plan
+  2026-12-28-engine-storage-locked): removes the reinstalled engine again while its files are in use. (a) `E2eEngineLocks`
+  holds every file below `models` open: `rename_failed`, close hint inside the visible area, no restart. (b) Files released, a
+  copy of the system `version.dll` loaded from the engine's folder: only `trash_pending`, restart offered. (c) Restart with
+  the DLL loaded: same `trash_bytes`, "still in use" text, no restart. (d) DLL released, restart: trash empty, row "not installed".
+  `/health` keeps its backend. Locks are released in every end, on an unload through `E2eContext.Unloading`. Mark
+  `engine-storage-locked-started` (saved before the first request): a reload skips the part. It drops the active-engine mark
+  before the first restart, so a failure makes the stage switch to the active engine again.
+  Window steps shared with `engine-uninstall`: `E2eEngineStorageUi`. Cost: two engine starts, no download; the
+  victim stays removed.
 - `remote:engine-storage-button` (`RemoteStage`, after a passed `remote:switch`): the Engine tab shows "Remote connection" and no
   "Engines and disk space..." text. Judged by the texts; the control only says enabled, not shown.
 - Cost: `engine-reinstall` adds two engine starts and downloads the removed engine's models again in the same run (pocket:

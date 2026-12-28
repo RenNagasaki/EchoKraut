@@ -58,6 +58,7 @@ public sealed partial class EngineStage : E2eStage
     private readonly E2eFpsPart? _fps;
     private readonly Func<string?>? _testVoice;
     private readonly E2eEngineUninstallPart? _uninstall;
+    private readonly E2eEngineLockedPart? _locked;
 
     /// <param name="gameVoice">B6: the game-voice part per passed engine (<see cref="GameVoiceStage.RunOnEngineAsync"/>),
     /// run only when the stage <c>game-voice</c> belongs to the run; null = none.</param>
@@ -68,8 +69,9 @@ public sealed partial class EngineStage : E2eStage
         Func<string, string, CancellationToken, Task<(long Bytes, string? Error, int EventId)>>? generateWithVoice = null,
         Func<int, Task<IReadOnlyList<LogMessage>>>? eventLog = null,
         E2ePocketLanguagePart? pocketLanguage = null, E2eLatencyPart? latency = null, E2eFpsPart? fps = null,
-        Func<string?>? testVoice = null, E2eEngineUninstallPart? uninstall = null)
+        Func<string?>? testVoice = null, E2eEngineUninstallPart? uninstall = null, E2eEngineLockedPart? locked = null)
     {
+        _locked = locked;
         _uninstall = uninstall;
         _pocketLanguage = pocketLanguage;
         _latency = latency;

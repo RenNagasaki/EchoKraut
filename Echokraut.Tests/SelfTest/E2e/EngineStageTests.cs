@@ -946,77 +946,8 @@ public class EngineStageTests : IDisposable
 
     // ── parts engine-storage-window, engine-uninstall, engine-reinstall ─────────────────────────────────
 
-    /// <summary>The local wrapper's engine routes: rows, the active engine from the config, uninstall POSTs.</summary>
-    private sealed class UninstallWrapper : HttpMessageHandler
-    {
-        private readonly Func<string> _active;
-        private readonly List<string> _posts = [];
-        public readonly List<EchokrauTtsEngineRow> Rows = [];
-        public bool Features = true;
-        public bool Managed = true;
-        public bool Down;
-        /// <summary>Runs when an uninstall request arrives, before it is answered.</summary>
-        public Action<string>? OnPost;
-
-        /// <summary>The start of a removed engine installs it again.</summary>
-        public void Install(string id)
-        {
-            lock (_posts)
-                foreach (var row in Rows.Where(r => r.id == id && !r.installed))
-                    (row.installed, row.model_bytes) = (true, 700);
-        }
-
-        public UninstallWrapper(Func<string> active) => _active = active;
-
-        public string Active => _active();
-        public IReadOnlyList<string> Posts { get { lock (_posts) return _posts.ToList(); } }
-
-        public EchokrauTtsEngineRow Row(string id, long modelBytes, long venvBytes, bool installed = true)
-        {
-            var row = new EchokrauTtsEngineRow { id = id, installed = installed, model_bytes = modelBytes, venv_bytes = venvBytes, removable = true };
-            Rows.Add(row);
-            return row;
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            if (Down) throw new HttpRequestException("connection refused");
-            var path = request.RequestUri!.AbsolutePath;
-            lock (_posts)
-            {
-                if (path == "/health")
-                    return Json(HttpStatusCode.OK, new { backend = Active, features = Features ? new[] { "engines" } : Array.Empty<string>() });
-                if (path == "/engines")
-                {
-                    foreach (var r in Rows) r.active = r.id == Active;
-                    return Json(HttpStatusCode.OK, new EchokrauTtsEnginesResponse { managed = Managed, active = Active, engines = Rows });
-                }
-                var id = Uri.UnescapeDataString(path.Split('/')[2]);
-                _posts.Add(id);
-                OnPost?.Invoke(id);
-                if (id == Active)
-                    return Json(HttpStatusCode.Conflict, new { detail = new { reason = "active_engine", message = "in use" } });
-                var row = Rows.Single(r => r.id == id);
-                var freed = row.model_bytes + row.venv_bytes;
-                row.installed = false;
-                row.model_bytes = row.venv_bytes = 0;
-                return Json(HttpStatusCode.OK, new EchokrauTtsUninstallResult
-                {
-                    engine = id, status = "ok", freed_bytes = freed, markers = [$"engine-{id}.done", $"model-{id}-de.done"],
-                });
-            }
-        }
-
-        private static Task<HttpResponseMessage> Json(HttpStatusCode status, object body) =>
-            Task.FromResult(new HttpResponseMessage(status)
-            {
-                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"),
-            });
-    }
-
     /// <summary>
-    /// Real storage service on <see cref="UninstallWrapper"/>, the windows as the real ones answer the E2E steps:
-    /// the Backend tab button opens the storage window and refreshes, Remove opens the popup, confirm uninstalls.
+    /// Real storage service on <see cref="UninstallWrapper"/> with the windows of <see cref="EngineStorageWindows"/>.
     /// </summary>
     private (E2eEngineUninstallPart Part, UninstallWrapper Wrapper, FakeWindows Windows) UninstallRig(TimeSpan? uiWait = null)
     {
@@ -1027,50 +958,42 @@ public class EngineStageTests : IDisposable
         _launched = wrapper.Install;
         var storage = new EchokrauTtsEngineStorageService(_config, _engine.Object,
             new Mock<Echotools.Logging.Services.ILogService>().Object, new HttpClient(wrapper));
-        var windows = new FakeWindows();
-        var window = windows[OwnedWindowIds.EngineStorage];
-        var popup = windows[OwnedWindowIds.EngineStorageConfirm];
-        windows[OwnedWindowIds.Config].Steps[E2eBackendTab.TabStep] = () => { };
-        window.Controls = () => (storage.Inventory?.engines ?? []).Select(r => new OwnedWindowControl(
-            OwnedWindowActions.EngineRowControl(r.id), OwnedWindowControlKind.Button, [], null, 0, 0, r.removable && !r.active ? 1 : 0)).ToList();
-        window.Items = () => new[] { EngineStorageView.StatusHint(storage.State, storage.LastRefusal) }
-            .Concat((storage.Inventory?.engines ?? []).Select(r => EngineStorageView.Row(r, managed: true, busy: false).WhyNot))
-            .Where(t => t.Length > 0).Select(t => new OwnedWindowText(t, 300, 50, false)).ToList();
-        string? asked = null;
-        windows[OwnedWindowIds.Config].Steps[OwnedWindowActions.EngineStorageOpen] = () =>
-        {
-            window.Open = true;
-            foreach (var row in wrapper.Rows)
-                window.Steps[OwnedWindowActions.EngineRemove(row.id)] = () =>
-                {
-                    if (!row.removable || row.active) return;
-                    asked = row.id;
-                    popup.Open = true;
-                };
-            _ = Task.Run(storage.RefreshAsync);
-        };
-        window.Steps[OwnedWindowActions.EngineConfirm] = () =>
-        {
-            if (!popup.Open) return;
-            popup.Open = false;
-            var id = asked!;
-            _ = Task.Run(() => storage.UninstallAsync(id));
-        };
+        var windows = EngineStorageWindows.Create(storage, wrapper, () => _engine.Object.RestartInstanceAsync());
         var ui = new E2eUiDriver(windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero,
             TimeSpan.FromMilliseconds(1), uiWait ?? TimeSpan.FromSeconds(5));
         var part = new E2eEngineUninstallPart(storage, _config, ui,
             _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse { backend = wrapper.Active }),
             loadWait: TimeSpan.FromSeconds(5), uninstallWait: TimeSpan.FromSeconds(5), poll: TimeSpan.FromMilliseconds(1));
+        _locked = new E2eEngineLockedPart(storage, _engine.Object, _host, _config,
+            new E2eEngineStorageUi(storage, _config, ui, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1)),
+            _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse { backend = wrapper.Active }),
+            () => wrapper.Locks = new FakeEngineLocks(), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1));
+        _engine.Setup(e => e.RestartInstanceAsync()).Returns(() =>
+        {
+            Start(_config.EchokrauTts.TtsBackendArg);
+            if (!_running) return Task.FromResult(true);
+            wrapper.PurgeTrash();
+            _engine.Raise(e => e.OnInstanceReady += null);
+            return Task.FromResult(true);
+        });
+        Directory.CreateDirectory(Path.Combine(TtsPaths.EchokrauTtsRoot(_root), "models", "xtts"));
         return (part, wrapper, windows);
     }
 
+    private E2eEngineLockedPart? _locked;
+    private IHostPlatformService _host = TestHost.Windows;
+
+    private EngineStage LockedStage(E2eEngineUninstallPart part) => UninstallStage(part, locked: _locked);
+
+    private E2eStageReport LockedResult => _state.ResultOf(E2eEngineLockedPart.PartId)!;
+
     private EngineStage UninstallStage(E2eEngineUninstallPart? part, Func<SelfTestResult>? generation = null,
-        Func<SelfTestResult>? pipeline = null) =>
+        Func<SelfTestResult>? pipeline = null, E2eEngineLockedPart? locked = null) =>
         new(_engine.Object, _config, new E2eEngineWait(_engine.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
             new FakeCheck("generation", _ => Task.FromResult(generation?.Invoke()
                 ?? _generation.GetValueOrDefault(_config.EchokrauTts.TtsBackendArg, SelfTestResult.Pass("ok")))),
             new FakeCheck("pipeline", _ => Task.FromResult(pipeline?.Invoke() ?? SelfTestResult.Pass("played"))),
-            () => _free, readyWait: TimeSpan.FromSeconds(10), voicesWait: TimeSpan.FromMilliseconds(30), uninstall: part);
+            () => _free, readyWait: TimeSpan.FromSeconds(10), voicesWait: TimeSpan.FromMilliseconds(30), uninstall: part, locked: locked);
 
     [Fact]
     public async Task Uninstall_AfterTheSwitchBack_RemovesTheSmallestPassedEngine_AndTheActiveOneIsRefused()
@@ -1567,5 +1490,90 @@ public class EngineStageTests : IDisposable
 
         Assert.Equal("local hosting not supported on OSX", E2eRunService.MissingNeed(state, Stage(), TestHost.MacOs));
         Assert.Equal("needs first-time (not run)", E2eRunService.MissingNeed(state, Stage(), TestHost.Windows));
+    }
+
+    // ── part engine-storage-locked ──────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Locked_RunsAfterTheReinstall_AndLeavesTheActiveEngineMarked()
+    {
+        var (part, wrapper, _) = TwoEngineRig();
+
+        var r = await LockedStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal("xtts: 7 files held -> rename_failed, close hint, no restart; DLL loaded -> 700 bytes in the trash, "
+                     + "700 after a restart, 0 after the release.", LockedResult.Detail);
+        Assert.Equal(SelfTestOutcome.Pass, LockedResult.Outcome);
+        Assert.Equal(new[] { "engine:xtts", "engine:f5", "engine-storage-window", "engine-uninstall", "engine-reinstall", "engine-storage-locked" },
+            _state.StageResults.Select(x => x.Id).Where(id => id.StartsWith("engine", StringComparison.Ordinal)));
+        Assert.Equal(new[] { "xtts", "f5", "xtts", "xtts" }, wrapper.Posts);
+        Assert.Equal("f5", _state.Marks[EngineStage.ActiveEngineMark]);
+        Assert.Equal(new[] { "xtts", "f5", "xtts", "f5" }, _switches);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Locked_NotOnWindows_IsSkipped_WithoutARequest()
+    {
+        _host = TestHost.MacOs;
+        var (part, wrapper, _) = TwoEngineRig();
+
+        await LockedStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Skipped, LockedResult.Outcome);
+        Assert.StartsWith("Windows only", LockedResult.Detail);
+        Assert.Equal(new[] { "xtts", "f5" }, wrapper.Posts);
+    }
+
+    [Fact]
+    public async Task Locked_ReinstallNotPassed_IsSkipped()
+    {
+        var (part, wrapper, _) = TwoEngineRig();
+        wrapper.OnPost = _ => _voices = 0;
+
+        await LockedStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Skipped, LockedResult.Outcome);
+        Assert.Equal("needs a reinstalled engine (engine-reinstall: fail)", LockedResult.Detail);
+    }
+
+    [Fact]
+    public async Task Locked_AfterAReloadInIt_IsSkipped_AndTheActiveEngineIsSwitchedOnAgain()
+    {
+        var (part, wrapper, _) = TwoEngineRig();
+        ReloadedAfterTheLoop(SelfTestOutcome.Pass, E2eEngineUninstallPart.RemovedMark, E2eEngineLockedPart.StartedMark);
+        _state.StageResults.Add(new E2eStageReport(EngineStage.ReinstallPart, SelfTestOutcome.Pass, "earlier", 1));
+        _state.Marks.Remove(EngineStage.ActiveEngineMark);
+
+        await LockedStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Skipped, LockedResult.Outcome);
+        Assert.StartsWith("Interrupted by a reload while xtts", LockedResult.Detail);
+        Assert.Empty(wrapper.Posts);
+        Assert.Equal("f5", _state.Marks[EngineStage.ActiveEngineMark]);
+    }
+
+    [Fact]
+    public async Task Locked_WrapperNotReadyAfterTheRestart_FailsPartAndStage_AndSwitchesOnTheActiveEngineAgain()
+    {
+        var (part, wrapper, _) = TwoEngineRig();
+        wrapper.OnPost = _ =>
+        {
+            if (wrapper.Posts.Count == 4) _failing.Add("f5");
+        };
+        _launched = id =>
+        {
+            wrapper.Install(id);
+            if (wrapper.Posts.Count == 4) _failing.Remove("f5");
+        };
+
+        var r = await LockedStage(part).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal("restart with the DLL loaded: Failed: boom", LockedResult.Detail);
+        Assert.Equal(SelfTestOutcome.Fail, LockedResult.Outcome);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.True(wrapper.Locks!.Disposed);
+        Assert.Equal("f5", _state.Marks[EngineStage.ActiveEngineMark]);
+        Assert.True(_running);
     }
 }

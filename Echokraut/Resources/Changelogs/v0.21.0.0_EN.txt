@@ -47,7 +47,9 @@ MAJOR NEW FEATURES
 
   - Needs EchokrauTTS 0.0.4.0 or newer; with an older one the window says so
     and changes nothing.
-  - Files Windows still holds open are deleted after "Restart EchokrauTTS".
+  - When a file is in use, the window says what helps: close the program that
+    uses it and remove the engine again, or "Restart EchokrauTTS" when the
+    files only wait in the trash.
 
 [Voices] Every voice gets its own page
   "Configure" in the Voices tab now opens the voice's page in the same window

@@ -42,10 +42,19 @@ Endpoints: `GET /engines`, `POST /engines/{id}/uninstall` with `{"confirm":"<id>
   not installed; why-not order active -> problem -> not managed -> blocked paths.
   `EngineUninstallText`: one localized text per refusal and `left[].reason`, unknown reasons generic
   with the raw reason.
-- **Partial and the trash.** `freed_bytes` includes `trash_pending` bytes (locked files on Windows);
-  the bootstrap purges the trash at start, so the window offers "Restart EchokrauTTS"
+- **Partial and the trash: two kinds of lock on Windows** (measured 2026-12-28). The wrapper renames each target into
+  the trash, then deletes it there.
+  - An open file handle, even one that shares delete, blocks the rename of its folder: `rename_failed`, the trash stays
+    empty, a restart frees nothing. The window says `CloseAndRemoveFormat` ("close the program, then remove it again"),
+    once per result and only for a root other than `cache` (a row with only its cache left is not removable).
+  - A loaded DLL allows the rename and blocks the delete: `trash_pending`. The delete stops at the DLL, so files after it
+    stay too and `trash_bytes` is more than the DLL. `freed_bytes` includes these bytes; the bootstrap purges the trash at
+    start.
+  - A memory-mapped data file whose handle is closed blocks neither.
+- **Restart rule** (`EngineStorageView.ShowRestart`): "Restart EchokrauTTS"
   (`IEchokrauTtsInstanceService.RestartInstanceAsync`: false while installing/starting/stopping,
-  starts a stopped wrapper too) on a partial result or `trash_bytes > 0`. The service records
+  starts a stopped wrapper too) only with `trash_bytes > 0` or a `trash_pending` entry in the last result, never for the
+  status `partial` alone. The service records
   `trash_bytes` on `OnInstanceReady`; when a restart left it unchanged the window says the files are
   in use by another program instead of offering the restart again.
 - **Known race:** the window refuses its own restart while an uninstall runs, but an engine switch or
@@ -63,4 +72,4 @@ shown with `LocalInstall`; not in the wizard). Details: `docs/claude/windows/ech
 - Remote mode: no button (the section is Local only), the API is loopback-only anyway.
 
 ## E2E
-Part `engine-uninstall` in stage `engine`: `docs/claude/services/e2e-run-release-parts.md` > Engine uninstall.
+Parts `engine-storage-window`, `engine-uninstall`, `engine-reinstall` and `engine-storage-locked` (files in use) in stage `engine`: `docs/claude/services/e2e-run-release-parts.md` > Engine uninstall.
