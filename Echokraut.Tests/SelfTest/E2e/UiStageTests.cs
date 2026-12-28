@@ -3350,13 +3350,13 @@ public partial class UiStageTests : IDisposable
         const string config = OwnedWindowIds.Config;
         Assert.StartsWith(
             $"{config} round 1 switch top-tab: engine still open; {config} round 1 switch top-tab: 3 focus slots used, 1 before opening engine; "
-            + $"{config} round 1 switch top-tab: 1 focus collision node(s) still on the window root; "
+            + $"{config} round 1 switch top-tab: 1 focus collision node(s) still catching clicks; "
             + $"{config} round 2 close callback: engine still open; {config} round 2 close callback: 3 focus slots used, 1 before opening engine; "
-            + $"{config} round 2 close callback: 1 focus collision node(s) still on the window root (", r.Detail);
+            + $"{config} round 2 close callback: 1 focus collision node(s) still catching clicks (", r.Detail);
     }
 
     [Fact]
-    public async Task DropDownClose_SlotsAboveBaseline_CollisionOnRoot_OpenedHidden_CouldNotOpen_WindowNotClosed_AllFail()
+    public async Task DropDownClose_SlotsAboveBaseline_CollisionShown_OpenedHidden_CouldNotOpen_WindowNotClosed_AllFail()
     {
         var rig = MinimumRig();
         var config = rig[OwnedWindowIds.Config];
@@ -3377,7 +3377,7 @@ public partial class UiStageTests : IDisposable
         const string id = OwnedWindowIds.Config;
         Assert.Contains($"{id} round 1 switch top-tab: 3 focus slots used, 1 before opening characters:quests;", r.Detail);
         Assert.DoesNotContain("characters:quests still open", r.Detail);
-        Assert.Contains($"{id} round 1 switch top-tab: 1 focus collision node(s) still on the window root;", r.Detail);
+        Assert.Contains($"{id} round 1 switch top-tab: 1 focus collision node(s) still catching clicks;", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: reset-target opened hidden;", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: could not open page-voice (step dropdown:page-voice:open refused);", r.Detail);
         Assert.Contains($"{id} round 1 switch top-tab: could not open page-race;", r.Detail);
@@ -3406,7 +3406,7 @@ public partial class UiStageTests : IDisposable
         var r = await RunDropDownClose(rig);
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.StartsWith("talk: after Talk hid: talk-voice still open; talk: after Talk hid: 1 focus collision node(s) still on the window root (",
+        Assert.StartsWith("talk: after Talk hid: talk-voice still open; talk: after Talk hid: 1 focus collision node(s) still catching clicks (",
             r.Detail);
     }
 

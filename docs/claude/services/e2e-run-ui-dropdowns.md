@@ -7,7 +7,8 @@ Regression part for the crash of an own addon finalized with an open dropdown (`
 `Dev: true`, right after `sweep` (after `characters`: the page needs the seeded character).
 - Probe kinds: `DropDowns` (`OwnedWindowDropDowns`: `Registered`, `Open`, `OpenHidden` = open but the node or an
   ancestor lacks `NodeFlags.Visible`, `FocusSlotsUsed` = non-null `AdditionalFocusableNodes` of the live addon (-1
-  without), `CollisionOnRoot` = registered dropdowns whose `DropDownFocusCollisionNode` is on the addon root,
+  without), `CollisionShown` = registered dropdowns whose `DropDownFocusCollisionNode` is visible with a size (since
+  KamiToolKit `f623eac`, 2026-12-04, a collapsed one stays on the addon root, hidden and 0 x 0),
   `AddonVisible`), `Close` (SafeClose path) and `CloseCallback` (`AtkUnitBase.Close(true)`, the game's X/Escape close)
   both answer the `DropDowns` state read right after the call in the same probe. Native read:
   `Windows/E2eUi/DropDownNativeProbe`. Window id `OwnedWindowIds.Talk` is routed before the window lookup
@@ -25,7 +26,7 @@ Regression part for the crash of an own addon finalized with an open dropdown (`
   detail `context-language` (opened through the list window's first row). Completeness: registered minus cases minus
   skips must be empty.
 - Per case 3 rounds (`DropDownCloseRounds`), every failure collected with window, round and path: (a) per switch: open
-  (fail "could not open" / "opened hidden"), switch, then `Open` empty, `FocusSlotsUsed` = baseline, `CollisionOnRoot` 0
+  (fail "could not open" / "opened hidden"), switch, then `Open` empty, `FocusSlotsUsed` = baseline, `CollisionShown` 0
   (`open-other-character` waits until applied); (b) `Close` and (c) `CloseCallback`: the same checks on the returned
   state plus "window not closed", wait until gone, then open and close another own window (game-voice characters list;
   for the detail window the main window). The window is reopened as needed.

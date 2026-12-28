@@ -288,27 +288,30 @@ public static class OwnedWindowProbeRoute
 
 /// <summary>
 /// What the native node tree says about one registered dropdown: <see cref="Shown"/> = the dropdown node and every
-/// ancestor carry <c>NodeFlags.Visible</c>; <see cref="CollisionOnRoot"/> = its full-window focus collision node
-/// hangs on the addon's root node, or is visible with a non-zero size (a never opened dropdown has neither).
+/// ancestor carry <c>NodeFlags.Visible</c>; <see cref="CollisionShown"/> = its full-window focus collision node
+/// is visible with a non-zero size. Its parent says nothing: KamiToolKit leaves it on the addon root after a collapse.
 /// </summary>
-public readonly record struct DropDownNativeState(bool Shown, bool CollisionOnRoot);
+public readonly record struct DropDownNativeState(bool Shown, bool CollisionShown)
+{
+    public static bool CatchesClicks(bool visible, int width, int height) => visible && (width > 0 || height > 0);
+}
 
 /// <summary>
 /// The dropdowns of one window (probe <see cref="OwnedWindowProbeKind.DropDowns"/>, <see cref="OwnedWindowProbeKind.Close"/>,
 /// <see cref="OwnedWindowProbeKind.CloseCallback"/>). <see cref="OpenHidden"/>: open, but not shown (or nothing known about
 /// its node). <see cref="FocusSlotsUsed"/>: non-null <c>AdditionalFocusableNodes</c> of the live addon, -1 without one.
-/// <see cref="CollisionOnRoot"/>: registered dropdowns whose focus collision node is still on the addon root.
+/// <see cref="CollisionShown"/>: registered dropdowns whose focus collision node still catches clicks.
 /// <see cref="AddonVisible"/>: the addon is shown; after a close probe true means "window not closed".
 /// </summary>
 public sealed record OwnedWindowDropDowns(string WindowId, IReadOnlyList<string> Registered, IReadOnlyList<string> Open,
-    IReadOnlyList<string> OpenHidden, int FocusSlotsUsed, int CollisionOnRoot, bool AddonVisible)
+    IReadOnlyList<string> OpenHidden, int FocusSlotsUsed, int CollisionShown, bool AddonVisible)
 {
     public static OwnedWindowDropDowns From(string windowId, IReadOnlyList<string> registered, IReadOnlyList<string> open,
         IReadOnlyDictionary<string, DropDownNativeState> native, int focusSlotsUsed, bool addonVisible) =>
         new(windowId, registered, open,
             open.Where(n => !native.TryGetValue(n, out var s) || !s.Shown).ToList(),
             focusSlotsUsed,
-            registered.Count(n => native.TryGetValue(n, out var s) && s.CollisionOnRoot),
+            registered.Count(n => native.TryGetValue(n, out var s) && s.CollisionShown),
             addonVisible);
 }
 

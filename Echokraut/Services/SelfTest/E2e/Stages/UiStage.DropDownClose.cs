@@ -11,7 +11,7 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 /// Part <c>dropdown-close</c> (plan 2026-12-13-dropdown-collapse-on-hide, T2b): every declared dropdown case of the main
 /// window, the First-Time wizard, Game Data Tools and the game-voice character detail, in 3 rounds of each declared switch,
 /// the SafeClose path and the game close callback, each close followed by another own window. The state after each
-/// switch or close (nothing open, focus slots back to the baseline, no focus collision node on the root) is the evidence;
+/// switch or close (nothing open, focus slots back to the baseline, no focus collision node catching clicks) is the evidence;
 /// every failure is collected. The Talk toolbar only while a Talk addon is shown.
 /// </summary>
 public sealed partial class UiStage
@@ -259,14 +259,14 @@ public sealed partial class UiStage
 
     /// <summary>
     /// What is left of an open dropdown after a switch or a close: open entries, focus slots above or below the baseline
-    /// (after a close no addon = -1 is fine: nothing is left), focus collision nodes on the root.
+    /// (after a close no addon = -1 is fine: nothing is left), focus collision nodes that still catch clicks.
     /// </summary>
     internal static IEnumerable<string> DropDownStateProblems(string name, OwnedWindowDropDowns state, int baseline, bool closed)
     {
         if (state.Open.Count > 0) yield return $"{string.Join(", ", state.Open)} still open";
         if (state.FocusSlotsUsed != baseline && !(closed && state.FocusSlotsUsed < 0))
             yield return $"{state.FocusSlotsUsed} focus slots used, {baseline} before opening {name}";
-        if (state.CollisionOnRoot > 0) yield return $"{state.CollisionOnRoot} focus collision node(s) still on the window root";
+        if (state.CollisionShown > 0) yield return $"{state.CollisionShown} focus collision node(s) still catching clicks";
     }
 
     /// <summary>The other own window opened, read and closed again; null when that worked.</summary>

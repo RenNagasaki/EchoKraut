@@ -224,9 +224,9 @@ public class OwnedWindowsProbeTests
     {
         var native = new Dictionary<string, DropDownNativeState>
         {
-            ["engine"] = new(Shown: false, CollisionOnRoot: true),
-            ["backend"] = new(Shown: true, CollisionOnRoot: true),
-            ["pocket-layers"] = new(Shown: true, CollisionOnRoot: false),
+            ["engine"] = new(Shown: false, CollisionShown: true),
+            ["backend"] = new(Shown: true, CollisionShown: true),
+            ["pocket-layers"] = new(Shown: true, CollisionShown: false),
         };
 
         var state = OwnedWindowDropDowns.From(OwnedWindowIds.Config, ["backend", "engine", "pocket-layers"], ["engine", "backend"],
@@ -237,7 +237,7 @@ public class OwnedWindowsProbeTests
         Assert.Equal(["engine", "backend"], state.Open);
         Assert.Equal(["engine"], state.OpenHidden);
         Assert.Equal(2, state.FocusSlotsUsed);
-        Assert.Equal(2, state.CollisionOnRoot);
+        Assert.Equal(2, state.CollisionShown);
         Assert.True(state.AddonVisible);
     }
 
@@ -248,19 +248,30 @@ public class OwnedWindowsProbeTests
             new Dictionary<string, DropDownNativeState>(), -1, false);
 
         Assert.Equal(["engine"], state.OpenHidden);
-        Assert.Equal(0, state.CollisionOnRoot);
+        Assert.Equal(0, state.CollisionShown);
         Assert.Equal(-1, state.FocusSlotsUsed);
         Assert.False(state.AddonVisible);
+    }
+
+    [Theory]
+    [InlineData(true, 800, 600, true)]
+    [InlineData(true, 0, 600, true)]
+    [InlineData(true, 0, 0, false)]
+    [InlineData(false, 800, 600, false)]
+    [InlineData(false, 0, 0, false)]
+    public void CollisionShown_OnlyAVisibleNodeWithASizeCatchesClicks(bool visible, int width, int height, bool expected)
+    {
+        Assert.Equal(expected, DropDownNativeState.CatchesClicks(visible, width, height));
     }
 
     [Fact]
     public void DropDownState_NeverOpened_IsCleanEverywhere()
     {
         var state = OwnedWindowDropDowns.From(OwnedWindowIds.GameDataTools, ["quest-type"], [],
-            new Dictionary<string, DropDownNativeState> { ["quest-type"] = new(Shown: true, CollisionOnRoot: false) }, 0, true);
+            new Dictionary<string, DropDownNativeState> { ["quest-type"] = new(Shown: true, CollisionShown: false) }, 0, true);
 
         Assert.Empty(state.Open);
         Assert.Empty(state.OpenHidden);
-        Assert.Equal(0, state.CollisionOnRoot);
+        Assert.Equal(0, state.CollisionShown);
     }
 }

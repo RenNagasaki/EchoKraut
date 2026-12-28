@@ -18,7 +18,7 @@ internal static unsafe class DropDownNativeProbe
         var native = new Dictionary<string, DropDownNativeState>();
         if (addon != null)
             foreach (var (name, dropDown) in nodes)
-                native[name] = StateOf(dropDown, addon);
+                native[name] = StateOf(dropDown);
         return OwnedWindowDropDowns.From(windowId, registry.Registered(owner), registry.Open(owner), native,
             FocusSlotsUsed(addon), addonVisible);
     }
@@ -32,7 +32,7 @@ internal static unsafe class DropDownNativeProbe
         return used;
     }
 
-    private static DropDownNativeState StateOf(ISweepDropDown dropDown, AtkUnitBase* addon)
+    private static DropDownNativeState StateOf(ISweepDropDown dropDown)
     {
         var node = (AtkResNode*)dropDown.Node;
         var shown = node != null;
@@ -45,9 +45,7 @@ internal static unsafe class DropDownNativeProbe
 
         // A never opened dropdown's collision node hangs below its popup, visible but 0 x 0 (KTK ctor).
         var collision = (AtkResNode*)dropDown.FocusCollisionNode;
-        var onRoot = collision != null
-                     && (collision->ParentNode == addon->RootNode
-                         || (collision->NodeFlags.HasFlag(NodeFlags.Visible) && (collision->Width > 0 || collision->Height > 0)));
-        return new DropDownNativeState(shown, onRoot);
+        return new DropDownNativeState(shown, collision != null
+            && DropDownNativeState.CatchesClicks(collision->NodeFlags.HasFlag(NodeFlags.Visible), collision->Width, collision->Height));
     }
 }

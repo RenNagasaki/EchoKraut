@@ -75,7 +75,7 @@ public class E2eUiDriverTests
     [InlineData(OwnedWindowProbeKind.CloseCallback)]
     public async Task CloseReadingDropDowns_SendsThatClosePath_ReturnsTheStateReadAfterIt(OwnedWindowProbeKind kind)
     {
-        var closed = OpenState with { AddonVisible = false, Open = [], FocusSlotsUsed = 1, CollisionOnRoot = 0 };
+        var closed = OpenState with { AddonVisible = false, Open = [], FocusSlotsUsed = 1, CollisionShown = 0 };
         _answer = p => p.DropDowns = closed;
 
         var read = await Driver().CloseReadingDropDownsAsync(OwnedWindowIds.Config, kind);

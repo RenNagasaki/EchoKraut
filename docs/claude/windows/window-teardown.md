@@ -36,8 +36,10 @@ Moved verbatim from `kamitoolkit.md` on 2026-12-14 (size budget). Does not load 
 ## Open dropdowns at hide and close (`DropDownRegistry`, plan 2026-12-13-dropdown-collapse-on-hide)
 KamiToolKit `DropDownNode<T>` teardown facts (pin `ed99707`, `UI/Nodes/ComponentNode/DropDownNode.cs`):
 - `Uncollapse` reattaches `PopupContainerNode` and the full-window `DropDownFocusCollisionNode` to the addon's
-  `RootNode` and fills both `AdditionalFocusableNodes` slots (`SetFocusable`). Only `Collapse()` moves them back
-  below the dropdown and clears the slots.
+  `RootNode` and fills both `AdditionalFocusableNodes` slots (`SetFocusable`). Only `Collapse()` clears the
+  slots. Until `ed99707` it also moved both nodes back below the dropdown; since `f623eac` (2026-12-04, in the build
+  since 2026-12-16) they stay on the root, hidden, the collision node 0 x 0. All closes of `ui:dropdown-close` in run
+  20261228-132816 survived that.
 - `Collapse()` (and `Uncollapse`) is a no-op while the node is disabled (`IsEnabled` = native `NodeFlags.Enabled`,
   not the `NodeState` cache): a dropdown disabled while open stays open.
 - `IsCollapsed` is set before `ReattachNode`, so it reads true even if the reattach throws.

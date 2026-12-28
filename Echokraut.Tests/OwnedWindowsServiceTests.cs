@@ -67,7 +67,7 @@ public class OwnedWindowsServiceTests
         Assert.Null(probe.Error);
         Assert.Equal(OwnedWindowIds.Config, probe.DropDowns!.WindowId);
         Assert.Equal(2, probe.DropDowns.FocusSlotsUsed);
-        Assert.Equal(1, probe.DropDowns.CollisionOnRoot);
+        Assert.Equal(1, probe.DropDowns.CollisionShown);
         Assert.False(probe.DropDowns.AddonVisible);
         Assert.Equal(["backend", "engine"], probe.DropDowns.Registered);
         Assert.Equal(["engine"], probe.DropDowns.Open);
