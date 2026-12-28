@@ -263,4 +263,79 @@ public sealed class E2eStartupResetTests : IDisposable
         Assert.Contains("\r\n", script);
         Assert.Equal(Encoding.ASCII.GetByteCount(script), script.Length);
     }
+
+    // -- prepared config (part ui:update-config) --
+
+    private const string PreparedJson = "{\"Voice3DAudibleRange\":0.47}";
+    private string PreparedFile => Path.Combine(Store.Directory, E2eStartupReset.PreparedConfigFileName);
+
+    private void Prepared(Action<E2eState>? change = null, string? content = PreparedJson)
+    {
+        var s = E2eStateStoreTests.State();
+        s.Phase = E2ePhase.Stages;
+        s.ConfigIsE2e = true;
+        s.UpdatedUtc = Now.AddMinutes(-1);
+        s.Marks[E2eStartupReset.ConfigRequestedMark] = s.Id;
+        Directory.CreateDirectory(Store.Directory);
+        File.WriteAllText(PreparedFile, PreparedJson);
+        s.Marks[E2eStartupReset.ConfigHashMark] = E2eStartupReset.Sha256(PreparedFile);
+        if (content == null) File.Delete(PreparedFile);
+        else File.WriteAllText(PreparedFile, content);
+        change?.Invoke(s);
+        Store.Save(s);
+    }
+
+    [Fact]
+    public void PreparedConfig_ReplacesOnlyTheConfigFile()
+    {
+        Prepared();
+
+        Assert.Equal(E2eStartupReset.Outcome.ConfigApplied, Run());
+
+        Assert.Equal(PreparedJson, File.ReadAllText(ConfigFile));
+        Assert.Equal("db", File.ReadAllText(Path.Combine(ConfigDir, "echokraut.db")));
+        Assert.False(File.Exists(PreparedFile));
+        var s = Store.Load()!;
+        Assert.Equal((E2ePhase.Stages, true), (s.Phase, s.Marks.ContainsKey(E2eStartupReset.ConfigAppliedMark)));
+        Assert.DoesNotContain(E2eStartupReset.ConfigRequestedMark, s.Marks.Keys);
+        Assert.Equal(E2eStartupReset.Outcome.Nothing, Run());
+    }
+
+    [Theory]
+    [InlineData("installed", E2eStartupReset.Outcome.Nothing)]
+    [InlineData("other-phase", E2eStartupReset.Outcome.Nothing)]
+    [InlineData("other-run", E2eStartupReset.Outcome.Refused)]
+    [InlineData("stale", E2eStartupReset.Outcome.Refused)]
+    [InlineData("real-config", E2eStartupReset.Outcome.Refused)]
+    public void PreparedConfig_NotForThisLoad_ConfigUntouched(string why, E2eStartupReset.Outcome expected)
+    {
+        Prepared(s =>
+        {
+            if (why == "other-phase") s.Phase = E2ePhase.Requested;
+            if (why == "other-run") s.Marks[E2eStartupReset.ConfigRequestedMark] = "r0";
+            if (why == "stale") s.UpdatedUtc = Now - E2eRunService.StaleAfter - TimeSpan.FromMinutes(1);
+            if (why == "real-config") s.ConfigIsE2e = false;
+        });
+
+        Assert.Equal(expected, Run(isDev: why != "installed"));
+
+        Assert.Equal("{\"FirstTime\":false}", File.ReadAllText(ConfigFile));
+        Assert.True(File.Exists(PreparedFile));
+    }
+
+    [Theory]
+    [InlineData(null, "is missing")]
+    [InlineData("{\"Voice3D", "does not match its SHA-256")]
+    public void PreparedConfig_MissingOrCutOff_KeepsTheOldConfig_AndReportsIt(string? content, string error)
+    {
+        Prepared(content: content);
+
+        Assert.Equal(E2eStartupReset.Outcome.ConfigFailed, Run());
+
+        Assert.Equal("{\"FirstTime\":false}", File.ReadAllText(ConfigFile));
+        var marks = Store.Load()!.Marks;
+        Assert.Contains(error, marks[E2eStartupReset.ConfigErrorMark]);
+        Assert.DoesNotContain(E2eStartupReset.ConfigAppliedMark, marks.Keys);
+        Assert.DoesNotContain(E2eStartupReset.ConfigRequestedMark, marks.Keys);
+    }
 }

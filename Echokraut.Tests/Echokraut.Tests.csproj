@@ -42,6 +42,7 @@
          self-contained — the JSON ships inside the test assembly and the loader reads
          it via Assembly.GetManifestResourceStream, never touching on-disk paths. -->
     <EmbeddedResource Include="Resources\Test-Config-WithMappings.json" />
+    <EmbeddedResource Include="Resources\Config-0.20.0.0.json" />
   </ItemGroup>
 
   <!-- Copy managed Dalamud assemblies to test output so the runner can load Dalamud types at runtime -->

@@ -77,8 +77,9 @@ public static class E2eCatalog
             Scenarios(c, config, framework, clientState, chatGui, gameObjects, reload, health, gameSound),
             // Opt-in (start.sh --bubble-wait): only waits at the spot the user chose; never moves the character.
             new BubbleWaitStage(config, c.GetService<IVoiceMessageQueue>()),
-            // The own windows (plan › B5); after the engine-bound stages: its changelog part reloads the plugin twice.
-            Ui(c, config, framework, clientState, commandManager, reload, frames, host),
+            // The own windows (plan › B5); after the engine-bound stages: its update-config part reloads the plugin once, its changelog part twice.
+            Ui(c, config, framework, clientState, commandManager, reload, frames, host,
+                UpdateConfig(c, config, framework, clientState, chatGui, gameObjects, pluginInterface)),
             // After scenarios: it stops the local engine for good.
             Remote(c, config, framework, clientState, reload, Check),
             // Every automatic check once more, on the remote [M1]: needs only the switch, not every remote part
@@ -211,7 +212,8 @@ public static class E2eCatalog
     }
 
     private static UiStage Ui(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
-        ICommandManager commandManager, E2eSelfReload reload, E2eFrameMonitor frames, IHostPlatformService host)
+        ICommandManager commandManager, E2eSelfReload reload, E2eFrameMonitor frames, IHostPlatformService host,
+        E2eUpdateConfigSeams updateConfig)
     {
         Task OnFramework(Action a) => framework.RunOnFrameworkThread(a);
         async Task<bool> Process(string command)
@@ -236,7 +238,54 @@ public static class E2eCatalog
             phoneticOriginals: () => npcData.GetPhoneticCorrections().Select(p => p.OriginalText).ToList(),
             npcNames: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
             playerNames: () => npcData.MappedPlayers.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
-            characterClips: CharacterClips(c, framework, clientState));
+            characterClips: CharacterClips(c, framework, clientState), updateConfig: updateConfig);
+    }
+
+    private static E2eUpdateConfigSeams UpdateConfig(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
+        IChatGui chatGui, IGameObjectService gameObjects, IDalamudPluginInterface pluginInterface)
+    {
+        var db = c.GetService<IDatabaseService>();
+        var npcData = c.GetService<INpcDataService>();
+        var queue = c.GetService<IVoiceMessageQueue>();
+        var playback = c.GetService<IAudioPlaybackService>();
+        var speaker = new E2eSelfTestSpeaker(c.GetService<IVoiceMessageProcessor>(), framework, clientState, db, npcData,
+            c.GetService<ILogService>());
+        var savedLine = new E2eSavedChatLine(
+            new E2eChatLines(config, chatGui, framework, gameObjects, queue, npcData, db, c.GetService<IAudioFileService>()),
+            queue, playback, speaker);
+        return new E2eUpdateConfigSeams(pluginInterface.ConfigFile.FullName,
+            E2eStateStore.DirectoryFor(pluginInterface.GetPluginConfigDirectory()),
+            (ctx, ct) => DialogSpeaker(c, framework, clientState).SpeakAsync(ctx, speaker.TestText, ct),
+            savedLine.SaveAsync,
+            (action, wanted, ct) => ChatDuringAsync(chatGui, action, wanted, ct),
+            playback.Update3DFactors);
+    }
+
+    /// <summary>The chat texts that arrive while <paramref name="action"/> runs and until <paramref name="wanted"/> came, at most 5 s after it.</summary>
+    private static async Task<IReadOnlyList<string>> ChatDuringAsync(IChatGui chatGui, Func<Task> action, string wanted,
+        System.Threading.CancellationToken ct)
+    {
+        var texts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Handler(Dalamud.Game.Chat.IHandleableChatMessage message)
+        {
+            var text = message.Message.TextValue;
+            texts.Enqueue(text);
+            if (text.Contains(wanted, StringComparison.Ordinal)) arrived.TrySetResult();
+        }
+
+        chatGui.ChatMessage += Handler;
+        try
+        {
+            await action().ConfigureAwait(false);
+            await Task.WhenAny(arrived.Task, Task.Delay(TimeSpan.FromSeconds(5), ct)).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            return texts.ToList();
+        }
+        finally
+        {
+            chatGui.ChatMessage -= Handler;
+        }
     }
 
     /// <summary>

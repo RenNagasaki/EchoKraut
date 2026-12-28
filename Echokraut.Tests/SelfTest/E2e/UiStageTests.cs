@@ -115,7 +115,8 @@ public partial class UiStageTests : IDisposable
         voices: () => _voiceList, time: _partTime ?? _time,
         seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
         voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcNames: () => _npcNames,
-        playerNames: () => _playerNames, characterClips: _characterClips);
+        playerNames: () => _playerNames, characterClips: _characterClips,
+        updateConfig: _updateConfig);
 
     private E2eCharacterClipsSeams? _characterClips;
     /// <summary>A clock of its own for a part whose waits must pass without real time.</summary>
@@ -136,7 +137,7 @@ public partial class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close", "character-clips", "character-volume"];
+        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close", "character-clips", "character-volume", "update-config"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -3455,9 +3456,10 @@ public partial class UiStageTests : IDisposable
         // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 60 s wait, 30 ms port, 50 ms
         // window and 1 min + the budget.
         var characterParts = TimeSpan.FromMinutes(5 + 11 + 2); // engine wait, clips, volume
+        var updateConfig = TimeSpan.FromMinutes(2 * 5 + 6); // engine wait before and after the reload, checks
         var stage = Stage("x.dll");
         var wait60 = E2eStateStoreTests.State().Request;
-        Assert.Equal(TimeSpan.FromMinutes(40) + characterParts + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(40) + characterParts + updateConfig + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
         Assert.Equal(stage.Timeout, stage.TimeoutFor(wait60));
         Assert.Equal(stage.Timeout + TimeSpan.FromSeconds(240), stage.TimeoutFor(wait60 with { ReloadWaitSeconds = 300 }));
     }

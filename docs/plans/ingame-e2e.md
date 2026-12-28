@@ -508,6 +508,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | ⚡ dialog-toolbar voice dropdown 2-3× | d | the toolbar exists only with an open Talk addon |
 | ⚡ Engine tab (Backend panel) section after close + reopen | b · B5 | open main window → `tab:engine` → node visibility → close → reopen, both engines |
 | Last controls of the Settings pages visible (KTK drops last controls) | b | `ui:panel-ends` (2026-12-11): every Settings section page of `SettingsPageView.Sections(liveGen)` scrolled to its end, last control shown and inside the clip; Voices panels and EK local as before |
+| Update from 0.20.0.0: developer mode off, 3D range kept, audio folder only with the first saved clip (0.21.0.0 U4/U5) | b | `ui:update-config` (2026-12-28): config rebuilt from the 0.20.0.0 field list, plugin reloaded on it |
 | ⚡ unload → `echokraut.db` deletable | a | `E2eStartupReset` deletes the DB (+`-wal`/`-shm`) right after the old `Dispose`, no game restart |
 | R0 verify wrapper + plugin on the Mac | c · B1 | both `verify.js` in one preflight script |
 | R0 GitHub mirror current | c · B1 | `curl` raw `RemoteUrls.json` on GitHub `main` vs GitLab |

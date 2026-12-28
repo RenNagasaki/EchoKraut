@@ -34,6 +34,10 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// restore-done, <see cref="E2eState.ConfigIsE2e"/> false. A failure after the wipe stays at restore-started and
 /// resumes on the next load; <c>restore.ps1</c> (game closed) stays the fallback.
 /// </para>
+/// <para>
+/// Third job, in the middle of a run (<see cref="E2ePhase.Stages"/>, <see cref="ConfigRequestedMark"/>): the E2E config file is
+/// replaced by <see cref="PreparedConfigFileName"/> (part <c>ui:update-config</c>). Only on an E2E config, never on the real one.
+/// </para>
 /// </summary>
 public static class E2eStartupReset
 {
@@ -48,6 +52,13 @@ public static class E2eStartupReset
     public const string RestoreErrorMark = "restore-error";
     /// <summary>Number of files put back (for the stage detail).</summary>
     public const string RestoreFilesMark = "restore-files";
+    /// <summary>Set to the run id by the part that prepared a config; the ctor applies none without it.</summary>
+    public const string ConfigRequestedMark = "config-requested-id";
+    /// <summary>SHA-256 of the prepared config as it was written.</summary>
+    public const string ConfigHashMark = "config-hash";
+    public const string ConfigAppliedMark = "config-applied";
+    public const string ConfigErrorMark = "config-error";
+    public const string PreparedConfigFileName = "prepared-config.json";
     public const string SelfTestFolderName = "selftest";
     public const string ManifestFileName = "manifest.json";
     public const string RestoreScriptName = "restore.ps1";
@@ -68,6 +79,8 @@ public static class E2eStartupReset
         ResetDone,
         RestoreFailed,
         RestoreDone,
+        ConfigFailed,
+        ConfigApplied,
     }
 
     /// <param name="isDev">Dalamud's <c>IsDev</c>: an installed plugin never touches a file.</param>
@@ -85,12 +98,14 @@ public static class E2eStartupReset
             var state = store.Load();
             if (state is not { IsOpen: true }) return Outcome.Nothing;
             var restore = state.Phase is E2ePhase.RestorePending or E2ePhase.RestoreStarted;
-            if (!restore && state.Phase is not (E2ePhase.ResetPending or E2ePhase.BackupDone or E2ePhase.WipeStarted))
+            var config = state.Phase == E2ePhase.Stages && state.Marks.ContainsKey(ConfigRequestedMark);
+            if (!restore && !config && state.Phase is not (E2ePhase.ResetPending or E2ePhase.BackupDone or E2ePhase.WipeStarted))
                 return Outcome.Nothing;
 
             var now = (utcNow ?? (() => DateTime.UtcNow))();
             var remote = state.Request?.RemoteUrl;
-            var (mark, what) = restore ? (RestoreRequestedMark, "restore") : (ResetRequestedMark, "reset");
+            var (mark, what) = restore ? (RestoreRequestedMark, "restore")
+                : config ? (ConfigRequestedMark, "config") : (ResetRequestedMark, "reset");
             if (!state.Marks.TryGetValue(mark, out var requestedBy) || requestedBy != state.Id)
             {
                 warn(E2eLogFormat.Stage(state.Id, what, "progress", $"state.json asks for a {what} this run did not request - no file touched.", remote));
@@ -106,6 +121,13 @@ public static class E2eStartupReset
             {
                 state.UpdatedUtc = now;
                 store.Save(state);
+            }
+
+            if (config)
+            {
+                if (state.ConfigIsE2e) return ApplyConfig(state, Save, configFile, store.Directory, info, warn);
+                warn(E2eLogFormat.Stage(state.Id, what, "progress", "the plugin runs on the real config - no file touched.", remote));
+                return Outcome.Refused;
             }
 
             if (restore)
@@ -160,6 +182,32 @@ public static class E2eStartupReset
             // Never break the plugin ctor; the stages report the unchanged phase.
             warn($"{E2eLogFormat.Prefix} - reset failed before touching a file: {ex.GetType().Name}: {ex.Message}");
             return Outcome.Refused;
+        }
+    }
+
+    private static Outcome ApplyConfig(E2eState state, Action save, string configFile, string e2eDirectory,
+        Action<string> info, Action<string> warn)
+    {
+        var remote = state.Request?.RemoteUrl;
+        var prepared = Path.Combine(e2eDirectory, PreparedConfigFileName);
+        state.Marks.Remove(ConfigRequestedMark);
+        try
+        {
+            if (!File.Exists(prepared)) throw new FileNotFoundException($"{PreparedConfigFileName} is missing.");
+            if (!state.Marks.TryGetValue(ConfigHashMark, out var hash) || Sha256(prepared) != hash)
+                throw new IOException($"{PreparedConfigFileName} does not match its SHA-256.");
+            File.Move(prepared, configFile, overwrite: true);
+            state.Marks[ConfigAppliedMark] = "true";
+            save();
+            info(E2eLogFormat.Stage(state.Id, "config", "progress", "prepared config applied", remote));
+            return Outcome.ConfigApplied;
+        }
+        catch (Exception ex)
+        {
+            state.Marks[ConfigErrorMark] = $"{ex.GetType().Name}: {ex.Message}";
+            save();
+            warn(E2eLogFormat.Stage(state.Id, "config", "progress", $"prepared config not applied, the E2E config stays: {ex.Message}", remote));
+            return Outcome.ConfigFailed;
         }
     }
 

@@ -113,6 +113,20 @@ Three parts before `:changelog`, in this order, with `search` between `panel-end
   path typed (`type:package-path=%TEMP%\ek-e2e-<run>.ekpack`), `action:package-export` → "Package written" + file,
   `action:package-import` → "Package imported" with "Failed: 0"; the package file is deleted.
 
+## Update from an old config (plan 2026-12-28-e2e-update-config)
+
+- `ui:update-config` (`UiStage.UpdateConfig.cs`, before `:changelog`, not a `Dev` part, reloads the plugin once): arms developer
+  mode on, 3D range 47 %, audio folder `<installRoot>/update-config-<run id>`; writes the stored config without the fields added
+  since 0.20.0.0 (`E2eOldConfig.Reduce`) to `Echokraut-e2e/prepared-config.json` and reloads. `E2eStartupReset` moves it over
+  `Echokraut.json` before `GetPluginConfig`: dev load, phase `Stages`, `ConfigIsE2e`, mark of this run, SHA-256 match, else nothing.
+- After the reload: developer mode off, range 47 in config and slider, `/ekdata` prints the hint and opens nothing, no
+  audio folder (also `_absentWait` after an unsaved line, where 0.20.0.0 made it), folder there after one saved FC line.
+- "Not judged, ..." in the detail = the harness failed (config not applied, second reload), not the product.
+- The wanted reload cancels the part: cleanup runs only while `ctx.Unloading` is not cancelled.
+- A new field in `Configuration`, `Alltalk` or `EchokrauTts` turns `E2eOldConfigTests` red (not one in log sources or list elements, empty by default): add a top-level one to `AddedSince0200`; for a nested
+  one `Reduce` must learn paths. The fixture `Config-0.20.0.0.json` was written by a build of that tag, never edit it.
+- Run alone: `--stages preconditions,backup,reset,first-time,ui:update-config --keep-models --restore`.
+
 ## Settings pages (plan 2026-12-11-ui-settings-merge, T3)
 
 - Steps of the main window: `tab:home`, `tab:characters`, `tab:voices`, `tab:engine`, `tab:settings`, `tab:developer`,

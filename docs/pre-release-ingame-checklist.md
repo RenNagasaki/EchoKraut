@@ -149,7 +149,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** Voice pack from the Voices tab: with a non-empty engine voice folder it asks "Replace the voices?", Cancel starts nothing; after a download the voice list shows the new voices (in game once by eye) (E2E `ui:voice-pack`, run 20261215-002635)
 - [x] **W** Audio package export + import from Settings -> Storage and sharing in "Audio Files Only" mode (in game once by eye) (E2E `ui:audio-package`, run 20261215-002635; the package was empty (0 KB), an import with clips is not shown)
 - [x] **W** Screenshots: the last controls of every Settings section page, both Voices panels and EK local are visible (KTK panels can drop their last controls) (E2E `ui:panel-ends` probe instead of screenshots, run 20261215-002635)
-- [ ] **W** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line
+- [x] **W** **E2E** Update from 0.20.0.0: developer mode starts off; a user who used Game Data Tools finds them again through the hint in the chat line (`ui:update-config`: config rebuilt from the 0.20.0.0 field list, plugin reloaded on it; run 20261228-195415)
 
 ### U5. Settings overview and section pages (plan 2026-12-11-ui-settings-merge)
 - [x] **W** **E2E** Overview shows every section with its summary, no page header; Developer mode (was Help) + Next -> Dialogue, Dialogue + Previous -> Developer mode (was Help), Back -> overview; a changed setting shows in the summary after Back (`ui:dev-off` layout checks) (run 20261215-002635)
@@ -157,7 +157,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Audio Files Only: no Chat row or page, Previous/Next skip it, Engine tab shows the hint; a mode switch with the Engine tab active plus a focus change keeps the window working (`ui:dev-off`) (run 20261215-002635)
 - [x] **W** **E2E** One 3D range slider keeps its value after a reopen; reset target picks on its page (`ui:controls`) (run 20261215-002635)
 - [x] **W** **E2E** `engine-uninstall`, `game-voice` and `wrapper-mixed` still pass with Backend as a top tab (engine-uninstall run 20261215-002635; game-voice + wrapper-mixed 0.0.2.0 -> 0.0.3.2 run 20261215-004951)
-- [ ] **W** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only after the first saved clip (in game once by eye)
+- [x] **W** **E2E** Update from 0.20.0.0: the 3D range keeps the stored value; the audio folder appears only with the first saved clip (`ui:update-config`: config rebuilt from the 0.20.0.0 field list, plugin reloaded on it; run 20261228-195415)
 
 ### U6. Characters page (plan 2026-12-12-ui-characters-page)
 > Replaces the Voice Clip Manager, its clip detail window and the NPC Edit popup. Users updating from 0.20.0.0 lose

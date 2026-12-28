@@ -75,8 +75,10 @@ public sealed partial class UiStage : E2eStage
         Func<Task<IReadOnlyList<LogMessage>>>? backendLog = null, TimeSpan? noRestartWindow = null, TimeSpan? statusWait = null,
         TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
         Func<IReadOnlyList<string>>? npcNames = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null,
-        Func<IReadOnlyList<string>>? playerNames = null, E2eCharacterClipsSeams? characterClips = null)
+        Func<IReadOnlyList<string>>? playerNames = null, E2eCharacterClipsSeams? characterClips = null,
+        E2eUpdateConfigSeams? updateConfig = null)
     {
+        _updateConfig = updateConfig;
         _characterClips = characterClips;
         _platform = platform;
         _voicePackWait = voicePackWait ?? TimeSpan.FromMinutes(10);
@@ -120,7 +122,7 @@ public sealed partial class UiStage : E2eStage
     public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
 
     private TimeSpan OwnBudget => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
-        + DropDownCloseBudget + CharacterClipsBudget;
+        + DropDownCloseBudget + CharacterClipsBudget + UpdateConfigBudget;
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -164,6 +166,8 @@ public sealed partial class UiStage : E2eStage
         new(CharacterVolumePartId, CharacterVolumeAsync),
         new("voice-pack", VoicePackAsync),
         new("audio-package", AudioPackageAsync),
+        // Reloads the plugin once: the stage restarts and keeps the parts above.
+        new(UpdateConfigPartId, UpdateConfigAsync),
         new("changelog", ChangelogAsync),
     ];
 
