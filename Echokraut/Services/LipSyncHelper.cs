@@ -54,9 +54,10 @@ namespace Echokraut.Services
             TryStopLipSync(message);
             ReleaseGameLips(GetTaskId(message));
 
-            // Read once: the queue clears SpeakerObj as soon as the line is cancelled or done.
-            uint baseId = message.NpcBaseId != 0 ? message.NpcBaseId : message.SpeakerObj?.BaseId ?? 0;
             string speakerName = message.Speaker.Name;
+            // Read once and on the framework thread: the queue clears SpeakerObj as soon as the line
+            // is cancelled or done, and Dalamud throws when BaseId is read from another thread.
+            uint baseId = await _framework.RunOnFrameworkThread(() => ReadBaseId(message));
 
             if (!await _framework.RunOnFrameworkThread(() => PrepareSpeaker(speakerName, baseId)))
             {
@@ -141,6 +142,9 @@ namespace Echokraut.Services
                 catch (ObjectDisposedException) { }
             }
         }
+
+        private static uint ReadBaseId(VoiceMessage message)
+            => message.NpcBaseId != 0 ? message.NpcBaseId : message.SpeakerObj?.BaseId ?? 0;
 
         private bool PrepareSpeaker(string name, uint baseId)
         {

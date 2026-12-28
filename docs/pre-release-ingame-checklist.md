@@ -44,6 +44,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** Dialogue line clicked away while the voice speaks: mouth closes, the NPC walks away normally
 - [ ] **W** Dialogue line played to its end: mouth closes, the NPC walks away normally
 - [ ] **W** Speech bubble of a walking or unnamed NPC: mouth closes, the NPC walks on normally
+- [ ] **W** Voiced answer of the own character in a cutscene (no NPC id): lips move and stop, no "Not on main thread!" in the log
 - [ ] **W** E2E run with the stages `engine` and `scenarios` without a failure
 - [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
 - [ ] **M** All steps of `node .claude/verify.js` green on the release tree
