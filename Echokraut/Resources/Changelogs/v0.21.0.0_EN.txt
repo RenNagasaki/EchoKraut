@@ -192,3 +192,9 @@ BUG FIXES
   Two long lines of one NPC that only differed near the end (for example
   the relic name in "Finding Your Voice") shared one audio file, so the
   second time the old line played. Each long line now gets its own file.
+
+[Chat] Players in other zones get their own name and voice
+  Chat lines of players who are not near you (free company, tells,
+  linkshells) were stored under an empty name, so all of them shared one
+  voice. They are now listed with their name. The old entry without a name
+  can stay in the player list.

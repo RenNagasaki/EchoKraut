@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Localization;
 using Echotools.Logging.Enums;
 
 namespace Echokraut.Helper.Functional;
@@ -55,9 +56,9 @@ public static class HomeView
         var parts = new List<string> { DisplayName(message) };
         if (speaker != null)
         {
-            var race = speaker.EffectiveRace == NpcRaces.Unknown ? speaker.RaceStr : speaker.EffectiveRace.ToString();
+            var race = speaker.EffectiveRace == NpcRaces.Unknown ? speaker.RaceStr : Loc.S(speaker.EffectiveRace.ToString());
             if (!string.IsNullOrWhiteSpace(race)) parts.Add(race);
-            if (speaker.EffectiveGender != Genders.None) parts.Add(speaker.EffectiveGender.ToString());
+            if (speaker.EffectiveGender != Genders.None) parts.Add(Loc.S(speaker.EffectiveGender.ToString()));
             var voice = speaker.Voice?.VoiceName;
             if (string.IsNullOrWhiteSpace(voice)) voice = speaker.voice;
             if (!string.IsNullOrWhiteSpace(voice)) parts.Add(voice);

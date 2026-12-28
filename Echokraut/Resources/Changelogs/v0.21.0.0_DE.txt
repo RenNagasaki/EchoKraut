@@ -209,3 +209,10 @@ FEHLERBEHEBUNGEN
   Beispiel der Reliktname in "Finding Your Voice"), teilten sich eine
   Audiodatei, sodass beim zweiten Mal die alte Zeile lief. Jede lange Zeile
   bekommt jetzt ihre eigene Datei.
+
+[Chat] Spieler in anderen Gebieten bekommen ihren eigenen Namen und ihre Stimme
+  Chat-Zeilen von Spielern, die nicht in deiner Naehe sind (Freie
+  Gesellschaft, Fluestern, Kontaktkreise), wurden unter einem leeren Namen
+  gespeichert und teilten sich deshalb eine Stimme. Sie erscheinen jetzt mit
+  ihrem Namen. Der alte Eintrag ohne Namen kann in der Spielerliste stehen
+  bleiben.

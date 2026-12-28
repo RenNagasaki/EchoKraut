@@ -7,6 +7,7 @@ using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echotools.Logging.Enums;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using System;
@@ -109,7 +110,7 @@ namespace Echokraut.Services
                     case (ushort)XivChatType.PvPTeam:
                         if (!_configuration.VoiceChatParty)
                             return;
-                        realSender = realSender.Substring(1);
+                        realSender = TalkTextHelper.StripPartySymbol(realSender);
                         break;
                     case (ushort)XivChatType.Alliance:
                         if (!_configuration.VoiceChatAlliance)
@@ -178,13 +179,16 @@ namespace Echokraut.Services
 
                 if (!_configuration.VoiceChatPlayer && _gameObjects.LocalPlayer != null && _gameObjects.LocalPlayer.Name.TextValue == realSender) return;
 
-                _ = _voiceProcessor.ProcessSpeechAsync(eventId, speaker ?? null, speaker?.Name ?? "", text, worldEnglish);
+                _ = _voiceProcessor.ProcessSpeechAsync(eventId, speaker, SpeakerName(speaker, realSender), text, worldEnglish);
             }
             catch (Exception ex)
             {
                 _log.Error(nameof(ProcessChatMessage), $"Error: {ex}", new EKEventId(0, TextSource.Chat));
             }
         }
+
+        /// <summary>Senders outside the object table (other zones) are known only by the name of the chat line.</summary>
+        internal static SeString SpeakerName(IGameObject? speaker, string sender) => speaker?.Name ?? sender;
 
         public void Dispose()
         {

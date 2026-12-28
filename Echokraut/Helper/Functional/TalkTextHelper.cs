@@ -537,6 +537,9 @@ namespace Echokraut.Helper.Functional
             return name;
         }
 
+        /// <summary>Party senders start with their number as a game symbol (private use area); lines printed by plugins do not.</summary>
+        public static string StripPartySymbol(string sender) => sender.Length > 0 && sender[0] is >= '\uE000' and <= '\uF8FF' ? sender[1..] : sender;
+
         public static string GetPlayerNameWithoutWorld(SeString playerName)
         {
             if (playerName.Payloads.FirstOrDefault(p => p is PlayerPayload) is PlayerPayload player)

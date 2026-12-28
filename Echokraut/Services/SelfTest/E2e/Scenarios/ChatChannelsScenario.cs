@@ -78,6 +78,7 @@ public sealed class ChatChannelsScenario : E2eScenario
                 {
                     created.Add(entry.Message);
                     _lines.Record(ctx, entry.Message, newCharacter && created.Count == 1, name);
+                    if (entry.Message.Speaker?.Name != name) problems.Add($"{type} on: speaker '{entry.Message.Speaker?.Name}' instead of the sender");
                 }
 
                 E2eOptions.Set(ctx.State, _config, option, false);
@@ -103,7 +104,7 @@ public sealed class ChatChannelsScenario : E2eScenario
         }
 
         return problems.Count == 0
-            ? SelfTestResult.Pass($"{Channels.Count} channels: each queued with its option on and not queued with it off.")
+            ? SelfTestResult.Pass($"{Channels.Count} channels: each queued under the sender's name with its option on and not queued with it off.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
     }
 }

@@ -5,6 +5,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Xunit;
 
 namespace Echokraut.Tests;
@@ -127,6 +128,16 @@ public class CharacterListViewTests
         Assert.Equal("Female", CharacterListView.RaceGenderText(Genders.Female, NpcRaces.Unknown));
         Assert.Equal("Hyur", CharacterListView.RaceGenderText(Genders.None, NpcRaces.Hyur));
         Assert.Equal("", CharacterListView.RaceGenderText(Genders.None, NpcRaces.Unknown));
+    }
+
+    [Fact]
+    public void RaceGenderText_IsShownInThePluginLanguage()
+    {
+        using (Loc.Override(ClientLanguage.German))
+        {
+            Assert.Equal("Hyuran - Männlich", CharacterListView.RaceGenderText(Genders.Male, NpcRaces.Hyur));
+            Assert.Equal("Weiblich", CharacterListView.RaceGenderText(Genders.Female, NpcRaces.Unknown));
+        }
     }
 
     private static NpcMapData Mapped(string name, Genders gender = Genders.Male, NpcRaces race = NpcRaces.Elezen,

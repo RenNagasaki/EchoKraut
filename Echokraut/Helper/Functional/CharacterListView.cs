@@ -158,7 +158,7 @@ public static class CharacterListView
 
     internal static IEnumerable<string> RaceGenderParts(Genders gender, NpcRaces race)
     {
-        if (race != NpcRaces.Unknown) yield return race.ToString();
-        if (gender != Genders.None) yield return gender.ToString();
+        if (race != NpcRaces.Unknown) yield return Loc.S(race.ToString());
+        if (gender != Genders.None) yield return Loc.S(gender.ToString());
     }
 }

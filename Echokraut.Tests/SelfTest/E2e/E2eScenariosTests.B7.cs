@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dalamud.Game;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
@@ -348,7 +349,7 @@ public sealed partial class E2eScenariosTests
     // ── chat-channels ───────────────────────────────────────────────────────────────────────────
 
     /// <summary>Like ChatTalkHelper's switch: a channel is voiced only with its option on.</summary>
-    private void ChannelsLikeTheChatHelper(XivChatType? alwaysVoiced = null)
+    private void ChannelsLikeTheChatHelper(XivChatType? alwaysVoiced = null, XivChatType? namelessOn = null)
     {
         _chatGui.Setup(c => c.Print(It.IsAny<XivChatEntry>()))
             .Callback((XivChatEntry e) =>
@@ -356,7 +357,8 @@ public sealed partial class E2eScenariosTests
                 var option = ChatChannelsScenario.Channels.Single(c => c.Type == e.Type).Option;
                 var on = (bool)typeof(Configuration).GetProperty(option)!.GetValue(_config)!;
                 if (_config.VoiceChat && _config.VoiceChatPlayer && (on || e.Type == alwaysVoiced))
-                    Enqueue(TextSource.Chat, e.Message.TextValue, _player, clipId: 9);
+                    Enqueue(TextSource.Chat, e.Message.TextValue,
+                        e.Type == namelessOn ? new NpcMapData(ObjectKind.Pc) { Name = "" } : _player, clipId: 9);
             });
     }
 
@@ -374,6 +376,15 @@ public sealed partial class E2eScenariosTests
         Assert.False(_config.VoiceChat);
         Assert.False(_config.VoiceChatSay);
         _db.Verify(d => d.DeleteVoiceClip(9), Times.Once);
+    }
+
+    [Fact]
+    public async Task ChatChannels_SpeakerWithoutTheSendersName_FailsNamingTheChannel()
+    {
+        ChannelsLikeTheChatHelper(namelessOn: XivChatType.Party);
+        var r = await ChatChannels().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("Party on: speaker '' instead of the sender.", r.Detail);
     }
 
     [Fact]

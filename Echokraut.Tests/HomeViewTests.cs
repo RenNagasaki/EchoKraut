@@ -3,6 +3,7 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
 using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Echotools.Logging.Enums;
 using Xunit;
 
@@ -116,6 +117,16 @@ public class HomeViewTests
         line.Speaker.GenderOverride = Genders.None;
 
         Assert.Equal("Alphinaud - Hyur", HomeView.LastLineTitle(line));
+    }
+
+    [Fact]
+    public void LastLineTitle_ShowsRaceAndGenderInThePluginLanguage()
+    {
+        var line = Line();
+        line.Speaker.RaceOverride = NpcRaces.Hyur;
+
+        using (Loc.Override(ClientLanguage.German))
+            Assert.Equal("Alphinaud - Hyuran - Weiblich", HomeView.LastLineTitle(line));
     }
 
     [Fact]
