@@ -40,6 +40,13 @@ public class LipSyncHelperTests
         EventId = new EKEventId(1, Echotools.Logging.Enums.TextSource.AddonTalk),
     };
 
+    private static IGameObject GameObjectWith(uint baseId)
+    {
+        var obj = new Mock<IGameObject>();
+        obj.SetupGet(o => o.BaseId).Returns(() => InlineFramework.OnFrameworkThread(() => baseId));
+        return obj.Object;
+    }
+
     // First poll: the voice is heard. Second poll: act, then the line is over.
     private Task Speaks(VoiceMessage message, Action beforeEnd, VoiceAudibility last = VoiceAudibility.Ended)
     {
@@ -56,13 +63,26 @@ public class LipSyncHelperTests
     [Fact]
     public async Task QueueClearsTheSpeaker_NameDiffersFromTheGame_NpcIsReset()
     {
-        var speaker = new Mock<IGameObject>();
-        speaker.SetupGet(o => o.BaseId).Returns(1001);
         var message = Line("Upper Decks (12.0, 13.4)", npcBaseId: 0);
-        message.SpeakerObj = speaker.Object;
+        message.SpeakerObj = GameObjectWith(1001);
 
         await Speaks(message, () => message.SpeakerObj = null);
 
+        Assert.Equal(new LipSyncPose(Normal, 0, 0), _actors.Pose(Address));
+    }
+
+    [Fact]
+    public async Task OwnCharacterWithoutNpcId_LipsMoveAndAreReset()
+    {
+        _actors.Remove(Address);
+        _actors.Add(Address, "Own Character", 0, 8000, new LipSyncPose(Normal, 0, 0));
+        var message = Line("Own Character", npcBaseId: 0);
+        message.SpeakerObj = GameObjectWith(0);
+        bool spoke = false;
+
+        await Speaks(message, () => spoke = true);
+
+        Assert.True(spoke);
         Assert.Equal(new LipSyncPose(Normal, 0, 0), _actors.Pose(Address));
     }
 
@@ -162,25 +182,34 @@ public class LipSyncHelperTests
         public LipSyncPose Pose(IntPtr address) => _poses[address];
         public void SetPose(IntPtr address, LipSyncPose pose) => _poses[address] = pose;
 
-        public IEnumerable<LipSyncCandidate> Candidates() => _candidates.ToList();
-        public LipSyncPose ReadPose(IntPtr address) => _poses[address];
-        public ushort ReadSlotTimeline(IntPtr address, uint slot) => 0;
+        public IEnumerable<LipSyncCandidate> Candidates() => InlineFramework.OnFrameworkThread(() => _candidates.ToList());
+        public LipSyncPose ReadPose(IntPtr address) => InlineFramework.OnFrameworkThread(() => _poses[address]);
+        public ushort ReadSlotTimeline(IntPtr address, uint slot) => InlineFramework.OnFrameworkThread(() => (ushort)0);
         public void SetMode(IntPtr address, byte mode, byte modeParam)
-            => _poses[address] = _poses[address] with { Mode = mode, ModeParam = modeParam };
+            => InlineFramework.OnFrameworkThread(() => _poses[address] = _poses[address] with { Mode = mode, ModeParam = modeParam });
         public void SetLipsOverride(IntPtr address, ushort timeline)
-            => _poses[address] = _poses[address] with { LipsOverride = timeline };
+            => InlineFramework.OnFrameworkThread(() => _poses[address] = _poses[address] with { LipsOverride = timeline });
     }
 
     // Moq cannot set up the open generic RunOnFrameworkThread<T>.
     public class InlineFramework : DispatchProxy
     {
+        [ThreadStatic] private static bool _onFrameworkThread;
+
+        // Dalamud throws the same way when a game object is read from another thread.
+        public static T OnFrameworkThread<T>(Func<T> access)
+            => _onFrameworkThread ? access() : throw new InvalidOperationException("Not on main thread!");
+
         public static IFramework Create() => Create<IFramework, InlineFramework>();
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method!.Name != nameof(IFramework.RunOnFrameworkThread) || args![0] is not Delegate work)
                 throw new NotSupportedException(method.Name);
-            var result = work.DynamicInvoke();
+            object? result;
+            _onFrameworkThread = true;
+            try { result = work.DynamicInvoke(); }
+            finally { _onFrameworkThread = false; }
             return method.IsGenericMethod
                 ? typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(method.GetGenericArguments()).Invoke(null, [result])
                 : Task.CompletedTask;
