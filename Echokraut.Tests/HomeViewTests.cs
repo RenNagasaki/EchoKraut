@@ -9,6 +9,7 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
+[Collection(LocOverrideCollection.Name)]
 public class HomeViewTests
 {
     private static NpcMapData Speaker(string name) => new(ObjectKind.EventNpc)

@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Echokraut.Tests;
 
+[Collection(LocOverrideCollection.Name)]
 public class CharacterListViewTests
 {
     private static CharacterRow Row(int id, string name, string voice = "NPC001", int saved = 0, int total = 0,
