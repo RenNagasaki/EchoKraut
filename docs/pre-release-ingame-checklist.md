@@ -44,13 +44,14 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 > schema change. Its
 > release runs from the branch `hotfix/0.20.0.2`; `main` carries the same fix.
 
-- [ ] **W** Dialogue line clicked away while the voice speaks: mouth closes, the NPC walks away normally
-- [ ] **W** Dialogue line played to its end: mouth closes, the NPC walks away normally
-- [ ] **W** Speech bubble of a walking or unnamed NPC: mouth closes, the NPC walks on normally
+- [x] **W** Dialogue line clicked away while the voice speaks: mouth closes, the NPC walks away normally (2026-12-28, build `40e0cbc`, same lip sync code: New Game+ "Über den Wall", Lyse, whose plugin name differs from the game name)
+- [x] **W** Dialogue line played to its end: mouth closes, the NPC walks away normally (2026-12-28, build `40e0cbc`, same lip sync code: same scene, Tataru)
+- [x] **W** Speech bubble of a walking or unnamed NPC: mouth closes, the NPC walks on normally (2026-12-28, build `40e0cbc`, same lip sync code: three unnamed NPCs on the Upper Decks)
 - [ ] **W** Voiced answer of the own character in a cutscene (no NPC id): lips move and stop, no "Not on main thread!" in the log
-- [ ] **W** E2E run with the stages `engine` and `scenarios` without a failure
+  - Not run in a cutscene yet. The same case (own character, no NPC id) passed three times as chat lines in the E2E run below
+- [x] **W** E2E run with the stages `engine` and `scenarios` without a failure (`20261228-115429` on the hotfix build `79fc10e`: 30 passed, 0 failed, 3 skipped)
 - [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
-- [ ] **M** All steps of `node .claude/verify.js` green on the release tree
+- [x] **M** All steps of `node .claude/verify.js` green on the release tree (`79fc10e`: hook self-test, build, 2974 tests passed, 8 skipped)
 
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.1 (code of 0.0.4.0) · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
 
