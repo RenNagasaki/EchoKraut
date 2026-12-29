@@ -30,7 +30,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
   - E2E `20261125-180742` (`ui:commands`): `/ek` öffnet und schließt die **Sprachclip-Verwaltung** (so registriert: „Opens the Voice Clip Manager“), `/ekconfig` das Config-Fenster, `/ekfirst` den Wizard, `/ekdata` die Game Data Tools. Punkt nennt fürs Config-Fenster den falschen Befehl → Text klären, dann abhaken
   - From 0.21.0.0 `/ekdata` opens Game Data Tools only with developer mode on; without it, it prints one chat line and opens nothing (`ui:dev-off`, `ui:commands` runs with the mode on)
 - [ ] Einen NPC ansprechen → Dialog wird vertont
-- [ ] Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
+- [x] (2026-12-29 run `20261229-233545`, `talk-click`: 3× opened, 2 picks) Stimme im Dialog-Toolbar-Dropdown **2–3× hintereinander** wechseln → **kein Crash**
 - [ ] Config → Backend: Fenster schließen + wieder öffnen → **Backend-Sektion noch da** (beide Engines)
   - E2E `20261125-180742` (`ui:backend-reopen`): EchokrauTTS Local, Abschnitt aufgeklappt: 25 Labels nach Schließen + Öffnen identisch, aufgeklappt geblieben, nur die xtts-Optionen. Offen: AllTalk (Engine-Wechsel hat Seiteneffekte, B7)
 - [x] Plugin entladen → `echokraut.db` (+ `-wal`/`-shm`) **löschbar** ohne Spiel-Neustart
@@ -169,8 +169,8 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Clip list of a page: 110 seeded clips walk to the end, full text popup (`ui:lists` `clips`); list footer and "Delete saved" visible at the panel end (`ui:panel-ends`) (run 20261212-232844)
 - [x] **W** **E2E** Fields written at once: race override set and cleared, voice changed and shown after a reopen, game-voice line + button (`game-voice:npc-edit`); developer mode off hides the button (`ui:dev-off`) (runs 20261212-233854, 20261212-232844)
 - [x] **W** **E2E** Every list and page step runs side-effect free in the sweep (`ui:sweep`, 106 steps incl. the page) (run 20261212-232844)
-- [ ] **W** Clicking around on a page during a dialogue never advances it (checklist `ui-click-no-advance`)
-  - Open, needed before the tag: the Talk click path was rewritten on 2026-12-14 (`0164043`), the last in-game check was 2026-12-09. E2E part planned (developer, 2026-12-29)
+- [x] (2026-12-29 run `20261229-233545`) **W** **E2E** Clicking around on a page during a dialogue never advances it (opt-in stage `talk-click`, checklist `ui-click-no-advance`)
+  - 22 real clicks: tabs, row, page, question, window at its own scale 150 % (not the HUD setting), dialogue toolbar; the box itself still advances
 - [x] **W** **E2E** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary; only the page's or the filtered characters get clips (`ui:character-clips`) (run 20261228-173407)
 - [x] (2026-12-29 run `20261229-162810`) **W** **E2E** The summary after a batch names voiceless NPCs, whole and beside the counter, and saves nothing (`ui:batch-voiceless`: every voice disabled for the part)
   - Run `20261229-113110`: names all three and saves nothing, but the clip counter runs into the summary (688 + 69 px in 718 px); fixed the same day (two names, the text ends before the counter)

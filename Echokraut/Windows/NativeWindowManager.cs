@@ -298,6 +298,16 @@ public class NativeWindowManager : IWindowManager
                     if (!window.IsOpen) probe.Error = $"{probe.WindowId} is not open";
                     else window.SetWindowPosition(probe.Position);
                     break;
+                case OwnedWindowProbeKind.Scale:
+                {
+                    var native = (FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase*)window;
+                    if (native == null || !window.IsOpen) { probe.Error = $"{probe.WindowId} is not open"; break; }
+                    probe.Error = probe.Scale is { } factor ? OwnedWindowScale.Problem(factor) : null;
+                    if (probe.Error != null) break;
+                    probe.FormerScale = OwnedWindowScale.Own(native->Scale, FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase.GetGlobalUIScale());
+                    if (probe.Scale is { } wanted) native->SetScale(wanted, true);
+                    break;
+                }
                 case OwnedWindowProbeKind.SweepSteps:
                     if (window is E2eUi.IE2eSweepable s && window.IsOpen) FillSweepSteps(probe, s.SweepSteps());
                     break;
@@ -335,6 +345,9 @@ public class NativeWindowManager : IWindowManager
                 break;
             case OwnedWindowProbeKind.RunStep:
                 if (!toolbar.SweepSteps().Run(probe.Step ?? "")) probe.Error = $"{OwnedWindowIds.Talk} has no step {probe.Step}";
+                break;
+            case OwnedWindowProbeKind.Dialogue:
+                probe.Dialogue = _dialogController.ReadDialogue();
                 break;
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
@@ -136,11 +137,60 @@ public sealed class E2eUiDriver
         return null;
     }
 
+    /// <summary>The open dialogue with the toolbar's positions (probe <see cref="OwnedWindowProbeKind.Dialogue"/>).</summary>
+    public async Task<E2eDialogueRead> DialogueAsync()
+    {
+        var probe = await SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.Dialogue, OwnedWindowIds.Talk)).ConfigureAwait(false);
+        if (probe.Error != null) return new E2eDialogueRead(null, probe.Error);
+        return probe.Dialogue == null
+            ? new E2eDialogueRead(null, $"{probe.WindowId}: no dialogue state in the {probe.Kind} answer")
+            : new E2eDialogueRead(probe.Dialogue, null);
+    }
+
+    /// <summary>The open window's own scale factor (<see cref="OwnedWindowScale"/>), changing nothing.</summary>
+    public async Task<E2eScaleRead> ScaleAsync(string id) => ReadScale(await SendScaleAsync(id, null).ConfigureAwait(false));
+
+    /// <summary>
+    /// Sets the own scale factor of the open window, lets it settle and reads it back; answers the former factor. A cancel
+    /// can come after the change: keep the original from <see cref="ScaleAsync"/> before calling this.
+    /// </summary>
+    public async Task<E2eScaleRead> SetScaleAsync(string id, float factor, CancellationToken ct)
+    {
+        var former = ReadScale(await SendScaleAsync(id, factor).ConfigureAwait(false));
+        if (former.Error != null) return former;
+        await SettleAsync(ct).ConfigureAwait(false);
+        var now = await ScaleAsync(id).ConfigureAwait(false);
+        if (now.Factor is not { } drawn) return former with { Error = now.Error };
+        return OwnedWindowScale.Same(drawn, factor)
+            ? former
+            : former with { Error = string.Create(CultureInfo.InvariantCulture, $"{id} is at scale {drawn} after setting {factor}") };
+    }
+
+    private Task<OwnedWindowsProbe> SendScaleAsync(string id, float? factor) =>
+        SendAsync(new OwnedWindowsProbe(OwnedWindowProbeKind.Scale, id, scale: factor));
+
+    private static E2eScaleRead ReadScale(OwnedWindowsProbe probe)
+    {
+        if (probe.Error != null) return new E2eScaleRead(null, probe.Error);
+        return probe.FormerScale == null
+            ? new E2eScaleRead(null, $"{probe.WindowId}: no factor in the {probe.Kind} answer")
+            : new E2eScaleRead(probe.FormerScale, null);
+    }
+
     public Task SettleAsync(CancellationToken ct) => _settle > TimeSpan.Zero ? Task.Delay(_settle, ct) : Task.CompletedTask;
 }
 
 /// <summary>A dropdown state read through a probe: <see cref="State"/> null when the probe failed, <see cref="Error"/> says why.</summary>
 public sealed record E2eDropDownRead(OwnedWindowDropDowns? State, string? Error);
+
+/// <summary>The dialogue read through a probe: <see cref="State"/> null when the probe failed, <see cref="Error"/> says why.</summary>
+public sealed record E2eDialogueRead(TalkDialogueState? State, string? Error);
+
+/// <summary>
+/// An own scale factor read through a probe; null when the probe failed. After a set both may be there: <see cref="Factor"/> =
+/// the former one, <see cref="Error"/> = the new one did not hold.
+/// </summary>
+public sealed record E2eScaleRead(float? Factor, string? Error);
 
 /// <summary>The dropdown cases and skips a window declares; <see cref="Error"/> set when the probe failed.</summary>
 public sealed record E2eDropDownCases(IReadOnlyList<OwnedWindowDropDownCase> Cases, IReadOnlyList<OwnedWindowDropDownSkip> Skips,

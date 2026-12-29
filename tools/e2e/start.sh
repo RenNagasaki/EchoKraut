@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # Starts an in-game E2E run (plan docs/plans/ingame-e2e.md): PC-side preconditions, then the request.
-# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper] [--wrapper-version TAG] [--bubble-wait MIN] [--min-free GB] [--keep-models]
+# Usage: tools/e2e/start.sh [--id ID] [--stages a,b] [--engines x,y] [--root 'E:\EkE2E'] [--no-remote] [--restore] [--test-wrapper] [--wrapper-version TAG] [--bubble-wait MIN] [--talk-click MIN] [--min-free GB] [--keep-models]
 # --restore appends the opt-in stage "restore": the run ends on the real config again (needs --stages).
 # --test-wrapper: first-time installs the zip pushed by push-test-wrapper.sh instead of the release.
 # --wrapper-version TAG: first-time installs that published wrapper release (mixed state, stage wrapper-mixed).
 # --bubble-wait MIN: adds the opt-in stage bubble-wait (needs --stages): stand the character where NPCs talk in
 #   speech bubbles BEFORE starting; the stage only waits up to MIN minutes (1-30) for one, it never moves the character.
+# --talk-click MIN: adds the opt-in stage talk-click (needs --stages): open an NPC dialogue with at least two boxes when the
+#   watch asks for it (it waits up to MIN minutes, 1-30), then leave the mouse alone until it asks to close the dialogue.
 # --min-free GB: free space the install root's drive needs (default 60, sized for all engines).
 # --keep-models: first-time empties the install root but keeps echokrautts\models (no multi-GB model download again).
 # Prints the run id on the last line; follow it with tools/e2e/watch.sh <id>.
 source "$(dirname "$0")/lib.sh"
 
-id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0; wrapper_version=""; bubble_wait=""; min_free=60; keep_models=0
+id="$(date +%Y%m%d-%H%M%S)"; stages=""; engines=""; root='E:\EkE2E'; use_remote=1; restore=0; test_wrapper=0; wrapper_version=""; bubble_wait=""; talk_click=""; min_free=60; keep_models=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --id) id="$2"; shift 2 ;;
@@ -23,6 +25,7 @@ while [[ $# -gt 0 ]]; do
     --test-wrapper) test_wrapper=1; shift ;;
     --wrapper-version) wrapper_version="$2"; shift 2 ;;
     --bubble-wait) bubble_wait="$2"; shift 2 ;;
+    --talk-click) talk_click="$2"; shift 2 ;;
     --min-free) min_free="$2"; shift 2 ;;
     --keep-models) keep_models=1; shift ;;
     *) echo "unknown option $1" >&2; exit 64 ;;
@@ -33,6 +36,12 @@ if [[ -n "$bubble_wait" ]]; then
   [[ -n "$stages" ]] || { echo "--bubble-wait needs --stages" >&2; exit 64; }
   [[ "$bubble_wait" =~ ^[0-9]+$ ]] && (( bubble_wait >= 1 && bubble_wait <= 30 )) || { echo "--bubble-wait takes 1-30 minutes" >&2; exit 64; }
   stages="$stages,bubble-wait"
+fi
+
+if [[ -n "$talk_click" ]]; then
+  [[ -n "$stages" ]] || { echo "--talk-click needs --stages" >&2; exit 64; }
+  [[ "$talk_click" =~ ^[0-9]+$ ]] && (( talk_click >= 1 && talk_click <= 30 )) || { echo "--talk-click takes 1-30 minutes" >&2; exit 64; }
+  stages="$stages,talk-click"
 fi
 
 if [[ $restore == 1 ]]; then
@@ -55,9 +64,9 @@ fi
 
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-python3 - "$tmp" "$id" "$root" "$remote" "$stages" "$engines" "$test_wrapper" "$wrapper_version" "$bubble_wait" "$keep_models" <<'PY'
+python3 - "$tmp" "$id" "$root" "$remote" "$stages" "$engines" "$test_wrapper" "$wrapper_version" "$bubble_wait" "$keep_models" "$talk_click" <<'PY'
 import json, sys
-path, id_, root, remote, stages, engines, test_wrapper, wrapper_version, bubble_wait, keep_models = sys.argv[1:]
+path, id_, root, remote, stages, engines, test_wrapper, wrapper_version, bubble_wait, keep_models, talk_click = sys.argv[1:]
 req = {"id": id_, "installRoot": root}
 if remote: req["remoteUrl"] = remote
 if stages: req["stages"] = [s for s in stages.split(",") if s]
@@ -65,6 +74,7 @@ if engines: req["engines"] = [e for e in engines.split(",") if e]
 if test_wrapper == "1": req["testWrapper"] = True
 if wrapper_version: req["wrapperVersion"] = wrapper_version
 if bubble_wait: req["bubbleWaitMinutes"] = int(bubble_wait)
+if talk_click: req["talkClickMinutes"] = int(talk_click)
 if keep_models == "1": req["keepModels"] = True
 json.dump(req, open(path, "w"), indent=2)
 PY

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Echokraut.Enums;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
@@ -55,6 +56,9 @@ public sealed class E2eState
     /// <summary>Small per-stage notes that must survive a reload (e.g. when the reload was requested).</summary>
     public Dictionary<string, string> Marks { get; set; } = new();
 
+    /// <summary>What stage <c>talk-click</c> changed and has not put back yet; null = nothing.</summary>
+    public E2eTalkClickOriginals? TalkClick { get; set; }
+
     /// <summary>
     /// The plugin runs on a config the E2E reset produced. Carried over into the next request so its
     /// preconditions refuse to back that config up as if it were the real one (restore.ps1 deletes
@@ -69,6 +73,27 @@ public sealed class E2eState
 
     public E2eStageReport? ResultOf(string stageId) => StageResults.Find(r => r.Id == stageId);
 }
+
+/// <summary>
+/// Values from before stage <c>talk-click</c> changed them. Each is written before the first change and never overwritten: a
+/// restarted stage would otherwise keep a changed value as the original.
+/// </summary>
+/// <param name="Scale">The main window's own scale factor.</param>
+/// <param name="Place">The main window's position, kept and put back together with the scale.</param>
+public sealed record E2eTalkClickOriginals(float? Scale = null, E2eTalkClickVoice? Voice = null, E2eTalkClickMute? Mute = null,
+    E2eTalkClickPlace? Place = null)
+{
+    public static readonly E2eTalkClickOriginals None = new();
+}
+
+/// <summary>A window position; not a <c>Vector2</c>, whose fields the state's JSON leaves out.</summary>
+public sealed record E2eTalkClickPlace(float X, float Y);
+
+/// <summary>The stored voice of the speaker with that identity; an empty key = none.</summary>
+public sealed record E2eTalkClickVoice(string Name, Genders Gender, NpcRaces Race, int Language, string VoiceKey);
+
+/// <summary>Whether the NPC with that base id was muted.</summary>
+public sealed record E2eTalkClickMute(uint NpcBaseId, bool Muted);
 
 /// <summary><c>Echokraut-e2e\e2e-&lt;id&gt;.json</c>. Never contains the remote URL or host.</summary>
 public sealed record E2eReport(

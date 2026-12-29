@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Echokraut.Services;
 using Echokraut.Windows.E2eUi;
 using Xunit;
@@ -226,6 +227,7 @@ public class OwnedWindowsProbeTests
     [InlineData(OwnedWindowProbeKind.DropDowns)]
     [InlineData(OwnedWindowProbeKind.SweepSteps)]
     [InlineData(OwnedWindowProbeKind.RunStep)]
+    [InlineData(OwnedWindowProbeKind.Dialogue)]
     public void Route_Talk_GoesToTheToolbar_NotToTheWindowLookup(OwnedWindowProbeKind kind)
     {
         Assert.Equal((OwnedWindowProbeTarget.Talk, (string?)null), OwnedWindowProbeRoute.Of(kind, OwnedWindowIds.Talk));
@@ -235,10 +237,98 @@ public class OwnedWindowsProbeTests
     [InlineData(OwnedWindowProbeKind.Open)]
     [InlineData(OwnedWindowProbeKind.Close)]
     [InlineData(OwnedWindowProbeKind.CloseCallback)]
-    public void Route_Talk_RefusesOpenAndClose(OwnedWindowProbeKind kind)
+    [InlineData(OwnedWindowProbeKind.Scale)]
+    public void Route_Talk_RefusesOpenCloseAndScale(OwnedWindowProbeKind kind)
     {
-        Assert.Equal((OwnedWindowProbeTarget.Talk, $"Talk answers only DropDowns, SweepSteps and RunStep, not {kind}"),
+        Assert.Equal((OwnedWindowProbeTarget.Talk, $"Talk answers only DropDowns, SweepSteps, RunStep and Dialogue, not {kind}"),
             OwnedWindowProbeRoute.Of(kind, OwnedWindowIds.Talk));
+    }
+
+    [Fact]
+    public void Route_OwnWindow_TakesScale_AndRefusesDialogue()
+    {
+        Assert.Equal((OwnedWindowProbeTarget.Window, (string?)null), OwnedWindowProbeRoute.Of(OwnedWindowProbeKind.Scale, OwnedWindowIds.Config));
+        Assert.Equal((OwnedWindowProbeTarget.Window, "only Talk answers Dialogue, not EchokrautSettings"),
+            OwnedWindowProbeRoute.Of(OwnedWindowProbeKind.Dialogue, OwnedWindowIds.Config));
+    }
+
+    [Theory]
+    [InlineData(1.5f, 1.5f, 1f)]     // unscaled window at a HUD scale of 150 %
+    [InlineData(2.25f, 1.5f, 1.5f)]  // the same window drawn at 150 % of its own
+    [InlineData(1.5f, 1f, 1.5f)]
+    [InlineData(0.8f, 0.8f, 1f)]
+    [InlineData(1.5f, 0f, 1.5f)]     // global scale not known
+    public void Scale_Own_TakesTheGlobalScaleOut(float addonScale, float globalScale, float own)
+    {
+        Assert.Equal(own, OwnedWindowScale.Own(addonScale, globalScale), 4);
+    }
+
+    [Theory]
+    [InlineData(0.25f, null)]
+    [InlineData(6f, null)]
+    [InlineData(0.2f, "scale 0.2 is outside 0.25 to 6")]
+    [InlineData(6.5f, "scale 6.5 is outside 0.25 to 6")]
+    [InlineData(float.NaN, "scale NaN is outside 0.25 to 6")]
+    public void Scale_Problem_OutsideWhatAWindowReopensWith(float factor, string? problem)
+    {
+        Assert.Equal(problem, OwnedWindowScale.Problem(factor));
+    }
+
+    [Fact]
+    public void Union_CoversBothRects()
+    {
+        Assert.Equal(new ProbeRect(5, 10, 105, 60), ProbeGeometry.Union(new ProbeRect(10, 10, 100, 20), new ProbeRect(5, 30, 50, 40)));
+        Assert.Equal(new ProbeRect(0, 0, 100, 100), ProbeGeometry.Union(new ProbeRect(0, 0, 100, 100), new ProbeRect(20, 20, 5, 5)));
+    }
+
+    /// <summary>A row of the open list: node 135 x 21 px at (300, y).</summary>
+    private static OwnedWindowText Row(string text, float y) => new(text, 135, 60, false, 300, y, 21, 14);
+
+    [Fact]
+    public void DrawnOptions_ScrolledList_RowsTopToBottomWithTheirNodeRect()
+    {
+        var options = TalkDialogueState.DrawnOptions(["NPC001", "NPC002", "NPC003", "NPC004"], [Row("NPC003", 122), Row("NPC002", 100)]);
+
+        Assert.Equal([new TalkRect("NPC002", new ProbeRect(300, 100, 135, 21)), new TalkRect("NPC003", new ProbeRect(300, 122, 135, 21))], options);
+    }
+
+    [Theory]
+    [InlineData("NPC001 (Male_All-El...")]
+    [InlineData("NPC001 (Male_All-El\u2026")]
+    public void DrawnOptions_ShortenedRow_AnswersTheFullLabel(string shown)
+    {
+        var options = TalkDialogueState.DrawnOptions(["NPC001 (Male_All)", "NPC001 (Male_All-Elder)", "NPC002"], [Row(shown, 100), Row("NPC002", 122)]);
+
+        Assert.Equal(["NPC001 (Male_All-Elder)", "NPC002"], options.Select(o => o.Name));
+    }
+
+    [Fact]
+    public void DrawnOptions_ShortenedRowsFitTwice_NoGuess()
+    {
+        Assert.Empty(TalkDialogueState.DrawnOptions(["NPC001 (Male_A)", "NPC001 (Male_B)"], [Row("NPC001 (Mal...", 100)]));
+    }
+
+    [Fact]
+    public void DrawnOptions_UnknownOrNoOrTooManyRows_Empty()
+    {
+        Assert.Empty(TalkDialogueState.DrawnOptions(["NPC001", "NPC002"], [Row("NPC001", 100), Row("Mute", 122)]));
+        Assert.Empty(TalkDialogueState.DrawnOptions(["NPC001"], []));
+        Assert.Empty(TalkDialogueState.DrawnOptions(["NPC001"], [Row("NPC001", 100), Row("NPC001", 122)]));
+    }
+
+    [Fact]
+    public void Dialogue_RectsByName_NullForWhatIsNotShown()
+    {
+        var state = TalkDialogueState.None with
+        {
+            Controls = [new TalkRect(TalkControls.Mute, new ProbeRect(1, 2, 3, 4))],
+            Options = [new TalkRect("NPC001", new ProbeRect(5, 6, 7, 8))],
+        };
+
+        Assert.Equal(new ProbeRect(1, 2, 3, 4), state.Control("mute"));
+        Assert.Equal(new ProbeRect(5, 6, 7, 8), state.Option("NPC001"));
+        Assert.Null(state.Control("auto-advance"));
+        Assert.Null(state.Option("npc001"));
     }
 
     [Fact]

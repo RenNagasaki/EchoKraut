@@ -209,6 +209,32 @@ public class E2eRequestTests
         Assert.Null(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.BubbleWaitMinutes);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void Parse_TalkClickMinutes_InRange_IsKept(int minutes)
+    {
+        var r = E2eRequest.Parse($$"""{ "id": "a", "installRoot": "E:\\EkE2E", "talkClickMinutes": {{minutes}} }""");
+        Assert.Equal(minutes, r.Request!.TalkClickMinutes);
+        Assert.Null(r.Request.BubbleWaitMinutes);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    public void Parse_TalkClickMinutes_OutOfRange_IsRefused(int minutes)
+    {
+        var r = E2eRequest.Parse($$"""{ "id": "a", "installRoot": "E:\\EkE2E", "talkClickMinutes": {{minutes}} }""");
+        Assert.Null(r.Request);
+        Assert.Equal("\"talkClickMinutes\" must be 1-30.", r.Error);
+    }
+
+    [Fact]
+    public void Parse_TalkClickMinutes_AbsentByDefault()
+    {
+        Assert.Null(E2eRequest.Parse("""{ "id": "a", "installRoot": "E:\\EkE2E" }""").Request!.TalkClickMinutes);
+    }
+
     [Fact]
     public void Parse_KeepModels_SetOnlyWhenRequested()
     {

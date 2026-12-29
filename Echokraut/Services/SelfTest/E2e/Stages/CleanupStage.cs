@@ -41,6 +41,7 @@ public sealed class CleanupStage : E2eStage
     private readonly IEchokrauTtsInstanceService? _engine;
     private readonly Func<Task>? _reloadVoices;
     private readonly E2eVoicelessVoices? _voiceless;
+    private readonly E2eTalkClickRestorer? _talkClick;
 
     /// <param name="characters">Reloads the game-voice character edits the game-voice stage snapshotted.</param>
     /// <param name="pluginConfigDir">Where the edits file lives.</param>
@@ -48,11 +49,13 @@ public sealed class CleanupStage : E2eStage
     /// <param name="engine">Its client-language override (part <c>options:pocket-language</c>) is cleared.</param>
     /// <param name="reloadVoices">Runs after a voice WAV of <c>dialog-voice-dropdown</c> was deleted, so its DB row goes too.</param>
     /// <param name="voiceless">Enables the voices an unloaded <c>ui:batch-voiceless</c> left disabled.</param>
+    /// <param name="talkClick">Puts back the window scale, voice and mute an unloaded <c>talk-click</c> left changed.</param>
     public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice,
         IE2eGameSound? gameSound = null, IGameVoiceCharacterService? characters = null, string? pluginConfigDir = null,
         IAlltalkInstanceService? allTalk = null, IEchokrauTtsInstanceService? engine = null, Func<Task>? reloadVoices = null,
-        E2eVoicelessVoices? voiceless = null)
+        E2eVoicelessVoices? voiceless = null, E2eTalkClickRestorer? talkClick = null)
     {
+        _talkClick = talkClick;
         _voiceless = voiceless;
         _allTalk = allTalk;
         _engine = engine;
@@ -70,18 +73,19 @@ public sealed class CleanupStage : E2eStage
     public override bool AlwaysRuns => true;
     public override bool RunsAfterAbort => true;
 
-    public override Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
+    public override async Task<SelfTestResult> RunAsync(E2eContext ctx, CancellationToken ct)
     {
         var s = ctx.State;
         if (!s.ConfigIsE2e || s.Phase < E2ePhase.ResetDone)
         {
             var left = s.CreatedIds.Count + s.TouchedOptions.Count;
-            return Task.FromResult(left == 0
+            return left == 0
                 ? SelfTestResult.Pass("No reset in this run: config and DB were not changed, report only.")
                 : SelfTestResult.Fail($"No E2E config, nothing touched, but state lists {s.CreatedIds.Count} created id(s) and " +
-                                      $"{s.TouchedOptions.Count} option(s): {string.Join(", ", s.CreatedIds.Concat(s.TouchedOptions.Keys))}."));
+                                      $"{s.TouchedOptions.Count} option(s): {string.Join(", ", s.CreatedIds.Concat(s.TouchedOptions.Keys))}.");
         }
 
+        var talkClick = await RestoreTalkClickAsync(ctx, ct).ConfigureAwait(false);
         var voices = _voiceless?.Restore(ctx);
         _engine?.SetClientLanguageOverride(null);
         var options = RestoreOptions(ctx);
@@ -97,7 +101,7 @@ public sealed class CleanupStage : E2eStage
         var dropdownCopy = ctx.State.CreatedIds.Any(IsDropdownCopy);
         var (removed, kept) = RemoveCreated(ctx);
         ctx.Save();
-        if (dropdownCopy && _reloadVoices != null) _reloadVoices().GetAwaiter().GetResult();
+        if (dropdownCopy && _reloadVoices != null) await _reloadVoices().ConfigureAwait(false);
         var selftest = RemoveCharacters(PipelineCheck.SpeakerName);
         var leftRows = CharactersNamed(PipelineCheck.SpeakerName).Count;
         var saves = RemoveRemoteSaves(ctx.Request);
@@ -106,15 +110,25 @@ public sealed class CleanupStage : E2eStage
                      $"options restored: {(options.Count == 0 ? "none" : string.Join(", ", options))}; game-voice opt-in off" +
                      (edits ? "; game-voice character edits put back" : "") +
                      (voices == null ? "" : $"; {voices.Enabled} voices enabled again") +
+                     (talkClick.Restored.Count == 0 ? "" : $"; talk-click: {string.Join(", ", talkClick.Restored)}") +
                      (saves ? "; the E2E save folder removed." : ".");
         var voiceProblems = voices?.Problems ?? [];
-        if (kept.Count == 0 && leftRows == 0 && voiceProblems.Count == 0) return Task.FromResult(SelfTestResult.Pass(detail));
+        if (kept.Count == 0 && leftRows == 0 && voiceProblems.Count == 0 && talkClick.Problems.Count == 0) return SelfTestResult.Pass(detail);
 
         var problems = new List<string>();
         if (kept.Count > 0) problems.Add($"still listed: {string.Join(", ", kept)}");
         if (leftRows > 0) problems.Add($"{leftRows} '{PipelineCheck.SpeakerName}' row(s) left");
         if (voiceProblems.Count > 0) problems.Add($"voices: {string.Join(", ", voiceProblems)}");
-        return Task.FromResult(SelfTestResult.Fail($"{detail} Not clean - {string.Join("; ", problems)}."));
+        if (talkClick.Problems.Count > 0) problems.Add($"talk-click: {string.Join(", ", talkClick.Problems)}");
+        return SelfTestResult.Fail($"{detail} Not clean - {string.Join("; ", problems)}.");
+    }
+
+    private async Task<E2eTalkClickRestored> RestoreTalkClickAsync(E2eContext ctx, CancellationToken ct)
+    {
+        if (ctx.State.TalkClick == null) return new E2eTalkClickRestored([], []);
+        return _talkClick == null
+            ? new E2eTalkClickRestored([], ["window scale, position, voice or mute left changed"])
+            : await _talkClick.RestoreAsync(ctx, ct).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -505,7 +505,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | ⚡ loads via the login screen | c · B9 | needs a game start; else d |
 | ⚡ `/ek` (main window, Home), `/ekconfig` (Settings), `/ekfirst` open | b · B5 | `ICommandManager.ProcessCommand`, assert through `IOwnedWindowsService` |
 | ⚡ talk to an NPC → voiced | d (+a) | needs an NPC interaction (botting); the pipeline with source `AddonTalk` is covered by `scenarios:continuation`/`mute` |
-| ⚡ dialog-toolbar voice dropdown 2-3× | d | the toolbar exists only with an open Talk addon |
+| ⚡ dialog-toolbar voice dropdown 2-3× | b | opt-in stage `talk-click` (run 20261229-233545 passed): opened 3× with the real mouse, 1 click beside it, 2 picks; the developer opens the dialogue |
 | ⚡ Engine tab (Backend panel) section after close + reopen | b · B5 | open main window → `tab:engine` → node visibility → close → reopen, both engines |
 | Last controls of the Settings pages visible (KTK drops last controls) | b | `ui:panel-ends` (2026-12-11): every Settings section page of `SettingsPageView.Sections(liveGen)` scrolled to its end, last control shown and inside the clip; Voices panels and EK local as before |
 | Update from 0.20.0.0: developer mode off, 3D range kept, audio folder only with the first saved clip (0.21.0.0 U4/U5) | b | `ui:update-config` (2026-12-28): config rebuilt from the 0.20.0.0 field list, plugin reloaded on it |
@@ -556,7 +556,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R5 game voice: no WAV on disk; Qwen/Pocket `inline_reference`; MOSS "not supported" | b · B6 | file snapshot (install root, `pluginConfigs`, `%TEMP%`) before/after every game-voice part; game-voice generation also on local qwen/pocket; moss → availability `ServerUnsupported` |
 | R5 first line of a new NPC without index, quick-stage ms, two NPCs in a row | b · B6 | index cleared, two sampled NPCs back to back, `RankAsync` timings into the report |
 | R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step; since 0.21.0.0 a switched-off pick expects no line at all |
-| R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | d | needs a Talk dialog and a real mouse click |
+| R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | b | opt-in stage `talk-click` (run 20261229-233545 passed): tabs, row, page, question at the window's own scale; tab + border at window scale 150 % (not the HUD setting); toolbar clicks; the box itself must advance. `docs/claude/services/e2e-run-talk-click.md` |
 | R5 dialog voice dropdown after add/remove voice / character page voice change | b · scenario `dialog-voice-dropdown` (+d) | data level through `DialogVoiceDropdown` (plan 2026-12-07); the rendering in the Talk toolbar stays d |
 | R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 | EK -> AllTalk: `alltalk-off` (process gone, ports closed, VRAM back); AllTalk -> EK: `alltalk-switch` with a stub AllTalk (process tree gone, port closed before the EK start; no VRAM, plan 2026-12-07) |
 | R5 slow source → plays in one piece | b · B2 + c | underrun counter per played line in every pipeline check; the artificial GPU load from the Mac (second generator loop via ssh) |
@@ -596,7 +596,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 5 battle talk, choices, cutscene choices, retainer | d | duty/FATE/cutscene/summoning bell |
 | 5 bubbles (3D) | b · B7 | passive stage: stands where it is, waits ≤ 2 min for a bubble with `VoiceBubble` on (skip when none, e.g. inn) |
 | 5 chat per enabled channel | b · B7 + d | `IChatGui.Print` per channel type (Say, Shout, Party, LS, FC …); "only nearby players audible" needs real players at a distance, d |
-| 5 auto-advance, cancel on advance | d | Talk addon |
+| 5 auto-advance, cancel on advance | d | Talk addon; `talk-click` only shows that switching Auto-advance leaves the line alone |
 | 5 in-game voice volume slider | b · B7 | set the game's voice volume through `IGameConfig` for the stage (restored), read the BASS channel volume (float read, safe) |
 | 6 voice selection search, reassign, persists | b · B7 | service + reload |
 | 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes), `ui:character-clips` (generate all / missing with a live line, delete saved), `ui:character-volume` (drag + next in one step), `ui:batch-voiceless` (summary names NPCs without a usable voice), `ui:list-click` (real mouse click after filtering), `ui:lang` (cut and overlapping labels in EN/DE/FR/JA); actions through `VoiceClipManagerService` |

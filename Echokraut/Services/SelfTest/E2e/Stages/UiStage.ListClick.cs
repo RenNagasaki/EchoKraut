@@ -65,7 +65,7 @@ public sealed partial class UiStage
         var name = rows[1].Text;
         var rect = rows[1].Rect;
         var centre = new Vector2(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
-        if (await mouse.ClickAsync(centre, state.Screen, ct).ConfigureAwait(false) is { } blocked)
+        if ((await mouse.ClickAsync(config, centre, state.Screen, ct).ConfigureAwait(false)).Problem is { } blocked)
             return SelfTestResult.Fail($"no click on row 2 ({name}): {blocked}.");
 
         var opened = OpenedSeedPage(await SettledStateAsync(config, s => OpenedSeedPage(s) != null).ConfigureAwait(false));

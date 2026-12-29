@@ -40,6 +40,8 @@ pure `TalkDropDownState.RouteClick`) and on true calls `eventArgs.PreventOrigina
 otherwise it cancels (setting `AtkEventType = 0` is **not** enough — Dalamud forwards the modified event to the
 original handler). The controller used to have its own listener: Dalamud does not order two listeners, and the
 helper did not know the toolbar, so a click on Auto-advance/Mute/the dropdown cancelled the line (2026-12-14).
+After every change here run the opt-in E2E stage `talk-click` (`docs/claude/services/e2e-run-talk-click.md`): it checks this path with
+the real mouse.
 
 The test lives in `NativeWindowManager.IsInsideWindow` + the pure `Helper/Functional/WindowHitTest`.
 Both ways it silently under-reported were fixed 2026-09-26 — and a miss does not look like a UI bug,

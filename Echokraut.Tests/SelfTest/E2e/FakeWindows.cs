@@ -17,6 +17,10 @@ internal sealed class FakeWindows
         public Vector2 Position = new(100, 100);
         public Vector2 Size = new(400, 300);
         public bool Clamps = true;
+        /// <summary>The own scale factor (probe <c>Scale</c>); the snapshot's size includes it.</summary>
+        public float Scale = 1f;
+        /// <summary>The own factor at each close: what KamiToolKit saves for the next open.</summary>
+        public readonly List<float> SavedScales = [];
         public List<string> Texts = [];
         /// <summary>Texts with geometry (height, clip); used instead of <see cref="Texts"/> when set.</summary>
         public Func<List<OwnedWindowText>>? Items;
@@ -78,6 +82,7 @@ internal sealed class FakeWindows
         {
             if (!Open) return;
             Open = false;
+            SavedScales.Add(Scale);
             OnClosed?.Invoke();
         }
 
@@ -125,6 +130,9 @@ internal sealed class FakeWindows
         Service.ProbeRequested += Handle;
     }
 
+    /// <summary>What the probe <c>Dialogue</c> answers for the Talk addon.</summary>
+    public Func<TalkDialogueState> Dialogue = () => TalkDialogueState.None;
+
     public Window this[string id] => Windows[id];
 
     /// <summary>
@@ -161,7 +169,14 @@ internal sealed class FakeWindows
         if (p.Kind == OwnedWindowProbeKind.Snapshot)
         {
             p.Windows = Windows.Select(kv => new OwnedWindowState(kv.Key, kv.Value.Open, kv.Value.Open, kv.Value.Position,
-                kv.Value.Size, Screen, kv.Value.Open ? kv.Value.Items?.Invoke() ?? kv.Value.Texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList() : [])).ToList();
+                kv.Value.Size * kv.Value.Scale, Screen, kv.Value.Open ? kv.Value.Items?.Invoke() ?? kv.Value.Texts.Select((t, i) => new OwnedWindowText(t, 300, 50, false, 0, i)).ToList() : [])).ToList();
+            return;
+        }
+        p.Error = OwnedWindowProbeRoute.Of(p.Kind, p.WindowId).Error;
+        if (p.Error != null) return;
+        if (p.Kind == OwnedWindowProbeKind.Dialogue)
+        {
+            p.Dialogue = Dialogue();
             return;
         }
         var w = Windows[p.WindowId!];
@@ -187,6 +202,12 @@ internal sealed class FakeWindows
                 w.Position = w.Clamps
                     ? Vector2.Clamp(p.Position, -w.Size / 2, Screen - w.Size / 2)
                     : p.Position;
+                break;
+            case OwnedWindowProbeKind.Scale:
+                p.Error = !w.Open ? $"{p.WindowId} is not open" : p.Scale is { } factor ? OwnedWindowScale.Problem(factor) : null;
+                if (p.Error != null) break;
+                p.FormerScale = w.Scale;
+                w.Scale = p.Scale ?? w.Scale;
                 break;
             case OwnedWindowProbeKind.SweepSteps:
                 p.Steps = w.Listed().ToList();

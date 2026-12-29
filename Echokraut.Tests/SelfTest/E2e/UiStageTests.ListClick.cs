@@ -24,15 +24,17 @@ public partial class UiStageTests
     {
         public string? Refuses;
         public readonly List<(string? Row, Vector2 Screen)> Clicks = [];
+        public readonly List<string> Addons = [];
 
-        public Task<string?> ClickAsync(Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct)
+        public Task<E2eClickResult> ClickAsync(string addon, Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct)
         {
-            if (Refuses != null) return Task.FromResult<string?>(Refuses);
+            Addons.Add(addon);
+            if (Refuses != null) return Task.FromResult(E2eClickResult.Refused(Refuses));
             var row = windows[OwnedWindowIds.Config].Items!()
                 .FirstOrDefault(t => gamePoint.X > t.Rect.X && gamePoint.X < t.Rect.Right && Math.Abs(t.Rect.Y + t.Rect.Height / 2 - gamePoint.Y) < 1)?.Text;
             Clicks.Add((row, gameScreen));
             open(row);
-            return Task.FromResult<string?>(null);
+            return Task.FromResult(E2eClickResult.Clicked);
         }
     }
 
@@ -59,6 +61,7 @@ public partial class UiStageTests
         Assert.Equal($"After 0 and then 10 rows a mouse click on row 2 opened {SecondRow}'s page.", r.Detail);
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Equal([(SecondRow, _windows.Screen)], mouse.Clicks);
+        Assert.Equal([OwnedWindowIds.Config], mouse.Addons);
         Assert.Equal([0, 10], counts);
         Assert.Equal([NativeConfigWindow.CharactersTabStep, SearchStep(UiStage.NoMatch), SearchStep(UiStage.CharactersTerm)], window.Asked);
         Assert.False(window.Open);

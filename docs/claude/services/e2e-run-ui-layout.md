@@ -15,8 +15,10 @@ Split off `e2e-run-ui.md` and `e2e-run-ui-pages.md` on 2026-12-29.
   that is over before the read fails the part, never a silent pass.
 - `ui:list-click` (Windows only): Characters search 0 rows, then 10, then one real mouse click (`E2eMouse`, `SendInput`) on row 2;
   only the game's own hit test can open that page. The button goes down only while the game is in front, nothing covers the
-  target, the hit test names `EchokrautSettings`, no Dalamud window wants the mouse, no modifier or button is held and the
-  cursor did not move; it is always released and the cursor put back. "not judged, ..." = no click was sent.
+  target, the hit test names the addon passed in, no Dalamud window wants the mouse, no modifier or button is held and the
+  cursor did not move; it is always released and the cursor put back. `ClickAsync(addon, point, screen, ct)` answers an
+  `E2eClickResult`: `Clicked`, `Refused` ("not judged, ...", before the press, may be repeated) or `Failed` (never repeat).
+  `talk-click` uses the same mouse (`e2e-run-talk-click.md`).
 - `ui:batch-voiceless` (same seed, clips without a pinned voice key; `E2eVoicelessVoices`): every voice disabled, "Generate all
   missing" on the three NPCs, the summary must name the first two and an ellipsis (`MaxNamesShown`), stand whole beside the counter, and 0 clips be saved. The disabled
   keys are in `E2eState.Marks` before the first write; they come back in `finally`, at the next start of the part, or in

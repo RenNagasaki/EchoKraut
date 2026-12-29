@@ -13,8 +13,38 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <summary>One real left click into the game window, through the operating system's input.</summary>
 public interface IE2eMouse
 {
-    /// <summary>Clicks <paramref name="gamePoint"/> (pixels of <paramref name="gameScreen"/>); null = clicked, else why not.</summary>
-    Task<string?> ClickAsync(Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct);
+    /// <summary>
+    /// Clicks <paramref name="gamePoint"/> (pixels of <paramref name="gameScreen"/>), only while the game's hit test names
+    /// <paramref name="addon"/> there (internal name).
+    /// </summary>
+    Task<E2eClickResult> ClickAsync(string addon, Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct);
+}
+
+public enum E2eClickOutcome
+{
+    /// <summary>Pressed and released on the target.</summary>
+    Clicked,
+    /// <summary>The target was not pressed: the click may be repeated.</summary>
+    Refused,
+    /// <summary>A button went down and something went wrong after it: never repeat the click.</summary>
+    Failed,
+}
+
+/// <summary>What became of a click; <see cref="Problem"/> is null exactly when it was made.</summary>
+public sealed record E2eClickResult
+{
+    private E2eClickResult(E2eClickOutcome outcome, string? problem)
+    {
+        Outcome = outcome;
+        Problem = problem;
+    }
+
+    public E2eClickOutcome Outcome { get; }
+    public string? Problem { get; }
+
+    public static readonly E2eClickResult Clicked = new(E2eClickOutcome.Clicked, null);
+    public static E2eClickResult Refused(string problem) => new(E2eClickOutcome.Refused, problem);
+    public static E2eClickResult Failed(string problem) => new(E2eClickOutcome.Failed, problem);
 }
 
 /// <summary>A pixel in the coordinates of the operating system's desktop.</summary>
@@ -45,9 +75,9 @@ public interface IE2eMouseNative
 
 /// <summary>
 /// The mouse belongs to a person: a button goes down only while the game is in front, nothing covers the target, the
-/// game's own hit test names the Echokraut window there, the cursor was not moved away and no modifier or button is held.
+/// game's own hit test names the expected addon there, the cursor was not moved away and no modifier or button is held.
 /// The button is always released and the cursor put back, also on cancel. A game in the background is brought to the
-/// front by one equally guarded click on the window's title.
+/// front by one equally guarded click on the title of Echokraut's main window.
 /// </summary>
 public sealed class E2eMouse : IE2eMouse
 {
@@ -64,28 +94,28 @@ public sealed class E2eMouse : IE2eMouse
         [(0x10, "Shift"), (0x11, "Ctrl"), (0x12, "Alt"), (0x01, MouseButton), (0x02, MouseButton), (0x04, MouseButton)];
 
     private readonly IE2eMouseNative _native;
-    private readonly string _addon;
+    private readonly string _titleAddon;
     private readonly Func<Task<string?>> _addonUnderCursor;
     private readonly Func<Task<Vector2?>> _titlePoint;
     private readonly Func<int, CancellationToken, Task> _waitFrames;
     private readonly TimeProvider _time;
 
-    /// <param name="addon">Internal name of the only window that may be clicked.</param>
+    /// <param name="titleAddon">Internal name of the window whose title brings the game to the front.</param>
     /// <param name="addonUnderCursor">Name of the addon the game's hit test finds under the cursor.</param>
-    /// <param name="titlePoint">A free point of the window's title area in game pixels; null = not shown.</param>
+    /// <param name="titlePoint">A free point of that window's title area in game pixels; null = not shown.</param>
     /// <param name="waitFrames">Waits that many frames of the game.</param>
-    public E2eMouse(IE2eMouseNative native, string addon, Func<Task<string?>> addonUnderCursor, Func<Task<Vector2?>> titlePoint,
+    public E2eMouse(IE2eMouseNative native, string titleAddon, Func<Task<string?>> addonUnderCursor, Func<Task<Vector2?>> titlePoint,
         Func<int, CancellationToken, Task> waitFrames, TimeProvider? time = null)
     {
         _native = native;
-        _addon = addon;
+        _titleAddon = titleAddon;
         _addonUnderCursor = addonUnderCursor;
         _titlePoint = titlePoint;
         _waitFrames = waitFrames;
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>The mouse for Echokraut's main window in the running game.</summary>
+    /// <summary>The mouse in the running game; Echokraut's main window brings it to the front.</summary>
     public static E2eMouse ForGame(E2eUiDriver ui, Func<Action, Task> onFramework, Func<int, CancellationToken, Task> waitFrames)
     {
         // A plugin window drawn over the game belongs to the game window and is no addon.
@@ -99,52 +129,57 @@ public sealed class E2eMouse : IE2eMouse
         return new E2eMouse(new Win32Mouse(), OwnedWindowIds.Config, AddonUnderCursor, Title, waitFrames);
     }
 
-    public async Task<string?> ClickAsync(Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct)
+    public async Task<E2eClickResult> ClickAsync(string addon, Vector2 gamePoint, Vector2 gameScreen, CancellationToken ct)
     {
         var game = _native.GameWindow();
-        if (game == 0) return "not judged, no game window found";
+        if (game == 0) return E2eClickResult.Refused("not judged, no game window found");
         try
         {
             if (_native.ForegroundWindow() != game
                 && await ActivateAsync(game, gameScreen, ct).ConfigureAwait(false) is { } notInFront)
                 return notInFront;
-            return await PressAsync(game, gamePoint, gameScreen, mustBeInFront: true, ct).ConfigureAwait(false);
+            return await PressAsync(game, addon, gamePoint, gameScreen, mustBeInFront: true, ct).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
-            return $"not judged, the game drew no frame within {FrameLimit.TotalSeconds:0} s";
+            return E2eClickResult.Refused(NoFrame);
         }
     }
 
-    private async Task<string?> ActivateAsync(nint game, Vector2 gameScreen, CancellationToken ct)
+    private static string NoFrame => $"not judged, the game drew no frame within {FrameLimit.TotalSeconds:0} s";
+
+    /// <summary>Null = the game is in front.</summary>
+    private async Task<E2eClickResult?> ActivateAsync(nint game, Vector2 gameScreen, CancellationToken ct)
     {
         if (await _titlePoint().ConfigureAwait(false) is not { } title)
-            return $"{InFront(_native.ForegroundWindow())}, and {_addon} shows no title to click";
-        if (await PressAsync(game, title, gameScreen, mustBeInFront: false, ct).ConfigureAwait(false) is { } blocked) return blocked;
+            return E2eClickResult.Refused($"{InFront(_native.ForegroundWindow())}, and {_titleAddon} shows no title to click");
+        var press = await PressAsync(game, _titleAddon, title, gameScreen, mustBeInFront: false, ct).ConfigureAwait(false);
+        if (press.Problem != null) return press;
         for (var i = 0; i < ActivationTries && _native.ForegroundWindow() != game; i++)
             await FramesAsync(SettleFrames, ct).ConfigureAwait(false);
         var front = _native.ForegroundWindow();
-        return front == game ? null : InFront(front);
+        return front == game ? null : E2eClickResult.Refused(InFront(front));
     }
 
-    private async Task<string?> PressAsync(nint game, Vector2 gamePoint, Vector2 gameScreen, bool mustBeInFront, CancellationToken ct)
+    private async Task<E2eClickResult> PressAsync(nint game, string addon, Vector2 gamePoint, Vector2 gameScreen, bool mustBeInFront, CancellationToken ct)
     {
         if (ToClient(gamePoint, gameScreen, _native.ClientSize(game)) is not { } client
             || _native.ClientToDesktop(game, client) is not { } target)
-            return "not judged, the target is outside the game's client area";
-        if (Blocker(game, target, mustBeInFront) is { } blocked) return blocked;
-        if (_native.Cursor() is not { } origin) return "not judged, the cursor position is not readable";
+            return E2eClickResult.Refused("not judged, the target is outside the game's client area");
+        if (Blocker(game, target, mustBeInFront) is { } blocked) return E2eClickResult.Refused(blocked);
+        if (_native.Cursor() is not { } origin) return E2eClickResult.Refused("not judged, the cursor position is not readable");
 
         ct.ThrowIfCancellationRequested();
         try
         {
-            if (!_native.MoveCursor(target)) return "not judged, the cursor could not be moved";
+            if (!_native.MoveCursor(target)) return E2eClickResult.Refused("not judged, the cursor could not be moved");
             await FramesAsync(HoverFrames, ct).ConfigureAwait(false);
             var hit = await _addonUnderCursor().WaitAsync(FrameLimit, _time, ct).ConfigureAwait(false);
-            if (hit != _addon) return $"not judged, the game's hit test finds {hit ?? "no window"} under the cursor instead of {_addon}";
+            if (hit != addon)
+                return E2eClickResult.Refused($"not judged, the game's hit test finds {hit ?? "no window"} under the cursor instead of {addon}");
             // Asked last and without an await before the press: the person may have acted during the hover.
-            if (Blocker(game, target, mustBeInFront) is { } late) return late;
-            if (!IsAt(_native.Cursor(), target)) return "not judged, the mouse was moved meanwhile";
+            if (Blocker(game, target, mustBeInFront) is { } late) return E2eClickResult.Refused(late);
+            if (!IsAt(_native.Cursor(), target)) return E2eClickResult.Refused("not judged, the mouse was moved meanwhile");
             ct.ThrowIfCancellationRequested();
             return await PressAndReleaseAsync(ct).ConfigureAwait(false);
         }
@@ -154,22 +189,29 @@ public sealed class E2eMouse : IE2eMouse
         }
     }
 
-    private async Task<string?> PressAndReleaseAsync(CancellationToken ct)
+    private async Task<E2eClickResult> PressAndReleaseAsync(CancellationToken ct)
     {
         var button = _native.ButtonsSwapped() ? PhysicalMouseButton.Right : PhysicalMouseButton.Left;
-        if (!_native.SendButton(button, down: true)) return "not judged, the system did not take the button press";
-        bool released;
+        if (!_native.SendButton(button, down: true)) return E2eClickResult.Refused("not judged, the system did not take the button press");
         try
         {
-            await FramesAsync(HoldFrames, ct).ConfigureAwait(false);
+            bool released;
+            try
+            {
+                await FramesAsync(HoldFrames, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                released = await ReleaseAsync(button).ConfigureAwait(false);
+            }
+            if (!released) return E2eClickResult.Failed("the system did not take the button release");
+            await FramesAsync(SettleFrames, ct).ConfigureAwait(false);
+            return E2eClickResult.Clicked;
         }
-        finally
+        catch (TimeoutException)
         {
-            released = await ReleaseAsync(button).ConfigureAwait(false);
+            return E2eClickResult.Failed(NoFrame);
         }
-        if (!released) return "the system did not take the button release";
-        await FramesAsync(SettleFrames, ct).ConfigureAwait(false);
-        return null;
     }
 
     private async Task<bool> ReleaseAsync(PhysicalMouseButton button)

@@ -14,6 +14,7 @@ using Echotools.Logging.Enums;
 using Echotools.Logging.Services;
 using Echotools.UI;
 using Echotools.UI.Nodes;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using KamiToolKit;
 using KamiToolKit.Services.Controllers;
@@ -641,6 +642,64 @@ public sealed unsafe class DialogTalkController : IDisposable, E2eUi.IE2eSweepab
             return steps.SkipDropDown(DropDownNames.TalkVoice, _voiceDropDown, "toolbar row hidden (ShowExtraOptionsInDialogue off)");
         return steps.DropDownCase(DropDownNames.TalkVoice, _voiceDropDown,
             () => _talkAddon != null && _talkAddon->IsVisible && _layout is { IsVisible: true });
+    }
+
+    /// <summary>
+    /// E2E probe <c>Dialogue</c>: what the Talk addon shows and where the toolbar is. Framework thread, reads only;
+    /// <see cref="TalkDialogueState.None"/> without a shown addon.
+    /// </summary>
+    internal TalkDialogueState ReadDialogue()
+    {
+        var addon = _talkAddon;
+        if (addon == null || addon->RootNode == null || !addon->IsVisible) return TalkDialogueState.None;
+        var text = TalkTextHelper.ReadTalkAddon((AddonTalk*)addon);
+        var extent = WindowHitTest.ScreenExtent(new Vector2(addon->RootNode->Width, addon->RootNode->Height), addon->Scale,
+            addon->GetScaledWidth(true), addon->GetScaledHeight(true));
+        var rowShown = _layout is { IsVisible: true };
+        return new TalkDialogueState(true, text?.Speaker ?? "", text?.Text ?? "", (Vector2)AtkStage.Instance()->ScreenSize,
+            new ProbeRect(addon->X, addon->Y, extent.X, extent.Y),
+            rowShown ? ToolbarRect(addon) : null,
+            rowShown ? ControlRects(addon) : [],
+            rowShown ? OptionRects(addon) : []);
+    }
+
+    private ProbeRect ToolbarRect(AtkUnitBase* addon)
+    {
+        var row = ScreenRect(addon, _layout!);
+        return _background is { IsVisible: true } background ? ProbeGeometry.Union(row, ScreenRect(addon, background)) : row;
+    }
+
+    private List<TalkRect> ControlRects(AtkUnitBase* addon)
+    {
+        var rects = new List<TalkRect>();
+        if (_autoAdvanceCheckbox != null) rects.Add(new TalkRect(TalkControls.AutoAdvance, ScreenRect(addon, _autoAdvanceCheckbox)));
+        if (_muteCheckbox != null) rects.Add(new TalkRect(TalkControls.Mute, ScreenRect(addon, _muteCheckbox)));
+        if (_voiceDropDown != null) rects.Add(new TalkRect(TalkControls.Voice, ScreenRect(addon, _voiceDropDown)));
+        return rects;
+    }
+
+    private IReadOnlyList<TalkRect> OptionRects(AtkUnitBase* addon)
+    {
+        if (_voiceDropDown is not { IsCollapsed: false } dropDown) return [];
+        // KamiToolKit keeps the popup private; opening attaches it to the addon root right after the focus collision node.
+        var collision = (AtkResNode*)dropDown.DropDownFocusCollisionNode;
+        var popup = collision == null ? null : collision->PrevSiblingNode;
+        if (popup == null) return [];
+        // Verbatim marks the texts below the popup.
+        var texts = E2eUi.AtkTextCollector.Collect(addon, new HashSet<nint> { (nint)popup }, new HashSet<nint>());
+        return TalkDialogueState.DrawnOptions(dropDown.Options, texts.Where(t => t.Verbatim));
+    }
+
+    private static ProbeRect ScreenRect(AtkUnitBase* addon, AtkResNode* node)
+    {
+        // The background is stretched by a scale of its own, below the addon's.
+        var (width, height) = ((float)node->Width, (float)node->Height);
+        for (var n = node; n != null && n != addon->RootNode; n = n->ParentNode)
+        {
+            width *= n->ScaleX;
+            height *= n->ScaleY;
+        }
+        return ProbeGeometry.NodeRect(node->ScreenX, node->ScreenY, width, height, addon->Scale > 0 ? addon->Scale : 1f);
     }
 
     /// <summary>

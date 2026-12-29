@@ -77,6 +77,8 @@ public static class E2eCatalog
             Scenarios(c, config, framework, clientState, chatGui, gameObjects, reload, health, gameSound),
             // Opt-in (start.sh --bubble-wait): only waits at the spot the user chose; never moves the character.
             new BubbleWaitStage(config, c.GetService<IVoiceMessageQueue>()),
+            // Opt-in (start.sh --talk-click): real clicks while the developer's NPC dialogue is open; before ui, whose last parts reload.
+            TalkClick(c, config, framework, clientState, host),
             // The own windows (plan › B5); after the engine-bound stages: its update-config part reloads the plugin once, its changelog part twice.
             Ui(c, config, framework, clientState, commandManager, reload, frames, host,
                 UpdateConfig(c, config, framework, clientState, chatGui, gameObjects, pluginInterface)),
@@ -90,7 +92,7 @@ public static class E2eCatalog
                 c.GetService<IGameVoiceReferenceService>(), gameSound, c.GetService<IGameVoiceCharacterService>(),
                 pluginInterface.GetPluginConfigDirectory(), c.GetService<IAlltalkInstanceService>(),
                 c.GetService<IEchokrauTtsInstanceService>(), () => VoiceReload.RunAsync(config, c.GetService<IBackendService>()),
-                VoicelessVoices(c)),
+                VoicelessVoices(c), TalkClickRestorer(c, framework)),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
@@ -143,6 +145,23 @@ public static class E2eCatalog
                 : null,
             VoicelessVoices(c));
     }
+
+    private static TalkClickStage TalkClick(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,
+        IHostPlatformService host)
+    {
+        Task OnFramework(Action a) => framework.RunOnFrameworkThread(a);
+        var ui = new E2eUiDriver(c.GetService<IOwnedWindowsService>(), OnFramework);
+        var npcData = c.GetService<INpcDataService>();
+        var seams = CharacterClips(c, framework, clientState);
+        return new TalkClickStage(config, ui, E2eMouse.ForGame(ui, OnFramework, (frames, ct) => framework.DelayTicks(frames, ct)),
+            c.GetService<IDialogStateService>(), c.GetService<IVoiceMessageQueue>(), npcData, c.GetService<IDatabaseService>(),
+            seams.Seed, seams.Clips, TalkClickRestorer(c, framework), host, () => clientState.ClientLanguage,
+            () => npcData.GetEchokrautVoices().FirstOrDefault(v => v.IsEnabled)?.BackendVoice);
+    }
+
+    private static E2eTalkClickRestorer TalkClickRestorer(ServiceContainer c, IFramework framework) =>
+        new(new E2eUiDriver(c.GetService<IOwnedWindowsService>(), a => framework.RunOnFrameworkThread(a)),
+            c.GetService<INpcDataService>(), c.GetService<IDatabaseService>());
 
     private static E2eVoicelessVoices VoicelessVoices(ServiceContainer c) =>
         new(c.GetService<IDatabaseService>(), c.GetService<INpcDataService>());

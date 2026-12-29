@@ -113,6 +113,47 @@ public sealed class CleanupStageTests : IDisposable
         Assert.Equal(revision, rows.Db.VoicesRevision);
     }
 
+    // -- plan 2026-12-29-e2e-talk-click: what an unload in the middle of the clicks left changed --
+
+    [Fact]
+    public async Task TalkClickLeftovers_ScaleVoiceAndMuteGoBack_AndTheStateIsEmpty()
+    {
+        using var rig = new TalkClickRig();
+        rig.Open();
+        rig.Main.Scale = 1.5f;
+        var speaker = rig.NpcData.MappedNpcs.Single();
+        speaker.voice = TalkClickRig.Second;
+        rig.NpcData.SaveCharacter(speaker);
+        rig.NpcData.MuteDialogue(TalkClickRig.NpcBaseId);
+        rig.State.TalkClick = new E2eTalkClickOriginals(TalkClickRig.OwnScale,
+            new E2eTalkClickVoice(TalkClickRig.Npc, Genders.Female, NpcRaces.Lalafell, (int)Dalamud.Game.ClientLanguage.English, TalkClickRig.Original),
+            new E2eTalkClickMute(TalkClickRig.NpcBaseId, false));
+
+        var r = await new CleanupStage(rig.Config, rig.Db, rig.NpcData, _gameVoice.Object, talkClick: rig.Restorer).RunAsync(rig.Ctx, CancellationToken.None);
+
+        Assert.True(r.Outcome == SelfTestOutcome.Pass, r.Detail);
+        Assert.Contains("; talk-click: window scale 1.1, voice 'Voice One.wav' of Tataru, mute of NPC 1234 off", r.Detail);
+        Assert.Equal([TalkClickRig.OwnScale], rig.Main.SavedScales);
+        Assert.False(rig.Main.Open);
+        Assert.Equal(TalkClickRig.Original, rig.StoredVoice);
+        Assert.False(rig.NpcData.IsDialogueMuted(TalkClickRig.NpcBaseId));
+        Assert.Null(rig.State.TalkClick);
+    }
+
+    [Fact]
+    public async Task TalkClickLeftovers_TheSpeakerIsGone_FailsAndKeepsItsVoiceInTheState()
+    {
+        using var rig = new TalkClickRig();
+        var voice = new E2eTalkClickVoice("Nobody", Genders.Male, NpcRaces.Hyur, 1, "a.wav");
+        rig.State.TalkClick = new E2eTalkClickOriginals(TalkClickRig.OwnScale, voice);
+
+        var r = await new CleanupStage(rig.Config, rig.Db, rig.NpcData, _gameVoice.Object, talkClick: rig.Restorer).RunAsync(rig.Ctx, CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("talk-click: Nobody is not mapped any more, its voice is not back", r.Detail);
+        Assert.Equal(new E2eTalkClickOriginals(null, voice), rig.State.TalkClick);
+    }
+
     // -- plan 2026-12-15-e2e-host-platform-mac: the Remote branch's save folder --
 
     private Task<SelfTestResult> RunWithConfigDir(string pluginConfigDir) =>

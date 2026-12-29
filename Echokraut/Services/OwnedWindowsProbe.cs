@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using Echokraut.Services.SelfTest.E2e;
 
 namespace Echokraut.Services;
 
@@ -24,7 +26,8 @@ public static class OwnedWindowIds
     public const string EngineStorageConfirm = "EKEngineStorageConfirm";
     /// <summary>
     /// The game's Talk addon with the toolbar of <c>DialogTalkController</c>: no own window, but a probe target for
-    /// <see cref="OwnedWindowProbeKind.DropDowns"/>, <see cref="OwnedWindowProbeKind.SweepSteps"/> and <see cref="OwnedWindowProbeKind.RunStep"/>.
+    /// <see cref="OwnedWindowProbeKind.DropDowns"/>, <see cref="OwnedWindowProbeKind.SweepSteps"/>, <see cref="OwnedWindowProbeKind.RunStep"/>
+    /// and <see cref="OwnedWindowProbeKind.Dialogue"/>.
     /// </summary>
     public const string Talk = "Talk";
 }
@@ -298,6 +301,14 @@ public enum OwnedWindowProbeKind
     /// <see cref="OwnedWindowsProbe.DropDowns"/> with the state read right after the call.
     /// </summary>
     CloseCallback,
+    /// <summary>The open dialogue and the toolbar with positions (<see cref="OwnedWindowsProbe.Dialogue"/>); only for <see cref="OwnedWindowIds.Talk"/>.</summary>
+    Dialogue,
+    /// <summary>
+    /// Sets the own scale factor of an open own window to <see cref="OwnedWindowsProbe.Scale"/> (null = only read) and answers
+    /// the former one in <see cref="OwnedWindowsProbe.FormerScale"/>. KamiToolKit saves the factor when the window hides, so the
+    /// former one must be back before it closes.
+    /// </summary>
+    Scale,
 }
 
 /// <summary>Where a probe goes: every own window (snapshot), the Talk toolbar, or one own window.</summary>
@@ -309,10 +320,13 @@ public static class OwnedWindowProbeRoute
     public static (OwnedWindowProbeTarget Target, string? Error) Of(OwnedWindowProbeKind kind, string? windowId)
     {
         if (kind == OwnedWindowProbeKind.Snapshot) return (OwnedWindowProbeTarget.AllWindows, null);
-        if (!string.Equals(windowId, OwnedWindowIds.Talk, StringComparison.Ordinal)) return (OwnedWindowProbeTarget.Window, null);
+        if (!string.Equals(windowId, OwnedWindowIds.Talk, StringComparison.Ordinal))
+            return (OwnedWindowProbeTarget.Window,
+                kind == OwnedWindowProbeKind.Dialogue ? $"only {OwnedWindowIds.Talk} answers {kind}, not {windowId}" : null);
         return kind is OwnedWindowProbeKind.DropDowns or OwnedWindowProbeKind.SweepSteps or OwnedWindowProbeKind.RunStep
+                or OwnedWindowProbeKind.Dialogue
             ? (OwnedWindowProbeTarget.Talk, null)
-            : (OwnedWindowProbeTarget.Talk, $"{OwnedWindowIds.Talk} answers only DropDowns, SweepSteps and RunStep, not {kind}");
+            : (OwnedWindowProbeTarget.Talk, $"{OwnedWindowIds.Talk} answers only DropDowns, SweepSteps, RunStep and Dialogue, not {kind}");
     }
 }
 
@@ -447,9 +461,92 @@ public static class ProbeGeometry
         clip is not { } c
         || (inner.X >= c.X - Slack && inner.Y >= c.Y - Slack && inner.Right <= c.Right + Slack && inner.Bottom <= c.Bottom + Slack);
 
+    /// <summary>The smallest rect around both.</summary>
+    public static ProbeRect Union(ProbeRect a, ProbeRect b)
+    {
+        var x = Math.Min(a.X, b.X);
+        var y = Math.Min(a.Y, b.Y);
+        return new ProbeRect(x, y, Math.Max(a.Right, b.Right) - x, Math.Max(a.Bottom, b.Bottom) - y);
+    }
+
     /// <summary>True when the two rects share more than the slack on both axes.</summary>
     public static bool Overlap(ProbeRect a, ProbeRect b) =>
         Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X) > Slack && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y) > Slack;
+}
+
+/// <summary>
+/// The own scale factor of a window. <c>AtkUnitBase.Scale</c> includes the game's global UI scale, the argument of
+/// <c>SetScale</c> does not; the own factor is what <c>SetScale</c> takes.
+/// </summary>
+public static class OwnedWindowScale
+{
+    /// <summary>The range KamiToolKit clamps a saved factor to when the window opens.</summary>
+    public const float Min = 0.25f;
+    public const float Max = 6f;
+    private const float Tolerance = 0.01f;
+
+    /// <summary>The own factor of an addon that reads <paramref name="addonScale"/>; an unknown global scale counts as 1.</summary>
+    public static float Own(float addonScale, float globalScale) => globalScale > 0 ? addonScale / globalScale : addonScale;
+
+    public static bool Same(float a, float b) => Math.Abs(a - b) <= Tolerance;
+
+    /// <summary>Why the factor must not be set, null when it may.</summary>
+    public static string? Problem(float factor) => factor is >= Min and <= Max
+        ? null
+        : string.Create(CultureInfo.InvariantCulture, $"scale {factor} is outside {Min} to {Max}");
+}
+
+/// <summary>Names of the toolbar controls in <see cref="TalkDialogueState.Controls"/>.</summary>
+public static class TalkControls
+{
+    public const string AutoAdvance = "auto-advance";
+    public const string Mute = "mute";
+    public const string Voice = DropDownNames.TalkVoice;
+}
+
+/// <summary>A named screen rectangle: a toolbar control, or an option of the voice dropdown by its full label.</summary>
+public sealed record TalkRect(string Name, ProbeRect Rect);
+
+/// <summary>
+/// The open dialogue (probe <see cref="OwnedWindowProbeKind.Dialogue"/>); every rect in screen pixels, <see cref="Screen"/> = the
+/// screen's size. <see cref="Toolbar"/> covers the row and its background and is null while the row is switched off, then
+/// <see cref="Controls"/> is empty too. The controls (<see cref="TalkControls"/>) have a rect whenever the row is shown, dimmed
+/// ones included; <see cref="Options"/> have one ONLY while the voice dropdown is open, and only those its list draws now,
+/// top to bottom. The game computes positions when it draws: read them at least one frame after the dropdown was opened.
+/// </summary>
+public sealed record TalkDialogueState(bool Visible, string Speaker, string Text, Vector2 Screen, ProbeRect? Talk, ProbeRect? Toolbar,
+    IReadOnlyList<TalkRect> Controls, IReadOnlyList<TalkRect> Options)
+{
+    /// <summary>No Talk addon, or a hidden one (which keeps its last text).</summary>
+    public static readonly TalkDialogueState None = new(false, "", "", default, null, null, [], []);
+
+    public ProbeRect? Control(string name) => RectOf(Controls, name);
+
+    /// <summary>The rect of the option with that full label; null when it is not drawn (scrolled away, dropdown closed).</summary>
+    public ProbeRect? Option(string label) => RectOf(Options, label);
+
+    private static ProbeRect? RectOf(IReadOnlyList<TalkRect> rects, string name) =>
+        rects.FirstOrDefault(r => string.Equals(r.Name, name, StringComparison.Ordinal))?.Rect;
+
+    /// <summary>
+    /// The labels of the rows an open list draws. The list shows a run of <paramref name="labels"/> and shortens long ones
+    /// itself, so the run is found by all <paramref name="drawn"/> rows together. No or more than one fitting run = empty,
+    /// never a guess.
+    /// </summary>
+    public static IReadOnlyList<TalkRect> DrawnOptions(IReadOnlyList<string> labels, IEnumerable<OwnedWindowText> drawn)
+    {
+        var rows = drawn.OrderBy(t => t.ScreenY).ToList();
+        if (rows.Count == 0 || rows.Count > labels.Count) return [];
+        var starts = Enumerable.Range(0, labels.Count - rows.Count + 1)
+            .Where(start => rows.Select((row, i) => ShowsLabel(row.Text, labels[start + i])).All(fits => fits))
+            .Take(2).ToList();
+        return starts.Count == 1
+            ? rows.Select((row, i) => new TalkRect(labels[starts[0] + i], new ProbeRect(row.ScreenX, row.ScreenY, row.NodeWidth, row.NodeHeight))).ToList()
+            : [];
+    }
+
+    private static bool ShowsLabel(string shown, string label) =>
+        shown == label.Trim() || E2eUiChecks.EllipsisStem(shown) is { } stem && label.Trim().StartsWith(stem, StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -483,18 +580,23 @@ public sealed record OwnedWindowState(string Id, bool IsOpen, bool Alive, Vector
 /// </summary>
 public sealed class OwnedWindowsProbe
 {
-    public OwnedWindowsProbe(OwnedWindowProbeKind kind, string? windowId = null, Vector2 position = default, string? step = null)
+    public OwnedWindowsProbe(OwnedWindowProbeKind kind, string? windowId = null, Vector2 position = default, string? step = null,
+        float? scale = null)
     {
         Kind = kind;
         WindowId = windowId;
         Position = position;
         Step = step;
+        Scale = scale;
     }
 
     public OwnedWindowProbeKind Kind { get; }
     public string? WindowId { get; }
     public Vector2 Position { get; }
     public string? Step { get; }
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.Scale"/>: the wanted own factor (<see cref="OwnedWindowScale"/>), null = only read.</summary>
+    public float? Scale { get; }
 
     /// <summary>Set by the handler. False = nobody handled the probe (no window manager).</summary>
     public bool Handled { get; set; }
@@ -508,6 +610,12 @@ public sealed class OwnedWindowsProbe
 
     /// <summary>Probe <see cref="OwnedWindowProbeKind.DropDowns"/>, <c>Close</c>, <c>CloseCallback</c>: the window's dropdown state.</summary>
     public OwnedWindowDropDowns? DropDowns { get; set; }
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.Dialogue"/>: <see cref="TalkDialogueState.None"/> without a shown dialogue.</summary>
+    public TalkDialogueState? Dialogue { get; set; }
+
+    /// <summary>Probe <see cref="OwnedWindowProbeKind.Scale"/>: the own factor before the probe.</summary>
+    public float? FormerScale { get; set; }
 
     /// <summary>Probe <see cref="OwnedWindowProbeKind.SweepSteps"/>: the declared dropdown cases.</summary>
     public IReadOnlyList<OwnedWindowDropDownCase> DropDownCases { get; set; } = [];

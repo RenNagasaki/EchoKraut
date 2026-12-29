@@ -69,9 +69,16 @@ public class E2eMouseTests
     private Func<CancellationToken, Task> _frames = _ => Task.CompletedTask;
     private TimeProvider _time = TimeProvider.System;
 
-    private Task<string?> Click(Vector2? point = null, CancellationToken ct = default) =>
+    private Task<E2eClickResult> ClickOn(string addon, Vector2? point = null, CancellationToken ct = default) =>
         new E2eMouse(_desktop, Addon, () => Task.FromResult(_hit()), () => Task.FromResult(_title), (_, c) => _frames(c), _time)
-            .ClickAsync(point ?? Row, Screen, ct);
+            .ClickAsync(addon, point ?? Row, Screen, ct);
+
+    private async Task<string?> Click(Vector2? point = null, CancellationToken ct = default)
+    {
+        var result = await ClickOn(Addon, point, ct);
+        Assert.Equal(_desktop.Presses.Count == 0, result.Outcome == E2eClickOutcome.Refused);
+        return result.Problem;
+    }
 
     private void AssertNoPress()
     {
@@ -238,12 +245,82 @@ public class E2eMouseTests
     }
 
     [Fact]
+    public async Task ExpectedAddonIsTheOnePassedIn()
+    {
+        _hit = () => "Talk";
+
+        Assert.Equal(E2eClickResult.Clicked, await ClickOn("Talk"));
+        Assert.Equal([new DesktopPoint(600, 400)], _desktop.Presses);
+    }
+
+    [Fact]
+    public async Task MainWindowUnderTheCursorInsteadOfTheExpectedAddon_NoPress()
+    {
+        Assert.Equal(E2eClickResult.Refused($"not judged, the game's hit test finds {Addon} under the cursor instead of Talk"), await ClickOn("Talk"));
+        AssertNoPress();
+    }
+
+    [Fact]
+    public async Task GameInTheBackground_AnotherExpectedAddon_TheTitleIsStillTheMainWindows()
+    {
+        _desktop.Front = Browser;
+        _hit = () => _desktop.At == new DesktopPoint(500, 120) ? Addon : "Talk";
+
+        Assert.Equal(E2eClickResult.Clicked, await ClickOn("Talk"));
+
+        Assert.Equal([new DesktopPoint(500, 120), new DesktopPoint(600, 400)], _desktop.Presses);
+    }
+
+    [Fact]
+    public async Task ClickMade_HasNoProblem()
+    {
+        var result = await ClickOn(Addon);
+
+        Assert.Equal(E2eClickOutcome.Clicked, result.Outcome);
+        Assert.Null(result.Problem);
+    }
+
+    [Fact]
+    public async Task ReleaseNeverTaken_IsAFailureAfterThePress()
+    {
+        _desktop.RefusedReleases = int.MaxValue;
+
+        Assert.Equal(E2eClickResult.Failed("the system did not take the button release"), await ClickOn(Addon));
+    }
+
+    [Theory]
+    [InlineData(1)] // while the button is down
+    [InlineData(2)] // after the release
+    public async Task NoFrameAfterThePress_IsAFailure_NoFrameBeforeIt_ARefusal(int buttonsSent)
+    {
+        const string problem = "not judged, the game drew no frame within 3 s";
+        _frames = _ => _desktop.Buttons.Count == buttonsSent ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+        Assert.Equal(E2eClickResult.Failed(problem), await ClickOn(Addon));
+        Assert.Equal(["Left down", "Left up"], _desktop.Buttons);
+
+        _desktop.Buttons.Clear();
+        _frames = _ => Task.FromException(new TimeoutException());
+        Assert.Equal(E2eClickResult.Refused(problem), await ClickOn(Addon));
+        AssertNoPress();
+    }
+
+    [Fact]
+    public async Task TitleClickedButTheTargetIsCovered_IsARefusal()
+    {
+        _desktop.Front = Browser;
+        _hit = () => _desktop.At == new DesktopPoint(500, 120) ? Addon : "ChatLog";
+
+        Assert.Equal(E2eClickResult.Refused($"not judged, the game's hit test finds ChatLog under the cursor instead of {Addon}"), await ClickOn(Addon));
+        Assert.Equal([new DesktopPoint(500, 120)], _desktop.Presses);
+    }
+
+    [Fact]
     public async Task GameStaysInTheBackground_OnlyTheTitleClick()
     {
         _desktop.Front = Browser;
         _desktop.PressActivates = false;
 
-        Assert.Equal("not judged, BrowserClass in front", await Click());
+        Assert.Equal(E2eClickResult.Refused("not judged, BrowserClass in front"), await ClickOn(Addon));
 
         Assert.Equal([new DesktopPoint(500, 120)], _desktop.Presses);
         Assert.Equal(["Left down", "Left up"], _desktop.Buttons);

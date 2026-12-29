@@ -9,8 +9,8 @@ namespace Echokraut.Services;
 /// unloaded plugin and crashes (E2E run 20261123-130938). The window manager reports every frame
 /// whether any window still has a native addon, and closes them all on request.
 /// It also answers <see cref="Probe"/> requests (E2E stage <c>ui</c>): window state, visible texts,
-/// open/close/move, the side-effect-free sweep steps each window offers and the state of its dropdowns
-/// (also of the Talk toolbar, window id <see cref="OwnedWindowIds.Talk"/>).
+/// open/close/move/scale, the side-effect-free sweep steps each window offers and the state of its dropdowns
+/// (also of the Talk toolbar, window id <see cref="OwnedWindowIds.Talk"/>, which answers the open dialogue as well).
 /// </summary>
 public interface IOwnedWindowsService
 {

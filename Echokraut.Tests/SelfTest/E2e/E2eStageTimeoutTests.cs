@@ -80,6 +80,17 @@ public class E2eStageTimeoutTests
     }
 
     [Fact]
+    public void TalkClick_CoversTheClip_TheLongestWait_EveryClickWithItsRetries_AndTheClosingWait()
+    {
+        using var rig = new TalkClickRig();
+
+        // Per click: target 10 s, 5 tries of 4 s with 4 pauses of 2 s, effect 10 s, epoch 10 s.
+        Assert.Equal(TimeSpan.FromSeconds(58), TalkClickStage.ClickBudget);
+        // Setup 2 + clip 3 + dialogue 30 + text 0.5 + 23 clicks + way back 2 + closing 5 min.
+        Assert.Equal(TimeSpan.FromMinutes(42.5) + 23 * TimeSpan.FromSeconds(58), rig.Stage().Timeout);
+    }
+
+    [Fact]
     public void Engine_CoversTheStorageParts_TheReinstallAndItsSwitchBack()
     {
         var engine = new Mock<IEchokrauTtsInstanceService>().Object;

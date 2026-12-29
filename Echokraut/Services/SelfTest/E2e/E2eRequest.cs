@@ -16,6 +16,7 @@ namespace Echokraut.Services.SelfTest.E2e;
 /// <see cref="WrapperVersion"/>: <c>first-time</c> installs that published wrapper release (GitHub tag) instead of the one
 /// <c>RemoteUrls.json</c> names — the old half of a mixed state (plan › B8, stage <c>wrapper-mixed</c>).
 /// <see cref="BubbleWaitMinutes"/>: how long the opt-in stage <c>bubble-wait</c> waits for a speech bubble (plan › C4).
+/// <see cref="TalkClickMinutes"/>: how long the opt-in stage <c>talk-click</c> waits for the developer to open an NPC dialogue.
 /// <see cref="KeepModels"/>: <c>first-time</c> empties the install root but keeps the wrapper's downloaded models, so a
 /// run does not depend on the download speed of multi-GB models (the default stays a fresh install).
 /// <see cref="InstallRoot"/> may be empty here: <c>preconditions</c> requires it on a host with local hosting and
@@ -35,7 +36,8 @@ public sealed record E2eRequest(
     string? WrapperVersion = null,
     int? BubbleWaitMinutes = null,
     bool KeepModels = false,
-    int ReloadWaitSeconds = E2eRequest.DefaultReloadWaitSeconds)
+    int ReloadWaitSeconds = E2eRequest.DefaultReloadWaitSeconds,
+    int? TalkClickMinutes = null)
 {
     public const int DefaultReloadWaitSeconds = 60;
     public const int MinReloadWaitSeconds = 30;
@@ -43,6 +45,9 @@ public sealed record E2eRequest(
 
     /// <summary>Longest wait the opt-in stage <c>bubble-wait</c> accepts (plan › C4).</summary>
     public const int MaxBubbleWaitMinutes = 30;
+
+    /// <summary>Longest wait for a dialogue the opt-in stage <c>talk-click</c> accepts.</summary>
+    public const int MaxTalkClickMinutes = 30;
 
     /// <summary>Decision D1: every EchokrauTTS sub-engine, best-first like the catalog (still filtered by catalog and
     /// wrapper version at run time).</summary>
@@ -119,6 +124,8 @@ public sealed record E2eRequest(
 
         if (dto.BubbleWaitMinutes is { } minutes && (minutes < 1 || minutes > MaxBubbleWaitMinutes))
             return (null, $"\"bubbleWaitMinutes\" must be 1-{MaxBubbleWaitMinutes}.");
+        if (dto.TalkClickMinutes is < 1 or > MaxTalkClickMinutes)
+            return (null, $"\"talkClickMinutes\" must be 1-{MaxTalkClickMinutes}.");
 
         var reloadWait = E2eRequest.DefaultReloadWaitSeconds;
         if (dto.ReloadWaitSeconds is { ValueKind: not JsonValueKind.Null } wait)
@@ -130,7 +137,7 @@ public sealed record E2eRequest(
 
         var stages = dto.Stages?.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
         return (new E2eRequest(dto.Id, dto.InstallRoot?.Trim() ?? "", engines, remote, stages, dto.TestWrapper, wrapperVersion,
-            dto.BubbleWaitMinutes, dto.KeepModels, reloadWait), null);
+            dto.BubbleWaitMinutes, dto.KeepModels, reloadWait, dto.TalkClickMinutes), null);
     }
 
     /// <summary>The self-reload wait; a state.json value of 0 (written before the field existed) counts as the default.</summary>
@@ -150,6 +157,7 @@ public sealed record E2eRequest(
         public bool TestWrapper { get; set; }
         public string? WrapperVersion { get; set; }
         public int? BubbleWaitMinutes { get; set; }
+        public int? TalkClickMinutes { get; set; }
         public bool KeepModels { get; set; }
         public JsonElement? ReloadWaitSeconds { get; set; }
     }

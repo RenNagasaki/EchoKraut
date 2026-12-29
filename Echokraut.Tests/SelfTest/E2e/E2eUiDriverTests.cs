@@ -134,4 +134,71 @@ public class E2eUiDriverTests
         Assert.Empty(read.Skips);
         Assert.Equal("unknown window X", read.Error);
     }
+
+    [Fact]
+    public async Task Dialogue_AsksTheTalkTarget_AndAnswersItsState()
+    {
+        var shown = TalkDialogueState.None with { Visible = true, Speaker = "Momodi", Text = "Welcome." };
+        _answer = p => p.Dialogue = shown;
+
+        var read = await Driver().DialogueAsync();
+
+        Assert.Same(shown, read.State);
+        Assert.Null(read.Error);
+        Assert.Equal([(OwnedWindowProbeKind.Dialogue, OwnedWindowIds.Talk)], _sent);
+    }
+
+    [Fact]
+    public async Task Dialogue_ProbeErrorOrNoAnswer_NoStateAndTheReason()
+    {
+        Assert.Equal(new E2eDialogueRead(null, "Talk: no dialogue state in the Dialogue answer"), await Driver().DialogueAsync());
+
+        _answer = p => p.Error = "NullReferenceException: x";
+        Assert.Equal(new E2eDialogueRead(null, "NullReferenceException: x"), await Driver().DialogueAsync());
+    }
+
+    [Fact]
+    public async Task Scale_OnlyReads()
+    {
+        var windows = new FakeWindows();
+        windows[OwnedWindowIds.Config].Open = true;
+        windows[OwnedWindowIds.Config].Scale = 1.2f;
+
+        Assert.Equal(new E2eScaleRead(1.2f, null), await Driver(windows).ScaleAsync(OwnedWindowIds.Config));
+        Assert.Equal(1.2f, windows[OwnedWindowIds.Config].Scale);
+    }
+
+    [Fact]
+    public async Task SetScale_AnswersTheFormerFactor_ThereAndBack()
+    {
+        var windows = new FakeWindows();
+        windows[OwnedWindowIds.Config].Open = true;
+        var driver = Driver(windows);
+
+        Assert.Equal(new E2eScaleRead(1f, null), await driver.SetScaleAsync(OwnedWindowIds.Config, 1.5f, default));
+        Assert.Equal(1.5f, windows[OwnedWindowIds.Config].Scale);
+        Assert.Equal(new E2eScaleRead(1.5f, null), await driver.SetScaleAsync(OwnedWindowIds.Config, 1f, default));
+        Assert.Equal(1f, windows[OwnedWindowIds.Config].Scale);
+    }
+
+    [Fact]
+    public async Task SetScale_ClosedWindow_TheProbesError_NoSecondProbe()
+    {
+        _answer = p => p.Error = "EchokrautSettings is not open";
+
+        Assert.Equal(new E2eScaleRead(null, "EchokrautSettings is not open"), await Driver().SetScaleAsync(OwnedWindowIds.Config, 1.5f, default));
+        Assert.Equal([(OwnedWindowProbeKind.Scale, OwnedWindowIds.Config)], _sent);
+    }
+
+    [Fact]
+    public async Task SetScale_FactorDoesNotHold_TheFormerFactorAndTheReason()
+    {
+        _answer = p => p.FormerScale = 1f;
+
+        Assert.Equal(new E2eScaleRead(1f, "EchokrautSettings is at scale 1 after setting 1.5"),
+            await Driver().SetScaleAsync(OwnedWindowIds.Config, 1.5f, default));
+    }
+
+    private static E2eUiDriver Driver(FakeWindows windows) =>
+        new(windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
 }

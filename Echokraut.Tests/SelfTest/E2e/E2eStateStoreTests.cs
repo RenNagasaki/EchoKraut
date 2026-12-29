@@ -62,6 +62,19 @@ public sealed class E2eStateStoreTests : IDisposable
     }
 
     [Fact]
+    public void SaveLoad_KeepsTheTalkClickOriginals()
+    {
+        var state = State();
+        state.TalkClick = new E2eTalkClickOriginals(1.1f,
+            new E2eTalkClickVoice("Tataru", Echokraut.Enums.Genders.Female, Echokraut.Enums.NpcRaces.Lalafell, 1, "a.wav"), new E2eTalkClickMute(1234, true),
+            new E2eTalkClickPlace(60.5f, 40));
+
+        _store.Save(state);
+
+        Assert.Equal(state.TalkClick, _store.Load()!.TalkClick);
+    }
+
+    [Fact]
     public void Save_LeavesNoTempFile()
     {
         _store.Save(State());
