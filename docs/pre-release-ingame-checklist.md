@@ -93,7 +93,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 ### V2. Mixed states
 - [x] **W** Old plugin 0.20.0.0 + wrapper 0.0.4.0: speaks, cache checkbox works as before (only `"0"`/`""` are ever sent), the engines endpoints are unused (2026-12-27 in game on the gaming PC: plugin built from tag 0.20.0.0 as dev load, wrapper zip from echokrautts `d4b22ab` = tag 0.0.4.0 as test wrapper, E2E `20261227-164852` omnivoice 16/2/0 and `20261227-165842` xtts 15/2/2; first-time, engine, options, `wrapper-http:cache`/`vcm-regenerate`/`repeat-hit` pass, 0.20.0.0 reads the changed `/health` `response_cache` fine; the `"0"` path is covered by V1)
   - `wrapper-http:cancel` red in both runs, not a wrapper defect: with xtts the refcount part passed (first client 42 KB, second to the end 3 MB, both cancelled -> `cancelled`, then a miss), only the GPU judge failed because a second game (Escape Simulator 2, 16-65 %) and FFXIV (33-82 %) kept the GPU at 97-100 %; with omnivoice the first client already had the whole clip (one `generate` per line, no streaming), so the part cannot tell the two clients apart
-- [ ] **W** New plugin 0.21.0.0 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0
+- [x] **W** New plugin 0.21.0.0 + wrapper 0.0.4.0: the "Engines and disk space..." window works (see U1); `EngineStorageMinWrapperVersion` set to 0.0.4.0 (run 20261228-173407 with 0.0.4.1, same runtime code)
 - [ ] **M** `-1` sent to a wrapper < 0.0.4.0 means OFF there (negative clamped to 0): the plugin must never send it to an older wrapper (decision 2026-12-17, item for the plugin forever change)
 
 ### V3. Docker (D)
@@ -140,6 +140,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 
 ### U3. Other platforms
 - [ ] **L** Linux/Wine: the list loads and one non-active engine is removed; paths in `left`/`blocked_by` are shown as returned (POSIX)
+  - Not run: left to the testers, does not block the tag (developer, 2026-12-29)
 - [x] **M** `VERIFY_LEVEL=quick node .claude/verify.js` green on the release tree (2026-12-15 on b50301f: 3680 passed, 0 failed, 9 skipped)
 
 ### U4. Developer mode (plan 2026-12-11-ui-developer-mode)
@@ -168,7 +169,8 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Clip list of a page: 110 seeded clips walk to the end, full text popup (`ui:lists` `clips`); list footer and "Delete saved" visible at the panel end (`ui:panel-ends`) (run 20261212-232844)
 - [x] **W** **E2E** Fields written at once: race override set and cleared, voice changed and shown after a reopen, game-voice line + button (`game-voice:npc-edit`); developer mode off hides the button (`ui:dev-off`) (runs 20261212-233854, 20261212-232844)
 - [x] **W** **E2E** Every list and page step runs side-effect free in the sweep (`ui:sweep`, 106 steps incl. the page) (run 20261212-232844)
-- [ ] **W** Clicking around on a page during a dialogue never advances it (in game once by eye, checklist `ui-click-no-advance`)
+- [ ] **W** Clicking around on a page during a dialogue never advances it (checklist `ui-click-no-advance`)
+  - Open, needed before the tag: the Talk click path was rewritten on 2026-12-14 (`0164043`), the last in-game check was 2026-12-09. E2E part planned (developer, 2026-12-29)
 - [x] **W** **E2E** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary; only the page's or the filtered characters get clips (`ui:character-clips`) (run 20261228-173407)
 - [x] (2026-12-29 run `20261229-162810`) **W** **E2E** The summary after a batch names voiceless NPCs, whole and beside the counter, and saves nothing (`ui:batch-voiceless`: every voice disabled for the part)
   - Run `20261229-113110`: names all three and saves nothing, but the clip counter runs into the summary (688 + 69 px in 718 px); fixed the same day (two names, the text ends before the counter)
@@ -189,6 +191,7 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Panel end with the fold closed and open, fold dropdowns in the sweep with `ek-advanced-collapse` (`ui:panel-ends`, `ui:sweep`, `ui:dropdown-close`) (run 20261214-104516)
 - [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Gold text only on the selected mode; all greyed and none gold while the voice pack downloads (`ui:engine-choice`, `ui:voice-pack`)
 - [ ] **W** Engine page confirm with a real AllTalk install: Switch stops AllTalk and starts EchokrauTTS (checklist `be-switch-stops-old`; not on the reference machine, which has no AllTalk)
+  - Not run: risk accepted by the developer (2026-12-29). Covered apart from each other: the confirm (`ui:wizard`, config only) and the switch with a stub AllTalk (`scenarios:alltalk-switch`, run 20261229-162810)
 - [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Header status does not overlap "Local instance" in EN/DE/FR/JA (`ui:lang`)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
