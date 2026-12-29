@@ -44,6 +44,7 @@ public sealed unsafe partial class NativeConfigWindow
     private ListNode<CharacterRow, CharacterListRowNode>? _charList;
     private RecycledListScrollView<CharacterRow, CharacterListRowNode>? _charListView;
     private TextButtonNode? _charGenerateButton;
+    private const float ProgressLabelGap = 8f;
     private StatusProgressBar? _charProgress;
 
     // Show survives a close, search and quest filter start empty again (ResetCharactersState); OnSetup builds the controls from them.
@@ -514,6 +515,10 @@ public sealed unsafe partial class NativeConfigWindow
         shown = state;
         bar.SetProgress(fraction, progress.Text);
         bar.ActionText = state.Item3;
+        // Both labels span the bar: the action text ends before the right-aligned count.
+        bar.ActionLabel.AddTextFlags(TextFlags.Ellipsis);
+        var countWidth = bar.CountLabel.GetTextDrawSize(progress.Text).X;
+        bar.ActionLabel.Size = new Vector2(Math.Max(0f, bar.Width - countWidth - ProgressLabelGap), bar.ActionLabel.Height);
     }
 
     private string ProgressActionText()

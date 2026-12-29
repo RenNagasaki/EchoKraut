@@ -53,16 +53,24 @@ public sealed class E2eEngineStorageUi
         // The "Engines and disk space..." button sits in the start/stop row, outside the Advanced fold.
         var opened = await _tab.OpenAsync(expand: false, ct).ConfigureAwait(false);
         if (opened.Error != null) return SelfTestResult.Fail($"Backend tab: {opened.Error}");
+        var windowRefreshed = false;
+        void OnChanged()
+        {
+            if (_storage.State is EngineStorageState.Loading or EngineStorageState.NotRunning) Volatile.Write(ref windowRefreshed, true);
+        }
+        _storage.Changed += OnChanged;
         try
         {
             if (await OpenStorageAsync(ct).ConfigureAwait(false) is { } openError) return SelfTestResult.Fail(openError);
-            // The window started its own refresh; this one ends with a fresh list whichever finishes last.
+            // The window refreshes in the background: started after this load, it would put the list back to Loading.
+            await WaitAsync(() => Volatile.Read(ref windowRefreshed), LoadWait, ct).ConfigureAwait(false);
             if (await LoadAsync(ct).ConfigureAwait(false) is { } loadError) return loadError;
             ctx.Progress($"{part}: engine list {_storage.State}");
             return await run().ConfigureAwait(false);
         }
         finally
         {
+            _storage.Changed -= OnChanged;
             if (await _ui.StateAsync(OwnedWindowIds.EngineStorageConfirm).ConfigureAwait(false) is { IsOpen: true })
                 await _ui.CloseAsync(OwnedWindowIds.EngineStorageConfirm, CancellationToken.None).ConfigureAwait(false);
             if (await _ui.StateAsync(OwnedWindowIds.EngineStorage).ConfigureAwait(false) is { IsOpen: true })

@@ -184,9 +184,22 @@ FEHLERBEHEBUNGEN
   nach einem Neustart verloren; nur die Erzaehler-Wahl blieb. Sie werden jetzt
   sofort gespeichert und gleich verwendet.
 
+[Stimmen] Eine deaktivierte Stimme spricht nicht mehr
+  Passt zu einem Charakter keine Stimme, springt deine ausgewaehlte
+  Erzaehlerstimme ein. Deaktivierst du sie, ersetzt sie niemand: Diese
+  Charaktere und Erzaehltexte bleiben stumm, bis du sie wieder aktivierst oder
+  eine andere Erzaehlerstimme waehlst. Ohne Auswahl springt die Narrator.wav
+  des Stimmpakets ein, falls es eine hat und sie aktiviert ist. Bisher konnte
+  eine deaktivierte Stimme weitersprechen. Im Modus "Nur Audiodateien" werden
+  bereits gespeicherte Clips weiterhin abgespielt.
+
 [Stimmen] Stimmproben bleiben nicht mehr stumm
   Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
   weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".
+
+[Charaktere] Das Ergebnis einer Sammel-Erzeugung laeuft nicht mehr in den Zaehler
+  Die Zeile nach "Alle fehlenden generieren" nennt jetzt hoechstens zwei
+  Charaktere ohne Stimme und endet vor dem Zaehler "gespeichert / gesamt".
 
 [Dialog] Klicks in der Dialog-Leiste brechen die Stimme nicht mehr ab
   Ein Klick auf Auto-Weiter, Stumm oder die Stimmauswahl unter einem Dialog

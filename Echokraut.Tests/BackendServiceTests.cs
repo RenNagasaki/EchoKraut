@@ -232,7 +232,7 @@ public class BackendServiceTests
     }
 
     [Fact]
-    public void PickVoice_DisabledNarratorPick_FallsBackToFlaggedDefault()
+    public void PickVoice_DisabledNarratorPick_NothingFits_ReturnsNull()
     {
         using var svc = Build(out _, out _, narratorVoice: "MyNarrator.wav");
 
@@ -243,7 +243,21 @@ public class BackendServiceTests
         var result = svc.PickVoice(Npc("Nobody", Genders.Female, NpcRaces.AuRa),
                                    new List<EchokrautVoice> { flagged, picked });
 
-        Assert.Same(flagged, result);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void PickVoice_DisabledVoiceWithTheNpcsName_IsPassedOverForAFittingOne()
+    {
+        using var svc = Build(out _, out _);
+        var named = Voice("Alphinaud.wav", "Male_Elezen_Alphinaud", [Genders.Male], [NpcRaces.Elezen]);
+        named.IsEnabled = false;
+        var fitting = Voice("Male.wav", "Male_Elezen_NPC001", [Genders.Male], [NpcRaces.Elezen]);
+        fitting.UseAsRandom = true;
+
+        var result = svc.PickVoice(Npc("Alphinaud", Genders.Male, NpcRaces.Elezen), new List<EchokrautVoice> { named, fitting });
+
+        Assert.Same(fitting, result);
     }
 
     [Fact]
@@ -310,8 +324,27 @@ public class BackendServiceTests
         Assert.Equal("Narrator.wav", narratorRow.voice);
     }
 
+    [Fact]
+    public void EnsureFittingVoice_DisabledPick_MovesTheRowOffTheShippedNarrator()
+    {
+        var flagged = Voice("Narrator.wav", "Narrator", isDefault: true);
+        var picked = Voice("MyNarrator.wav", "Female_Hyur_Chosen", [Genders.Female], [NpcRaces.Hyur]);
+        picked.IsEnabled = false;
+        var voices = new List<EchokrautVoice> { flagged, picked };
+
+        using var svc = Build(out _, out _, voices, narratorVoice: "MyNarrator.wav");
+
+        var narratorRow = Npc("", Genders.None, NpcRaces.Unknown);
+        narratorRow.Voices = voices;
+        narratorRow.voice = "Narrator.wav";
+
+        Assert.True(svc.EnsureFittingVoice(narratorRow, new EKEventId(0, TextSource.AddonTalk)));
+        Assert.Equal("MyNarrator.wav", narratorRow.voice);
+    }
+
     // Voice pack 1.1.0 ships no Narrator.wav: with no flagged default, Resolve() is null once the
-    // pick is cleared or switched off, and the nameless row keeps the voice it last had.
+    // pick is cleared or switched off. The nameless row keeps its stored voice: an enabled one goes on
+    // speaking, a disabled one is silent (VoiceMessageProcessor) and speaks again once it is enabled.
     [Fact]
     public void EnsureFittingVoice_NoShippedNarrator_ClearedPick_RowKeepsFormerPick()
     {
@@ -888,14 +921,14 @@ public class BackendServiceTests
     // ── Audio Files Only: a line without a saved file ─────────────────────────
 
     private static (BackendService Svc, VoiceMessageQueue Queue, Mock<ILogService> Log) Pipeline(
-        AlltalkInstanceType instanceType = AlltalkInstanceType.None)
+        AlltalkInstanceType instanceType = AlltalkInstanceType.None, params VoiceEntity[] voices)
     {
         var config = new Configuration { BackendSelection = TTSBackends.EchokrauTTS };
         config.EchokrauTts.InstanceType = instanceType;
         var queue = new VoiceMessageQueue();
         var log = new Mock<ILogService>();
         var db = new Mock<IDatabaseService>();
-        db.Setup(d => d.GetVoices()).Returns(new List<VoiceEntity>());
+        db.Setup(d => d.GetVoices()).Returns(new List<VoiceEntity>(voices));
         var svc = new BackendService(
             queue, log.Object, config,
             new Mock<IAlltalkInstanceService>().Object,
@@ -971,6 +1004,20 @@ public class BackendServiceTests
         svc.GetVoiceOrRandom(new EKEventId(24, TextSource.AddonTalk), npc);
 
         Assert.Equal("", npc.voice ?? "");
+        log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void LiveGeneration_NarratorDisabled_NoFittingVoice_IsNoError()
+    {
+        var (svc, _, log) = Pipeline(AlltalkInstanceType.Remote,
+            new VoiceEntity { BackendVoice = "Narrator.wav", VoiceName = "Narrator", IsDefault = true, IsEnabled = false });
+        using var _svc = svc;
+        var npc = Npc("Heruntergekommener Geselle", Genders.Male, NpcRaces.Hyur);
+
+        svc.GetVoiceOrRandom(new EKEventId(25, TextSource.AddonTalk), npc);
+
+        Assert.True(string.IsNullOrEmpty(npc.voice));
         log.Verify(l => l.Error(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
     }
 

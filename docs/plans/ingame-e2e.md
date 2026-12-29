@@ -555,7 +555,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | R4 no matching GPU backend + Qwen → stops before download | c · B10 | `windows-test.sh qwen-0.6b` with a forced `gpu_backend=cpu`, assert the message and no model download in NDJSON |
 | R5 game voice: no WAV on disk; Qwen/Pocket `inline_reference`; MOSS "not supported" | b · B6 | file snapshot (install root, `pluginConfigs`, `%TEMP%`) before/after every game-voice part; game-voice generation also on local qwen/pocket; moss → availability `ServerUnsupported` |
 | R5 first line of a new NPC without index, quick-stage ms, two NPCs in a row | b · B6 | index cleared, two sampled NPCs back to back, `RankAsync` timings into the report |
-| R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step |
+| R5 narrator voice choose / restart / unchoose / disable | b · B7 | config + reload (`E2eSelfReload`), `NarratorVoicePolicy` result after each step; since 0.21.0.0 a switched-off pick expects no line at all |
 | R5 click into an Echokraut window doesn't advance (HUD 100/150 %) | d | needs a Talk dialog and a real mouse click |
 | R5 dialog voice dropdown after add/remove voice / character page voice change | b · scenario `dialog-voice-dropdown` (+d) | data level through `DialogVoiceDropdown` (plan 2026-12-07); the rendering in the Talk toolbar stays d |
 | R5 AllTalk ↔ EchokrauTTS switch stops the old | b · B7 | EK -> AllTalk: `alltalk-off` (process gone, ports closed, VRAM back); AllTalk -> EK: `alltalk-switch` with a stub AllTalk (process tree gone, port closed before the EK start; no VRAM, plan 2026-12-07) |
@@ -599,7 +599,7 @@ Installer ELI-1.3.2.0 · EchokrauTTS 0.0.2.0" plus sections 0, ⚡ and 1-10 of `
 | 5 auto-advance, cancel on advance | d | Talk addon |
 | 5 in-game voice volume slider | b · B7 | set the game's voice volume through `IGameConfig` for the stage (restored), read the BASS channel volume (float read, safe) |
 | 6 voice selection search, reassign, persists | b · B7 | service + reload |
-| 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes), `ui:character-clips` (generate all / missing with a live line, delete saved), `ui:character-volume` (drag + next in one step); actions through `VoiceClipManagerService` |
+| 6 Characters list + page (replaced VCM, clip detail, NPC Edit on 2026-12-12): big list scroll, page, generate/delete/edit | b · B5/B7/C3 | `ui:lists` `characters`/`characters:players`/`clips`, `ui:characters` (Back position, wrap, group toggle, toolbar route), `ui:sweep` page steps, `game-voice:npc-edit` (immediate writes), `ui:character-clips` (generate all / missing with a live line, delete saved), `ui:character-volume` (drag + next in one step), `ui:batch-voiceless` (summary names NPCs without a usable voice), `ui:list-click` (real mouse click after filtering), `ui:lang` (cut and overlapping labels in EN/DE/FR/JA); actions through `VoiceClipManagerService` |
 | 6 phonetics add/change/delete | b · B7 | correction → test line → queued text has the replacement |
 | 6 "reload voices" | b · B7 | voice count stable |
 | 7 local save → second request from disk | b · B7 | non-self-test line twice (like `chat-fc`), second loaded from the WAV |

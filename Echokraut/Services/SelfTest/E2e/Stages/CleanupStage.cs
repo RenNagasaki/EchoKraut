@@ -40,16 +40,20 @@ public sealed class CleanupStage : E2eStage
     private readonly IAlltalkInstanceService? _allTalk;
     private readonly IEchokrauTtsInstanceService? _engine;
     private readonly Func<Task>? _reloadVoices;
+    private readonly E2eVoicelessVoices? _voiceless;
 
     /// <param name="characters">Reloads the game-voice character edits the game-voice stage snapshotted.</param>
     /// <param name="pluginConfigDir">Where the edits file lives.</param>
     /// <param name="allTalk">Stops a stub AllTalk scenario <c>alltalk-switch</c> left running.</param>
     /// <param name="engine">Its client-language override (part <c>options:pocket-language</c>) is cleared.</param>
     /// <param name="reloadVoices">Runs after a voice WAV of <c>dialog-voice-dropdown</c> was deleted, so its DB row goes too.</param>
+    /// <param name="voiceless">Enables the voices an unloaded <c>ui:batch-voiceless</c> left disabled.</param>
     public CleanupStage(Configuration config, IDatabaseService db, INpcDataService npcData, IGameVoiceReferenceService gameVoice,
         IE2eGameSound? gameSound = null, IGameVoiceCharacterService? characters = null, string? pluginConfigDir = null,
-        IAlltalkInstanceService? allTalk = null, IEchokrauTtsInstanceService? engine = null, Func<Task>? reloadVoices = null)
+        IAlltalkInstanceService? allTalk = null, IEchokrauTtsInstanceService? engine = null, Func<Task>? reloadVoices = null,
+        E2eVoicelessVoices? voiceless = null)
     {
+        _voiceless = voiceless;
         _allTalk = allTalk;
         _engine = engine;
         _reloadVoices = reloadVoices;
@@ -78,6 +82,7 @@ public sealed class CleanupStage : E2eStage
                                       $"{s.TouchedOptions.Count} option(s): {string.Join(", ", s.CreatedIds.Concat(s.TouchedOptions.Keys))}."));
         }
 
+        var voices = _voiceless?.Restore(ctx);
         _engine?.SetClientLanguageOverride(null);
         var options = RestoreOptions(ctx);
         if (AllTalkSwitchScenario.RestoreAllTalkOptions(ctx.State, _config))
@@ -100,12 +105,15 @@ public sealed class CleanupStage : E2eStage
         var detail = $"{removed} created id(s) removed, {selftest} '{PipelineCheck.SpeakerName}' character(s) removed, " +
                      $"options restored: {(options.Count == 0 ? "none" : string.Join(", ", options))}; game-voice opt-in off" +
                      (edits ? "; game-voice character edits put back" : "") +
+                     (voices == null ? "" : $"; {voices.Enabled} voices enabled again") +
                      (saves ? "; the E2E save folder removed." : ".");
-        if (kept.Count == 0 && leftRows == 0) return Task.FromResult(SelfTestResult.Pass(detail));
+        var voiceProblems = voices?.Problems ?? [];
+        if (kept.Count == 0 && leftRows == 0 && voiceProblems.Count == 0) return Task.FromResult(SelfTestResult.Pass(detail));
 
         var problems = new List<string>();
         if (kept.Count > 0) problems.Add($"still listed: {string.Join(", ", kept)}");
         if (leftRows > 0) problems.Add($"{leftRows} '{PipelineCheck.SpeakerName}' row(s) left");
+        if (voiceProblems.Count > 0) problems.Add($"voices: {string.Join(", ", voiceProblems)}");
         return Task.FromResult(SelfTestResult.Fail($"{detail} Not clean - {string.Join("; ", problems)}."));
     }
 

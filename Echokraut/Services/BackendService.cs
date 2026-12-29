@@ -549,6 +549,8 @@ public class BackendService : IBackendService, IDisposable
             _log.Debug(nameof(GetVoiceOrRandom), $"Voice: {picked} for NPC: {npcData.Name}", eventId);
         else if (!_config.HasLiveGeneration)
             _log.Debug(nameof(GetVoiceOrRandom), $"No voice for NPC: {npcData.Name} (Audio Files Only, not needed)", eventId);
+        else if (NarratorVoicePolicy.Selected(ekVoices, _config.NarratorVoice) is { IsEnabled: false })
+            _log.Info(nameof(GetVoiceOrRandom), $"No voice for NPC: {npcData.Name} (the narrator voice is disabled, no stand-in)", eventId);
         else
             _log.Error(nameof(GetVoiceOrRandom), $"Couldn't find voice for NPC: {npcData.Name}", eventId);
     }
@@ -612,7 +614,8 @@ public class BackendService : IBackendService, IDisposable
         // Cheap: _db.GetVoices() serves a cached list, and the common case writes nothing.
         if (string.IsNullOrWhiteSpace(npcData.Name))
         {
-            var narrator = NarratorVoicePolicy.Resolve(
+            // A disabled narrator is assigned too: the row must not keep speaking with another voice.
+            var narrator = NarratorVoicePolicy.Selected(
                 _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList(), _config.NarratorVoice);
             if (narrator == null || narrator.BackendVoice == npcData.voice)
                 return false;
@@ -659,7 +662,7 @@ public class BackendService : IBackendService, IDisposable
         var bodyType = npcData.BodyType;
 
         // The user's narrator pick overrules the flagged default; an empty or stale pick falls
-        // back to it (NarratorVoicePolicy).
+        // back to it, a disabled narrator gives no fallback (NarratorVoicePolicy).
         var defaultVoice = NarratorVoicePolicy.Resolve(voices, _config.NarratorVoice);
 
         // Short-circuit only if the existing voice still fits the NPC. After a Race/Gender
@@ -680,7 +683,7 @@ public class BackendService : IBackendService, IDisposable
         {
             for (var i = 0; i < voices.Count; i++)
             {
-                if (voices[i].VoiceName.Contains(npcName, StringComparison.OrdinalIgnoreCase))
+                if (voices[i].IsEnabled && voices[i].VoiceName.Contains(npcName, StringComparison.OrdinalIgnoreCase))
                     return voices[i];
             }
         }

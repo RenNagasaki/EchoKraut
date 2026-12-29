@@ -170,9 +170,21 @@ BUG FIXES
   or elder voice, random NPC voice) were lost after a restart; only the
   narrator pick was kept. They are now saved at once and used right away.
 
+[Voices] A disabled voice no longer speaks
+  When no voice fits a character, the narrator voice you picked steps in. If
+  you disable that voice, nothing replaces it: these characters and narrated
+  text stay silent until you enable it or pick another narrator voice.
+  Without a pick the voice pack's Narrator.wav steps in, if there is one and
+  it is enabled. Until now a disabled voice could go on speaking. In "Audio
+  Files Only" mode clips that are already saved still play.
+
 [Voices] Voice samples no longer go silent
   After a clip of the Characters page had been stopped, every later voice
   sample stayed silent and its button stuck on "Stop".
+
+[Characters] The result of a batch no longer runs into the clip counter
+  The line after "Generate all missing" now names at most two characters
+  without a voice and ends before the "saved / total" counter.
 
 [Dialogue] Toolbar clicks no longer cut the voice off
   Clicking Auto-advance, Mute or the voice selection below a dialogue stopped

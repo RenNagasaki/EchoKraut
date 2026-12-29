@@ -315,9 +315,9 @@ public class VoiceClipManagerService : IVoiceClipManagerService
                 }
             }
 
-            if (string.IsNullOrEmpty(message.Speaker?.voice))
+            if (!HasUsableVoice(message.Speaker))
             {
-                _log.Warning(nameof(GenerateForVoiceClip), $"No voice assigned for voice clip {voiceClip.Id}", eventId);
+                _log.Warning(nameof(GenerateForVoiceClip), $"No enabled voice assigned for voice clip {voiceClip.Id}", eventId);
                 return VoiceClipGenerationResult.NoVoice;
             }
 
@@ -372,6 +372,10 @@ public class VoiceClipManagerService : IVoiceClipManagerService
         }
     }
 
+    /// <summary>A voice is assigned and not disabled; a key the store does not know is left to the engine.</summary>
+    private bool HasUsableVoice(NpcMapData? speaker) =>
+        !string.IsNullOrEmpty(speaker?.voice) && _backend.ResolveVoice(speaker) is not { IsEnabled: false };
+
     /// <summary>
     /// Generate one shareable alias variant (male or female) of a placeholder clip and persist
     /// it as its own row in voice_clip_generations (player_content_id=0, alias_gender=1|2).
@@ -387,10 +391,10 @@ public class VoiceClipManagerService : IVoiceClipManagerService
             message.NoCache = true;
             eventId = message.EventId;
 
-            if (string.IsNullOrEmpty(message.Speaker?.voice))
+            if (!HasUsableVoice(message.Speaker))
             {
                 _log.Warning(nameof(GenerateAliasVariant),
-                    $"No voice on clip {voiceClip.Id}; skipping alias gender={aliasGender}", eventId);
+                    $"No enabled voice on clip {voiceClip.Id}; skipping alias gender={aliasGender}", eventId);
                 return;
             }
 

@@ -103,6 +103,14 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
         };
         _developerToolRow.AddNode(_gameDataToolsButton);
         _developerToolRow.AddNode(_developerGvCharactersButton);
+        _developerToolRow.AddNode(Button(Loc.S("Clear logs"), 100, OnClearLogsClick));
+    }
+
+    private void OnClearLogsClick()
+    {
+        _log.ClearLogs(LogTabs[_activeLogTab].Source);
+        _logsFirstEntry[_activeLogTab] = null;
+        _logsDirty[_activeLogTab] = true;
     }
 
     // A stale click after developer mode went off opens nothing; the manager adds the live-generation guard.
@@ -132,19 +140,12 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
         _logsErrorCheck = Check(Loc.S("Show error logs"), w, false, v => UpdateActiveLogConfig(cfg => cfg.ShowErrorLog = v));
         _logsId0Check = Check(Loc.S("Show ID 0 entries"), w, false, v => UpdateActiveLogConfig(cfg => cfg.ShowId0 = v));
         _logsJumpCheck = Check(Loc.S("Always jump to bottom"), w, false, v => UpdateActiveLogConfig(cfg => cfg.JumpToBottom = v));
-        var clearButton = Button(Loc.S("Clear logs"), 100, () =>
-        {
-            _log.ClearLogs(LogTabs[_activeLogTab].Source);
-            _logsFirstEntry[_activeLogTab] = null;
-            _logsDirty[_activeLogTab] = true;
-        });
 
         _logsOptionsRow = new HorizontalListNode { Size = new Vector2(w, 26), ItemSpacing = 8, Position = new Vector2(x, y) };
         _logsOptionsRow.AddNode(_logsDebugCheck);
         _logsOptionsRow.AddNode(_logsErrorCheck);
         _logsOptionsRow.AddNode(_logsId0Check);
         _logsOptionsRow.AddNode(_logsJumpCheck);
-        _logsOptionsRow.AddNode(clearButton);
         y += 30;
 
         // ListNode rows are Width - 16 wide (scrollbar 8 + gap 8); header and filter columns match them.
@@ -169,7 +170,8 @@ public sealed unsafe partial class NativeConfigWindow : E2eUi.IE2eVerbatimTexts
             _logsFilterMessage = v;
             _logsDirty[_activeLogTab] = true;
         }));
-        _logsFilterRow.AddNode(Input(Loc.S("Filter"), LogRowNode.IdWidth, 10, _logsFilterId, v =>
+        // No placeholder: the column is too narrow for it in Japanese.
+        _logsFilterRow.AddNode(Input("", LogRowNode.IdWidth, 10, _logsFilterId, v =>
         {
             _logsFilterId = v;
             _logsDirty[_activeLogTab] = true;

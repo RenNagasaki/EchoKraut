@@ -33,6 +33,7 @@ public sealed class E2eEngineLockedPartTests : IDisposable
     private readonly E2eEngineLockedPart _part;
     private string? _backendAfterRestart;
     private int _restarts;
+    private Task _windowRefreshHold = Task.CompletedTask;
 
     public E2eEngineLockedPartTests()
     {
@@ -59,15 +60,16 @@ public sealed class E2eEngineLockedPartTests : IDisposable
             return Task.FromResult(true);
         });
         var storage = new EchokrauTtsEngineStorageService(_config, _engine.Object, new Mock<ILogService>().Object, new HttpClient(_wrapper));
-        _windows = EngineStorageWindows.Create(storage, _wrapper, () => _engine.Object.RestartInstanceAsync());
+        _windows = EngineStorageWindows.Create(storage, _wrapper, () => _engine.Object.RestartInstanceAsync(),
+            () => _windowRefreshHold);
         var poll = TimeSpan.FromMilliseconds(1);
         var ui = new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, poll, TimeSpan.FromMilliseconds(300));
         _part = new E2eEngineLockedPart(storage, _engine.Object, TestHost.Windows, _config,
-            new E2eEngineStorageUi(storage, _config, ui, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), poll),
+            new E2eEngineStorageUi(storage, _config, ui, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), poll),
             _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse
             {
                 backend = _restarts > 0 ? _backendAfterRestart ?? Active : Active,
-            }), () => _locks, TimeSpan.FromSeconds(5), poll);
+            }), () => _locks, TimeSpan.FromMinutes(1), poll);
     }
 
     private string Models => Path.Combine(TtsPaths.EchokrauTtsRoot(_root), "models");
@@ -109,6 +111,20 @@ public sealed class E2eEngineLockedPartTests : IDisposable
         Assert.Equal(2, _restarts);
         Assert.Equal(Active, _state.Marks[EngineStage.ActiveEngineMark]);
         Assert.True(_locks.Disposed);
+    }
+
+    [Fact]
+    public async Task WindowRefreshStartsLate_ThePartWaitsForItBeforeItsOwn_AndPasses()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _windowRefreshHold = hold.Task;
+
+        var run = Task.Run(() => RunAsync());
+        var askedEarly = SpinWait.SpinUntil(() => _wrapper.Asked, TimeSpan.FromMilliseconds(200));
+        hold.SetResult();
+
+        Assert.False(askedEarly);
+        Assert.Equal(SelfTestOutcome.Pass, (await run).Outcome);
     }
 
     [Fact]

@@ -29,6 +29,7 @@ itself when a file in `Queue/` is read; the files under `docs/claude/services/` 
 | E2E on a host without local hosting (XIV on Mac): skip rule, request rules, reload wait + reloads by recreating the DLL, Mac runner `tools/e2e/mac/`, part `ui:host-platform` | `docs/claude/services/e2e-run-host-platform.md` |
 | E2E stage `ui` OmniVoice steps parts, probe geometry (`InClip`) | `docs/claude/services/e2e-run-ui-omnivoice.md` |
 | E2E part `ui:dropdown-close`, `DropDowns` probe | `docs/claude/services/e2e-run-ui-dropdowns.md` |
+| E2E layout and colour checks (`ui:lang`, mode buttons), real mouse click `ui:list-click`, `ui:batch-voiceless` | `docs/claude/services/e2e-run-ui-layout.md` |
 | E2E mixed wrapper state (B8), wrapper CLI cases without the game (B10, `tools/e2e/wrapper-cli.sh`) | `docs/claude/services/e2e-run-wrapper.md` |
 | E2E release test plan parts: `options:pocket-language`, `latency:*`, `fps:*`, scenarios `dialog-voice-dropdown`, `alltalk-switch` | `docs/claude/services/e2e-run-release-parts.md` |
 

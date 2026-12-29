@@ -144,7 +144,7 @@ public sealed partial class UiStage
     [
         (NativeConfigWindow.HomeTabStep, "Home", NativeConfigWindow.HomeScrollEndStep, NativeConfigWindow.HomeScrollStartStep,
             [HomeView.CommandHint]),
-        (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, ["Game Data Tools", "Clear logs"]),
+        (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, ["Game Data Tools", "Clear logs", "Always jump to bottom"]),
     ];
 
     private async Task JudgePanelEndAsync(string panel, string? endStep, string? startStep, IReadOnlyList<string> lastTexts,
@@ -275,7 +275,9 @@ public sealed partial class UiStage
     /// <summary>
     /// Part <c>voice-pack</c> (local engine only): Download asks "Replace the voices?" because the engine voice folder
     /// has files; closing the question (Cancel) starts nothing and leaves the folder as it was; Download + confirm
-    /// replaces it, the panel says Done, the folder holds the pack and the voice list lists exactly its samples.
+    /// replaces it, the panel says Done, the folder holds the pack and the voice list lists exactly its samples. While
+    /// the download runs every mode button of the Engine tab is greyed and none gold, afterwards the selected one is gold again;
+    /// a download that ends before this is seen is a problem, never a silent pass.
     /// </summary>
     private async Task<SelfTestResult> VoicePackAsync(E2eContext ctx, CancellationToken ct)
     {
@@ -307,8 +309,16 @@ public sealed partial class UiStage
             if (await AskAsync() is { } askAgain) return SelfTestResult.Fail(problems.Append(askAgain).Aggregate((a, b) => $"{a}; {b}") + ".");
             if (await _ui.StepAsync(config, NativeConfigWindow.VoicePackConfirmStep, ct).ConfigureAwait(false) is { } confirmError)
                 return SelfTestResult.Fail($"{NativeConfigWindow.VoicePackConfirmStep}: {confirmError}");
+            var lockedProblem = await ModeButtonsProblemAsync(locked: true, ct).ConfigureAwait(false);
+            if (await _ui.StepAsync(config, NativeConfigWindow.VoiceSourcesStep, ct).ConfigureAwait(false) is { } backError)
+                return SelfTestResult.Fail($"back to the voice sources during the download: {backError}");
             var done = Loc.S("Done");
             var failed = Loc.S(NativeConfigWindow.PlayerStatusFailed);
+            if (lockedProblem != null)
+            {
+                var ended = await _ui.StateAsync(config).ConfigureAwait(false) is { } now && (now.Shows(done) || now.Shows(failed));
+                problems.Add($"locked mode buttons not seen during the download: {lockedProblem}" + (ended ? " (the download was over right after the read)" : ""));
+            }
             var end = await _ui.WaitForAsync(config, w => w.Shows(done) || w.Shows(failed), _voicePackWait, ct).ConfigureAwait(false);
             if (end == null) return SelfTestResult.Fail($"voice pack not done {_voicePackWait.TotalMinutes:0} min after confirming");
             if (end.Shows(failed)) return SelfTestResult.Fail("the voice pack download failed: " + failed);
@@ -319,9 +329,13 @@ public sealed partial class UiStage
             var listed = await WaitForVoiceCountAsync(wavs, ct).ConfigureAwait(false);
             if (listed != wavs) problems.Add($"the voice list lists {listed} voice(s), the folder holds {wavs} sample(s)");
 
+            if (await ModeButtonsProblemAsync(locked: false, ct).ConfigureAwait(false) is { } idleProblem)
+                problems.Add($"mode buttons after the download: {idleProblem}");
+
             return problems.Count == 0
                 ? SelfTestResult.Pass($"Download asked first ('{replaces}'); Cancel started nothing and left the folder as it was; " +
-                                      $"confirmed: Done, {fileDetail}, the voice list lists all {listed}.")
+                                      $"confirmed: Done, {fileDetail}, the voice list lists all {listed}; during the download every mode button was " +
+                                      $"greyed and none gold, afterwards only '{ModeButtonLabel(_config.ActiveInstanceType)}' is gold.")
                 : SelfTestResult.Fail(string.Join("; ", problems) + ".");
         }
         finally

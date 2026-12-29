@@ -101,8 +101,7 @@ public static class E2eUiChecks
             var want = expected.Take(names.Count).ToList();
             if (!names.SequenceEqual(want, StringComparer.Ordinal))
                 problems.Add($"options {string.Join(" | ", names.Select(Quote))} != expected {string.Join(" | ", want.Select(Quote))}");
-            foreach (var cut in rendered.Where(t => t.Overflows))
-                problems.Add($"{Quote(cut.Text)} cut off ({cut.DrawWidth:0} px text in {cut.NodeWidth:0} px)");
+            problems.AddRange(rendered.Where(t => t.Overflows).Select(SizeCut).OfType<string>());
         }
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
@@ -153,15 +152,16 @@ public static class E2eUiChecks
     private static string CutNote(string label, IReadOnlyList<OwnedWindowText> closed, IReadOnlyList<OwnedWindowText> open)
     {
         var before = closed.Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
-        var cut = open.FirstOrDefault(t => !before.Contains(t.Text) && Stem(t.Text) is { Length: > 0 } stem
+        var cut = open.FirstOrDefault(t => !before.Contains(t.Text) && EllipsisStem(t.Text) is { Length: > 0 } stem
                                            && stem.Length < label.Length && label.StartsWith(stem, StringComparison.Ordinal));
         return cut == null ? "" : $" (cut to {Quote(cut.Text)})";
-
-        static string? Stem(string text) =>
-            text.EndsWith("...", StringComparison.Ordinal) ? text[..^3]
-            : text.EndsWith('…') ? text[..^1]
-            : null;
     }
+
+    /// <summary>What stands before a closing ellipsis, null when the text ends without one.</summary>
+    internal static string? EllipsisStem(string text) =>
+        text.EndsWith("...", StringComparison.Ordinal) ? text[..^3]
+        : text.EndsWith('…') ? text[..^1]
+        : null;
 
     /// <summary>
     /// Texts of <paramref name="group"/> (indexes into <paramref name="all"/>) that overlap another text of
@@ -263,11 +263,16 @@ public static class E2eUiChecks
         foreach (var t in texts)
         {
             if (!t.InClip) problems.Add($"{Quote(t.Text)} {Describe(t.Rect)} outside the visible area");
-            if (t.Overflows) problems.Add($"{Quote(t.Text)} cut off ({t.DrawWidth:0} px text in {t.NodeWidth:0} px)");
-            if (t.CutVertically) problems.Add($"{Quote(t.Text)} cut off ({t.DrawHeight:0} px high text in {t.NodeHeight:0} px)");
+            if (SizeCut(t) is { } size) problems.Add(size);
         }
         return problems.Count == 0 ? null : string.Join("; ", problems);
     }
+
+    /// <summary>A text that needs more room than its node gives it (wide single line, too tall wrapped text), null when it fits.</summary>
+    internal static string? SizeCut(OwnedWindowText t) =>
+        t.Overflows ? $"{Quote(t.Text)} cut off ({t.DrawWidth:0} px text in {t.NodeWidth:0} px)"
+        : t.CutVertically ? $"{Quote(t.Text)} cut off ({t.DrawHeight:0} px high text in {t.NodeHeight:0} px)"
+        : null;
 
     private static string Describe(ProbeRect r) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"at ({r.X:0},{r.Y:0}) {r.Width:0}x{r.Height:0}");
@@ -402,5 +407,5 @@ public static class E2eUiChecks
         voices.Where(v => v.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || v.Note.Contains(term, StringComparison.OrdinalIgnoreCase))
             .Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
 
-    private static string Quote(string s) => "'" + s + "'";
+    internal static string Quote(string s) => "'" + s + "'";
 }

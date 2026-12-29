@@ -80,8 +80,8 @@ Moved verbatim from `e2e-run-ui.md` on 2026-12-14 (size budget). Never loads by 
 
 **Part order and the list seed** (`UiStage.Parts`): `lists` seeds (`EnsureSeededAsync`, mark `ui-seed`); `reopen-lists`,
 `characters`, `voice-page`, `sweep`, `clamp`, `loc`, `lang` and `panel-ends` run on the seed, so the Characters page steps, its labels and
-its panel end are really checked (an E2E config after reset maps no character); `search` comes last on the seed and removes
-it; then `character-clips` and `character-volume` on their own seed, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`. `host-platform` comes right after `dev-off`
+its panel end are really checked (an E2E config after reset maps no character); `list-click`, then `search` come last on the seed, `search` removes
+it; then `character-clips`, `character-volume` and `batch-voiceless` on their own seed, before `voice-pack`/`audio-package`. `gv-detail-first-tab` stays before `sweep`. `host-platform` comes right after `dev-off`
 (it may write `InstanceType` = Local and puts it back before any later part reads the mode).
 
 ## Moved player tools (plan 2026-12-11-ui-developer-mode, `UiStage.Packages.cs`)
@@ -90,7 +90,7 @@ Three parts before `:changelog`, in this order, with `search` between `panel-end
   pronunciation drill-down with live generation (`page:settings/<id>`, `scroll:settings:end`, judged,
   `scroll:settings:start`; Back twice at the end, the drill-down's Back leads to Text), then `UiStage.MainTabEnds`: Home
   (`list:home:end|start`, footer hint "/ek opens this window - /ekt toggles voicing"), Developer (tool row "Game Data
-  Tools" and the last log option "Clear logs"); then `CharactersEndsAsync`: the Characters list at its end shows "Generate
+  Tools", "Clear logs" and the last log option "Always jump to bottom"); then `CharactersEndsAsync`: the Characters list at its end shows "Generate
   all missing" and the clip counter (`CharacterListView.TotalsFormat`, `CounterProblem`) inside the panel, the first row's
   page shows "Delete saved" and its clip list reaches its last row (no mapped character = page noted as not checked); then the voice sources page
   (`scroll:voice-sources:end`): each panel's "Idle" judged in its own band, title to next title / window bottom

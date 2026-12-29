@@ -22,7 +22,7 @@ public static class VoiceClipGenerationText
     internal const string WaitingForLive = "Generating voice clips... (paused for live dialogue)";
     internal const string Narrator = "Narrator";
 
-    internal const int MaxNamesShown = 3;
+    internal const int MaxNamesShown = 2;
 
     internal static readonly string[] Keys =
     [

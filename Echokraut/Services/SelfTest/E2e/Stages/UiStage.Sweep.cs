@@ -235,9 +235,12 @@ public sealed partial class UiStage
         }
         ClearChangelogMarks(ctx);
         return all.Count == 0
-            ? SelfTestResult.Pass($"After the update reload the changelog opened by itself once ('Echokraut {_pluginVersion}', only {EntryVersion}); after 'I've read it' and a reload neither it nor the wizard opened.")
+            ? SelfTestResult.Pass($"After the update reload the changelog opened by itself once ('{WindowSubtitle}', only {EntryVersion}); after 'I've read it' and a reload neither it nor the wizard opened.")
             : SelfTestResult.Fail(string.Join("; ", all) + ".");
     }
+
+    /// <summary>What every own window shows in its title bar.</summary>
+    private string WindowSubtitle => $"Echokraut {_pluginVersion}";
 
     private async Task<List<string>> AfterFirstReloadAsync(CancellationToken ct)
     {
@@ -251,9 +254,8 @@ public sealed partial class UiStage
         await _ui.SettleAsync(ct).ConfigureAwait(false);
         state = await _ui.StateAsync(OwnedWindowIds.Changelog).ConfigureAwait(false) ?? state;
         var title = Loc.S("What's New");
-        var subtitle = $"Echokraut {_pluginVersion}";
         if (!state.Shows(title)) problems.Add($"changelog title '{title}' not shown");
-        if (!state.Shows(subtitle)) problems.Add($"version '{subtitle}' not in the title bar");
+        if (!state.Shows(WindowSubtitle)) problems.Add($"version '{WindowSubtitle}' not in the title bar");
         var unseen = _changelog.GetUnseenChangelogs();
         if (unseen.Count != 1 || unseen[0].Version != EntryVersion)
             problems.Add($"unseen entries {string.Join(", ", unseen.Select(u => u.Version))} instead of only {EntryVersion}");

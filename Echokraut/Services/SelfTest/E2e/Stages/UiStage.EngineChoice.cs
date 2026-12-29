@@ -13,8 +13,8 @@ namespace Echokraut.Services.SelfTest.E2e.Stages;
 
 /// <summary>
 /// Part <c>engine-choice</c> (plan 2026-12-13-ui-engine-page): the Engine tab's engine selector as
-/// <see cref="EngineChoiceView"/> decides it (dropdown while AllTalk is the engine, else the plain line), a click on the
-/// selected mode button dispatches nothing, and the AllTalk switch confirm of the Engine tab (only on a run whose own
+/// <see cref="EngineChoiceView"/> decides it (dropdown while AllTalk is the engine, else the plain line), only the
+/// selected mode button has the gold text and a click on it dispatches nothing, and the AllTalk switch confirm of the Engine tab (only on a run whose own
 /// engine is AllTalk; the confirming answer is covered by part <c>wizard</c>).
 /// </summary>
 public sealed partial class UiStage
@@ -31,14 +31,45 @@ public sealed partial class UiStage
         var declared = await _ui.DropDownCasesAsync(OwnedWindowIds.Config).ConfigureAwait(false);
         problems.AddRange(EngineSelectorProblems(tab.State!, engine, declared));
         var mode = _config.ActiveInstanceType;
+        if (await ModeButtonsProblemAsync(locked: false, ct).ConfigureAwait(false) is { } colours) problems.Add($"mode buttons: {colours}");
         problems.AddRange(await SelectedModeClickAsync(engine, ct).ConfigureAwait(false));
         var confirmRun = engine == TTSBackends.Alltalk;
         if (confirmRun) problems.AddRange(await EnginePageConfirmAsync(ct).ConfigureAwait(false));
         var selector = EngineChoiceView.SelectorShown(engine) ? "engine selector dropdown (AllTalk is the engine)" : $"plain line '{PlainEngineLine()}'";
         var confirm = confirmRun ? "the EchokrauTTS pick asks first and Cancel keeps AllTalk" : EnginePageConfirmSkipped;
         return problems.Count == 0
-            ? SelfTestResult.Pass($"{selector}; a click on the selected mode button ({mode}) dispatched nothing; {confirm}.")
+            ? SelfTestResult.Pass($"{selector}; only the selected mode '{ModeButtonLabel(mode)}' is gold; a click on the selected mode button ({mode}) dispatched nothing; {confirm}.")
             : SelfTestResult.Fail(string.Join("; ", problems) + ".");
+    }
+
+    private static readonly AlltalkInstanceType[] ButtonModes = [AlltalkInstanceType.Local, AlltalkInstanceType.Remote, AlltalkInstanceType.None];
+
+    private static string ModeButtonLabel(AlltalkInstanceType mode) => Loc.S(mode switch
+    {
+        AlltalkInstanceType.Local => "Local TTS",
+        AlltalkInstanceType.Remote => "Remote Server",
+        _ => "Audio Files Only",
+    });
+
+    /// <summary>
+    /// Engine tab: the mode buttons' colours (<see cref="E2eLayoutChecks.ModeColours"/>), read until they are right or the UI wait
+    /// ends, because the button's timeline needs some frames after a change; then the last problem.
+    /// </summary>
+    private async Task<string?> ModeButtonsProblemAsync(bool locked, CancellationToken ct)
+    {
+        const string config = OwnedWindowIds.Config;
+        if (await _ui.StepAsync(config, NativeConfigWindow.EngineTabStep, ct).ConfigureAwait(false) is { } tabError) return tabError;
+        var dimmable = ButtonModes.Where(m => m != AlltalkInstanceType.Local || _platform.LocalHostingSupported).Select(ModeButtonLabel).ToList();
+        var labels = ButtonModes.Select(ModeButtonLabel).ToList();
+        var problem = "the config window is not open";
+        var right = await _ui.WaitForAsync(config, w =>
+        {
+            if (!w.IsOpen) return false;
+            var found = E2eLayoutChecks.ModeColours(w.Texts, labels, ModeButtonLabel(_config.ActiveInstanceType), locked, dimmable);
+            problem = found ?? problem;
+            return found == null;
+        }, _ui.Wait, ct).ConfigureAwait(false);
+        return right == null ? problem : null;
     }
 
     internal static string PlainEngineLine() => $"{Loc.S("Engine")}: {EngineChoiceView.Label(TTSBackends.EchokrauTTS)}";

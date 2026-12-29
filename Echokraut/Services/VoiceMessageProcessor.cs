@@ -434,6 +434,13 @@ public class VoiceMessageProcessor : IVoiceMessageProcessor, IDisposable
 
             // The voice store, not npcData.Voice: that resolves against the entry's own, often empty, list.
             var voice = _backend.ResolveVoice(npcData);
+            if (voice is { IsEnabled: false } && !onlyRequest && _config.HasLiveGeneration)
+            {
+                _log.Info(nameof(ProcessSpeechAsync), $"Voice is disabled: {npcData}", eventId);
+                _log.End(nameof(ProcessSpeechAsync), eventId);
+                return Stopped();
+            }
+
             if (voice != null && voice.Volume == 0f && !onlyRequest && _config.HasLiveGeneration)
             {
                 _log.Info(nameof(ProcessSpeechAsync), $"Voice is muted: {npcData}", eventId);

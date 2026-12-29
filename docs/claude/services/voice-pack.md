@@ -57,17 +57,21 @@ order:
 1. `Configuration.NarratorVoice` — the user's pick, stored as the **backend voice key**. Set from
    the per-voice Configure window ("Use as narrator voice"); one config key, so it is exclusive by
    construction.
-2. otherwise the `IsDefault` flag, which `MapVoices` puts on `Constants.NARRATORVOICE`
+2. otherwise (no pick, or a key that no longer exists) the `IsDefault` flag, which `MapVoices` puts on `Constants.NARRATORVOICE`
    (`Narrator.wav`) when that voice first appears.
 
-`NarratorVoicePolicy.Resolve(voices, pick)` answers "which voice"; `IsFilterExempt(voice, pick)`
+`NarratorVoicePolicy.Selected(voices, pick)` answers "which voice counts", `Resolve` the same but null while that voice
+is disabled; `IsFilterExempt(voice, pick)`
 answers "may the race/gender filter reject it" and is what `IsVoiceFittingForNpc` calls.
 Three decisions worth knowing before touching this:
-- **A pick that names a missing or disabled voice falls back to the flagged default.** A stale key
-  (voice pack replaced, voice switched off) must not leave narration mute.
-  Without a flagged default (pack 1.1.0 ships no `Narrator.wav`) `Resolve` is null and the nameless
-  row keeps its last voice, even a disabled one (pinned by `BackendServiceTests.EnsureFittingVoice_NoShippedNarrator_*`).
-  Decided 2026-12-05 for 0.20.0.0: changelog and checklist describe this; Narrator.wav in a pack is open.
+- **A disabled voice never speaks, and a disabled narrator has no stand-in** (developer decision 2026-12-29, from 0.21.0.0;
+  replaces 2026-12-05 "narration never goes silent"). The assignment stays stored, so enabling the voice brings it back:
+  `VoiceMessageProcessor` stops the line and `VoiceClipManagerService` returns `NoVoice` while the resolved voice is disabled.
+  `EnsureFittingVoice` moves a nameless row onto a disabled pick too, else it would go on speaking with `Narrator.wav`.
+  `PickVoice` matches by name among enabled voices only.
+  Not a defect: "Audio Files Only" mode and Drive-only requests generate nothing, so clips already saved still play there.
+- **Without any narrator** (no pick, pack 1.1.0 ships no `Narrator.wav`) the nameless row keeps its last voice
+  (`BackendServiceTests.EnsureFittingVoice_NoShippedNarrator_*`).
 - **`IsFilterExempt` exempts BOTH the pick and the flagged `Narrator.wav`,** even while overridden:
   the flagged one is still the fallback if the pick goes away, and revoking its pass would re-roll
   every NPC already sitting on it. Overriding changes what `Resolve` hands out, not who is exempt.

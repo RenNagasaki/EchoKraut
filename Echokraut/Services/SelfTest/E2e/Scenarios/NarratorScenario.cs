@@ -15,7 +15,7 @@ namespace Echokraut.Services.SelfTest.E2e.Scenarios;
 /// Narrator voice (test plan R5): pick a voice (what "Use as narrator voice" stores) → a line without a speaker
 /// uses it → plugin reload (<see cref="E2eSelfReload"/>; the stage restarts and this scenario resumes from
 /// <see cref="PhaseMark"/>) → still picked → unpicked → the shipped <c>Narrator.wav</c> → picked again but the
-/// voice switched off → <c>Narrator.wav</c>; without a flagged <c>Narrator.wav</c> both keep the pick.
+/// voice switched off → no line at all; without a flagged <c>Narrator.wav</c> the unpicked line keeps the pick.
 /// <see cref="NarratorVoicePolicy.Resolve"/> is asserted next to every
 /// line. The original pick and the voice's enabled state are put back.
 /// </summary>
@@ -128,17 +128,19 @@ public sealed class NarratorScenario : E2eScenario
         {
             voice.IsEnabled = false;
             _npcData.SaveVoice(voice);
-            await StepAsync(ctx, "picked but switched off", fallbackLine, flagged, problems).ConfigureAwait(false);
+            await StepAsync(ctx, "picked but switched off", null, null, problems, silentVoice: picked).ConfigureAwait(false);
         }
         if (problems.Count > 0) return Finish(ctx, problems);
         return Finish(ctx, problems, flagged == null
-            ? $"'{picked}' narrates when picked and {restart}; no Narrator.wav in the voice pack, so unpicked and switched off it keeps narrating."
-            : $"'{picked}' narrates when picked and {restart}; unpicked and switched off '{flagged}' takes over.");
+            ? $"'{picked}' narrates when picked and {restart}; no Narrator.wav in the voice pack, so unpicked it keeps narrating; switched off the line stays silent."
+            : $"'{picked}' narrates when picked and {restart}; unpicked '{flagged}' takes over; switched off the line stays silent.");
     }
 
     /// <summary>One line without a speaker: the policy must resolve <paramref name="expectedPolicy"/> and the queued
-    /// line must use <paramref name="expected"/>. The clip row the line logged is deleted again.</summary>
-    private async Task StepAsync(E2eContext ctx, string step, string expected, string? expectedPolicy, List<string> problems)
+    /// line must use <paramref name="expected"/>; null = no line may be queued, and it must have been stopped on
+    /// <paramref name="silentVoice"/>, not by an error. The clip row the line logged is deleted again.</summary>
+    private async Task StepAsync(E2eContext ctx, string step, string? expected, string? expectedPolicy, List<string> problems,
+        string? silentVoice = null)
     {
         var policy = NarratorVoicePolicy.Resolve(_npcData.GetEchokrautVoices(), _config.NarratorVoice)?.BackendVoice;
         if (!string.Equals(policy, expectedPolicy, StringComparison.OrdinalIgnoreCase))
@@ -147,7 +149,14 @@ public sealed class NarratorScenario : E2eScenario
         var speech = await _speaker.SendAsync(TextSource.AddonTalk, _speaker.TestText, speakerName: string.Empty).ConfigureAwait(false);
         _playback.ClearQueue(TextSource.AddonTalk);
         if (speech.Queued is { VoiceClipId: > 0, LoadedLocally: false } logged) DeleteClip(ctx, logged.VoiceClipId);
-        if (speech.Queued is not { } message) problems.Add($"{step}: narrator line not queued ({speech.WhyNotQueued()})");
+        if (expected == null)
+        {
+            if (speech.Queued is { } spoken) problems.Add($"{step}: narrator line uses '{spoken.Speaker?.voice}' instead of staying silent");
+            else if (speech.Error != null) problems.Add($"{step}: silent because of an error ({speech.Error})");
+            else if (!string.Equals(speech.Speaker?.voice, silentVoice, StringComparison.OrdinalIgnoreCase))
+                problems.Add($"{step}: silent on '{speech.Speaker?.voice ?? "no speaker"}' instead of '{silentVoice}'");
+        }
+        else if (speech.Queued is not { } message) problems.Add($"{step}: narrator line not queued ({speech.WhyNotQueued()})");
         else if (!string.Equals(message.Speaker?.voice, expected, StringComparison.OrdinalIgnoreCase))
             problems.Add($"{step}: narrator line uses '{message.Speaker?.voice}' instead of '{expected}'");
     }

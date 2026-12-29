@@ -62,6 +62,7 @@ public sealed partial class UiStage : E2eStage
     private readonly TimeSpan _packageWait;
     private readonly IHostPlatformService _platform;
     private readonly E2eCharacterClipsSeams? _characterClips;
+    private readonly IE2eMouse? _mouse;
 
     /// <summary>Every text the parts saw (for the untranslated-text part); lost on a reload, which comes last.</summary>
     private readonly List<string> _seenTexts = [];
@@ -76,8 +77,9 @@ public sealed partial class UiStage : E2eStage
         TimeProvider? time = null, Func<IReadOnlyList<string>>? phoneticOriginals = null,
         Func<IReadOnlyList<string>>? npcNames = null, TimeSpan? voicePackWait = null, TimeSpan? packageWait = null,
         Func<IReadOnlyList<string>>? playerNames = null, E2eCharacterClipsSeams? characterClips = null,
-        E2eUpdateConfigSeams? updateConfig = null)
+        E2eUpdateConfigSeams? updateConfig = null, IE2eMouse? mouse = null)
     {
+        _mouse = mouse;
         _updateConfig = updateConfig;
         _characterClips = characterClips;
         _platform = platform;
@@ -121,8 +123,8 @@ public sealed partial class UiStage : E2eStage
     public override TimeSpan Timeout => OwnBudget + (_reload?.DefaultStageTimeout ?? TimeSpan.Zero);
     public override TimeSpan TimeoutFor(E2eRequest request) => OwnBudget + (_reload?.StageTimeoutFor(request) ?? TimeSpan.Zero);
 
-    private TimeSpan OwnBudget => TimeSpan.FromMinutes(18) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
-        + DropDownCloseBudget + CharacterClipsBudget + UpdateConfigBudget;
+    private TimeSpan OwnBudget => TimeSpan.FromMinutes(20) + 3 * _statusWait + _noRestartWindow + _voicePackWait + 2 * _packageWait
+        + DropDownCloseBudget + ListClickBudget + CharacterClipsBudget + UpdateConfigBudget;
 
     public static string PartId(string part) => $"{StageId}:{part}";
 
@@ -159,11 +161,13 @@ public sealed partial class UiStage : E2eStage
         new("loc", (_, _) => Task.FromResult(LocResult())),
         new("lang", LangAsync, Dev: true),
         new("panel-ends", PanelEndsAsync, Dev: true),
+        new(ListClickPartId, ListClickAsync),
         // Last part on the list seed: it removes the seed (sweep, lists, characters, lang and panel-ends need the rows).
         new("search", SearchAsync),
         // On their own seed, before the voice pack replaces the voices the clips are generated with.
         new(CharacterClipsPartId, CharacterClipsAsync),
         new(CharacterVolumePartId, CharacterVolumeAsync),
+        new(BatchVoicelessPartId, BatchVoicelessAsync),
         new("voice-pack", VoicePackAsync),
         new("audio-package", AudioPackageAsync),
         // Reloads the plugin once: the stage restarts and keeps the parts above.

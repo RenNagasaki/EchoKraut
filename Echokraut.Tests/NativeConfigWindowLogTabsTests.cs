@@ -19,7 +19,7 @@ public class NativeConfigWindowLogTabsTests
         Enumerable.Range(0, NativeConfigWindow.LogTabCount).Select(NativeConfigWindow.LogTabLabel).ToArray();
 
     [Theory]
-    [InlineData(ClientLanguage.German, "Allgemein", "Dialog", "Kampf", "Chat", "Sprechblasen", "Zwischensequenz", "Auswahl", "Backend")]
+    [InlineData(ClientLanguage.German, "Allgemein", "Dialog", "Kampf", "Chat", "Sprechblasen", "Cutscene", "Auswahl", "Backend")]
     [InlineData(ClientLanguage.French, "Général", "Dialogue", "Combat", "Chat", "Bulles", "Cinématique", "Choix", "Backend")]
     public void LogTabLabels_FollowThePluginLanguage(ClientLanguage lang, params string[] expected)
     {

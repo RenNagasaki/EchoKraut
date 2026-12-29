@@ -62,6 +62,57 @@ public sealed class CleanupStageTests : IDisposable
         new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, sound)
             .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
 
+    // -- plan 2026-12-29-e2e-ui-layout-click-voiceless: voices an unload left disabled --
+
+    private Task<SelfTestResult> RunWithVoices(E2eVoicelessVoices voices) =>
+        new CleanupStage(_config, _db.Object, _npcData.Object, _gameVoice.Object, voiceless: voices)
+            .RunAsync(new E2eContext(_state, () => { }, _ => { }), CancellationToken.None);
+
+    [Fact]
+    public async Task VoicesLeftDisabled_AreEnabledAgain_AndTheMarkGoes()
+    {
+        using var rows = new VoiceRows();
+        var before = VoiceRows.Seed(rows.Db);
+        rows.Voices.Mute(new E2eContext(_state, () => { }, _ => { }));
+
+        var r = await RunWithVoices(rows.Voices);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Contains("; 3 voices enabled again", r.Detail);
+        Assert.Equal(before, VoiceRows.Of(rows.Db));
+        Assert.Empty(_state.Marks);
+    }
+
+    [Fact]
+    public async Task VoicesLeftDisabled_OneIsGone_FailsAndNamesIt_TheOtherWorkStillRuns()
+    {
+        using var rows = new VoiceRows();
+        VoiceRows.Seed(rows.Db);
+        rows.Voices.Mute(new E2eContext(_state, () => { }, _ => { }));
+        rows.Db.DeleteVoice(VoiceRows.Second);
+        _state.CreatedIds.Add("clip:7");
+
+        var r = await RunWithVoices(rows.Voices);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains($"voices: {VoiceRows.Second} is gone", r.Detail);
+        Assert.Equal([7], _deletedClips);
+    }
+
+    [Fact]
+    public async Task NoVoicesLeftDisabled_TheVoicesAreNotWritten()
+    {
+        using var rows = new VoiceRows();
+        VoiceRows.Seed(rows.Db);
+        var revision = rows.Db.VoicesRevision;
+
+        var r = await RunWithVoices(rows.Voices);
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.DoesNotContain("enabled again", r.Detail);
+        Assert.Equal(revision, rows.Db.VoicesRevision);
+    }
+
     // -- plan 2026-12-15-e2e-host-platform-mac: the Remote branch's save folder --
 
     private Task<SelfTestResult> RunWithConfigDir(string pluginConfigDir) =>

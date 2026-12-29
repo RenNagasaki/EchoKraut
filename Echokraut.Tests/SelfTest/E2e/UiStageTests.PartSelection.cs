@@ -53,6 +53,15 @@ public partial class UiStageTests
     }
 
     [Fact]
+    public void ListClickRunsOnTheListSeed_BatchVoicelessBeforeTheVoicePackReplacesTheVoices()
+    {
+        var ids = Stage("x.dll").PartIds.ToList();
+
+        Assert.Equal(["panel-ends", "list-click", "search", "character-clips", "character-volume", "batch-voiceless", "voice-pack"],
+            ids.GetRange(ids.IndexOf("panel-ends"), 7));
+    }
+
+    [Fact]
     public async Task Selection_UnknownPart_FailsBeforeAnyPartRuns()
     {
         HostWindow(TestHost.MacOs);

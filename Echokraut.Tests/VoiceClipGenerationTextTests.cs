@@ -11,7 +11,7 @@ public class VoiceClipGenerationTextTests
     public void AllKeys_AreTranslated() => LocAssert.Translated(VoiceClipGenerationText.Keys);
 
     [Fact]
-    public void Summary_NamesSpeakersWithoutVoice_NarratorForEmptyName_EllipsisBeyondThree()
+    public void Summary_NamesSpeakersWithoutVoice_NarratorForEmptyName_EllipsisBeyondTwo()
     {
         var summary = new BulkGenerationSummary { Total = 7 };
         summary.Record(VoiceClipGenerationResult.Generated, "Y'shtola");
@@ -22,7 +22,7 @@ public class VoiceClipGenerationTextTests
         summary.Record(VoiceClipGenerationResult.NoVoice, "Alisaie");
         summary.Record(VoiceClipGenerationResult.BackendFailed, "Alphinaud");
 
-        Assert.Equal("1 generated · 5 without a voice (Thancred, Narrator, Urianger, …) · 1 failed",
+        Assert.Equal("1 generated · 5 without a voice (Thancred, Narrator, …) · 1 failed",
             VoiceClipGenerationText.Summary(summary));
     }
 

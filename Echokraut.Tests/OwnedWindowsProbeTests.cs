@@ -112,6 +112,37 @@ public class OwnedWindowsProbeTests
         Assert.False(ProbeGeometry.Text("t", 10, 100, 200, 20, 80, 14, false, 1.5f, clip).InClip);
     }
 
+    [Theory]
+    [InlineData(0f, 100, 220)]    // left
+    [InlineData(0.5f, 190, 310)]  // centred
+    [InlineData(1f, 280, 400)]    // right
+    public void Text_DrawnRect_FollowsTheAlignmentInScreenPixels_AndKeepsTheClip(float alignment, float left, float right)
+    {
+        var clip = new ProbeRect(0, 0, 350, 400);
+
+        var text = ProbeGeometry.Text("t", 100, 100, 200, 20, 80, 14, false, 1.5f, clip, alignment);
+
+        Assert.Equal(new ProbeRect(left, 100, 120, 30), text.DrawnRect);
+        Assert.Equal(right, text.DrawnRect.Right);
+        Assert.Equal(clip, text.Clip);
+    }
+
+    [Fact]
+    public void Opacity_MultipliesDownTheTree()
+    {
+        // A dimmed button (0.4) whose disabled label is at 153 of 255 itself.
+        var button = ProbeGeometry.Opacity(1f, 102);
+
+        Assert.Equal(0.24f, ProbeGeometry.Opacity(button, 153), 3);
+        Assert.Equal(1f, ProbeGeometry.Opacity(1f, 255));
+    }
+
+    [Fact]
+    public void Color_IsZeroToOnePerChannel()
+    {
+        Assert.Equal(new System.Numerics.Vector4(1f, 0.2f, 0f, 0.4f), ProbeGeometry.Color(255, 51, 0, 102));
+    }
+
     private sealed class FakeEngineStorageWindow
     {
         public readonly List<string> Removed = [];

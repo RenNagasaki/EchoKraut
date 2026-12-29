@@ -116,7 +116,9 @@ public partial class UiStageTests : IDisposable
         seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
         voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcNames: () => _npcNames,
         playerNames: () => _playerNames, characterClips: _characterClips,
-        updateConfig: _updateConfig);
+        updateConfig: _updateConfig, mouse: _mouse);
+
+    private IE2eMouse? _mouse;
 
     private E2eCharacterClipsSeams? _characterClips;
     /// <summary>A clock of its own for a part whose waits must pass without real time.</summary>
@@ -137,7 +139,7 @@ public partial class UiStageTests : IDisposable
     }
 
     private static readonly string[] AllParts =
-        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close", "character-clips", "character-volume", "update-config"];
+        ["dev-off", "host-platform", "commands", "alias", "backend-reopen", "engine-dropdown", "engine-choice", "omnivoice-steps", "omnivoice-old-installer", "wizard", "gv-detail-first-tab", "sweep", "clamp", "loc", "lang", "changelog", "controls", "lists", "reopen-lists", "characters", "voice-page", "list-click", "search", "panel-ends", "voice-pack", "audio-package", "dropdown-close", "character-clips", "character-volume", "batch-voiceless", "update-config"];
 
     /// <summary>A state on an E2E config where every part except <paramref name="part"/> was already reported.</summary>
     private static E2eState OnlyPart(string part)
@@ -287,28 +289,134 @@ public partial class UiStageTests : IDisposable
 
     // ── lang ───────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task Lang_ReadsHomeCharactersListAndPageAndDeveloper_AnEnglishLabelThereFailsEveryRound()
+    /// <summary>The main window in the shown language with the seeded characters and a TTS model dropdown of two engines.</summary>
+    private FakeConfigWindow LangWindows()
     {
-        var cfg = MainWindow();
-        cfg.Characters.Npcs = ["Alpha", "Beta"];
+        SeededCharacters();
+        var cfg = _cfg!;
+        cfg.Localized = true;
+        _ek.Setup(e => e.AvailableEngines).Returns(new List<TtsEngineInfo>
+        {
+            new() { Id = "omnivoice", Name = "OmniVoice" }, new() { Id = "xtts", Name = "XTTS" },
+        });
+        var open = false;
+        var config = _windows[OwnedWindowIds.Config];
+        config.Steps["dropdown:engine:open"] = () => open = true;
+        config.Steps["dropdown:engine:close"] = () => open = false;
+        cfg.EngineDropDownTexts = () =>
+        {
+            var engines = TtsEngineAvailability.ForConfig(_ek.Object.AvailableEngines, _config.EchokrauTts, null, null,
+                listUnavailable: true, Echokraut.Localization.Loc.S);
+            var selected = TtsEngineAvailability.LabelFor(engines, _config.EchokrauTts.TtsBackendArg);
+            return open ? [selected, .. engines.Select(e => e.Label)] : [selected];
+        };
+        return cfg;
+    }
 
-        var r = await RunPart("lang");
+    private static readonly string LongName = E2eListSeed.CharacterName(2);
+
+    [Fact]
+    public async Task Lang_EveryLanguageUncutAndApart_ClientLanguageIncluded_Pass()
+    {
+        var cfg = LangWindows();
+        // A name the row shortens is data: named in the detail, no finding.
+        cfg.Adjust = t => t.Text == LongName ? t with { Text = "Echokraut Selftest 0...", Ellipsis = true } : t;
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.True(r.Outcome == SelfTestOutcome.Pass, r.Detail);
+        Assert.Matches(@"English \d+ texts, nothing cut or overlapping, 'Local instance' next to 'Backend: online'", r.Detail);
+        Assert.Matches(@"French \d+ texts, nothing cut or overlapping, '[^']+' next to 'Backend : en ligne'", r.Detail);
+        Assert.Matches(@"Japanese \d+ texts, nothing cut or overlapping, '[^']+' next to 'バックエンド: オンライン'", r.Detail);
+        Assert.Matches(@"German \d+ texts, nothing cut or overlapping, 'Lokale Instanz' next to 'Backend: online'", r.Detail);
+        Assert.EndsWith("Shortened, not judged: 'Echokraut Selftest 0...'.", r.Detail);
+        Assert.Equal(4, cfg.StepsRun.Count(s => s == NativeConfigWindow.DeveloperTabStep));
+        Assert.Equal(4, cfg.StepsRun.Count(s => s == NativeConfigWindow.CharactersTabStep));
+        Assert.Equal(ClientLanguage.English, Echokraut.Localization.Loc.Language);
+        Assert.False(_config.DeveloperMode);
+    }
+
+    [Fact]
+    public async Task Lang_EnglishLabels_FailEveryOtherLanguage_NotTheClients()
+    {
+        LangWindows().Localized = false;
+
+        var r = await RunPart("lang", Seeded("lang"));
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         foreach (var lang in new[] { "French", "Japanese", "German" })
             Assert.Contains($"{lang}: ", r.Detail);
-        // The fake draws English labels: each tab the round visits shows up as untranslated.
+        Assert.DoesNotContain("English: ", r.Detail);
+        // Each tab the round visits shows up as untranslated.
         Assert.Contains("What is voiced", r.Detail);
         Assert.Contains("Generate all missing", r.Detail);
         Assert.Contains("Delete saved", r.Detail);
         Assert.Contains("Clear logs", r.Detail);
-        Assert.Equal(3, cfg.StepsRun.Count(s => s == NativeConfigWindow.DeveloperTabStep));
-        // Per round the list (tab step) and then the first row's page (tab step again, then the page step).
-        Assert.Equal(6, cfg.StepsRun.Count(s => s == NativeConfigWindow.CharactersTabStep));
-        Assert.Null(cfg.Characters.PageName);
-        Assert.Equal(Dalamud.Game.ClientLanguage.English, Echokraut.Localization.Loc.Language);
-        Assert.False(_config.DeveloperMode);
+    }
+
+    [Fact]
+    public async Task Lang_LabelCutOnlyInTheClientLanguage_Fails()
+    {
+        using var client = Echokraut.Localization.Loc.Override(ClientLanguage.German);
+        _language = ClientLanguage.German;
+        var label = Echokraut.Localization.Loc.S("Clear logs");
+        LangWindows().Adjust = t => t.Text == label ? t with { DrawWidth = 400 } : t;
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"German: Developer: '{label}' cut off (400 px text in 300 px).", r.Detail);
+    }
+
+    [Fact]
+    public async Task Lang_EmptyCharactersList_FailsInEveryLanguage()
+    {
+        LangWindows().Characters.Npcs = [];
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        foreach (var lang in new[] { "English", "French", "Japanese", "German" })
+            Assert.Contains($"{lang}: the Characters list shows no row", r.Detail);
+    }
+
+    [Fact]
+    public async Task Lang_LabelCutOnlyWithAdvancedOpen_Fails_AndAdvancedIsClosedAgain()
+    {
+        var cfg = LangWindows();
+        cfg.Adjust = t => t.Text == "Delete saved" && cfg.Characters.Advanced ? t with { Text = "Delete sa...", Ellipsis = true } : t;
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("English: Characters page, Advanced open: 'Delete sa...' shortened from 'Delete saved'.", r.Detail);
+        Assert.False(cfg.Characters.Advanced);
+    }
+
+    [Fact]
+    public async Task Lang_HeaderStatusShortenedInFrench_Fails()
+    {
+        LangWindows().Adjust = t => t.Text == "Backend : en ligne" ? t with { Text = "Backend : en li...", Ellipsis = true } : t;
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("French: Engine tab: 'Backend : en li...' next to ", r.Detail);
+        Assert.DoesNotContain("English: ", r.Detail);
+    }
+
+    [Theory]
+    [InlineData("Quests", "Characters list")]
+    [InlineData("Voice this character", "Characters page")]
+    public async Task Lang_TextsDrawnOverEachOther_Fail(string label, string where)
+    {
+        LangWindows().Adjust = t => t.Text == label ? t with { ScreenY = t.ScreenY - 15, NodeHeight = 18 } : t with { NodeHeight = 18 };
+
+        var r = await RunPart("lang", Seeded("lang"));
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith($"English: {where}: '", r.Detail);
+        Assert.Contains($"overlaps '{label}'", r.Detail);
     }
 
     [Fact]
@@ -555,9 +663,33 @@ public partial class UiStageTests : IDisposable
         var r = await RunPart("engine-choice");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Equal("plain line 'Engine: EchokrauTTS'; a click on the selected mode button (Local) dispatched nothing; " +
+        Assert.Equal("plain line 'Engine: EchokrauTTS'; only the selected mode 'Local TTS' is gold; a click on the selected mode button (Local) dispatched nothing; " +
                      UiStage.EnginePageConfirmSkipped + ".", r.Detail);
         Assert.Equal(1, clicks);
+    }
+
+    [Fact]
+    public async Task EngineChoice_GoldOnAModeThatIsNotSelected_Fails()
+    {
+        MainWindow().Adjust = t => t.Text == "Remote Server" ? t with { Color = EngineChoiceView.SelectedTextRgba } : t;
+
+        var r = await RunPart("engine-choice");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("mode buttons: 'Remote Server' is gold.", r.Detail);
+    }
+
+    [Fact]
+    public async Task EngineChoice_HostWithoutLocalHosting_LocalGreyedForGoodIsNoFinding_Pass()
+    {
+        _platform = TestHost.MacOs;
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+        MainWindow().LocalHosting = false;
+
+        var r = await RunPart("engine-choice");
+
+        Assert.True(r.Outcome == SelfTestOutcome.Pass, r.Detail);
+        Assert.Contains("only the selected mode 'Remote Server' is gold", r.Detail);
     }
 
     [Fact]
@@ -601,7 +733,7 @@ public partial class UiStageTests : IDisposable
         var r = await RunPart("engine-choice");
 
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Equal("engine selector dropdown (AllTalk is the engine); a click on the selected mode button (Remote) dispatched nothing; " +
+        Assert.Equal("engine selector dropdown (AllTalk is the engine); only the selected mode 'Remote Server' is gold; a click on the selected mode button (Remote) dispatched nothing; " +
                      "the EchokrauTTS pick asks first and Cancel keeps AllTalk.", r.Detail);
         Assert.Equal(TTSBackends.Alltalk, _config.BackendSelection);
         Assert.False(confirm.Open);
@@ -2462,7 +2594,7 @@ public partial class UiStageTests : IDisposable
     [InlineData(SettingsPageView.ThreeD, "3D audio does not show its last control 'Audible range'")]
     [InlineData(SettingsPageView.Reset, "Reset Data does not show its last control 'Wipe database & local audio'")]
     [InlineData(SettingsPageView.Pronunciation, "Pronunciation list does not show its last control 'Add'")]
-    [InlineData("developer-tab", "Developer does not show its last control 'Clear logs'")]
+    [InlineData("developer-tab", "Developer does not show its last control 'Always jump to bottom'")]
     [InlineData("engine-advanced", "Local instance ([-] Advanced) does not show its last control 'Install only custom data'")]
     public async Task PanelEnds_SettingsPageDropsItsLastControl_FailsNamingThePage(string page, string expected)
     {
@@ -2490,9 +2622,10 @@ public partial class UiStageTests : IDisposable
     /// <summary>
     /// A local engine whose voice folder holds one sample; Download asks (unless <paramref name="asks"/> is false), the
     /// confirm replaces the folder with <paramref name="packVoices"/> samples, and the voice list then lists
-    /// <paramref name="listed"/> voices (default: all of them).
+    /// <paramref name="listed"/> voices (default: all of them). The download runs (mode buttons greyed) until the voice sources
+    /// are shown again; with <paramref name="endsAtOnce"/> it is over before anyone looks.
     /// </summary>
-    private string VoicePackSetup(bool asks = true, int packVoices = 3, int? listed = null)
+    private string VoicePackSetup(bool asks = true, int packVoices = 3, int? listed = null, bool endsAtOnce = false)
     {
         PackageWindows();
         var root = Path.Combine(Path.GetTempPath(), "ek-vp-" + Guid.NewGuid().ToString("N"));
@@ -2508,6 +2641,15 @@ public partial class UiStageTests : IDisposable
         confirm.Texts = ["Replace the voices?", $"Replaces the voices in {folder}."];
         var config = _windows[OwnedWindowIds.Config];
         var cfg = _cfg;
+        var running = false;
+        cfg.ModesLocked = () => running;
+        var showSources = config.Steps[NativeConfigWindow.VoiceSourcesStep];
+        config.Steps[NativeConfigWindow.VoiceSourcesStep] = () =>
+        {
+            showSources();
+            cfg.VoicePackDone |= running;
+            running = false;
+        };
         config.Steps[NativeConfigWindow.VoicePackDownloadStep] = () => confirm.Open = asks;
         config.Steps[NativeConfigWindow.VoicePackConfirmStep] = () =>
         {
@@ -2522,7 +2664,8 @@ public partial class UiStageTests : IDisposable
             }
             foreach (var required in E2eVoicePackFiles.Required) File.WriteAllText(Path.Combine(folder, required), "x");
             _voiceList = Voices(listed ?? packVoices);
-            cfg.VoicePackDone = true;
+            running = !endsAtOnce;
+            cfg.VoicePackDone = endsAtOnce;
         };
         return folder;
     }
@@ -2544,6 +2687,7 @@ public partial class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Contains($"Download asked first ('Replaces the voices in {folder}.')", r.Detail);
         Assert.Contains("the voice list lists all 3", r.Detail);
+        Assert.EndsWith("during the download every mode button was greyed and none gold, afterwards only 'Local TTS' is gold.", r.Detail);
         Assert.False(File.Exists(Path.Combine(folder, "Old.wav")));
         Assert.False(_windows[NativeConfigWindow.VoicePackConfirmId].Open);
         Assert.Contains(NativeConfigWindow.VoiceSourcesStep, _cfg.StepsRun);
@@ -2560,6 +2704,42 @@ public partial class UiStageTests : IDisposable
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("did not ask 'Replace the voices?'", r.Detail);
         Assert.True(File.Exists(Path.Combine(folder, "Old.wav")));
+    }
+
+    [Fact]
+    public async Task VoicePack_DownloadOverBeforeTheRead_Fails()
+    {
+        VoicePackSetup(endsAtOnce: true);
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("locked mode buttons not seen during the download: 'Local TTS' is gold; 'Local TTS' is not greyed (opacity 1.00)", r.Detail);
+        Assert.EndsWith("(the download was over right after the read).", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePack_SelectedModeStaysGoldDuringTheDownload_Fails()
+    {
+        VoicePackSetup();
+        _cfg!.Adjust = t => t.Text == "Local TTS" ? t with { Color = EngineChoiceView.SelectedTextRgba } : t;
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("locked mode buttons not seen during the download: 'Local TTS' is gold (", r.Detail);
+    }
+
+    [Fact]
+    public async Task VoicePack_ModeButtonsStayGreyedAfterTheDownload_Fails()
+    {
+        VoicePackSetup();
+        _cfg!.ModesLocked = () => true;
+
+        var r = await RunPart("voice-pack");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.StartsWith("mode buttons after the download: 'Local TTS' is selected but not gold; 'Local TTS' is greyed (opacity 0.24)", r.Detail);
     }
 
     [Fact]
@@ -3005,7 +3185,7 @@ public partial class UiStageTests : IDisposable
         Assert.Equal(
         [
             (NativeConfigWindow.HomeTabStep, "Home", "list:home:end", "list:home:start", "/ek opens this window - /ekt toggles voicing"),
-            (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, "Game Data Tools|Clear logs"),
+            (NativeConfigWindow.DeveloperTabStep, "Developer", null, null, "Game Data Tools|Clear logs|Always jump to bottom"),
         ], UiStage.MainTabEnds.Select(t => (t.TabStep, t.LabelKey, t.EndStep, t.StartStep, string.Join("|", t.LastKeys))));
     }
 
@@ -3453,13 +3633,14 @@ public partial class UiStageTests : IDisposable
     {
         // 18 cases x 3 rounds x (5 x 1 s + 2 x (2 s + 2 x 1 s)) + 3 x 5 x 8 s + 60 s.
         Assert.Equal(TimeSpan.FromSeconds(18 * 3 * 13 + 120 + 60), UiStage.DropDownCloseBudget);
-        // 18 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 60 s wait, 30 ms port, 50 ms
+        // 20 min + 3 x 5 ms + 5 ms + 10 min voice pack + 2 x 5 min package + the reload's 60 s wait, 30 ms port, 50 ms
         // window and 1 min + the budget.
-        var characterParts = TimeSpan.FromMinutes(5 + 11 + 2); // engine wait, clips, volume
+        var characterParts = TimeSpan.FromMinutes(2 * 5 + 11 + 2 + 5); // engine wait of two parts, clips, volume, voiceless batch
         var updateConfig = TimeSpan.FromMinutes(2 * 5 + 6); // engine wait before and after the reload, checks
+        var listClick = TimeSpan.FromMinutes(1);
         var stage = Stage("x.dll");
         var wait60 = E2eStateStoreTests.State().Request;
-        Assert.Equal(TimeSpan.FromMinutes(40) + characterParts + updateConfig + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
+        Assert.Equal(TimeSpan.FromMinutes(42) + listClick + characterParts + updateConfig + TimeSpan.FromMilliseconds(100) + UiStage.DropDownCloseBudget, stage.Timeout);
         Assert.Equal(stage.Timeout, stage.TimeoutFor(wait60));
         Assert.Equal(stage.Timeout + TimeSpan.FromSeconds(240), stage.TimeoutFor(wait60 with { ReloadWaitSeconds = 300 }));
     }

@@ -55,10 +55,10 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
   `button:voice-sources:back` shows it from any level). All waits run on `UiStage`'s injected `TimeProvider` plus an attempt cap. Characters
   Quests filter (`characters-quests`, List totals of `characters`) between seeded count and "All". The seed stays for `ui:search`, which removes it. Cleanup knows
   `phonetic:<original>`; character removal shared in `SelfTestTraces.RemoveCharactersNamed`.
-- `ui:lang` (C2): `Loc.Override(lang)` (internal, restores on dispose; a reload resets it via `Loc.Init`) for every other
+- `ui:lang` (C2): `Loc.Override(lang)` (internal, restores on dispose; a reload resets it via `Loc.Init`) for every
   plugin language; all windows reopened (nodes are built in `OnSetup`); Engine tab sections, engine dropdown
   (`EngineDropdownJudgement`, shared with `ui:engine-dropdown`), then `UiStage.LanguageRoundTabs` (Home, Characters list,
-  Developer; verbatim log rows left out), the first row's character page (skipped without a mapped character), GDT. Fails on an English fallback
+  Developer; verbatim log rows left out), the seeded character's page, GDT. Fails on an English fallback
   (`E2eUiChecks.Untranslated`) or a text still in the client language (`StaleLanguage`); window titles are excluded
   (`OwnedWindowState.Title`: set once when the window object is built at plugin load). Engine availability by game language
   still follows the real client.
@@ -93,6 +93,7 @@ Moved verbatim from `e2e-run.md` on 2026-11-26 (size budget); the C1-C4 parts be
 ## Moved parts (size budget, 2026-12-14)
 - `ui:reopen-lists`, `ui:characters`, Voices tab ids, `ui:voice-page`, developer mode, part order and the list seed, moved player tools, Settings pages: `e2e-run-ui-pages.md`.
 - OmniVoice steps parts and probe geometry: `e2e-run-ui-omnivoice.md`.
+- Text look in the probe, `ui:lang` layout, mode button colours, `ui:list-click`, `ui:batch-voiceless`: `e2e-run-ui-layout.md`.
 - Part `ui:dropdown-close` and the `DropDowns` probe: `e2e-run-ui-dropdowns.md`.
 
 ## Host platform

@@ -10,20 +10,24 @@ namespace Echokraut.Helper.Functional;
 /// <para>Two sources, in this order:</para>
 /// <list type="number">
 ///   <item>the user's pick (<see cref="Configuration.NarratorVoice"/>, a backend voice key), which
-///   overrules everything as long as it still names an <b>enabled</b> voice;</item>
+///   overrules everything as long as it still names an existing voice;</item>
 ///   <item>otherwise the voice flagged <see cref="EchokrautVoice.IsDefault"/> — set by
 ///   <c>BackendService.MapVoices</c> on the shipped <c>Narrator.wav</c>.</item>
 /// </list>
-/// The fallback is deliberate: a stale key (voice pack replaced, voice switched off) must leave the
-/// narrator audible with the shipped default instead of mute.
+/// A disabled narrator is nobody: no other voice stands in for it (developer decision 2026-12-29). A
+/// key without a voice (voice pack replaced) counts as no pick.
 /// </summary>
 public static class NarratorVoicePolicy
 {
     /// <summary>
     /// The narrator voice out of <paramref name="voices"/>, or <c>null</c> if the list holds neither
-    /// the user's pick nor a flagged default.
+    /// the user's pick nor a flagged default, or if the one that counts is disabled.
     /// </summary>
     public static EchokrautVoice? Resolve(IList<EchokrautVoice>? voices, string? userPick)
+        => Selected(voices, userPick) is { IsEnabled: true } narrator ? narrator : null;
+
+    /// <summary>The voice that counts as narrator, enabled or not: the user's pick, else the flagged default.</summary>
+    public static EchokrautVoice? Selected(IList<EchokrautVoice>? voices, string? userPick)
     {
         if (voices == null || voices.Count == 0) return null;
 
@@ -35,9 +39,7 @@ public static class NarratorVoicePolicy
             var voice = voices[i];
             if (flaggedDefault == null && voice.IsDefault)
                 flaggedDefault = voice;
-            // IsEnabled, not just a key match: a user who disables their narrator pick wants it
-            // silent, and the shipped default is then the only sensible stand-in.
-            if (picked == null && voice.IsEnabled && MatchesUserPick(voice, userPick))
+            if (picked == null && MatchesUserPick(voice, userPick))
                 picked = voice;
         }
 

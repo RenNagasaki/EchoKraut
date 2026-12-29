@@ -15,17 +15,20 @@ using Echokraut.Windows.Native;
 
 namespace Echokraut.Services.SelfTest.E2e;
 
-/// <summary>What the ui parts <c>character-clips</c> and <c>character-volume</c> need from the plugin.</summary>
+/// <summary>What the ui parts <c>character-clips</c>, <c>character-volume</c> and <c>batch-voiceless</c> need from the plugin.</summary>
 /// <param name="Speak">Speaks one live dialogue line and waits until it played; null = played, else why not.</param>
 /// <param name="StoredVolume">The dialogue volume the database holds for the character of that name (1 = 100 %), null without one.</param>
+/// <param name="Voiceless">Switches every voice off and back on for <c>batch-voiceless</c>; null = that part is skipped.</param>
 public sealed record E2eCharacterClipsSeams(E2eCharacterClipsSeed Seed, IVoiceClipManagerService Clips,
-    Func<E2eContext, string, CancellationToken, Task<string?>> Speak, Func<string, float?> StoredVolume);
+    Func<E2eContext, string, CancellationToken, Task<string?>> Speak, Func<string, float?> StoredVolume,
+    E2eVoicelessVoices? Voiceless = null);
 
 /// <summary>
 /// The Characters tab where it generates, deletes and stores, on <see cref="E2eCharacterClipsSeed"/>.
 /// <see cref="ClipsAsync"/>: "Generate all missing" for the filtered list with a live line in between, "Generate missing"
 /// of one page, "Delete saved" cancelled, closed and confirmed. <see cref="VolumeAsync"/>: a volume dragged right before
-/// "next character" lands on the character it was dragged on. Clip counts come from <see cref="IVoiceClipManagerService"/>,
+/// "next character" lands on the character it was dragged on. <see cref="VoicelessAsync"/>: the batch's summary names
+/// the NPCs that found no usable voice. Clip counts come from <see cref="IVoiceClipManagerService"/>,
 /// not only from the window. The seed is removed in any case.
 /// </summary>
 internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSeams seams, TimeProvider time, TimeSpan poll)
@@ -40,6 +43,7 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
     private const string C = E2eCharacterClipsSeed.NameC;
     private const string GeneratingKey = "Generating voice clips...";
     private const string QuestionKey = "Delete {0} saved clips of {1}?";
+    private const string VoicelessBatch = "Generate all missing without a usable voice";
     private const int DraggedPercent = 37;
 
     internal static readonly TimeSpan BatchWait = TimeSpan.FromMinutes(3);
@@ -75,7 +79,38 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         OnSeedAsync(new Run(ctx, language), voiceKey,
             run => GuardedAsync(run, "volume", () => DragAndNextAsync(run, ct)), ct);
 
-    // -- frame of both parts --
+    /// <param name="notCheckable">Why no batch can run now, null when one can. Asked after voices an unload left disabled are back.</param>
+    public async Task<SelfTestResult> VoicelessAsync(E2eContext ctx, ClientLanguage language, E2eVoicelessVoices voices,
+        Func<CancellationToken, Task<string?>> notCheckable, CancellationToken ct)
+    {
+        var run = new Run(ctx, language);
+        await RestoreVoicesAsync(run, voices, "left by an unload: ").ConfigureAwait(false);
+        if (run.Problems.Count > 0) return Result(run);
+        run.NotCheckable = await notCheckable(ct).ConfigureAwait(false);
+        if (run.NotCheckable != null) return Result(run);
+        try
+        {
+            await GuardedAsync(run, "voices", () => Task.Run(() => voices.Mute(ctx), ct)).ConfigureAwait(false);
+            // No voice key on the clips: a pinned one would become the character's voice.
+            if (run.Problems.Count == 0)
+                await OnSeedAsync(run, "", r => GuardedAsync(r, VoicelessBatch, () => VoicelessBatchAsync(r, ct)), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!ctx.Unloading.IsCancellationRequested) await RestoreVoicesAsync(run, voices, "").ConfigureAwait(false);
+        }
+        return Result(run);
+    }
+
+    private static Task RestoreVoicesAsync(Run run, E2eVoicelessVoices voices, string when) =>
+        GuardedAsync(run, "voices", async () =>
+        {
+            if (await Task.Run(() => voices.Restore(run.Ctx), CancellationToken.None).ConfigureAwait(false) is not { } restored) return;
+            run.Done.Add($"{when}{Number(restored.Enabled)} voices enabled again");
+            if (restored.Problems.Count > 0) run.Problems.Add($"voices: {string.Join(", ", restored.Problems)}");
+        });
+
+    // -- frame of the parts --
 
     private async Task<SelfTestResult> OnSeedAsync(Run run, string voiceKey, Func<Run, Task> checks, CancellationToken ct)
     {
@@ -83,8 +118,11 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         {
             await GuardedAsync(run, "seed", async () =>
             {
-                await Task.Run(() => seams.Seed.Seed(run.Ctx, run.Language, voiceKey), ct).ConfigureAwait(false);
-                if (await ShowTabAsync(ct).ConfigureAwait(false) is { } error) run.Problems.Add(error);
+                // A reopened window lists its old rows until it has loaded: their ids are gone and a batch on them finds no clip.
+                await Task.Run(() => seams.Seed.Remove(run.Ctx), ct).ConfigureAwait(false);
+                if ((await ShowTabAsync(ct).ConfigureAwait(false)
+                     ?? await FilterAsync(E2eCharacterClipsSeed.NamePrefix, 0, ct).ConfigureAwait(false)) is { } error) run.Problems.Add(error);
+                else await Task.Run(() => seams.Seed.Seed(run.Ctx, run.Language, voiceKey), ct).ConfigureAwait(false);
             }).ConfigureAwait(false);
             if (run.Problems.Count == 0) await checks(run).ConfigureAwait(false);
         }
@@ -93,11 +131,16 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
             // On an unload the game thread waits for the run: the next seed (or stage cleanup) removes what is left.
             if (!run.Ctx.Unloading.IsCancellationRequested) await CleanUpAsync(run, run.Ctx.Unloading).ConfigureAwait(false);
         }
+        return Result(run);
+    }
+
+    private static SelfTestResult Result(Run run)
+    {
         var done = string.Join("; ", run.Done);
         if (run.NotCheckable is not { } reason)
             return run.Problems.Count == 0 ? SelfTestResult.Pass($"{done}.") : SelfTestResult.Fail($"{string.Join("; ", run.Problems)} ({done}).");
         return run.Problems.Count == 0
-            ? SelfTestResult.Skip($"{reason} ({done}).")
+            ? SelfTestResult.Skip(done.Length == 0 ? $"{reason}." : $"{reason} ({done}).")
             : SelfTestResult.Fail($"{string.Join("; ", run.Problems)} ({reason}; {done}).");
     }
 
@@ -170,8 +213,8 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
 
         if (!await BatchEndsAsync(run, what, ListProgress, started, ct).ConfigureAwait(false)) return;
         var length = Seconds(started);
-        var count = string.Format(CultureInfo.InvariantCulture, Loc.S(CharacterListView.TotalsFormat), E2eCharacterClipsSeed.ClipsA, E2eCharacterClipsSeed.ClipsA);
-        await ExpectProgressAsync(run, what, ListProgress, count, E2eCharacterClipsSeed.ClipsA, ct).ConfigureAwait(false);
+        var count = Totals(E2eCharacterClipsSeed.ClipsA, E2eCharacterClipsSeed.ClipsA);
+        await ExpectProgressAsync(run, what, ListProgress, count, GeneratedSummary(E2eCharacterClipsSeed.ClipsA), ct).ConfigureAwait(false);
         var saved = await ExpectSavedAsync(run, what, ct, (A, E2eCharacterClipsSeed.ClipsA), (B, 0), (C, 0)).ConfigureAwait(false);
         run.Done.Add($"{what} {saved} in {length}{(line == null ? "" : ", " + line)}");
     }
@@ -248,7 +291,7 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         if (!await BatchEndsAsync(run, what, PageProgress, started, ct).ConfigureAwait(false)) return;
         var length = Seconds(started);
         var count = string.Create(CultureInfo.InvariantCulture, $"{E2eCharacterClipsSeed.ClipsB}/{E2eCharacterClipsSeed.ClipsB}");
-        await ExpectProgressAsync(run, what, PageProgress, count, E2eCharacterClipsSeed.ClipsB, ct).ConfigureAwait(false);
+        await ExpectProgressAsync(run, what, PageProgress, count, GeneratedSummary(E2eCharacterClipsSeed.ClipsB), ct).ConfigureAwait(false);
         var saved = await ExpectSavedAsync(run, what, ct, (B, E2eCharacterClipsSeed.ClipsB), (C, 0)).ConfigureAwait(false);
         run.Done.Add($"{what} {saved} in {length}");
     }
@@ -356,6 +399,51 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
 
     private static string PercentText(int? percent) => percent is { } value ? CharacterPageView.VolumeText(value) : "not stored";
 
+    // -- batch-voiceless --
+
+    /// <summary>The list filtered to the three NPCs: no clip is generated, and the summary names the speakers, wholly visible.</summary>
+    private async Task VoicelessBatchAsync(Run run, CancellationToken ct)
+    {
+        var characters = E2eCharacterClipsSeed.Characters;
+        var clips = characters.Sum(c => c.Clips);
+        if (await FilterAsync(E2eCharacterClipsSeed.NamePrefix, characters.Count, ct).ConfigureAwait(false) is { } filterError) { run.Problems.Add(filterError); return; }
+        var started = time.GetUtcNow();
+        if (await RetriedStepAsync(OwnedWindowActions.CharactersGenerateAll, ct).ConfigureAwait(false) is { } error) { run.Problems.Add(error); return; }
+        if (!await BatchEndsAsync(run, VoicelessBatch, ListProgress, started, ct).ConfigureAwait(false)) return;
+
+        var summary = Summary(VoiceClipGenerationResult.NoVoice, characters.SelectMany(c => Enumerable.Repeat(c.Name, c.Clips)));
+        var problems = run.Problems.Count;
+        await ExpectProgressAsync(run, VoicelessBatch, ListProgress, Totals(0, clips), summary, ct).ConfigureAwait(false);
+        // Another summary than expected is one finding, not two.
+        if (run.Problems.Count == problems && await SummaryProblemAsync(summary, Totals(0, clips), ct).ConfigureAwait(false) is { } hidden)
+            run.Problems.Add($"{VoicelessBatch}: {hidden}");
+        var saved = await ExpectSavedAsync(run, VoicelessBatch, ct, characters.Select(c => (c.Name, 0)).ToArray()).ConfigureAwait(false);
+        run.Done.Add($"{VoicelessBatch}: {saved}, '{summary}'");
+    }
+
+    /// <summary>Why the window does not show the whole summary beside its clip counter; null when it does.</summary>
+    private async Task<string?> SummaryProblemAsync(string summary, string counter, CancellationToken ct)
+    {
+        var state = await PollAsync(() => ui.StateAsync(Config), s => s?.Texts.Any(t => t.Text == summary) == true, ShowWait, ct).ConfigureAwait(false);
+        var texts = state?.Texts ?? [];
+        if (texts.FirstOrDefault(t => t.Text == summary) is not { } shown)
+            return texts.FirstOrDefault(t => IsShortened(t.Text, summary)) is { } cut
+                ? $"the window shows the summary shortened: '{cut.Text}'"
+                : "the window does not show the summary";
+        if (E2eUiChecks.CutProblem([shown]) is { } problem) return problem;
+        var beside = texts.FirstOrDefault(t => t.Text == counter && Math.Abs(t.ScreenY - shown.ScreenY) <= ProbeGeometry.Slack);
+        if (beside == null) return $"the clip counter '{counter}' is not shown beside the summary";
+        return shown.DrawnRect.Right > beside.DrawnRect.X
+            ? string.Create(CultureInfo.InvariantCulture, $"the clip counter runs {shown.DrawnRect.Right - beside.DrawnRect.X:0} px into the summary")
+            : null;
+    }
+
+    private static bool IsShortened(string text, string whole)
+    {
+        var stem = text.TrimEnd('.', '\u2026').TrimEnd();
+        return stem.Length > 0 && stem.Length < text.Length && whole.StartsWith(stem, StringComparison.Ordinal);
+    }
+
     // -- batch --
 
     private static bool IsRunning(string? action) => action == Loc.S(GeneratingKey) || action == VoiceClipGenerationText.WaitingForLiveText;
@@ -391,11 +479,22 @@ internal sealed class E2eCharacterClipsPart(E2eUiDriver ui, E2eCharacterClipsSea
         return running ? $"the batch does not end ({OwnedWindowActions.CharactersGenerateStop} {(stopped ? "accepted" : "refused")})" : null;
     }
 
-    private async Task ExpectProgressAsync(Run run, string what, string control, string count, int generated, CancellationToken ct)
+    private static string Totals(int saved, int total) =>
+        string.Format(CultureInfo.InvariantCulture, Loc.S(CharacterListView.TotalsFormat), saved, total);
+
+    private static string GeneratedSummary(int clips) =>
+        Summary(VoiceClipGenerationResult.Generated, Enumerable.Repeat("", clips));
+
+    private static string Summary(VoiceClipGenerationResult result, IEnumerable<string> speakers)
     {
-        var summary = new BulkGenerationSummary { Total = generated };
-        for (var i = 0; i < generated; i++) summary.Record(VoiceClipGenerationResult.Generated, "");
-        var expected = $"{count}|{VoiceClipGenerationText.Summary(summary)}";
+        var summary = new BulkGenerationSummary();
+        foreach (var speaker in speakers) summary.Record(result, speaker);
+        return VoiceClipGenerationText.Summary(summary);
+    }
+
+    private async Task ExpectProgressAsync(Run run, string what, string control, string count, string summary, CancellationToken ct)
+    {
+        var expected = $"{count}|{summary}";
         var shown = await PollAsync(() => SelectedAsync(control), p => p == expected, ShowWait, ct).ConfigureAwait(false);
         if (shown != expected) run.Problems.Add($"{what}: the progress shows '{shown}' instead of '{expected}'");
     }

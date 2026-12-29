@@ -170,10 +170,14 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Every list and page step runs side-effect free in the sweep (`ui:sweep`, 106 steps incl. the page) (run 20261212-232844)
 - [ ] **W** Clicking around on a page during a dialogue never advances it (in game once by eye, checklist `ui-click-no-advance`)
 - [x] **W** **E2E** "Generate missing" on a page and "Generate all missing" on the list: progress line, live dialogue first, summary; only the page's or the filtered characters get clips (`ui:character-clips`) (run 20261228-173407)
-- [ ] **W** The summary after a batch names voiceless NPCs (the batch runner is unit-tested; not part of the E2E seed, because whether an NPC has no voice depends on the narrator voice in force)
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** The summary after a batch names voiceless NPCs, whole and beside the counter, and saves nothing (`ui:batch-voiceless`: every voice disabled for the part)
+  - Run `20261229-113110`: names all three and saves nothing, but the clip counter runs into the summary (688 + 69 px in 718 px); fixed the same day (two names, the text ends before the counter)
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Developer tab in EN/DE/FR/JA (developer mode only), nothing cut off (`ui:lang`): run `20261229-113110` had found "Clear logs" past the window edge (DE 19 px, FR 99 px), the JA filter text in the ID field and the DE tab "Zwischensequenz" cut off
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** A disabled voice never speaks: narrator picked, then switched off -> the line stays silent, no other voice steps in (`scenarios:narrator`; decision 2026-12-29, unit tests `NarratorVoicePolicyTests`, `VoiceMessageProcessorTests.AssignedVoiceDisabled_*`)
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** A real mouse click on a list row after filtering opens that row's page (`ui:list-click`)
 - [x] **W** **E2E** "Delete saved" asks first; Cancel and X keep the clips, confirm deletes only that character's saved clips (`ui:character-clips`) (run 20261228-173407)
 - [x] **W** **E2E** Dragging the volume and pressing next at once stores the volume for the first character only (`ui:character-volume`, unit-tested `KeyedDebounce`) (run 20261228-173407)
-- [ ] **W** Screenshots of list and page in DE/FR/JA: no cut-off labels (`ui:lang` reads the texts; layout once by eye)
+- [x] (2026-12-29 runs `20261229-153900`, `20261229-162810`) **W** **E2E** List and page in EN/DE/FR/JA: no cut-off or overlapping labels (`ui:lang` layout checks)
 
 ### U7. Engine page and wizard (plan 2026-12-13-ui-engine-page)
 > AllTalk is offered only while it is the current engine; leaving it is final and asks first. No config or database
@@ -183,9 +187,9 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] **W** **E2E** Selector vs plain line "Engine: EchokrauTTS", click on the selected mode dispatches nothing (`ui:engine-choice`) (run 20261214-104516)
 - [x] **W** **E2E** Wizard on AllTalk (config only): engine row shown, confirm Cancel keeps AllTalk, Switch gives EchokrauTTS and hides the row; on EchokrauTTS no row (`ui:wizard`) (run 20261214-104516)
 - [x] **W** **E2E** Panel end with the fold closed and open, fold dropdowns in the sweep with `ek-advanced-collapse` (`ui:panel-ends`, `ui:sweep`, `ui:dropdown-close`) (run 20261214-104516)
-- [ ] **W** Gold text of the selected mode on the real theme; all greyed and none gold during a batch (once by eye)
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Gold text only on the selected mode; all greyed and none gold while the voice pack downloads (`ui:engine-choice`, `ui:voice-pack`)
 - [ ] **W** Engine page confirm with a real AllTalk install: Switch stops AllTalk and starts EchokrauTTS (checklist `be-switch-stops-old`; not on the reference machine, which has no AllTalk)
-- [ ] **W** Header status in FR/JA does not overlap "Local instance" (screenshot)
+- [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Header status does not overlap "Local instance" in EN/DE/FR/JA (`ui:lang`)
 
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 

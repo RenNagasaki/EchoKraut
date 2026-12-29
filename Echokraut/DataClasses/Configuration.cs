@@ -121,8 +121,8 @@ public class Configuration : IPluginConfiguration
     /// <para>A non-empty value OVERRULES that flag — it is the fallback voice for every line without
     /// a resolvable speaker (narrator / system text) and for NPCs no other voice fits. Resolution and
     /// the "is this the narrator" test live in <c>NarratorVoicePolicy</c>; a key that no longer
-    /// matches an enabled voice (voice pack replaced, voice disabled) silently falls back to the
-    /// flagged default rather than leaving the narrator mute.</para>
+    /// matches a voice (voice pack replaced) falls back to the flagged default, a disabled narrator
+    /// voice has no stand-in.</para>
     /// <para>Kept in the JSON config, not on the voice row, so it survives a voice-table rebuild
     /// (<c>MapVoices</c> re-flags <c>Narrator.wav</c> whenever it reappears as a new voice — a second
     /// <c>IsDefault</c> row would otherwise fight the user's pick).</para>

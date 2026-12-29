@@ -368,10 +368,15 @@ public sealed record OwnedWindowControl(string Name, OwnedWindowControlKind Kind
 /// sits on the screen (to read lists top to bottom). Sizes are in screen pixels like the position (scaled by the
 /// window's scale). <see cref="InClip"/> is false when the text reaches out of the area a clipping ancestor (a scroll
 /// panel) shows, so part of it is not drawn. <see cref="Verbatim"/> marks data the window shows as it is (a log row),
-/// not a label of its own: such a text is never a missing translation.
+/// not a label of its own: such a text is never a missing translation. <see cref="Color"/> is the node's text colour and
+/// <see cref="Opacity"/> its alpha times that of every ancestor (a dimmed control dims its label with it), 0..1 per channel,
+/// null when not read. <see cref="Ellipsis"/>: the node shortens its text itself, so <see cref="Text"/> is what is left of it and
+/// <see cref="Overflows"/> never fires. <see cref="Clip"/>: the area the clipping ancestors show, null without one.
+/// <see cref="DrawX"/>: where the drawn text starts (alignment inside its node), null = at <see cref="ScreenX"/>.
 /// </summary>
 public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWidth, bool Wraps, float ScreenX = 0, float ScreenY = 0,
-    float NodeHeight = 0, float DrawHeight = 0, bool InClip = true, bool Verbatim = false)
+    float NodeHeight = 0, float DrawHeight = 0, bool InClip = true, bool Verbatim = false,
+    Vector4? Color = null, float? Opacity = null, bool Ellipsis = false, ProbeRect? Clip = null, float? DrawX = null)
 {
     /// <summary>A single-line text that needs more room than its node gives it (1 px slack for rounding).</summary>
     public bool Overflows => !Wraps && NodeWidth > 0 && DrawWidth > NodeWidth + ProbeGeometry.Slack;
@@ -381,6 +386,9 @@ public sealed record OwnedWindowText(string Text, float NodeWidth, float DrawWid
 
     /// <summary>The area the text takes on the screen: the larger of node and drawn size per axis.</summary>
     public ProbeRect Rect => new(ScreenX, ScreenY, Math.Max(NodeWidth, DrawWidth), Math.Max(NodeHeight, DrawHeight));
+
+    /// <summary>The columns the letters take, at the height of <see cref="Rect"/>: a node is often wider than its text.</summary>
+    public ProbeRect DrawnRect => new(DrawX ?? ScreenX, ScreenY, DrawWidth, Math.Max(NodeHeight, DrawHeight));
 }
 
 /// <summary>An axis-aligned screen rectangle in pixels.</summary>
@@ -405,16 +413,23 @@ public static class ProbeGeometry
 
     /// <summary>
     /// A text node as the probe reports it: node and drawn sizes scaled like <see cref="NodeRect"/>, <c>InClip</c> judged
-    /// against <paramref name="clip"/>.
+    /// against <paramref name="clip"/>. <paramref name="alignment"/>: the share of the free width left of the drawn text
+    /// (0 left, 0.5 centred, 1 right).
     /// </summary>
     public static OwnedWindowText Text(string text, float screenX, float screenY, float nodeWidth, float nodeHeight,
-        float drawWidth, float drawHeight, bool wraps, float scale, ProbeRect? clip)
+        float drawWidth, float drawHeight, bool wraps, float scale, ProbeRect? clip, float alignment = 0)
     {
         var node = NodeRect(screenX, screenY, nodeWidth, nodeHeight, scale);
         var drawn = NodeRect(screenX, screenY, drawWidth, drawHeight, scale);
         var item = new OwnedWindowText(text, node.Width, drawn.Width, wraps, screenX, screenY, node.Height, drawn.Height);
-        return item with { InClip = Inside(item.Rect, clip) };
+        return item with { InClip = Inside(item.Rect, clip), Clip = clip, DrawX = screenX + (node.Width - drawn.Width) * alignment };
     }
+
+    /// <summary>A node's opacity on the screen: its own alpha byte on top of what its ancestors leave (0..1).</summary>
+    public static float Opacity(float ancestors, byte alpha) => ancestors * alpha / 255f;
+
+    /// <summary>A game colour (one byte per channel) as 0..1 per channel.</summary>
+    public static Vector4 Color(byte r, byte g, byte b, byte a) => new Vector4(r, g, b, a) / 255f;
 
     /// <summary>The area both clips show; null for "no clip yet". Disjoint clips give an empty rect.</summary>
     public static ProbeRect? Intersect(ProbeRect? clip, ProbeRect next)

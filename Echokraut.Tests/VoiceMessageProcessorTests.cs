@@ -305,6 +305,46 @@ public sealed class VoiceMessageProcessorTests : IDisposable
         Assert.Equal(1, _dbCalls.Count(nameof(IDatabaseService.UpsertCharacter)) - before);
     }
 
+    // ---- A disabled voice never speaks ----
+
+    private void DisableAllVoices()
+    {
+        foreach (var key in new[] { AdultVoice, ChildVoice })
+        {
+            var voice = Voice(key, child: key == ChildVoice);
+            voice.IsEnabled = false;
+            _realDb.UpsertVoice(voice);
+        }
+    }
+
+    private void LiveGeneration()
+    {
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.Remote;
+        _config.EchokrauTts.BaseUrl = "http://192.0.2.1:8765";
+    }
+
+    [Theory]
+    [InlineData("Grown")]
+    [InlineData("")]
+    public async Task AssignedVoiceDisabled_NothingElseFits_LineIsSilent_AndSpeaksAgainOnceEnabled(string name)
+    {
+        LiveGeneration();
+        GameReportsFemaleElezen();
+        var npc = ArmedGameObject.Create(ObjectKind.EventNpc, 10, name, Vector3.Zero, out _);
+        await _sut.ProcessSpeechAsync(Line(1), npc, name, "First line.");
+        Assert.Equal(AdultVoice, Assert.Single(_queued).Speaker.voice);
+
+        DisableAllVoices();
+        await _sut.ProcessSpeechAsync(Line(2), npc, name, "Second line.");
+        Assert.Equal(new[] { "First line." }, QueuedTexts());
+
+        _realDb.UpsertVoice(Voice(AdultVoice, child: false));
+        await _sut.ProcessSpeechAsync(Line(3), npc, name, "Third line.");
+        Assert.Equal(new[] { "First line.", "Third line." }, QueuedTexts());
+        Assert.Equal(AdultVoice, _queued.Last().Speaker.voice);
+        Assert.Empty(LoggedErrors());
+    }
+
     // ---- Off the framework thread: prefix on the caller, the rest on the injected scheduler ----
 
     private (VoiceMessageProcessor Processor, ManualScheduler Scheduler) Manual()

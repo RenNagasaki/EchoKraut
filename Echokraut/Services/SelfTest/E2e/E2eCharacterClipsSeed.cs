@@ -17,7 +17,7 @@ using Echotools.Logging.Enums;
 namespace Echokraut.Services.SelfTest.E2e;
 
 /// <summary>
-/// Throwaway data of the ui parts <c>character-clips</c> and <c>character-volume</c>: three NPCs with
+/// Throwaway data of the ui parts <c>character-clips</c>, <c>character-volume</c> and <c>batch-voiceless</c>: three NPCs with
 /// <see cref="ClipsA"/>, <see cref="ClipsB"/> and <see cref="ClipsC"/> clips without audio. Every name is in
 /// <see cref="E2eState.CreatedIds"/> before it is written. Only on an E2E config.
 /// </summary>
@@ -61,6 +61,7 @@ public sealed class E2eCharacterClipsSeed(IDatabaseService db, INpcDataService n
     }
 
     /// <summary>Writes the three NPCs and their clips; what an unload left of an earlier seed goes first.</summary>
+    /// <param name="voiceKey">The voice pinned on every clip; empty = none.</param>
     public void Seed(E2eContext ctx, ClientLanguage language, string voiceKey)
     {
         var left = Remove(ctx);

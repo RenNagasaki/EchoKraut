@@ -54,6 +54,7 @@ internal sealed class UninstallWrapper : HttpMessageHandler
     public bool Features = true;
     public bool Managed = true;
     public bool Down;
+    public volatile bool Asked;
     /// <summary>Files in use: an uninstall of an engine then ends partial, like on Windows.</summary>
     public FakeEngineLocks? Locks;
     public long TrashBytes;
@@ -95,6 +96,7 @@ internal sealed class UninstallWrapper : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         if (Down) throw new HttpRequestException("connection refused");
+        Asked = true;
         var path = request.RequestUri!.AbsolutePath;
         lock (_posts)
         {
@@ -155,7 +157,7 @@ internal sealed class UninstallWrapper : HttpMessageHandler
 /// </summary>
 internal static class EngineStorageWindows
 {
-    public static FakeWindows Create(IEchokrauTtsEngineStorageService storage, UninstallWrapper wrapper, Func<Task> restart)
+    public static FakeWindows Create(IEchokrauTtsEngineStorageService storage, UninstallWrapper wrapper, Func<Task> restart, Func<Task>? beforeRefresh = null)
     {
         var windows = new FakeWindows();
         var window = windows[OwnedWindowIds.EngineStorage];
@@ -182,7 +184,11 @@ internal static class EngineStorageWindows
                     asked = row.id;
                     popup.Open = true;
                 };
-            _ = Task.Run(storage.RefreshAsync);
+            _ = Task.Run(async () =>
+            {
+                if (beforeRefresh != null) await beforeRefresh().ConfigureAwait(false);
+                await storage.RefreshAsync().ConfigureAwait(false);
+            });
         };
         window.Actions[OwnedWindowActions.EngineRestart] = () =>
         {

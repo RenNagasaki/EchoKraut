@@ -239,6 +239,21 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateForVoiceClip_VoiceDisabled_IsNoVoice_NothingSent_AssignmentStays()
+    {
+        var clip = Clip("Thancred", "Male_Hyur.wav");
+        var cached = CachedThancred("Male_Hyur.wav");
+        _backend.Setup(b => b.ResolveVoice(It.Is<NpcMapData>(n => n.voice == "Male_Hyur.wav")))
+            .Returns(new EchokrautVoice { BackendVoice = "Male_Hyur.wav", IsEnabled = false });
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }));
+
+        Assert.Equal(VoiceClipGenerationResult.NoVoice, await _sut.GenerateForVoiceClip(clip));
+
+        Assert.Empty(_sentToBackend);
+        Assert.Equal("Male_Hyur.wav", cached.voice);
+    }
+
+    [Fact]
     public async Task GenerateAllUnsaved_NoFittingVoice_CountedPerSpeaker_NothingSentToTheBackend()
     {
         var clips = new[] { Clip("Thancred", ""), Clip("Thancred", ""), Clip("", "") };
@@ -281,6 +296,24 @@ public sealed class VoiceClipManagerServiceTests : IDisposable
             _db.GetVoiceClipGeneration(clip.Id, 0, 1)?.PlayerName);
         Assert.Equal(TalkTextHelper.GetPlayerAlias(Dalamud.Game.ClientLanguage.English, false),
             _db.GetVoiceClipGeneration(clip.Id, 0, 2)?.PlayerName);
+    }
+
+    [Fact]
+    public async Task GenerateForVoiceClip_VoiceDisabledAfterTheMainClip_NoAliasIsGenerated()
+    {
+        _config.AutoGenerateShareableAliases = true;
+        var clip = Clip("Tataru", "Female_Lalafell.wav", $"Welcome back, {TalkTextHelper.PlaceholderFirstName}!");
+        clip.HasPlayerPlaceholder = true;
+        _backend.Setup(b => b.ResolveVoice(It.IsAny<NpcMapData>()))
+            .Returns(() => new EchokrautVoice { BackendVoice = "Female_Lalafell.wav", IsEnabled = _written.Count == 0 });
+        BackendAnswers((VoiceClipGenerationResult.Generated, new byte[] { 1 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 2 }),
+            (VoiceClipGenerationResult.Generated, new byte[] { 3 }));
+
+        Assert.Equal(VoiceClipGenerationResult.Generated, await _sut.GenerateForVoiceClip(clip));
+
+        Assert.Equal(new[] { new byte[] { 1 } }, _written);
+        Assert.Single(_sentToBackend);
     }
 
     [Fact]

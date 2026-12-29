@@ -89,7 +89,8 @@ public static class E2eCatalog
             new CleanupStage(config, c.GetService<IDatabaseService>(), c.GetService<INpcDataService>(),
                 c.GetService<IGameVoiceReferenceService>(), gameSound, c.GetService<IGameVoiceCharacterService>(),
                 pluginInterface.GetPluginConfigDirectory(), c.GetService<IAlltalkInstanceService>(),
-                c.GetService<IEchokrauTtsInstanceService>(), () => VoiceReload.RunAsync(config, c.GetService<IBackendService>())),
+                c.GetService<IEchokrauTtsInstanceService>(), () => VoiceReload.RunAsync(config, c.GetService<IBackendService>()),
+                VoicelessVoices(c)),
             // Opt-in, always last: puts the real config back through a self-reload (no game restart).
             new RestoreStage(reload, pluginInterface.GetPluginConfigDirectory()),
         };
@@ -139,8 +140,12 @@ public static class E2eCatalog
             DialogSpeaker(c, framework, clientState).SpeakAsync,
             name => db.FindCharacter(name, Genders.Male, NpcRaces.Hyur, (int)clientState.ClientLanguage) is { } character
                 ? db.GetContext(character.Id, "npc")?.Volume
-                : null);
+                : null,
+            VoicelessVoices(c));
     }
+
+    private static E2eVoicelessVoices VoicelessVoices(ServiceContainer c) =>
+        new(c.GetService<IDatabaseService>(), c.GetService<INpcDataService>());
 
     /// <summary>Telemetry of the engine loop (plan › B2): frames, nvidia-smi, /health, underruns, install footprint.</summary>
     private static E2eTelemetryProbes Probes(ServiceContainer c, E2eFrameMonitor frames,
@@ -241,7 +246,9 @@ public static class E2eCatalog
             phoneticOriginals: () => npcData.GetPhoneticCorrections().Select(p => p.OriginalText).ToList(),
             npcNames: () => npcData.MappedNpcs.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
             playerNames: () => npcData.MappedPlayers.Where(n => n.Language == clientState.ClientLanguage).Select(n => n.Name).ToList(),
-            characterClips: CharacterClips(c, framework, clientState), updateConfig: updateConfig);
+            characterClips: CharacterClips(c, framework, clientState), updateConfig: updateConfig,
+            mouse: E2eMouse.ForGame(new E2eUiDriver(c.GetService<IOwnedWindowsService>(), OnFramework), OnFramework,
+                (frames, ct) => framework.DelayTicks(frames, ct)));
     }
 
     private static E2eUpdateConfigSeams UpdateConfig(ServiceContainer c, Configuration config, IFramework framework, IClientState clientState,

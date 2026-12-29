@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Echokraut.Enums;
 using Echokraut.Services;
@@ -13,7 +14,7 @@ using Xunit;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
-/// <summary>Parts <c>character-clips</c> and <c>character-volume</c> in the stage; their checks: <see cref="E2eCharacterClipsPartTests"/>.</summary>
+/// <summary>Parts <c>character-clips</c>, <c>character-volume</c> and <c>batch-voiceless</c> in the stage; their checks: <see cref="E2eCharacterClipsPartTests"/>.</summary>
 public partial class UiStageTests
 {
     private CharacterClipsRig ClipsRig(bool engineRuns = true)
@@ -32,7 +33,7 @@ public partial class UiStageTests
 
         var detail = (await RunSelected(state)).Detail;
 
-        Assert.Contains(", search, character-clips, character-volume, voice-pack, ", detail);
+        Assert.Contains(", search, character-clips, character-volume, batch-voiceless, voice-pack, ", detail);
     }
 
     [Fact]
@@ -83,6 +84,72 @@ public partial class UiStageTests
         _config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
 
         var r = await RunPart("character-clips");
+
+        Assert.Equal((SelfTestOutcome.Skipped, "No live generation: no clip can be generated."), (r.Outcome, r.Detail));
+        Assert.Empty(rig.Asked);
+    }
+
+    /// <summary>The stage as it is when every voice is disabled: no key for a seeded character.</summary>
+    private async Task<E2eStageReport> RunVoicelessWithoutAVoiceKey(E2eCharacterClipsSeams seams)
+    {
+        var state = OnlyPart("batch-voiceless");
+        var stage = new UiStage(
+            new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(200)),
+            Process, () => _registered, _config, _wizard, _changelog, _ek.Object,
+            new E2eSelfReload(_ek.Object, _at.Object, _config, "unused.dll", (_, _) => Task.FromResult(false)),
+            null, a => { a(); return Task.CompletedTask; }, () => _language, Version, _platform,
+            poll: TimeSpan.FromMilliseconds(1), time: _partTime, voiceKey: () => null, characterClips: seams);
+        await stage.RunAsync(new E2eContext(state, () => { }, _ => { }), CancellationToken.None);
+        return state.ResultOf("ui:batch-voiceless")!;
+    }
+
+    [Fact]
+    public async Task BatchVoiceless_EveryVoiceDisabledAlready_StillRuns_AndPasses()
+    {
+        using var rig = ClipsRig();
+        VoiceRows.Add(rig.Db, "off.wav", enabled: false);
+
+        var r = await RunVoicelessWithoutAVoiceKey(rig.Seams);
+
+        Assert.StartsWith("Generate all missing without a usable voice: A 0, B 0, C 0, ", r.Detail);
+        Assert.DoesNotContain("enabled again", r.Detail);
+        Assert.False(Assert.Single(rig.Db.GetVoices()).IsEnabled);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        Assert.Empty(rig.SeededNames());
+    }
+
+    [Fact]
+    public async Task BatchVoiceless_NotWired_IsSkipped()
+    {
+        using var rig = ClipsRig();
+
+        var r = await RunVoicelessWithoutAVoiceKey(rig.Seams with { Voiceless = null });
+
+        Assert.Equal((SelfTestOutcome.Skipped, "No voiceless seams wired."), (r.Outcome, r.Detail));
+        Assert.Empty(rig.Asked);
+    }
+
+    [Fact]
+    public async Task BatchVoiceless_EngineNotRunning_IsSkippedWithItsName_WithoutASeed()
+    {
+        using var rig = ClipsRig(engineRuns: false);
+        VoiceRows.Seed(rig.Db);
+        var state = OnlyPart("batch-voiceless");
+
+        var r = await RunPart("batch-voiceless", state);
+
+        Assert.Equal((SelfTestOutcome.Skipped, $"The engine {_config.EchokrauTts.TtsBackendArg} is not running: not started."), (r.Outcome, r.Detail));
+        Assert.Empty(rig.Asked);
+        Assert.Empty(state.CreatedIds);
+    }
+
+    [Fact]
+    public async Task BatchVoiceless_WithoutLiveGeneration_IsSkipped()
+    {
+        using var rig = ClipsRig();
+        _config.EchokrauTts.InstanceType = AlltalkInstanceType.None;
+
+        var r = await RunPart("batch-voiceless");
 
         Assert.Equal((SelfTestOutcome.Skipped, "No live generation: no clip can be generated."), (r.Outcome, r.Detail));
         Assert.Empty(rig.Asked);

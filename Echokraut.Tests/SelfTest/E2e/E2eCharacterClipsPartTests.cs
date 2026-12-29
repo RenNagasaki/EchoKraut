@@ -63,6 +63,7 @@ internal sealed class CharacterClipsRig : IDisposable
     private VoiceClipEntity? _inWork;
     private DateTimeOffset _inWorkDone;
     private int _generated;
+    private readonly List<string> _voiceless = [];
     private int _batchTotal;
     private string? _summary;
     private (int Saved, int Total)? _frozen;
@@ -75,6 +76,8 @@ internal sealed class CharacterClipsRig : IDisposable
     public readonly TimeProvider Time;
     public readonly E2eCharacterClipsSeed Seed;
     public readonly E2eCharacterClipsSeams Seams;
+    public readonly NpcDataService NpcData;
+    public readonly E2eVoicelessVoices Voiceless;
     /// <summary>The live lines spoken.</summary>
     public readonly List<string> Spoken = [];
     public bool Generates;
@@ -95,6 +98,16 @@ internal sealed class CharacterClipsRig : IDisposable
     public bool QuestionNamesOther;
     public bool WavsStay;
     public bool NextStays;
+    public bool SummaryWithoutNames;
+    /// <summary>The reopened window lists the rows of an earlier seed (their ids are gone) until its load is through.</summary>
+    public bool StaleRowsAtFirst;
+    private DateTimeOffset? _staleUntil;
+    public bool SavesOneVoicelessClip;
+    /// <summary>The list batch throws, like a window that breaks under it.</summary>
+    public bool BatchThrows;
+    /// <summary>What the window draws for the finished batch's summary; default the whole text in a wide node.</summary>
+    public Func<string, IReadOnlyList<OwnedWindowText>> SummaryTexts = summary =>
+        [new OwnedWindowText(summary, 750, 600, false, 200, 600), new OwnedWindowText("0 / 11 clips", 750, 80, false, 200, 600, DrawX: 870)];
     /// <summary>Set by the stop action.</summary>
     public bool Stopped;
 
@@ -109,7 +122,8 @@ internal sealed class CharacterClipsRig : IDisposable
             new EchokrautDbContext(new DbContextOptionsBuilder<EchokrautDbContext>().UseSqlite(_connection).Options));
         var json = new Mock<IJsonDataService>();
         json.Setup(j => j.ModelGenderMap).Returns(new List<NpcGenderRaceMap>());
-        var npcData = new NpcDataService(log.Object, Db, json.Object);
+        NpcData = new NpcDataService(log.Object, Db, json.Object);
+        Voiceless = new E2eVoicelessVoices(Db, NpcData);
         Time = new PassingTime(this);
 
         var clips = new Mock<IVoiceClipManagerService>();
@@ -122,15 +136,20 @@ internal sealed class CharacterClipsRig : IDisposable
             {
                 if (!WavsStay) _saved.ExceptWith(gone.Select(c => c.Id));
             });
-        Seed = new E2eCharacterClipsSeed(Db, npcData, new Mock<IBackendService>().Object, clips.Object);
-        Seams = new E2eCharacterClipsSeams(Seed, clips.Object, Speak, name => _volumes.TryGetValue(name, out var v) ? v : null);
+        Seed = new E2eCharacterClipsSeed(Db, NpcData, new Mock<IBackendService>().Object, clips.Object);
+        Seams = new E2eCharacterClipsSeams(Seed, clips.Object, Speak, name => _volumes.TryGetValue(name, out var v) ? v : null,
+            Voiceless);
 
         var tab = window.Characters;
-        tab.NpcSource = () => Db.GetAllCharacters().Select(c => c.Name).ToList();
+        tab.NpcSource = () => ShowsStaleRows() ? [A, B, C] : Db.GetAllCharacters().Select(c => c.Name).ToList();
         tab.ClipsOf = name => ClipsOf(name).Count;
         tab.StoreVolume = (name, percent) => _volumes[name] = percent / 100f;
         var main = windows[OwnedWindowIds.Config];
-        main.Actions[OwnedWindowActions.CharactersGenerateAll] = () => tab.PageName == null && Start(ListBatchTakesEveryone ? [A, B, C] : tab.Filtered());
+        main.Actions[OwnedWindowActions.CharactersGenerateAll] = () =>
+        {
+            if (BatchThrows) throw new InvalidOperationException("window broke");
+            return tab.PageName == null && Start(ShowsStaleRows() ? [] : ListBatchTakesEveryone ? [A, B, C] : tab.Filtered());
+        };
         main.Actions[OwnedWindowActions.CharacterGenerateMissing] = () => tab.PageName is { } name && Start([name], PageBatchMissesOne ? 1 : 0);
         main.Actions[OwnedWindowActions.CharactersGenerateStop] = () =>
         {
@@ -146,6 +165,8 @@ internal sealed class CharacterClipsRig : IDisposable
         main.Actions[OwnedWindowActions.CharacterDeleteCancel] = () => Answer(CancelDeletes);
         main.Extra.Add(() => Progress(NativeConfigWindow.CharactersProgressControl, null, "{0} / {1} clips"));
         main.Extra.Add(() => Progress(NativeConfigWindow.CharacterPageProgressControl, tab.PageName, "{0}/{1}"));
+        var items = main.Items!;
+        main.Items = () => _summary is { } summary && tab.PageName == null ? [.. items(), .. SummaryTexts(summary)] : items();
         var drag = main.Commands[OwnedWindowActions.CharacterDragVolumeNextPrefix];
         main.Commands[OwnedWindowActions.CharacterDragVolumeNextPrefix] = arg =>
         {
@@ -187,6 +208,7 @@ internal sealed class CharacterClipsRig : IDisposable
         _frozen = Totals(names);
         foreach (var clip in names.SelectMany(ClipsOf).Where(c => !_saved.Contains(c.Id)).SkipLast(leaveOut)) _missing.Enqueue(clip);
         _generated = 0;
+        _voiceless.Clear();
         _batchTotal = _missing.Count;
         _summary = null;
         Generates = true;
@@ -214,16 +236,38 @@ internal sealed class CharacterClipsRig : IDisposable
                 if (!NeverEndsByItself) End();
                 return;
             }
+            if (!HasUsableVoice(next))
+            {
+                if (SavesOneVoicelessClip && _voiceless.Count == 0) _saved.Add(next.Id);
+                _voiceless.Add(next.Character!.Name);
+                continue;
+            }
             _inWork = next;
             _inWorkDone = Time.GetUtcNow() + ClipTime;
         }
+    }
+
+    /// <summary>A key the store does not know is left to the engine; without a usable one any enabled voice is assigned.</summary>
+    private bool HasUsableVoice(VoiceClipEntity clip) =>
+        clip.VoiceKey != "" && Db.GetVoiceByKey(clip.VoiceKey) == null || Db.GetVoices().Any(v => v.IsEnabled);
+
+    private bool ShowsStaleRows()
+    {
+        if (!StaleRowsAtFirst) return false;
+        _staleUntil ??= Time.GetUtcNow() + TimeSpan.FromSeconds(3);
+        return Time.GetUtcNow() < _staleUntil;
     }
 
     private void End()
     {
         Generates = false;
         _frozen = null;
-        if (!NoSummary) _summary = $"{_generated} generated";
+        if (NoSummary) return;
+        _summary = $"{_generated} generated";
+        if (_voiceless.Count > 0)
+            _summary += SummaryWithoutNames
+                ? $" \u00b7 {_voiceless.Count} without a voice"
+                : $" \u00b7 {_voiceless.Count} without a voice ({string.Join(", ", _voiceless.Distinct().Take(2))}{(_voiceless.Distinct().Count() > 2 ? ", \u2026" : "")})";
     }
 
     private void Tick()
@@ -582,12 +626,229 @@ public sealed class E2eCharacterClipsPartTests : IDisposable
     [Fact]
     public async Task Volume_ListShowsMoreThanTheThree_FailsBeforeTheDrag()
     {
-        _rig.Tab.NpcSource = () => [A, B, C, "Echokraut Selftest Batch D"];
+        _rig.Tab.NpcSource = () => _rig.Db.GetAllCharacters().Count == 0 ? [] : [A, B, C, "Echokraut Selftest Batch D"];
 
         var r = await Volume();
 
         Assert.Empty(_rig.Tab.VolumeWritesAtPageChange);
         AssertFailedAndCleanedUp(r, "Characters search 'Echokraut Selftest Batch' lists 4 rows instead of 3");
+    }
+
+    // -- batch-voiceless --
+
+    private const string VoicelessSummary =
+        "0 generated \u00b7 11 without a voice (Echokraut Selftest Batch A, Echokraut Selftest Batch B, \u2026)";
+
+    private Task<SelfTestResult> Voiceless(string? notCheckable = null, E2eContext? ctx = null) =>
+        _part.VoicelessAsync(ctx ?? _ctx, ClientLanguage.English, _rig.Voiceless, _ => Task.FromResult(notCheckable), CancellationToken.None);
+
+    private List<string> SeedVoices()
+    {
+        _state.ConfigIsE2e = true;
+        return VoiceRows.Seed(_rig.Db);
+    }
+
+    /// <summary>Fails with <paramref name="problem"/>, and every voice row is as before.</summary>
+    private void AssertFailedWithVoicesBack(SelfTestResult result, string problem, List<string> voices)
+    {
+        AssertFailedAndCleanedUp(result, problem);
+        AssertVoicesBack(voices);
+    }
+
+    private void AssertVoicesBack(List<string> voices)
+    {
+        Assert.Equal(voices, VoiceRows.Of(_rig.Db));
+        Assert.DoesNotContain(E2eVoicelessVoices.Mark, _state.Marks.Keys);
+    }
+
+    [Fact]
+    public async Task Voiceless_SummaryNamesTheFirstTwo_NothingSaved_Passes_AndTheVoicesAreBack()
+    {
+        var voices = SeedVoices();
+
+        var r = await Voiceless();
+
+        Assert.Equal($"Generate all missing without a usable voice: A 0, B 0, C 0, '{VoicelessSummary}'; 3 voices enabled again.", r.Detail);
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        AssertCleanedUp();
+        AssertVoicesBack(voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_WindowStillListsTheEarlierSeed_WaitsForItsOwnRows()
+    {
+        SeedVoices();
+        _rig.StaleRowsAtFirst = true;
+
+        var r = await Voiceless();
+
+        Assert.Equal($"Generate all missing without a usable voice: A 0, B 0, C 0, '{VoicelessSummary}'; 3 voices enabled again.", r.Detail);
+    }
+
+    [Fact]
+    public async Task Voiceless_SummaryWithoutTheNames_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.SummaryWithoutNames = true;
+
+        AssertFailedWithVoicesBack(await Voiceless(),
+            $"the progress shows '0 / 11 clips|0 generated \u00b7 11 without a voice' instead of '0 / 11 clips|{VoicelessSummary}'", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_AClipIsSavedAnyway_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.SavesOneVoicelessClip = true;
+
+        AssertFailedWithVoicesBack(await Voiceless(), "has 1 saved clips instead of 0", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_BatchBreaks_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.BatchThrows = true;
+
+        AssertFailedWithVoicesBack(await Voiceless(), "window broke", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_WindowShortensTheSummary_FailsWithWhatItShows()
+    {
+        var voices = SeedVoices();
+        _rig.SummaryTexts = _ => [new OwnedWindowText("0 generated \u00b7 11 without a voice (Echokraut Self...", 300, 300, false, 200, 600)];
+
+        AssertFailedWithVoicesBack(await Voiceless(),
+            "the window shows the summary shortened: '0 generated \u00b7 11 without a voice (Echokraut Self...'", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_SummaryWiderThanItsNode_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.SummaryTexts = summary => [new OwnedWindowText(summary, 500, 600, false, 200, 600)];
+
+        AssertFailedWithVoicesBack(await Voiceless(), "cut off (600 px text in 500 px)", voices);
+    }
+
+    [Theory]
+    [InlineData(149, true)]
+    [InlineData(151, false)]
+    public async Task Voiceless_ClipCounterOnTheSameLine_MustNotRunIntoTheSummary(float counterWidth, bool passes)
+    {
+        var voices = SeedVoices();
+        _rig.SummaryTexts = summary =>
+        [
+            new OwnedWindowText(summary, 750, 600, false, 200, 600),
+            new OwnedWindowText("0 / 11 clips", 750, counterWidth, false, 200, 600, DrawX: 950 - counterWidth),
+        ];
+
+        var r = await Voiceless();
+
+        if (passes) Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        else AssertFailedWithVoicesBack(r, "the clip counter runs 1 px into the summary", voices);
+        AssertVoicesBack(voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_ClipCounterMissing_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.SummaryTexts = summary => [new OwnedWindowText(summary, 750, 600, false, 200, 600)];
+
+        AssertFailedWithVoicesBack(await Voiceless(), "the clip counter '0 / 11 clips' is not shown beside the summary", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_WindowDoesNotShowTheSummary_Fails()
+    {
+        var voices = SeedVoices();
+        _rig.SummaryTexts = _ => [];
+
+        AssertFailedWithVoicesBack(await Voiceless(), "the window does not show the summary", voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_NoEngine_IsSkipped_WithoutTouchingAVoice()
+    {
+        SeedVoices();
+        var revision = _rig.Db.VoicesRevision;
+
+        var r = await Voiceless("no engine");
+
+        Assert.Equal((SelfTestOutcome.Skipped, "no engine."), (r.Outcome, r.Detail));
+        Assert.Equal(revision, _rig.Db.VoicesRevision);
+        Assert.Empty(_rig.Asked);
+    }
+
+    [Fact]
+    public async Task Voiceless_VoicesLeftDisabledByAnUnload_AreRestoredAtTheStart_AlsoWithoutAnEngine()
+    {
+        var voices = SeedVoices();
+        _rig.Voiceless.Mute(_ctx);
+        Assert.NotEqual(voices, VoiceRows.Of(_rig.Db));
+
+        var r = await Voiceless("no engine");
+
+        Assert.Equal((SelfTestOutcome.Skipped, "no engine (left by an unload: 3 voices enabled again)."), (r.Outcome, r.Detail));
+        AssertVoicesBack(voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_RestartedAfterAnUnload_RunsWhole_AndTheVoicesAreBack()
+    {
+        var voices = SeedVoices();
+        _rig.Voiceless.Mute(_ctx);
+        _rig.Seed.Seed(_ctx, ClientLanguage.English, "");
+
+        var r = await Voiceless();
+
+        Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
+        AssertCleanedUp();
+        AssertVoicesBack(voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_Unloading_LeavesTheRestoreToTheNextStart()
+    {
+        var voices = SeedVoices();
+        using var unloading = new CancellationTokenSource();
+        _rig.SummaryTexts = _ => { unloading.Cancel(); return []; };
+
+        await Voiceless(ctx: new E2eContext(_state, () => { }, _ => { }, unloading: unloading.Token));
+
+        Assert.Contains(E2eVoicelessVoices.Mark, _state.Marks.Keys);
+        Assert.NotNull(_rig.Voiceless.Restore(_ctx));
+        AssertVoicesBack(voices);
+    }
+
+    [Fact]
+    public async Task Voiceless_AVoiceDisappearsMeanwhile_FailsAndNamesIt()
+    {
+        SeedVoices();
+        _rig.SummaryTexts = summary =>
+        {
+            _rig.Db.DeleteVoice(VoiceRows.Second);
+            return [new OwnedWindowText(summary, 750, 600, false, 200, 600)];
+        };
+
+        AssertFailedAndCleanedUp(await Voiceless(), $"voices: {VoiceRows.Second} is gone");
+    }
+
+    [Fact]
+    public async Task Voiceless_NotAnE2eConfig_FailsAndTouchesNothing()
+    {
+        SeedVoices();
+        _state.ConfigIsE2e = false;
+        var revision = _rig.Db.VoicesRevision;
+
+        var r = await Voiceless();
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("only on an E2E config", r.Detail);
+        Assert.Equal(revision, _rig.Db.VoicesRevision);
+        Assert.DoesNotContain(OwnedWindowActions.CharactersGenerateAll, _rig.Asked);
     }
 
     // -- seed --

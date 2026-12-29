@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Echokraut.DataClasses;
 using Echokraut.Helper.Functional;
+using Echokraut.Localization;
 using Echokraut.Services;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Windows.Native;
@@ -57,6 +59,17 @@ internal sealed class FakeConfigWindow
     public Action? SelectedModeClicked;
     /// <summary>Runs when <c>action:engine-request:echokrautts</c> picks EchokrauTTS while AllTalk is the engine.</summary>
     public Action? EngineRequested;
+    /// <summary>The engine state right of the "Local instance" header; null = none drawn.</summary>
+    public string? HeaderStatus = "Backend: online";
+    /// <summary>The mode buttons are greyed (a batch runs); the host decides about "Local TTS" on its own.</summary>
+    public Func<bool>? ModesLocked;
+    public bool LocalHosting = true;
+    /// <summary>Texts of the TTS model dropdown on the Engine tab.</summary>
+    public Func<IEnumerable<string>>? EngineDropDownTexts;
+    /// <summary>Labels in the language <see cref="Loc.S"/> answers in, like the real window; default the English keys.</summary>
+    public bool Localized;
+    /// <summary>Last word on every drawn text (a fault in its size, place, clip or colour).</summary>
+    public Func<OwnedWindowText, OwnedWindowText>? Adjust;
     public bool VoiceSourcesShown;
     public bool VoiceSourcesAtEnd;
     public bool VoicePackDone;
@@ -100,6 +113,8 @@ internal sealed class FakeConfigWindow
         var window = windows[OwnedWindowIds.Config];
         _window = window;
         _config = config;
+        window.Position = Vector2.Zero;
+        window.Size = new Vector2(1000, 1000);
         foreach (var page in SettingsPageView.OverviewSections(true).Select(s => s.Id).Append(SettingsPageView.Pronunciation))
         {
             var id = page;
@@ -276,8 +291,42 @@ internal sealed class FakeConfigWindow
             case EngineTab: AddBackend(Add); break;
             case VoicesTab: AddVoices(Add); break;
         }
-        return [.. tabRow, .. texts.Select((t, i) => new OwnedWindowText(t.Text, 300, 50, false, 0, 40 + i * 20, InClip: t.InClip))];
+        var items = texts.Select((t, i) => new OwnedWindowText(t.Text, 300, 50, false, 0, 40 + i * 20, InClip: t.InClip)).ToList();
+        if (ShownTab() == EngineTab)
+        {
+            items = items.Select(WithModeLook).ToList();
+            if (HeaderStatus != null && items.Find(t => t.Text == LocalHeader) is { } header)
+                items.Add(header with { Text = HeaderStatus, ScreenX = 320 });
+        }
+        IEnumerable<OwnedWindowText> all = [.. tabRow, .. items];
+        if (Localized) all = all.Select(t => t with { Text = Localize(t.Text) });
+        return (Adjust == null ? all : all.Select(Adjust)).ToList();
     }
+
+    private const string LocalHeader = "Local instance";
+
+    private static readonly (string Label, Echokraut.Enums.AlltalkInstanceType Mode)[] Modes =
+    [
+        ("Local TTS", Echokraut.Enums.AlltalkInstanceType.Local),
+        ("Remote Server", Echokraut.Enums.AlltalkInstanceType.Remote),
+        ("Audio Files Only", Echokraut.Enums.AlltalkInstanceType.None),
+    ];
+
+    /// <summary>A mode button's label as the real one is drawn: gold when selected, 0.4 (button) x 0.6 (label) while disabled.</summary>
+    private OwnedWindowText WithModeLook(OwnedWindowText text)
+    {
+        var index = Array.FindIndex(Modes, m => m.Label == text.Text);
+        if (index < 0) return text;
+        var mode = Modes[index].Mode;
+        var enabled = ModesLocked?.Invoke() != true && (LocalHosting || mode != Echokraut.Enums.AlltalkInstanceType.Local);
+        var look = EngineChoiceView.ChoiceLook(mode == _config.ActiveInstanceType, enabled);
+        return text with { Color = look.TextColor ?? new Vector4(0.9f, 0.9f, 0.9f, 1f), Opacity = look.Enabled ? 1f : 0.24f };
+    }
+
+    private static string Localize(string text) =>
+        text.StartsWith("[+] ", StringComparison.Ordinal) || text.StartsWith("[-] ", StringComparison.Ordinal)
+            ? text[..4] + Loc.S(text[4..])
+            : Loc.S(text);
 
     /// <summary>Adds a panel's controls; its last one is inside the clip only when <paramref name="atEnd"/> (and not cut off).</summary>
     private void AddLast(Action<string, bool> add, string panel, List<string> controls, bool atEnd)
@@ -299,8 +348,9 @@ internal sealed class FakeConfigWindow
     {
         add("Game Data Tools", CutOffPage != "developer-tools");
         add("Game voice characters", true);
+        add("Clear logs", true);
         AddLast(add, "developer-tab",
-            ["General", "Dialogue", "Show debug logs", "Show error logs", "Show ID 0 entries", "Always jump to bottom", "Clear logs"], true);
+            ["General", "Dialogue", "Show debug logs", "Show error logs", "Show ID 0 entries", "Always jump to bottom"], true);
     }
 
     private void AddSettings(Action<string, bool> add)
@@ -364,10 +414,11 @@ internal sealed class FakeConfigWindow
     {
         var engine = _config.BackendSelection;
         add(SelectorShown ? EngineChoiceView.Label(engine) : $"Engine: {EngineChoiceView.Label(Echokraut.Enums.TTSBackends.EchokrauTTS)}", true);
-        add("Local TTS", true);
+        foreach (var (label, _) in Modes) add(label, true);
         if (!LiveGen && !NoneLineMissing) add(NoneModeLine, true);
         if (!EkLocal) return;
-        add("Local instance", true);
+        add(LocalHeader, true);
+        foreach (var text in EngineDropDownTexts?.Invoke() ?? []) add(text, true);
         List<string> block = ["Reinstall", "Running", "Stop", "Engines and disk space...", "Auto-start local instance on plugin load",
             AdvancedExpanded ? "[-] Advanced" : "[+] Advanced"];
         if (!AdvancedExpanded)

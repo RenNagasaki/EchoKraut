@@ -158,7 +158,7 @@ public static class Loc
         ["Voices"] = new() { { DE, "Stimmen" }, { FR, "Voix" }, { JP, "ボイス" } },
         // ── Log sub-tabs (General, Dialogue, Chat, Bubbles, Backend are above) ──
         ["Battle"] = new() { { DE, "Kampf" }, { FR, "Combat" }, { JP, "バトル" } },
-        ["Cutscene"] = new() { { DE, "Zwischensequenz" }, { FR, "Cinématique" }, { JP, "カットシーン" } },
+        ["Cutscene"] = new() { { DE, "Cutscene" }, { FR, "Cinématique" }, { JP, "カットシーン" } },
         ["Choice"] = new() { { DE, "Auswahl" }, { FR, "Choix" }, { JP, "選択肢" } },
 
         // ── Section headers ───────────────────────────────────────────────

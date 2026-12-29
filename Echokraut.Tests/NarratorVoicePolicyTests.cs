@@ -7,7 +7,7 @@ namespace Echokraut.Tests;
 
 /// <summary>
 /// Which voice is the narrator: the shipped <c>Narrator.wav</c> by default, whatever the user picked
-/// when they picked one, and back to the shipped one whenever that pick no longer works.
+/// when they picked one; a disabled narrator is nobody, a pick that no longer exists counts as no pick.
 /// </summary>
 public class NarratorVoicePolicyTests
 {
@@ -51,13 +51,23 @@ public class NarratorVoicePolicyTests
     }
 
     [Fact]
-    public void Resolve_DisabledUserPick_FallsBackToTheFlaggedDefault()
+    public void Resolve_DisabledUserPick_IsNull_EvenWithAnEnabledFlaggedDefault()
     {
         var flagged = Voice("Narrator.wav", isDefault: true);
         var chosen = Voice("A.wav", enabled: false);
 
-        Assert.Same(flagged, NarratorVoicePolicy.Resolve(
-            new List<EchokrautVoice> { flagged, chosen }, "A.wav"));
+        Assert.Null(NarratorVoicePolicy.Resolve(new List<EchokrautVoice> { flagged, chosen }, "A.wav"));
+        Assert.Null(NarratorVoicePolicy.Resolve(new List<EchokrautVoice> { chosen, flagged }, "a.WAV"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("replaced-by-a-new-voice-pack.wav")]
+    public void Resolve_NoUsablePick_DisabledFlaggedDefault_IsNull(string pick)
+    {
+        var flagged = Voice("Narrator.wav", isDefault: true, enabled: false);
+
+        Assert.Null(NarratorVoicePolicy.Resolve(new List<EchokrautVoice> { flagged, Voice("A.wav") }, pick));
     }
 
     [Fact]

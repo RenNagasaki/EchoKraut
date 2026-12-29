@@ -965,9 +965,9 @@ public class EngineStageTests : IDisposable
             _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse { backend = wrapper.Active }),
             loadWait: TimeSpan.FromSeconds(5), uninstallWait: TimeSpan.FromSeconds(5), poll: TimeSpan.FromMilliseconds(1));
         _locked = new E2eEngineLockedPart(storage, _engine.Object, _host, _config,
-            new E2eEngineStorageUi(storage, _config, ui, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1)),
+            new E2eEngineStorageUi(storage, _config, ui, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(1)),
             _ => Task.FromResult<EchokrauTtsHealthResponse?>(new EchokrauTtsHealthResponse { backend = wrapper.Active }),
-            () => wrapper.Locks = new FakeEngineLocks(), TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(1));
+            () => wrapper.Locks = new FakeEngineLocks(), TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(1));
         _engine.Setup(e => e.RestartInstanceAsync()).Returns(() =>
         {
             Start(_config.EchokrauTts.TtsBackendArg);

@@ -212,17 +212,19 @@ public sealed partial class E2eScenariosTests
 
     /// <summary>Like the pipeline: an AddonTalk line without a name uses the one persisted narrator row, which
     /// EnsureFittingVoice points at the current narrator (pick, else the flagged default) and otherwise leaves on
-    /// its voice (<paramref name="withoutNarrator"/> replaces that rule). Any other source maps to no character list,
+    /// its voice (<paramref name="withoutNarrator"/> replaces that rule); a disabled voice stays silent unless
+    /// <paramref name="disabledSpeaks"/>. Any other source maps to no character list,
     /// so every line is a fresh row that PickVoice gives the narrator or, without one, a random voice (the last).
     /// Every AddonTalk line logs a clip row.</summary>
-    private void NarratesLikeThePipeline(bool honoursPick = true, Func<string?>? withoutNarrator = null)
+    private void NarratesLikeThePipeline(bool honoursPick = true, Func<string?>? withoutNarrator = null, bool disabledSpeaks = false,
+        SelfTestSpeech? whenDisabled = null)
     {
         VoicesLikeTheService();
         _npcData.SetupGet(n => n.MappedNpcs).Returns(() => _mappedNpcs);
         _processor.Setup(p => p.ProcessSelfTestSpeechAsync(It.IsAny<EKEventId>(), "", It.IsAny<string>()))
             .Returns((EKEventId e, string _, string t) =>
             {
-                var narrator = NarratorVoicePolicy.Resolve(_voices, honoursPick ? _config.NarratorVoice : null)?.BackendVoice;
+                var narrator = NarratorVoicePolicy.Selected(_voices, honoursPick ? _config.NarratorVoice : null)?.BackendVoice;
                 if (e.TextSource != TextSource.AddonTalk)
                 {
                     var fresh = new NpcMapData(Dalamud.Game.ClientState.Objects.Enums.ObjectKind.None)
@@ -233,6 +235,8 @@ public sealed partial class E2eScenariosTests
                 }
                 if (!_mappedNpcs.Contains(_narratorRow)) _mappedNpcs.Add(_narratorRow);
                 _narratorRow.voice = narrator ?? (withoutNarrator != null ? withoutNarrator() : _narratorRow.voice);
+                if (!disabledSpeaks && _voices.Any(v => v.BackendVoice == _narratorRow.voice && !v.IsEnabled))
+                    return Task.FromResult(whenDisabled ?? new SelfTestSpeech(null, _narratorRow));
                 return Task.FromResult(new SelfTestSpeech(Enqueue(e.TextSource, t, _narratorRow, ++_nextClipId), _narratorRow));
             });
         _npcData.Setup(n => n.SaveCharacter(It.IsAny<NpcMapData>()));
@@ -252,6 +256,34 @@ public sealed partial class E2eScenariosTests
         Assert.Equal("previous.wav", _config.NarratorVoice);
         Assert.All(_voices, v => Assert.True(v.IsEnabled));
         Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith(NarratorScenario.PhaseMark)));
+    }
+
+    [Fact]
+    public async Task Narrator_SwitchedOffVoiceStillSpeaks_Fails()
+    {
+        NarratesLikeThePipeline(disabledSpeaks: true);
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("picked but switched off: narrator line uses 'Male_All_NPC001.wav' instead of staying silent", r.Detail);
+        Assert.All(_voices, v => Assert.True(v.IsEnabled));
+    }
+
+    [Fact]
+    public async Task Narrator_SwitchedOffButThePipelineBroke_IsNoSilence_Fails()
+    {
+        NarratesLikeThePipeline(whenDisabled: new SelfTestSpeech(null, null, "backend gone"));
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal("picked but switched off: silent because of an error (backend gone).", r.Detail);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+    }
+
+    [Fact]
+    public async Task Narrator_SwitchedOffButStoppedBeforeTheVoice_Fails()
+    {
+        NarratesLikeThePipeline(whenDisabled: new SelfTestSpeech(null, null));
+        var r = await Narrator().RunAsync(Ctx(), Soon());
+        Assert.Equal("picked but switched off: silent on 'no speaker' instead of 'Male_All_NPC001.wav'.", r.Detail);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
     }
 
     [Fact]
@@ -279,14 +311,14 @@ public sealed partial class E2eScenariosTests
     }
 
     [Fact]
-    public async Task Narrator_NoFlaggedDefault_UnpickAndDisable_KeepThePick_Passes()
+    public async Task Narrator_NoFlaggedDefault_UnpickedKeepsThePick_SwitchedOffIsSilent_Passes()
     {
         NarratesLikeThePipeline();
         _voices = [Voice("Male_All_NPC001.wav"), Voice("Male_All_NPC002.wav")];
         _config.NarratorVoice = "previous.wav";
         var r = await Narrator().RunAsync(Ctx(), Soon());
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
-        Assert.Equal("'Male_All_NPC001.wav' narrates when picked and no reload wired; no Narrator.wav in the voice pack, so unpicked and switched off it keeps narrating.", r.Detail);
+        Assert.Equal("'Male_All_NPC001.wav' narrates when picked and no reload wired; no Narrator.wav in the voice pack, so unpicked it keeps narrating; switched off the line stays silent.", r.Detail);
         Assert.Equal("previous.wav", _config.NarratorVoice);
         Assert.All(_voices, v => Assert.True(v.IsEnabled));
         Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith(NarratorScenario.PhaseMark)));
@@ -314,7 +346,7 @@ public sealed partial class E2eScenariosTests
         Assert.Equal(SelfTestOutcome.Pass, r.Outcome);
         Assert.Equal("Male_All_NPC002.wav", _narratorRow.voice);
         Assert.Equal([_narratorRow], _mappedNpcs);
-        foreach (var clip in Enumerable.Range(41, 4)) _db.Verify(d => d.DeleteVoiceClip(clip), Times.Once);
+        foreach (var clip in Enumerable.Range(41, 3)) _db.Verify(d => d.DeleteVoiceClip(clip), Times.Once);
         Assert.Empty(_state.CreatedIds);
         Assert.Empty(_state.Marks.Keys.Where(k => k.StartsWith(NarratorScenario.PhaseMark)));
     }
