@@ -53,6 +53,35 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
 - [x] **M** All steps of `node .claude/verify.js` green on the release tree (`79fc10e`: hook self-test, build, 2974 tests passed, 8 skipped)
 
+## 🎯 Release-Testplan: EchokrauTTS 0.0.4.2 (hotfix) · AMD installs on Windows · GPU check · start failures
+
+> Wrapper release after 0.0.4.1 (echokrautts `0.0.4.1..0.0.4.2`, tag on `0cb7832`; release text: echokrautts
+> `docs/RELEASE_NOTES.md` › `0.0.4.2`, plan `2026-12-29-amd-windows-install-hotfix`). No new engine, `engines.json`
+> unchanged, no plugin or installer release needed. Release order as in the 0.0.4.1 block.
+> Platforms: **W** / **L** / **A** / **D** / **M**.
+>
+> W runs of 2026-12-30: Windows test PC with an NVIDIA card, PowerShell 5.1, own test folder and port.
+
+### X1. Install and update
+- [x] **W** `install_win.ps1` with uv 0.14.0 on PATH, an old `.uv\uv.exe` 0.14.0, no uv, and 0.13.17 on PATH: always runs `.uv\0.13.17\uv.exe`, no temp folder left (2026-12-30; the first case with the real bootstrap, all with a stub bootstrap)
+- [x] **W** Wrong checksum: the starter stops with exit 1 and names expected and actual hash (2026-12-30)
+- [x] **W** Fresh install, F5 on CUDA: `tools/windows-test.ps1 -Backend f5 -ExpectBackend cuda -ExpectDevice cuda` OK, 2.39 s audio (2026-12-30)
+- [x] **W** Update 0.0.4.1 -> 0.0.4.2 with F5 and OmniVoice: both speak; only the pinned uv is fetched, packages, models and voices unchanged (2026-12-30, emulated: real 0.0.4.1 asset, uv 0.14.0 as launcher, 0.0.4.2 zip built from `0cb7832` unpacked over it; F5 ready in 26 s, OmniVoice in 32 s)
+- [ ] **W** The same update through the plugin's update button
+
+### X2. AMD on Windows (rocm_win)
+- [x] **W** `gpu_backend=rocm_win` forced with uv 0.14.0 present: the ROCm 7.2.1 wheels install, OmniVoice stops with `boot.gpu_probe_failed` (`No HIP GPUs are available`) (2026-12-30)
+- [x] **W** GPU check helper through the venv launcher: a hanging check ends at its timeout without leftover processes, a provoked access violation is read as `0xC0000005` (2026-12-30)
+- [ ] **A** RX 7000/9000: fresh install, Qwen or OmniVoice starts and speaks (a working card must not be refused by the GPU check)
+- [ ] **A** ROCm crash with a display on the integrated graphics: message names the cause and the fix
+- [ ] **A** GPU check fails with F5, XTTS or MOSS: warning, then speech on the CPU (unit tests with fakes only)
+
+### X3. Other platforms and mixed states
+- [ ] **D** Docker build with uv 0.13.17: all images of the 0.0.4.2 release workflow green
+- [ ] **L** Linux/Wine: update to 0.0.4.2, first line speaks (`install_linux.sh` changed; it runs in the unit tests with a fake download only)
+- [ ] **W** Current plugin release + wrapper 0.0.4.2 in game: first line speaks (`/health`, `/tts` and the arguments are unchanged)
+- [x] **M** Full `node .claude/verify.js` green on the release tree (2026-12-30 on `0cb7832`: 1280 passed, 4 skipped), `check_release.py --tag 0.0.4.2` OK
+
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.1 (code of 0.0.4.0) · engines endpoint · per-engine Docker images · XTTS weights in models/ · response cache on disk
 
 > Wrapper release after 0.0.3.2 (echokrautts `0.0.3.2..0.0.4.0`, first commit `4d31efd` engines
