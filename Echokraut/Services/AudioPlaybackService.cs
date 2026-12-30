@@ -176,8 +176,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
         eventId = message.EventId;
 
-        if (message.Stream != null)
+        if (message.Stream is { } stream)
         {
+            var saving = Task.CompletedTask;
             // Self-test lines are never kept: no WAV, no Drive upload, no generation row.
             if (_configuration.SaveToLocal && !message.LoadedLocally && !message.IsSelfTest)
             {
@@ -191,7 +192,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                         var hasPlayerPlaceholder = message.HasPlayerPlaceholder;
                         var voiceKey = message.Speaker?.voice ?? "";
                         var referenceSource = message.ReferenceSource;
-                        _ = _audioFiles.WriteStreamToFile(eventId, message, message.Stream, _configuration.LocalSaveLocation, _configuration.GoogleDriveUpload)
+                        saving = _audioFiles.WriteStreamToFile(eventId, message, stream, _configuration.LocalSaveLocation, _configuration.GoogleDriveUpload)
                             .ContinueWith(t =>
                             {
                                 if (t.Status == TaskStatus.RanToCompletion && t.Result)
@@ -209,7 +210,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                 }
             }
 
-            message.Stream.Dispose();
+            _ = saving.ContinueWith(_ => stream.Dispose(), TaskScheduler.Default);
         }
 
         _isPlaying = false;
@@ -365,15 +366,26 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         }
         catch (OperationCanceledException)
         {
+            Release(message);
             _queue.MarkAsCancelled(entry.Id);
             _isPlaying = false;
         }
         catch (Exception ex)
         {
             _log.Error(nameof(PlayAudioAsync), $"Error playing audio: {ex}", eventId);
+            Release(message);
             _queue.MarkAsFailed(entry.Id, ex);
             _isPlaying = false;
         }
+    }
+
+    private void Release(VoiceMessage message)
+    {
+        var started = message.StreamId != Guid.Empty;
+        var stillOurs = _currentlyPlayingDictionary.TryRemove(message.StreamId, out _);
+        _audioEngine.Stop(message.StreamId);
+        // A line OnSourceEnded has taken may still be saving, it disposes the stream afterwards.
+        if (stillOurs || !started) message.Stream?.Dispose();
     }
 
     private void FinishIncomplete(VoiceMessageEntry entry, string reason)
@@ -409,6 +421,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         }
         finally
         {
+            // Lines that became ready after the queue was emptied: nobody plays them any more.
+            while (_queue.TryDequeueReadyToPlay(out var entry))
+                entry?.Message.Stream?.Dispose();
             _cancellationTokenSource?.Dispose();
             _audioEngine.Dispose();
         }

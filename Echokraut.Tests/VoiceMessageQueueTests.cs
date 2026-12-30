@@ -574,4 +574,52 @@ public class VoiceMessageQueueTests
         Assert.Null(message.SpeakerFollowObj);
         Assert.NotNull(message.Speaker);
     }
+
+    // ── Streams of dropped lines ──────────────────────────────────────────────
+
+    private static (VoiceMessageEntry Entry, MemoryStream Audio) Generated(VoiceMessageQueue queue)
+    {
+        var message = MakeMessage();
+        queue.Enqueue(message);
+        Assert.True(queue.TryDequeuePendingGeneration(out var entry));
+        var audio = new MemoryStream(new byte[4]);
+        message.Stream = audio;
+        return (entry!, audio);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DroppedQueue_ReleasesWaitingLines_ButNotTheOneBeingPlayed(bool dispose)
+    {
+        var queue = new VoiceMessageQueue();
+        var (playing, playingAudio) = Generated(queue);
+        queue.MarkAsReadyToPlay(playing.Id);
+        Assert.True(queue.TryDequeueReadyToPlay(out _));
+        queue.MarkAsPlaying(playing.Id);
+        var (waiting, waitingAudio) = Generated(queue);
+        queue.MarkAsReadyToPlay(waiting.Id);
+
+        if (dispose) queue.Dispose();
+        else queue.CancelAll();
+
+        Assert.False(waitingAudio.CanRead);
+        Assert.True(playingAudio.CanRead);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AudioThatArrivesAfterTheLineWasDropped_IsReleased(bool dispose)
+    {
+        var queue = new VoiceMessageQueue();
+        var (late, audio) = Generated(queue);
+        if (dispose) queue.Dispose();
+        else queue.CancelAll();
+
+        queue.MarkAsReadyToPlay(late.Id);
+
+        Assert.False(audio.CanRead);
+        Assert.False(queue.TryDequeueReadyToPlay(out _));
+    }
 }

@@ -151,16 +151,17 @@ namespace Echokraut.Backend
 
         /// <summary>
         /// Turns the raw /tts response body into the seekable stream the playback path consumes.
-        /// <paramref name="streaming"/> true → wrap the live network stream (audio plays as it
-        /// arrives). false → copy the whole body into an in-memory buffer first, so the caller only
-        /// gets the stream once the full clip has been generated (no progressive playback). The
-        /// returned stream is always positioned at 0 and seekable.
+        /// <paramref name="streaming"/> true → read it into memory in the background from now on (audio
+        /// plays as it arrives, and a line that waits in the queue does not leave it in the connection).
+        /// false → copy the whole body into an in-memory buffer first, so the caller only gets the
+        /// stream once the full clip has been generated (no progressive playback). The returned stream
+        /// is always positioned at 0 and seekable.
         /// </summary>
         internal static async Task<Stream> MaterializeAudioStream(Stream responseStream, bool streaming, TimeSpan? silenceLimit = null)
         {
             responseStream = new SilenceLimitedStream(responseStream, silenceLimit);
             if (streaming)
-                return new ReadSeekableStream(responseStream, 2146435);
+                return new ReadAheadStream(responseStream);
 
             var buffered = new MemoryStream();
             await using (responseStream.ConfigureAwait(false))
@@ -300,8 +301,8 @@ namespace Echokraut.Backend
                 }
 
                 var responseStream = await res.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                // Raw PCM s16le 24 kHz mono. When streaming is ON, hand the network stream straight to
-                // the playback path so audio plays as it arrives. When OFF, fully buffer it here first
+                // Raw PCM s16le 24 kHz mono. When streaming is ON, it is read into
+                // memory in the background and plays as it arrives. When OFF, fully buffer it here first
                 // so generation completes before playback begins (parity with AllTalk's non-streaming
                 // branch). Either way the returned stream is seekable, so the SaveToLocal path in
                 // OnSourceEnded can re-read it (WriteStreamToFile seeks to 0 + wraps via RawPcmToWav).

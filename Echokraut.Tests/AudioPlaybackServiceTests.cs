@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Dalamud.Plugin.Services;
 using Echokraut.DataClasses;
 using Echokraut.Enums;
+using Echokraut.Helper.Functional;
 using Echokraut.Services;
 using Echokraut.Services.Queue;
 using Echotools.Logging.DataClasses;
@@ -24,6 +25,8 @@ public sealed class AudioPlaybackServiceTests : IDisposable
     private readonly Mock<IAudioFileService> _files = new();
     private readonly List<string> _savedTexts = new();
     private readonly List<int> _advancedFor = new();
+    private readonly Mock<ILipSyncHelper> _lipSync = new();
+    private Func<Stream, Task<bool>> _save = _ => Task.FromResult(true);
 
     public void Dispose()
     {
@@ -41,17 +44,17 @@ public sealed class AudioPlaybackServiceTests : IDisposable
         };
         _files.Setup(f => f.WriteStreamToFile(It.IsAny<EKEventId>(), It.IsAny<VoiceMessage>(), It.IsAny<Stream>(),
                 It.IsAny<string>(), It.IsAny<bool>()))
-            .Returns((EKEventId _, VoiceMessage message, Stream _, string _, bool _) =>
+            .Returns((EKEventId _, VoiceMessage message, Stream audio, string _, bool _) =>
             {
                 lock (_savedTexts) _savedTexts.Add(message.Text);
-                return Task.FromResult(true);
+                return _save(audio);
             });
         var framework = new Mock<IFramework>();
         framework.Setup(f => f.RunOnFrameworkThread(It.IsAny<Action>()))
             .Returns((Action action) => { action(); return Task.CompletedTask; });
 
         var service = new AudioPlaybackService(_queue, _log.Object, config, framework.Object,
-            new Mock<ILipSyncHelper>().Object, _files.Object, new Mock<ILiveGenerationLogger>().Object,
+            _lipSync.Object, _files.Object, new Mock<ILiveGenerationLogger>().Object,
             new Live3DAudioEngine(_log.Object, NoSoundDevice)) { InDialog = true };
         service.AutoAdvanceRequested += id => { lock (_advancedFor) _advancedFor.Add(id.Id); };
         return service;
@@ -78,7 +81,7 @@ public sealed class AudioPlaybackServiceTests : IDisposable
     {
         var pcm = new byte[24000 * 2 * ms / 1000];
         for (var i = 1; i < pcm.Length; i += 2) pcm[i] = 0x10;
-        return new ReadSeekableStream(new MemoryStream(pcm), 1 << 20);
+        return new ReadAheadStream(new MemoryStream(pcm));
     }
 
     private static async Task WaitUntil(Func<bool> condition, string what)
@@ -97,12 +100,12 @@ public sealed class AudioPlaybackServiceTests : IDisposable
 
     private static Stream Incomplete(string kind) => kind switch
     {
-        "empty" => new ReadSeekableStream(new MemoryStream(), 1024),
-        "half a sample" => new ReadSeekableStream(new MemoryStream(new byte[1]), 1024),
-        "first read fails" => new ReadSeekableStream(new UnfinishedStream([], silent: false), 1024),
+        "empty" => new ReadAheadStream(new MemoryStream()),
+        "half a sample" => new ReadAheadStream(new MemoryStream(new byte[1])),
+        "first read fails" => new ReadAheadStream(new UnfinishedStream([], silent: false)),
         "breaks at once" => new UnfinishedStream([], silent: false, emptyFirst: true),
-        "breaks in the header" => new ReadSeekableStream(new UnfinishedStream("RIFF"u8.ToArray(), silent: false), 1024),
-        "breaks off" => new ReadSeekableStream(new UnfinishedStream(Pcm, silent: false), 1 << 20),
+        "breaks in the header" => new ReadAheadStream(new UnfinishedStream("RIFF"u8.ToArray(), silent: false)),
+        "breaks off" => new ReadAheadStream(new UnfinishedStream(Pcm, silent: false)),
         "goes silent after the WAV header" => Silent(WavHeader),
         _ => Silent(Pcm),
     };
@@ -127,6 +130,69 @@ public sealed class AudioPlaybackServiceTests : IDisposable
         Assert.False(service.IsPlaying);
     }
 
+    [WindowsTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveThatReadsAfterTheLineEnded_GetsTheWholeClip(bool streaming)
+    {
+        var lineEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var saved = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _save = async audio =>
+        {
+            await lineEnded.Task;
+            try
+            {
+                using var copy = new MemoryStream();
+                audio.Position = 0;
+                await audio.CopyToAsync(copy);
+                saved.SetResult(copy.ToArray());
+            }
+            catch (Exception ex)
+            {
+                saved.SetException(ex);
+            }
+            return true;
+        };
+        using var service = Create();
+        var inner = new MemoryStream(Pcm);
+        EnqueueReady(1, "spoken", streaming ? new ReadAheadStream(inner) : inner);
+
+        await WaitUntil(() => { lock (_advancedFor) return _advancedFor.Count > 0; }, "the line ends");
+        lineEnded.SetResult();
+
+        Assert.Equal(Pcm, await saved.Task.WaitAsync(Deadline));
+        await WaitUntil(() => !inner.CanRead, "the audio is released after the save");
+    }
+
+    [WindowsFact]
+    public async Task LineThatFailsAfterItsStart_IsStoppedAndReleased()
+    {
+        _lipSync.Setup(l => l.TryLipSync(It.IsAny<VoiceMessage>(), It.IsAny<Func<VoiceAudibility>>()))
+            .Throws(new InvalidOperationException("no lips"));
+        using var service = Create();
+        var audio = new MemoryStream(new byte[24000 * 2 * 5]);
+
+        var line = EnqueueReady(1, "spoken", audio);
+
+        await WaitUntil(() => line.IsTerminal, "the line fails");
+        Assert.Equal(VoiceMessageState.Failed, line.State);
+        Assert.False(audio.CanRead);
+    }
+
+    [WindowsFact]
+    public async Task Dispose_ReleasesTheLinesStillWaiting()
+    {
+        var service = Create();
+        EnqueueReady(1, "playing", Audio(8000));
+        await WaitUntil(() => service.IsPlaying, "the first line plays");
+        var audio = new MemoryStream(Pcm);
+        EnqueueReady(2, "waiting", audio);
+
+        service.Dispose();
+
+        Assert.False(audio.CanRead);
+    }
+
     private static byte[] Pcm => Enumerable.Repeat((byte)0x10, 9600).ToArray();
 
     private static byte[] WavHeader =>
@@ -136,7 +202,7 @@ public sealed class AudioPlaybackServiceTests : IDisposable
     ];
 
     private static Stream Silent(byte[] data) =>
-        new ReadSeekableStream(new SilenceLimitedStream(new UnfinishedStream(data, silent: true), TimeSpan.FromMilliseconds(300)), 1 << 20);
+        new ReadAheadStream(new SilenceLimitedStream(new UnfinishedStream(data, silent: true), TimeSpan.FromMilliseconds(300)));
 
     /// <summary>Delivers <paramref name="data"/>, then breaks off or stays silent until it is disposed.</summary>
     private sealed class UnfinishedStream(byte[] data, bool silent, bool emptyFirst = false) : MemoryStream

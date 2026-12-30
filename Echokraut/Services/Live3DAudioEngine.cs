@@ -300,7 +300,7 @@ public sealed class Live3DAudioEngine : IDisposable
         _inited = false;
     }
 
-    sealed class Source : IDisposable
+    internal sealed class Source : IDisposable
     {
         readonly Live3DAudioEngine _engine;
         readonly Guid _id;
@@ -471,6 +471,12 @@ public sealed class Live3DAudioEngine : IDisposable
                 _engine._log.Debug(nameof(Start), $"Startup aborted by stop: {ex.Message}",
                                    new EKEventId(0, TextSource.None));
             }
+            catch (Exception)
+            {
+                // While _starting is still true: afterwards a source that never played counts as already stopped.
+                StopAndDispose();
+                throw;
+            }
             finally
             {
                 _starting = false;
@@ -540,12 +546,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
             if (_source.CanSeek)
             {
-                long p0 = _source.Position;
-                Span<byte> head = stackalloc byte[12];
-                int n = _source.Read(head);
-                _source.Position = p0;
-
-                if (LooksLikeRiffWave12(head[..Math.Max(0, n)]))
+                if (StartsWithWavHeader(_source))
                 {
                     var ok = TryConsumeAllWavHeadersSeekable(_engine._log, _source, out var fmt);
                     _engine._log.Debug(nameof(Start), $"WAV seek parse ok={ok}, posNow={_source.Position}", new EKEventId(0, TextSource.None));
@@ -1514,7 +1515,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
         void SetState(PlaybackState s) { lock (_stateLock) { State = s; } }
 
-        sealed class WavFormat
+        internal sealed class WavFormat
         {
             public int SampleRate;
             public int Channels;
@@ -1526,7 +1527,17 @@ public sealed class Live3DAudioEngine : IDisposable
             { SampleRate = sr; Channels = ch; BitsPerSample = bps; IsIEEEFloat = f; AudioFormat = af; }
         }
 
-        static bool TryConsumeAllWavHeadersSeekable(ILogService log, Stream s, out WavFormat fmt)
+        /// <summary>Waits for 12 bytes, a header may arrive in parts; the position stays where it was.</summary>
+        internal static bool StartsWithWavHeader(Stream s)
+        {
+            long start = s.Position;
+            Span<byte> head = stackalloc byte[12];
+            int got = s.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            s.Position = start;
+            return LooksLikeRiffWave12(head[..got]);
+        }
+
+        internal static bool TryConsumeAllWavHeadersSeekable(ILogService log, Stream s, out WavFormat fmt)
         {
             fmt = default!;
             if (!s.CanSeek) return false;
@@ -1534,7 +1545,6 @@ public sealed class Live3DAudioEngine : IDisposable
             long start = s.Position;
 
             // loop: WAV → data → if data starts with RIFF/WAVE again, repeat
-            Span<byte> probe = stackalloc byte[12];
             for (int depth = 0; depth < 4; depth++)
             {
                 long pos0 = s.Position;
@@ -1545,18 +1555,7 @@ public sealed class Live3DAudioEngine : IDisposable
                 }
 
                 // We are now positioned at the "data" payload (for THIS header)
-                long dataPos = s.Position;
-
-                int got = s.Read(probe);
-                s.Position = dataPos;
-
-                if (got < 12) return true;
-
-                bool looksLikeRiff =
-                    probe.Slice(0, 4).SequenceEqual("RIFF"u8) &&
-                    probe.Slice(8, 4).SequenceEqual("WAVE"u8);
-
-                if (!looksLikeRiff)
+                if (!StartsWithWavHeader(s))
                     return true; // audio payload is not another WAV header → done
 
                 // payload is another WAV file header → continue loop (nested WAV)
@@ -1584,7 +1583,8 @@ public sealed class Live3DAudioEngine : IDisposable
                 bool haveFmt = false;
                 long dataPos = -1;
 
-                while (s.Position + 8 <= s.Length)
+                // Ends at "data" or with the reader's end-of-stream exception: Length is no limit while the audio arrives.
+                while (true)
                 {
                     string id = new string(br.ReadChars(4));
                     uint len = br.ReadUInt32();

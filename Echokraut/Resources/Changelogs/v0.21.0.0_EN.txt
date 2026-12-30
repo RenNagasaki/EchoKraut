@@ -191,6 +191,11 @@ BUG FIXES
   audio such a line now ends by itself and the next one plays. Incomplete
   lines are no longer saved as audio files.
 
+[Voice lines] Lines that wait long no longer stay silent
+  A line that waited for more than a minute behind other lines could stay
+  silent or break off, because its audio was only fetched when it was its
+  turn. The audio is now loaded as soon as it is generated.
+
 [Voices] Voice samples no longer go silent
   After a clip of the Characters page had been stopped, every later voice
   sample stayed silent and its button stuck on "Stop".

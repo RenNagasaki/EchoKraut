@@ -107,6 +107,7 @@
             { "id": "play-chat", "text": "Chat messages are read out according to the configured settings" },
             { "id": "play-stop", "text": "Dismissing a dialogue stops playback immediately" },
             { "id": "play-queue", "text": "Clicking rapidly through dialogue never overlaps or leaves playback stuck", "critical": true },
+            { "id": "play-long-wait", "text": "A line that waits several minutes behind other lines still plays completely", "hint": "Streaming on, chat voicing on: let many long chat lines queue up so that the last ones wait more than 4 minutes, then listen to them. None may stay silent or break off.", "new": true },
             { "id": "play-voiced", "text": "Lines already voiced by the game are not spoken a second time" },
             { "id": "play-volume", "text": "The volume slider takes effect immediately" },
             { "id": "play-lipsync", "text": "The talking NPC moves its lips while the line plays and stops when it ends", "hint": "Talk to a quest NPC with several lines, once with 3D audio on and once off. The visible NPC must move its mouth (also in quest scenes where the same NPC is present twice). The mouth must start with the voice, not when the box opens (no short movement before the voice), and stop with it - for freshly generated lines too and for lines longer than 10 seconds. A muted NPC keeps the game's own short mouth movement." },

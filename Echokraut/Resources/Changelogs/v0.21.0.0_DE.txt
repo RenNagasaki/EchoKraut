@@ -206,6 +206,11 @@ FEHLERBEHEBUNGEN
   ohne neues Audio endet so eine Zeile jetzt von selbst und die naechste
   laeuft. Unvollstaendige Zeilen werden nicht mehr als Audiodatei gespeichert.
 
+[Sprachausgabe] Zeilen mit langer Wartezeit bleiben nicht mehr stumm
+  Eine Zeile, die mehr als eine Minute hinter anderen Zeilen wartete, konnte
+  stumm bleiben oder abbrechen, weil ihr Ton erst geholt wurde, wenn sie an
+  der Reihe war. Der Ton wird jetzt geladen, sobald er erzeugt ist.
+
 [Stimmen] Stimmproben bleiben nicht mehr stumm
   Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
   weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".

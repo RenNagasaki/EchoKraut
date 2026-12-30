@@ -138,6 +138,7 @@ public class VoiceMessageQueue : IVoiceMessageQueue
             if (!entry.TransitionTo(VoiceMessageState.ReadyToPlay))
             {
                 _generatingEntries.TryRemove(entryId, out _);
+                entry.Message.Stream?.Dispose();
                 return;
             }
             _generatingEntries.TryRemove(entryId, out _);
@@ -252,9 +253,9 @@ public class VoiceMessageQueue : IVoiceMessageQueue
             BumpEpoch(source);
 
         // Drain the queues so nothing stale is handed out afterwards…
-        while (_priorityPendingQueue.TryDequeue(out _)) { }
-        while (_normalPendingQueue.TryDequeue(out _)) { }
-        while (_readyToPlayQueue.TryDequeue(out _)) { }
+        DropAll(_priorityPendingQueue);
+        DropAll(_normalPendingQueue);
+        DropAll(_readyToPlayQueue);
 
         // …then cancel every entry that hasn't finished yet. Walking _allEntries (rather than
         // only the queues + _generatingEntries) is what catches an entry in flight between
@@ -268,6 +269,12 @@ public class VoiceMessageQueue : IVoiceMessageQueue
 
         foreach (var source in sources)
             SourceCancelled?.Invoke(source);
+    }
+
+    private static void DropAll(ConcurrentQueue<VoiceMessageEntry> queue)
+    {
+        while (queue.TryDequeue(out var entry))
+            entry.Message.Stream?.Dispose();
     }
 
     public VoiceMessageEntry? GetEntry(Guid entryId)
@@ -312,8 +319,8 @@ public class VoiceMessageQueue : IVoiceMessageQueue
 
     public void Dispose()
     {
+        // _allEntries stays: a generation that ends later must find its cancelled entry, so its stream gets disposed.
         CancelAll();
-        _allEntries.Clear();
         _generatingEntries.Clear();
     }
 }

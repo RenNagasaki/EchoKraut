@@ -260,6 +260,8 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
 - [x] (2026-12-30, unit tests with real BASS on Windows) A line whose audio breaks off fails and the next one plays. Reason: `remote:pipeline` hung in
   `20261230-181948`, the server sent 13 s of audio and then went silent for over 5 min without closing. It did not happen again in
   `20261230-223558` and `20261230-230024` (final build), so no game run shows the new end of such a line; `queue-order` did not run on this build
+- [ ] **W** A line that waits more than 4 minutes in the queue plays completely (streaming on, checklist `play-long-wait`). Tester 2026-12-30: 4 lines silent
+  after 188 to 207 s. Covered so far: unit tests, those with real BASS on Windows (plan 2026-12-30-read-tts-stream-ahead)
 - [ ] **W** **E2E** `engine:omnivoice`: one frozen frame at `ready:omnivoice` in all four runs with omnivoice (2458, 1049, 2200, 1448 ms; limit 1000). It falls together with
   "Loading weights" in the installer log: 18:28:34.2 / 34.4 and 22:44:46.3 / 46.5
 - [ ] **W** **E2E** `talk-click` not judged in `20261230-000124` (needs the developer at the PC; passed before in `20261229-233545`)

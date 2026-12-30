@@ -27,4 +27,9 @@
   - ⚠ **`BASS_StreamPutData` returns the bytes queued, not the bytes written** (measured 2026-12-30: 0 while data goes straight into the
     playback buffer, then the whole queue). `PutData` callers add it to `_pushedOutBytes` and take 0 as "retry": 60000 bytes counted as 1965600,
     about 0.5 s of repeated lead-in, and cushion, slow-source wait and underrun watchdog hardly ever act. Known, not fixed: own plan.
+  - **The answer is read into memory from the moment it exists** (`ReadAheadStream`, 2026-12-30, both backends). Before, nobody read it until the
+    line played: uvicorn closes a finished connection after 5 s (`timeout_keep_alive`), Windows later resets it and the unread audio is lost
+    ("forcibly closed by the remote host"). Measured on Windows with a stand-in server and a raw socket client, unread for 60 to 240 s: 9 of 25
+    reset with 5 s, 0 of 25 with 600 s; the wrapper uses 600 s after 0.0.4.3, which helps older plugins. The arrival logs of a line that waited
+    now measure memory, not the network.
   - Tests with real BASS: `AudioPlaybackServiceTests` (Windows only, "no sound" device 0). They are skipped on macOS/Linux and in CI.

@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -88,12 +90,74 @@ public class EchokrauTtsBackendTests
     }
 
     [Fact]
-    public async Task MaterializeAudioStream_Streaming_ReturnsReadableStream()
+    public async Task MaterializeAudioStream_Streaming_TakesTheWholeAnswerWithoutAReader()
     {
-        var source = new MemoryStream(new byte[] { 9, 8, 7 });
-        var result = await EchokrauTtsBackend.MaterializeAudioStream(source, streaming: true);
-        Assert.NotNull(result);
-        Assert.True(result.CanRead);
+        var payload = Payload();
+        var source = new ObservedStream(payload);
+
+        await using var result = await EchokrauTtsBackend.MaterializeAudioStream(source, streaming: true);
+
+        await source.ReadToEnd.WaitAsync(Deadline);
+        await source.DisposeAsync();
+        Assert.Equal(payload, await ReadAll(result));
+    }
+
+    [Fact]
+    public async Task MaterializeAudioStream_Streaming_SurvivesAConnectionResetBeforePlayback()
+    {
+        var payload = Payload();
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var reset = new TaskCompletionSource();
+        var server = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptSocketAsync();
+            await socket.ReceiveAsync(new byte[4096]);
+            await socket.SendAsync(Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{payload.Length:x}\r\n"));
+            await socket.SendAsync(payload);
+            await socket.SendAsync("\r\n0\r\n\r\n"u8.ToArray());
+            await reset.Task;
+            socket.LingerState = new LingerOption(true, 0);
+        });
+        using var client = new HttpClient();
+        using var response = await client.GetAsync($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/",
+            HttpCompletionOption.ResponseHeadersRead);
+
+        await using var result = await EchokrauTtsBackend.MaterializeAudioStream(await response.Content.ReadAsStreamAsync(), streaming: true);
+        await ((ReadAheadStream)result).Completion.WaitAsync(Deadline);
+        reset.SetResult();
+        await server.WaitAsync(Deadline);
+
+        Assert.Equal(payload, await ReadAll(result));
+    }
+
+    private static byte[] Payload()
+    {
+        var bytes = new byte[480_000];
+        new Random(1).NextBytes(bytes);
+        return bytes;
+    }
+
+    private static async Task<byte[]> ReadAll(Stream stream)
+    {
+        using var all = new MemoryStream();
+        await stream.CopyToAsync(all).WaitAsync(Deadline);
+        return all.ToArray();
+    }
+
+    private sealed class ObservedStream(byte[] data) : MemoryStream(data)
+    {
+        private readonly TaskCompletionSource _readToEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task ReadToEnd => _readToEnd.Task;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await base.ReadAsync(buffer, cancellationToken);
+            if (read == 0) _readToEnd.TrySetResult();
+            return read;
+        }
     }
 
     [Fact]
