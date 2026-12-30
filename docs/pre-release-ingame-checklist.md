@@ -55,7 +55,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.3 · AMD on Windows moves to ROCm 7.14.0 / torch 2.12.0
 
-> Wrapper release after 0.0.4.2 (echokrautts `0.0.4.2..0.0.4.3`, tag planned on `cf420ec`; release text: echokrautts
+> Wrapper release after 0.0.4.2 (echokrautts `0.0.4.2..0.0.4.3`, tag on `cf420ec`, released 2026-12-30; release text: echokrautts
 > `docs/RELEASE_NOTES.md` › `0.0.4.3`, plan `2026-12-30-rocm-win-7-14`). No new engine, `engines.json` unchanged, no
 > plugin or installer release needed. Release order as in the 0.0.4.1 block.
 > Platforms: **W** / **L** / **A** / **D** / **M**.
@@ -76,7 +76,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 ### Y2. Other platforms and mixed states
 - [x] **W** NVIDIA: 0.0.4.2 -> new version without a venv rebuild; fresh install with XTTS and OmniVoice speaks on `cuda` (2026-12-30)
 - [ ] **W** The update through the plugin's update button, current plugin release: first line speaks (start arguments unchanged)
-- [ ] **D** All images of the 0.0.4.3 release workflow green
+- [x] **D** All images of the 0.0.4.3 release workflow green (2026-12-30, 12 of 12)
 - [ ] **L** Linux/Wine: update to 0.0.4.3, first line speaks (starters, Docker files and the Linux torch pins are unchanged)
 - [x] **M** Full `node .claude/verify.js` green on the release tree (2026-12-30, tree of `cf420ec`: 1376 passed, 4 skipped), `check_release.py --tag 0.0.4.3` OK
 
@@ -100,11 +100,11 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [x] **W** `gpu_backend=rocm_win` forced with uv 0.14.0 present: the ROCm 7.2.1 wheels install, OmniVoice stops with `boot.gpu_probe_failed` (`No HIP GPUs are available`) (2026-12-30)
 - [x] **W** GPU check helper through the venv launcher: a hanging check ends at its timeout without leftover processes, a provoked access violation is read as `0xC0000005` (2026-12-30)
 - [ ] **A** RX 7000/9000: fresh install, Qwen or OmniVoice starts and speaks (a working card must not be refused by the GPU check)
-- [ ] **A** ROCm crash with a display on the integrated graphics: message names the cause and the fix
+- [x] **A** ROCm crash with a display on the integrated graphics: message names the cause and the fix (2026-12-30, installer log of an RX 9070 XT with OmniVoice, `0xC0000005`; fixed in 0.0.4.3)
 - [ ] **A** GPU check fails with F5, XTTS or MOSS: warning, then speech on the CPU (unit tests with fakes only)
 
 ### X3. Other platforms and mixed states
-- [ ] **D** Docker build with uv 0.13.17: all images of the 0.0.4.2 release workflow green
+- [x] **D** Docker build with uv 0.13.17: all images of the 0.0.4.2 release workflow green (2026-12-30)
 - [ ] **L** Linux/Wine: update to 0.0.4.2, first line speaks (`install_linux.sh` changed; it runs in the unit tests with a fake download only)
 - [ ] **W** Current plugin release + wrapper 0.0.4.2 in game: first line speaks (`/health`, `/tts` and the arguments are unchanged)
 - [x] **M** Full `node .claude/verify.js` green on the release tree (2026-12-30 on `0cb7832`: 1280 passed, 4 skipped), `check_release.py --tag 0.0.4.2` OK
