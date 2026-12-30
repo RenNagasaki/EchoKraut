@@ -67,7 +67,7 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [x] **A** RX 9070 XT, monitor on the mainboard (integrated graphics active), fresh install: all seven engines speak, GPU engines on `cuda`, MOSS and Pocket on the CPU by design; the log names the RX 9070 XT, `hip_device` "0" (2026-12-30; audio checked for level and length, not listened to)
 - [x] **W** `rocm_win` forced, fresh OmniVoice: exact 7.14.0 packages, stops with the localized message on the integrated GPU, the second start installs nothing (2026-12-30)
 - [x] **W** `rocm_win` forced, 0.0.4.2 -> new version with XTTS, killed during and after the torch install: the next start finishes it, the one after installs nothing, XTTS runs on the CPU (2026-12-30)
-- [ ] **A** Update 0.0.4.2 -> 0.0.4.3 on a real AMD card: one rebuild per engine, then speech
+- [x] **A** Update 0.0.4.2 -> 0.0.4.3 on a real AMD card: one rebuild per engine, then speech (2026-12-30, installer and Dalamud log of an RX 9070 XT, OmniVoice only: one rebuild, game restart without a reinstall, 4928 of 4933 lines generated in about 2 h; torch installed in 5 s, apparently from the local cache, so the download itself is not covered)
 - [ ] **A** RX 9060 XT (gfx1200): fresh install, GPU engines speak on `cuda`
   - Not run: risk accepted by the developer (2026-12-30, no further testers); the card worked on ROCm 7.2.1 on 2026-12-06. Named as untested in the release notes
 - [ ] **A** RX 7000 series: fresh install, GPU engines speak on `cuda`
