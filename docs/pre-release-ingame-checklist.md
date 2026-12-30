@@ -53,6 +53,33 @@ historisch fragilen Native-UI-Stellen + die eigentliche Sprachausgabe.
 - [ ] **W** Update from 0.20.0.1: popup shows only 0.20.0.2
 - [x] **M** All steps of `node .claude/verify.js` green on the release tree (`79fc10e`: hook self-test, build, 2974 tests passed, 8 skipped)
 
+## 🎯 Release-Testplan: EchokrauTTS 0.0.4.3 · AMD on Windows moves to ROCm 7.14.0 / torch 2.12.0
+
+> Wrapper release after 0.0.4.2 (echokrautts `0.0.4.2..0.0.4.3`, tag planned on `cf420ec`; release text: echokrautts
+> `docs/RELEASE_NOTES.md` › `0.0.4.3`, plan `2026-12-30-rocm-win-7-14`). No new engine, `engines.json` unchanged, no
+> plugin or installer release needed. Release order as in the 0.0.4.1 block.
+> Platforms: **W** / **L** / **A** / **D** / **M**.
+>
+> W runs of 2026-12-30: Windows test PC with an NVIDIA card and integrated AMD graphics, own test folder and port.
+> A run of 2026-12-30: AMD test kit built from `46cf894` (same wrapper code as the tag) on a tester's PC.
+
+### Y1. AMD on Windows (rocm_win)
+- [x] **A** RX 9070 XT, monitor on the mainboard (integrated graphics active), fresh install: all seven engines speak, GPU engines on `cuda`, MOSS and Pocket on the CPU by design; the log names the RX 9070 XT, `hip_device` "0" (2026-12-30; audio checked for level and length, not listened to)
+- [x] **W** `rocm_win` forced, fresh OmniVoice: exact 7.14.0 packages, stops with the localized message on the integrated GPU, the second start installs nothing (2026-12-30)
+- [x] **W** `rocm_win` forced, 0.0.4.2 -> new version with XTTS, killed during and after the torch install: the next start finishes it, the one after installs nothing, XTTS runs on the CPU (2026-12-30)
+- [ ] **A** Update 0.0.4.2 -> 0.0.4.3 on a real AMD card: one rebuild per engine, then speech
+- [ ] **A** RX 9060 XT (gfx1200): fresh install, GPU engines speak on `cuda`
+  - Not run: risk accepted by the developer (2026-12-30, no further testers); the card worked on ROCm 7.2.1 on 2026-12-06. Named as untested in the release notes
+- [ ] **A** RX 7000 series: fresh install, GPU engines speak on `cuda`
+  - Not run: no tester, same decision; named as untested in the release notes
+
+### Y2. Other platforms and mixed states
+- [x] **W** NVIDIA: 0.0.4.2 -> new version without a venv rebuild; fresh install with XTTS and OmniVoice speaks on `cuda` (2026-12-30)
+- [ ] **W** The update through the plugin's update button, current plugin release: first line speaks (start arguments unchanged)
+- [ ] **D** All images of the 0.0.4.3 release workflow green
+- [ ] **L** Linux/Wine: update to 0.0.4.3, first line speaks (starters, Docker files and the Linux torch pins are unchanged)
+- [x] **M** Full `node .claude/verify.js` green on the release tree (2026-12-30, tree of `cf420ec`: 1376 passed, 4 skipped), `check_release.py --tag 0.0.4.3` OK
+
 ## 🎯 Release-Testplan: EchokrauTTS 0.0.4.2 (hotfix) · AMD installs on Windows · GPU check · start failures
 
 > Wrapper release after 0.0.4.1 (echokrautts `0.0.4.1..0.0.4.2`, tag on `0cb7832`; release text: echokrautts
