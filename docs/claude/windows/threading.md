@@ -3,13 +3,15 @@
 Moved verbatim from `Echokraut/Windows/CLAUDE.md` on 2026-11-26 (size budget). Never loads by itself.
 
 ## Backend calls must not run on the frame thread
-`IBackendService.RefreshBackend` / `SetBackendType` → `MapVoices` → `ITTSBackend.GetAvailableVoices`
-is a **blocking** HTTP call (`.GetAwaiter().GetResult()`, 5s timeout). Every UI path that triggers
+`IBackendService.RefreshBackend` / `SetBackendType` → `ITTSBackend.GetAvailableVoices`
+is a **blocking** HTTP call (`.GetAwaiter().GetResult()`; EchokrauTTS waits up to 60 s for the answer and 5 s for the
+connection, AllTalk 5 s in all). Every UI path that triggers
 it therefore wraps it in `Task.Run`: the deferred remap after a connection test
 (`_pendingRemapAfterConnect` in `OnUpdate`), the "Reload voices" button, the engine-switch dropdown
 (`ProcessBackendSelection` → `ITtsVoiceSyncService.SwitchEngine`), and `Plugin.StartActiveEngineInstance`
 (reached from `HandleStartup`, which is bounced onto the framework thread). Without that, an
-unreachable backend freezes the game for the full timeout.
+unreachable backend freezes the game for the full timeout. `SwitchInstanceTypeAsync` is safe on the frame thread: it
+starts the load on the pool itself and does not wait for it.
 
 This is safe for the UI because `VoicesMapped`/`CharacterMapped` handlers only set `_vsXxxNeedRebuild`
 flags — no ATK node is touched off-thread; the node work happens in `OnUpdate`. Anything in those

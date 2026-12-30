@@ -84,15 +84,24 @@ public interface IBackendService
     /// and persists the new assignment to the character. Returns true if a change was made.
     /// </summary>
     bool EnsureFittingVoice(NpcMapData npcData, EKEventId eventId);
+
+    /// <summary>
+    /// Loads the voice list of the active connection and applies it. Blocks until the first try ended or a newer
+    /// load took over, so call it off the framework thread. A failed load keeps the stored voices and is
+    /// repeated in the background; a list whose connection is no longer the chosen one is dropped.
+    /// </summary>
     void RefreshBackend();
+
+    /// <summary>Same as <see cref="RefreshBackend"/>; the engine is read from the configuration.</summary>
     void SetBackendType(TTSBackends backendType);
 
     /// <summary>
     /// Local / Remote / None for the active engine — the one switch the Backend tab and the E2E run
     /// share (plan ingame-e2e › Stages row 7 [BLK-3]). Fixed order: leaving Local first stops the
     /// local instance this plugin started (blocking, so on the thread pool), only then the mode (and
-    /// <paramref name="baseUrl"/>, when given) is written and saved. It does not refresh the voices —
-    /// callers that need them run <see cref="RefreshBackend"/> off the framework thread.
+    /// <paramref name="baseUrl"/>, when given) is written and saved. Ends a voice list load of the former
+    /// connection and starts one for the new connection on the thread pool without waiting for it
+    /// (none for None); <see cref="VoicesMapped"/> tells when its voices are there.
     /// </summary>
     Task SwitchInstanceTypeAsync(AlltalkInstanceType type, string? baseUrl, EKEventId eventId);
 

@@ -193,6 +193,19 @@ FEHLERBEHEBUNGEN
   eine deaktivierte Stimme weitersprechen. Im Modus "Nur Audiodateien" werden
   bereits gespeicherte Clips weiterhin abgespielt.
 
+[Stimmen] Ein Remote-Server mit langsamer Stimmenliste bleibt nicht mehr stumm
+  Brauchte ein Remote-Server laenger als 5 Sekunden fuer seine Stimmenliste,
+  behielt Echokraut die Stimmen der vorherigen Engine und keine Zeile wurde
+  gesprochen. Es wartet jetzt bis zu einer Minute, versucht es von selbst
+  erneut, wenn keine Liste kam, und laedt die Liste auch beim Wechsel
+  zwischen Lokal und Remote und am Ende der Ersteinrichtung.
+
+[Sprachausgabe] Eine abgebrochene Zeile blockiert die naechsten nicht mehr
+  Hoerte der Server mitten in einer Zeile auf zu senden, blieben alle
+  folgenden Zeilen stumm, bis du sie uebersprungen hast. Nach 30 Sekunden
+  ohne neues Audio endet so eine Zeile jetzt von selbst und die naechste
+  laeuft. Unvollstaendige Zeilen werden nicht mehr als Audiodatei gespeichert.
+
 [Stimmen] Stimmproben bleiben nicht mehr stumm
   Nachdem ein Clip auf der Charaktere-Seite gestoppt worden war, blieb jede
   weitere Stimmprobe stumm und ihr Button haengte auf "Stopp".

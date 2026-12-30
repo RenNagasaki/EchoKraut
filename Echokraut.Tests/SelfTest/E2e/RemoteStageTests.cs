@@ -41,6 +41,7 @@ public class RemoteStageTests
     private string? _portBusy;
     private bool _trackedAfterStop;
     private int _voices = 3;
+    private bool _listComes = true;
     private SelfTestResult _backendCheck = SelfTestResult.Pass("up");
     private SelfTestResult _gameVoiceCheck = SelfTestResult.Pass("decodes");
     private bool? _gameVoiceOnDuringGeneration;
@@ -59,7 +60,11 @@ public class RemoteStageTests
                 if (url != null) _config.EchokrauTts.BaseUrl = url;
                 return Task.CompletedTask;
             });
-        _backend.Setup(b => b.RefreshBackend()).Callback(() => _calls.Add("refresh"));
+        _backend.Setup(b => b.RefreshBackend()).Callback(() =>
+        {
+            _calls.Add("refresh");
+            if (_listComes) _backend.Raise(b => b.VoicesMapped += null);
+        });
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns(() =>
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
     }
@@ -198,6 +203,22 @@ public class RemoteStageTests
         await Stage().RunAsync(Ctx(), CancellationToken.None);
         Assert.Equal(SelfTestOutcome.Fail, Part(RemoteStage.SwitchPart));
     }
+
+    [Fact]
+    public async Task VoicesLeftFromLocal_ButNoListFromTheRemote_FailsTheSwitch()
+    {
+        _listComes = false;
+
+        await Stage().RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(RemoteStage.SwitchPart));
+        Assert.StartsWith("No voice list with an enabled voice came from the remote within ", _state.ResultOf(RemoteStage.SwitchPart)!.Detail);
+        Assert.Equal("needs remote:switch (fail)", _state.ResultOf("remote:generation")!.Detail);
+    }
+
+    [Fact]
+    public void VoicesWait_CoversAFailedRequest_AndTheRetryAfterIt() =>
+        Assert.Equal(TimeSpan.FromSeconds(150), RemoteStage.VoicesWait);
 
     [Fact]
     public async Task BackendDown_SkipsTheGameVoice()

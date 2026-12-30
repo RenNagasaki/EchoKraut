@@ -38,6 +38,9 @@ namespace Echokraut.Backend
 
         private static readonly HttpClient _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
 
+        // The list of a remote on slow storage took 13-15 s, an unreachable host must still fail fast.
+        private static readonly HttpClient _sharedListClient = CreateListClient().Client;
+
         // Long-lived streaming client (same rationale as AlltalkBackend — avoid per-request socket
         // churn). Generous timeout because F5-TTS synthesis of a long line can take a while.
         private static readonly HttpClient _streamingClient = new HttpClient(new SocketsHttpHandler
@@ -54,16 +57,28 @@ namespace Echokraut.Backend
         private const int RefusalDetailMaxLength = 300;
 
         private readonly HttpClient _ttsClient;
+        private readonly HttpClient _listClient;
+
+        /// <summary>Limit of the health, stop and check requests.</summary>
+        internal static TimeSpan ShortRequestTimeout => _httpClient.Timeout;
+
+        internal static (HttpClient Client, SocketsHttpHandler Handler) CreateListClient()
+        {
+            var handler = new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(5) };
+            return (new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) }, handler);
+        }
 
         // No IAudioFileService dependency: unlike AllTalk's non-streaming branch, this backend
         // never writes to disk itself — the SaveToLocal path in AudioPlaybackService.OnSourceEnded
         // handles persistence from the returned stream.
         /// <param name="ttsClient">Client for <c>/tts</c>; tests pass one with a fake handler.</param>
-        public EchokrauTtsBackend(Configuration config, ILogService log, HttpClient? ttsClient = null)
+        /// <param name="listClient">Client for the voice list; tests pass one with a fake handler.</param>
+        public EchokrauTtsBackend(Configuration config, ILogService log, HttpClient? ttsClient = null, HttpClient? listClient = null)
         {
             _config = config ?? throw new ArgumentNullException(nameof(config));
             _log = log ?? throw new ArgumentNullException(nameof(log));
             _ttsClient = ttsClient ?? _streamingClient;
+            _listClient = listClient ?? _sharedListClient;
         }
 
         /// <summary>Parses a <c>/health</c> body; null when it is not a JSON object of that shape.</summary>
@@ -141,8 +156,9 @@ namespace Echokraut.Backend
         /// gets the stream once the full clip has been generated (no progressive playback). The
         /// returned stream is always positioned at 0 and seekable.
         /// </summary>
-        internal static async Task<Stream> MaterializeAudioStream(Stream responseStream, bool streaming)
+        internal static async Task<Stream> MaterializeAudioStream(Stream responseStream, bool streaming, TimeSpan? silenceLimit = null)
         {
+            responseStream = new SilenceLimitedStream(responseStream, silenceLimit);
             if (streaming)
                 return new ReadSeekableStream(responseStream, 2146435);
 
@@ -209,14 +225,14 @@ namespace Echokraut.Backend
 
         private void AddAuth(HttpRequestMessage req) => EchokrauTtsAuth.Apply(req, _config.EchokrauTts.ApiKey);
 
-        public List<string>? GetAvailableVoices(EKEventId eventId)
+        public List<string>? GetAvailableVoices(EKEventId eventId, CancellationToken ct)
         {
             _log.Info(nameof(GetAvailableVoices), "Loading EchokrauTTS samples", eventId);
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, BuildUrl(_config.EchokrauTts.BaseUrl, _config.EchokrauTts.SamplesPath));
                 AddAuth(req);
-                var res = _httpClient.SendAsync(req).GetAwaiter().GetResult();
+                using var res = _listClient.SendAsync(req, ct).GetAwaiter().GetResult();
                 res.EnsureSuccessStatusCode();
                 var json = res.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 var parsed = JsonSerializer.Deserialize<EchokrauTtsSamplesResponse>(json, JsonOpts);
@@ -230,9 +246,8 @@ namespace Echokraut.Backend
             {
                 // null = backend unavailable (distinct from a genuinely empty list) so MapVoices
                 // doesn't wipe existing voice assignments on a transient outage.
-                // Warning, not Error: a backend that isn't up yet is the normal state at login,
-                // and every Error entry raises Dalamud's "Echokraut is creating errors" popup.
-                _log.Warning(nameof(GetAvailableVoices), ex.ToString(), eventId);
+                if (!ct.IsCancellationRequested)
+                    _log.Debug(nameof(GetAvailableVoices), ex.ToString(), eventId);
                 return null;
             }
         }
@@ -342,7 +357,7 @@ namespace Echokraut.Backend
             }
             catch (Exception ex)
             {
-                // Warning, not Error: an offline server is a normal state (see GetAvailableVoices).
+                // Warning, not Error: an offline server is a normal state.
                 _log.Warning(nameof(GetHealthAsync), ex.Message, eventId);
                 return null;
             }

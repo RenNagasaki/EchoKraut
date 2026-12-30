@@ -10,6 +10,7 @@ using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
 using Echokraut.Services.SelfTest.E2e.Stages;
 using Echotools.Logging.DataClasses;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 using static Echokraut.Tests.SelfTest.SelfTestFixtures;
@@ -572,8 +573,8 @@ public sealed class E2eRunServiceTests : IDisposable
     [Fact]
     public async Task Tick_FeedsTheFrameMonitorEveryFrame_AndTheReportCarriesTheTelemetry()
     {
-        long ts = 0;
-        var frames = new E2eFrameMonitor(() => ts, ticksPerSecond: 1000);
+        var time = new FakeTimeProvider();
+        var frames = new E2eFrameMonitor(time);
         var stage = new FakeStage("a", (ctx, _) =>
         {
             ctx.State.Telemetry.VramBaselineMiB = 1234;
@@ -583,7 +584,7 @@ public sealed class E2eRunServiceTests : IDisposable
             () => _now, () => _tick, frames);
         var w = frames.Begin();
         service.Tick();
-        ts += 16;
+        time.Advance(TimeSpan.FromMilliseconds(16));
         service.Tick(); // inside the poll interval: still a frame
         Assert.Equal(1, w.Stop().Frames);
 

@@ -25,6 +25,9 @@ public class BackendServiceTests
 {
     // ── Fixture ───────────────────────────────────────────────────────────────
 
+    /// <summary>A server that never has a voice list: fixtures in Remote mode must not reach the network.</summary>
+    internal static ITTSBackend Offline() => new Mock<ITTSBackend>().Object;
+
     private static EchokrautVoice Voice(
         string backendVoice,
         string voiceName,
@@ -97,7 +100,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             db.Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows, createBackend: Offline);
     }
 
     private static VoiceEntity ToEntity(EchokrautVoice v) => new()
@@ -650,7 +653,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows, createBackend: Offline);
 
         Assert.Equal(expected, svc.IsBackendAvailable());
     }
@@ -672,7 +675,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             new Mock<IDatabaseService>().Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows, createBackend: Offline);
 
         Assert.False(svc.IsBackendAvailable());
     }
@@ -683,7 +686,8 @@ public class BackendServiceTests
         Mock<IAlltalkInstanceService> at, IHostPlatformService? host = null) =>
         new(new Mock<IVoiceMessageQueue>().Object, new Mock<ILogService>().Object, config, at.Object, ek.Object,
             new Mock<INpcDataService>().Object, new Mock<IAudioFileService>().Object, new Mock<IDatabaseService>().Object,
-            new Mock<IAudioPlaybackService>().Object, new Mock<IGameVoiceReferenceService>().Object, host ?? TestHost.Windows);
+            new Mock<IAudioPlaybackService>().Object, new Mock<IGameVoiceReferenceService>().Object, host ?? TestHost.Windows,
+            createBackend: Offline);
 
     [Theory]
     [InlineData(TTSBackends.EchokrauTTS)]
@@ -937,7 +941,7 @@ public class BackendServiceTests
             new Mock<IAudioFileService>().Object,
             db.Object,
             new Mock<IAudioPlaybackService>().Object,
-            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows);
+            new Mock<IGameVoiceReferenceService>().Object, TestHost.Windows, createBackend: Offline);
         return (svc, queue, log);
     }
 

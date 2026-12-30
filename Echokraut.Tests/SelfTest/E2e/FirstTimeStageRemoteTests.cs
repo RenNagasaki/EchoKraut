@@ -49,6 +49,7 @@ public class FirstTimeStageRemoteTests
         };
         _wizard.ReportWindowOpen(true);
         _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+        _backend.Setup(b => b.RefreshBackend()).Raises(b => b.VoicesMapped += null);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns([new EchokrautVoice { IsEnabled = true }]);
         _host.Setup(h => h.BackedUpShareLines(It.IsAny<string>())).Returns(false);
 

@@ -116,6 +116,54 @@ public class PipelineCheckTests
         Assert.Contains("database", result.Detail);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task LineFailed_FailsWithItsReason_AlsoWhenItWasNeverSeenPlaying(int pollsPlaying)
+    {
+        var message = new VoiceMessage { Speaker = _speaker, VoiceClipId = 5, Text = "x" };
+        Processes(message, _speaker);
+        var entry = new VoiceMessageEntry(message);
+        entry.TransitionTo(VoiceMessageState.Playing);
+        var left = pollsPlaying;
+        _queue.Setup(q => q.GetCurrentlyPlaying()).Returns(() =>
+        {
+            if (left-- > 0) return entry;
+            entry.Error = new Exception("no new audio for 30 s");
+            entry.TransitionTo(VoiceMessageState.Failed);
+            return null;
+        });
+        _queue.Setup(q => q.GetEntriesByState(It.IsAny<VoiceMessageState>()))
+            .Returns((VoiceMessageState state) => entry.State == state ? new[] { entry } : Array.Empty<VoiceMessageEntry>());
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        var result = await Create().RunAsync(deadline.Token);
+
+        Assert.Equal(SelfTestOutcome.Fail, result.Outcome);
+        Assert.Contains("no new audio for 30 s", result.Detail);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task WaitPlayed_NamesTheReason_WhenTheLineFailedWhilePlaying(int pollsPlaying)
+    {
+        var entry = new VoiceMessageEntry(new VoiceMessage { Speaker = _speaker, Text = "x" });
+        entry.TransitionTo(VoiceMessageState.Playing);
+        var left = pollsPlaying;
+        _queue.Setup(q => q.GetCurrentlyPlaying()).Returns(() =>
+        {
+            if (left-- > 0) return entry;
+            entry.Error = new Exception("no new audio for 30 s");
+            entry.TransitionTo(VoiceMessageState.Failed);
+            return null;
+        });
+
+        var problem = await PlaybackWatch.WaitPlayedAsync(_queue.Object, entry, "chat line", CancellationToken.None);
+
+        Assert.Equal("The chat line failed: no new audio for 30 s", problem);
+    }
+
     [Fact]
     public async Task StoppedBeforeTheBackend_Fails_AndStillRemovesTheCharacter()
     {

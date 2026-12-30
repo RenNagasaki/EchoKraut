@@ -31,7 +31,7 @@ public sealed class RemoteStage : E2eStage
     public const string GameVoicePart = PartPrefix + "game-voice";
     public const string GameVoiceGenerationPart = PartPrefix + "game-voice-generation";
 
-    internal static readonly TimeSpan VoicesWait = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan VoicesWait = TimeSpan.FromSeconds(150);
 
     private readonly IBackendService _backend;
     private readonly IEchokrauTtsInstanceService _engine;
@@ -153,7 +153,7 @@ public sealed class RemoteStage : E2eStage
 
         var voices = await _wait.WaitForVoicesAsync(_voicesWait, ct).ConfigureAwait(false);
         return voices == 0
-            ? SelfTestResult.Fail($"No enabled voice within {_voicesWait.TotalSeconds:0} s after RefreshBackend on the remote.")
+            ? SelfTestResult.Fail($"No voice list with an enabled voice came from the remote within {_voicesWait.TotalSeconds:0} s.")
             : SelfTestResult.Pass($"Local engine stopped, port free; remote instance with {voices} enabled voice(s).");
     }
 

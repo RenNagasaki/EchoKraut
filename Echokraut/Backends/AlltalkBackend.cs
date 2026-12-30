@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using Echokraut.DataClasses;
@@ -72,16 +73,16 @@ namespace Echokraut.Backend
 
                 _log.Info(nameof(GenerateAudioStreamFromVoice), "Getting response...", eventId);
                 var responseStream = await res.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                var readSeekableStream = new ReadSeekableStream(responseStream, 2146435);
+                var audio = await EchokrauTtsBackend.MaterializeAudioStream(responseStream, _configuration.StreamingGeneration).ConfigureAwait(false);
 
-                if (!_configuration.StreamingGeneration)
+                if (!_configuration.StreamingGeneration && audio.Length > 0)
                 {
-                    await _audioFiles.WriteStreamToFile(eventId, message, readSeekableStream, _configuration.LocalSaveLocation, _configuration.GoogleDriveUpload);
-                    readSeekableStream.Seek(0, SeekOrigin.Begin);
+                    await _audioFiles.WriteStreamToFile(eventId, message, audio, _configuration.LocalSaveLocation, _configuration.GoogleDriveUpload);
+                    audio.Seek(0, SeekOrigin.Begin);
                 }
 
                 _log.Info(nameof(GenerateAudioStreamFromVoice), "Done", eventId);
-                return readSeekableStream;
+                return audio;
             }
             catch (Exception ex)
             {
@@ -91,13 +92,13 @@ namespace Echokraut.Backend
             return null;
         }
 
-        public List<string>? GetAvailableVoices(EKEventId eventId)
+        public List<string>? GetAvailableVoices(EKEventId eventId, CancellationToken ct)
         {
             _log.Info(nameof(GetAvailableVoices), "Loading Alltalk Voices", eventId);
             try
             {
                 var uriBuilder = new UriBuilder(_configuration.Alltalk.BaseUrl) { Path = _configuration.Alltalk.VoicesPath };
-                var resultStr = _httpClient.GetStringAsync(uriBuilder.Uri).GetAwaiter().GetResult().Replace("\\", "");
+                var resultStr = _httpClient.GetStringAsync(uriBuilder.Uri, ct).GetAwaiter().GetResult().Replace("\\", "");
                 var voices = System.Text.Json.JsonSerializer.Deserialize<AlltalkVoices>(resultStr);
 
                 var mappedVoices = new List<string>();
@@ -109,9 +110,8 @@ namespace Echokraut.Backend
             }
             catch (Exception ex)
             {
-                // Warning, not Error: an unreachable backend is the normal state at login and
-                // every Error entry raises Dalamud's "Echokraut is creating errors" popup.
-                _log.Warning(nameof(GetAvailableVoices), ex.ToString(), eventId);
+                if (!ct.IsCancellationRequested)
+                    _log.Debug(nameof(GetAvailableVoices), ex.ToString(), eventId);
                 return null; // null = backend unavailable, distinct from empty list (0 voices)
             }
         }

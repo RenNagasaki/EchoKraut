@@ -17,14 +17,19 @@ public sealed class E2eEngineWait
     private readonly IBackendService _backend;
     private readonly INpcDataService _npcData;
     private readonly TimeSpan _poll;
+    private readonly TimeProvider _time;
+
+    /// <summary>One retry step of the plugin plus one full list request: an earlier refresh would cancel that retry.</summary>
+    internal static readonly TimeSpan RefreshAgainAfter = TimeSpan.FromSeconds(75);
 
     public E2eEngineWait(IEchokrauTtsInstanceService engine, IBackendService backend, INpcDataService npcData,
-        TimeSpan? pollInterval = null)
+        TimeSpan? pollInterval = null, TimeProvider? time = null)
     {
         _engine = engine;
         _backend = backend;
         _npcData = npcData;
         _poll = pollInterval ?? TimeSpan.FromSeconds(2);
+        _time = time ?? TimeProvider.System;
     }
 
     public TimeSpan PollInterval => _poll;
@@ -58,11 +63,11 @@ public sealed class E2eEngineWait
     /// </summary>
     public async Task<string?> WaitForReadyAsync(E2eContext ctx, string label, TimeSpan wait, CancellationToken ct)
     {
-        var started = DateTime.UtcNow;
+        var started = _time.GetUtcNow();
         var seenActive = false;
         var inactivePolls = 0;
         var lastStatus = "";
-        var lastProgress = DateTime.MinValue;
+        var lastProgress = DateTimeOffset.MinValue;
         while (true)
         {
             var running = _engine.InstanceRunning;
@@ -77,13 +82,13 @@ public sealed class E2eEngineWait
             var active = s.Installing || s.Starting || s.Running;
             seenActive |= active;
             inactivePolls = active ? 0 : inactivePolls + 1;
-            var elapsed = DateTime.UtcNow - started;
+            var elapsed = _time.GetUtcNow() - started;
 
-            if (s.Status != lastStatus || DateTime.UtcNow - lastProgress >= TimeSpan.FromSeconds(10))
+            if (s.Status != lastStatus || _time.GetUtcNow() - lastProgress >= TimeSpan.FromSeconds(10))
             {
                 ctx.Progress($"{label} {elapsed.TotalSeconds:0} s: {(s.Status.Length > 0 ? s.Status : "-")} ({_engine.CurrentInstallProgress:P0})");
                 lastStatus = s.Status;
-                lastProgress = DateTime.UtcNow;
+                lastProgress = _time.GetUtcNow();
             }
 
             switch (Judge(s, seenActive, inactivePolls, elapsed >= TimeSpan.FromSeconds(30)))
@@ -98,23 +103,39 @@ public sealed class E2eEngineWait
     }
 
     /// <summary>
-    /// <see cref="IBackendService.RefreshBackend"/> (again every 10 s) until at least one voice is enabled
-    /// [H5]; returns the count of enabled voices (0 when the wait ran out).
+    /// <see cref="IBackendService.RefreshBackend"/>, then waits for <see cref="IBackendService.VoicesMapped"/> and at least
+    /// one enabled voice [H5]; returns the count of enabled voices (0 when the wait ran out). Voices stored before the
+    /// event do not count: they may belong to another server. A failed list is left to the plugin's own retry, the next
+    /// refresh comes <see cref="RefreshAgainAfter"/> after the former one returned. The last refresh may outlast
+    /// <paramref name="wait"/> by one list request.
     /// </summary>
     public async Task<int> WaitForVoicesAsync(TimeSpan wait, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow + wait;
-        var lastRefresh = DateTime.MinValue;
-        while (true)
+        var mapped = false;
+        void OnVoicesMapped() => Volatile.Write(ref mapped, true);
+
+        var started = _time.GetTimestamp();
+        _backend.VoicesMapped += OnVoicesMapped;
+        try
         {
-            if (DateTime.UtcNow - lastRefresh >= TimeSpan.FromSeconds(10))
+            _backend.RefreshBackend();
+            var refreshed = _time.GetTimestamp();
+            while (true)
             {
-                _backend.RefreshBackend();
-                lastRefresh = DateTime.UtcNow;
+                var enabled = Volatile.Read(ref mapped) ? _npcData.GetEchokrautVoices().Count(v => v.IsEnabled) : 0;
+                if (enabled > 0 || _time.GetElapsedTime(started) >= wait) return enabled;
+                if (_time.GetElapsedTime(refreshed) >= RefreshAgainAfter)
+                {
+                    _backend.RefreshBackend();
+                    refreshed = _time.GetTimestamp();
+                    continue;
+                }
+                await Task.Delay(_poll, _time, ct).ConfigureAwait(false);
             }
-            var enabled = _npcData.GetEchokrautVoices().Count(v => v.IsEnabled);
-            if (enabled > 0 || DateTime.UtcNow >= deadline) return enabled;
-            await Task.Delay(_poll, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _backend.VoicesMapped -= OnVoicesMapped;
         }
     }
 }

@@ -60,20 +60,21 @@ public class FirstTimeStageTests
             _status = "Done";
         });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
+        _backend.Setup(b => b.RefreshBackend()).Raises(b => b.VoicesMapped += null);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns([new EchokrautVoice { IsEnabled = true }]);
         _host.Setup(h => h.PrepareRoot(Root, false)).Returns((string?)null);
         _host.Setup(h => h.BackedUpShareLines(It.IsAny<string>())).Returns(false);
         _host.Setup(h => h.ListenerExecutable(8765)).Returns(@"E:\EkE2E\echokrautts\.venv\Scripts\python.exe");
     }
 
-    private FirstTimeStage Stage(SelfTestCheck? backendCheck = null) =>
+    private FirstTimeStage Stage(SelfTestCheck? backendCheck = null, E2eFrameMonitor? frames = null) =>
         new(_wizard, _config, _engine.Object, _backend.Object, _npcData.Object, _commands.Object, backendCheck,
             _host.Object, a => { a(); return Task.CompletedTask; }, Version,
             new E2eUiDriver(new FakeWindows().Service, a => { a(); return Task.CompletedTask; }, TimeSpan.Zero), TestHost.Windows,
             Path.Combine(Path.GetTempPath(), "Echokraut-e2e"),
             pollInterval: TimeSpan.FromMilliseconds(1), stepPause: TimeSpan.Zero,
             installWait: TimeSpan.FromSeconds(5), windowWait: TimeSpan.FromMilliseconds(30),
-            voicesWait: TimeSpan.FromMilliseconds(50));
+            voicesWait: TimeSpan.FromMilliseconds(50), frames: frames);
 
     private E2eContext Ctx(string? backupDir = @"C:\x\backup-1", bool testWrapper = false, string? wrapperVersion = null)
     {
@@ -295,6 +296,24 @@ public class FirstTimeStageTests
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
         Assert.Contains("which process", r.Detail);
+    }
+
+    [Fact]
+    public async Task InstallFreezesTheGame_Fails_NamingTheTimeOfTheFrame()
+    {
+        var game = new FreezingGame();
+        _engine.Setup(e => e.Install()).Callback(() =>
+        {
+            game.Freeze();
+            _config.EchokrauTts.LocalInstall = true;
+            _config.FirstTime = false;
+            _running = true;
+        });
+
+        var r = await Stage(frames: game.Frames).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal($"install {FreezingGame.FreezeText}.", r.Detail);
     }
 
     [Fact]

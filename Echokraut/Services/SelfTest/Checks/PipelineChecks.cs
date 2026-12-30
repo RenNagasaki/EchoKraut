@@ -29,6 +29,18 @@ internal static class PlaybackWatch
         }
     }
 
+    /// <summary>Like <see cref="WaitForPlayingAsync"/>, but also returns an entry that failed without ever being seen playing.</summary>
+    public static async Task<VoiceMessageEntry> WaitForPlayingOrFailedAsync(IVoiceMessageQueue queue,
+        Func<VoiceMessageEntry, bool> match, CancellationToken ct)
+    {
+        while (true)
+        {
+            if (queue.GetCurrentlyPlaying() is { } entry && match(entry)) return entry;
+            if (queue.GetEntriesByState(VoiceMessageState.Failed)?.FirstOrDefault(match) is { } failed) return failed;
+            await Task.Delay(PollInterval, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The first entry in any state (also finished ones still retained) that matches <paramref name="match"/>.</summary>
     public static VoiceMessageEntry? FindEntry(IVoiceMessageQueue queue, Func<VoiceMessageEntry, bool> match) =>
         AllEntries(queue).FirstOrDefault(match);
@@ -57,14 +69,22 @@ internal static class PlaybackWatch
             if (queue.GetCurrentlyPlaying() is { } current && current.Id == entry.Id)
             {
                 await WaitUntilFinishedAsync(queue, current, ct).ConfigureAwait(false);
-                return null;
+                return NotPlayed(entry, $"The {what}");
             }
             if (entry.IsTerminal)
-                return entry.StartedPlayingAt != null
-                    ? null
-                    : $"The {what} ended {entry.State} without playing{(entry.Error != null ? $": {entry.Error.Message}" : "")}.";
+                return NotPlayed(entry, $"The {what}");
             await Task.Delay(PollInterval, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Why a finished <paramref name="entry"/> was not (fully) heard; null when it was.</summary>
+    public static string? NotPlayed(VoiceMessageEntry entry, string subject)
+    {
+        if (entry.State == VoiceMessageState.Failed && entry.StartedPlayingAt != null)
+            return $"{subject} failed: {entry.Error?.Message ?? "no reason given"}";
+        return entry.IsTerminal && entry.StartedPlayingAt == null
+            ? $"{subject} ended {entry.State} without playing{(entry.Error != null ? $": {entry.Error.Message}" : "")}."
+            : null;
     }
 
     /// <summary>Until <paramref name="entry"/> is no longer the one playing.</summary>
@@ -137,11 +157,13 @@ public sealed class PipelineCheck : SelfTestCheck
                     ? "The pipeline stopped before resolving a speaker (backend unavailable or text not speakable, see log)."
                     : $"The pipeline stopped before the backend (voice \"{speech.Speaker.voice}\", see log: muted, no voice or volume 0).");
 
-            var entry = await PlaybackWatch.WaitForPlayingAsync(_queue, e => ReferenceEquals(e.Message, message), ct)
+            var entry = await PlaybackWatch.WaitForPlayingOrFailedAsync(_queue, e => ReferenceEquals(e.Message, message), ct)
                 .ConfigureAwait(false);
             var waited = entry.StartedPlayingAt is { } p ? (p - entry.QueuedAt).TotalSeconds : 0;
             await PlaybackWatch.WaitUntilFinishedAsync(_queue, entry, ct).ConfigureAwait(false);
 
+            if (entry.State == VoiceMessageState.Failed)
+                return SelfTestResult.Fail($"The line failed: {entry.Error?.Message ?? "no reason given"}");
             if (message.VoiceClipId <= 0)
                 return SelfTestResult.Fail("Played, but the line was not logged to the database (VoiceClipId 0).");
             return SelfTestResult.Pass(

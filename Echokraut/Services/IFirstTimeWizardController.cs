@@ -66,7 +66,10 @@ public interface IFirstTimeWizardController
 
     void Back();
 
-    /// <summary>On step 2: <c>FirstTime = false</c>, save, raise <see cref="Completed"/>. False on any other step.</summary>
+    /// <summary>
+    /// On step 2: <c>FirstTime = false</c>, save, load the voice list of the chosen connection on the thread pool
+    /// (not in Audio Files Only), raise <see cref="Completed"/>. False on any other step.
+    /// </summary>
     bool Finish();
 
     /// <summary>Called by the window from its setup/finalize.</summary>

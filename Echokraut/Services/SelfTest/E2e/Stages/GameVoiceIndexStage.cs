@@ -256,7 +256,7 @@ public sealed class GameVoiceIndexStage : E2eStage
 
     private static IEnumerable<string> Freezes(E2eOpTelemetry op) =>
         op.Frames.MaxMs > E2eFrameMonitor.FreezeLimitMs
-            ? [$"{op.Op} froze the game ({op.Frames.MaxMs:0} ms frame > {E2eFrameMonitor.FreezeLimitMs:0} ms)"]
+            ? [$"{op.Op} {op.Frames.FreezeText(E2eFrameMonitor.FreezeLimitMs)}"]
             : [];
 
     private static string Describe(GameVoiceBatchResult r) =>

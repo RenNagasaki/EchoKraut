@@ -31,7 +31,8 @@ Always present (it holds the mode switcher). One `ScrollingListNode`, no collaps
 2. **Mode buttons** Local TTS / Remote Server / Audio Files Only: `ApplyChoiceState` each frame, the selected mode
    highlighted, all three dimmed while `ModeLocked()` (batch active, or EchokrauTTS installing). `OnModeClick`: no-op
    on the selected mode or while locked, else `SetActiveInstanceType` -> `IBackendService.SwitchInstanceTypeAsync`
-   (the method the E2E run uses; leaving Local stops the local instance first).
+   (the method the E2E run uses; leaving Local stops the local instance first). It also loads the voice list of the new
+   connection on the pool, no "Test connection" needed (not for Audio Files Only).
    **No local hosting (macOS, `IHostPlatformService.LocalHostingSupported` false):** Local TTS is disabled
    (`HostPlatformRules.LocalModeEnabled`, disabled wins over selected, also for a stored Local), its click is refused
    in `OnModeClick` and in the service, and the word-wrapped hint `HostPlatformRules.LocalUnsupportedHint` sits right
@@ -66,7 +67,8 @@ status) so the first frame after an open re-flows the fresh nodes.
 `TestConnection` routes to the active engine's result label, writes `RemoteTestText.Testing`, and the `CheckReady`
 continuation stores `PendingRemoteTest(generation, isEk, text)`. `ApplyPendingRemoteTest` (start of `OnUpdate`) writes
 it on the framework thread; a result whose generation differs from `_setupGeneration` (incremented in every
-`OnSetup`) is dropped. Only a successful answer (`FromAnswer` success) sets `_pendingRemapAfterConnect` (remap voices via `RefreshBackend`).
+`OnSetup`) is dropped. Only a successful answer (`FromAnswer` success) sets `_pendingRemapAfterConnect` (remap voices via `RefreshBackend`);
+after an edit of the URL only this test loads the list.
 
 ### Dropdown switch points
 `_dropDowns.CollapseOpen(this)` on the transition only: tab change (`ShowTopPanel`), EchokrauTTS local block hidden
@@ -107,6 +109,8 @@ it on the framework thread; a result whose generation differs from `_setupGenera
 - **Re-flow**: whenever a child's visibility or height changed (`ListLayoutSignature` over `_list.Nodes`):
   `VerticalListNode` places only visible children, so a node shown or resized after the last re-flow keeps a stale Y
   (a fold change is caught the same way). The install progress bar reads the active engine's install service.
+- **Finish** loads the voice list of the chosen connection on the pool (`RefreshBackend`; Local and Remote, not Audio
+  Files Only); tests await `VoiceRefresh`.
 - Step 2 summary (`BuildFinishSummary(instanceType, isEk)`) is rebuilt every frame from live config / install / test
   state; shows the chosen engine for Local/Remote. The links row holds only Discord.
 - Dropdown switch point: `OnUpdate` keeps `_shownBlock` (step, EchokrauTTS-local block); a change collapses the

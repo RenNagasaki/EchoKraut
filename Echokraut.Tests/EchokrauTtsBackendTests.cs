@@ -306,4 +306,78 @@ public class EchokrauTtsBackendTests
         Assert.Equal("PCM", new StreamReader(result!).ReadToEnd());
         log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
     }
+
+    // ── Voice list ────────────────────────────────────────────────────────────
+
+    private sealed class GatedHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<HttpResponseMessage> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Asked.TrySetResult();
+            return Answer.Task.WaitAsync(ct);
+        }
+    }
+
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    private static EchokrauTtsBackend ListBackend(Mock<ILogService> log, HttpMessageHandler handler) =>
+        new(new Configuration(), log.Object, listClient: new HttpClient(handler));
+
+    [Fact]
+    public async Task VoiceList_ThatComesLate_IsReturned()
+    {
+        var handler = new GatedHandler();
+        var backend = ListBackend(new Mock<ILogService>(), handler);
+        var load = Task.Run(() => backend.GetAvailableVoices(new EKEventId(1, TextSource.None), CancellationToken.None));
+        await handler.Asked.Task.WaitAsync(Deadline);
+
+        handler.Answer.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"samples\":[\"Male_Hyur_A.wav\",\"Female_Hyur_B.wav\"]}"),
+        });
+
+        Assert.Equal(new[] { "Male_Hyur_A.wav", "Female_Hyur_B.wav" }, await load.WaitAsync(Deadline));
+    }
+
+    [Fact]
+    public void VoiceList_500_IsNoList_LoggedAtDebugWithTheReason()
+    {
+        var log = new Mock<ILogService>();
+
+        Assert.Null(ListBackend(log, new FixedHandler(HttpStatusCode.InternalServerError, "boom"))
+            .GetAvailableVoices(new EKEventId(1, TextSource.None), CancellationToken.None));
+
+        log.Verify(l => l.Debug(nameof(EchokrauTtsBackend.GetAvailableVoices), It.Is<string>(m => m.Contains("500")), It.IsAny<EchoEventId>()), Times.Once);
+        log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task VoiceList_Cancelled_IsNoList_AndSilent()
+    {
+        var log = new Mock<ILogService>();
+        var handler = new GatedHandler();
+        using var cts = new CancellationTokenSource();
+        var load = Task.Run(() => ListBackend(log, handler).GetAvailableVoices(new EKEventId(1, TextSource.None), cts.Token));
+        await handler.Asked.Task.WaitAsync(Deadline);
+
+        cts.Cancel();
+
+        Assert.Null(await load.WaitAsync(Deadline));
+        log.Verify(l => l.Debug(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+        log.Verify(l => l.Warning(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<EchoEventId>()), Times.Never);
+    }
+
+    [Fact]
+    public void ListClient_WaitsSixtySeconds_ButConnectsWithinFive_AndTheShortClientKeepsFive()
+    {
+        var (client, handler) = EchokrauTtsBackend.CreateListClient();
+        using var _ = client;
+
+        Assert.Equal(TimeSpan.FromSeconds(60), client.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), handler.ConnectTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), EchokrauTtsBackend.ShortRequestTimeout);
+    }
 }

@@ -67,7 +67,8 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
     public float? ChannelVolume(Guid streamId) => _audioEngine.ReadChannelVolume(streamId);
 
-    public AudioPlaybackService(IVoiceMessageQueue queue, ILogService log, EKConfiguration configuration, IFramework framework, ILipSyncHelper lipSync, IAudioFileService audioFiles, ILiveGenerationLogger generationLogger)
+    public AudioPlaybackService(IVoiceMessageQueue queue, ILogService log, EKConfiguration configuration, IFramework framework, ILipSyncHelper lipSync, IAudioFileService audioFiles, ILiveGenerationLogger generationLogger,
+        Live3DAudioEngine? audioEngine = null)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _log = log ?? throw new ArgumentNullException(nameof(log));
@@ -79,7 +80,7 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
         _saveFolderWarnings = new SaveFolderWarnings(path =>
             _log.Warning(nameof(OnSourceEnded), $"Audio folder {path} not usable, clip not saved", new EKEventId(-1, TextSource.None)));
 
-        _audioEngine = new Live3DAudioEngine(_log);
+        _audioEngine = audioEngine ?? new Live3DAudioEngine(_log);
         _audioEngine.ConfigureListener(new Vector3D(0, 0, 0), new Vector3D(0, 0, 1), new Vector3D(0, 1, 0));
         // The configured audible range has to be applied HERE, not only from the settings slider.
         // Until this call existed, Update3DFactors ran exclusively from the three slider callbacks
@@ -161,6 +162,9 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
 
     private void OnSourceEnded(Guid guid)
     {
+        // The playback loop finishes such a line as failed.
+        if (_audioEngine.IncompleteReason(guid) != null) return;
+
         EKEventId eventId = new EKEventId(-1, TextSource.None);
         // TryRemove, not TryGetValue: this is the end of the stream's life, so the entry goes with
         // it. Leaving it behind leaked one VoiceMessage per spoken line for the whole session.
@@ -353,7 +357,10 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
                 _lipSync.TryStopLipSync(message);
             }
 
-            _queue.MarkAsCompleted(entry.Id);
+            if (_audioEngine.IncompleteReason(message.StreamId) is { } reason)
+                FinishIncomplete(entry, reason);
+            else
+                _queue.MarkAsCompleted(entry.Id);
             _isPlaying = false;
         }
         catch (OperationCanceledException)
@@ -367,6 +374,19 @@ public class AudioPlaybackService : IAudioPlaybackService, IDisposable
             _queue.MarkAsFailed(entry.Id, ex);
             _isPlaying = false;
         }
+    }
+
+    private void FinishIncomplete(VoiceMessageEntry entry, string reason)
+    {
+        var message = entry.Message;
+        _log.Warning(nameof(FinishIncomplete), $"Line failed, not saved: {reason}", message.EventId);
+        // Entry first, reason second: OnSourceEnded may still run and must find one of them.
+        _currentlyPlayingDictionary.TryRemove(message.StreamId, out _);
+        _audioEngine.TakeIncompleteReason(message.StreamId);
+        message.Stream?.Dispose();
+        _queue.MarkAsFailed(entry.Id, new IOException(reason));
+        if (message.Source == TextSource.VoiceTest)
+            CurrentMessageChanged?.Invoke(null);
     }
 
     private VoiceAudibility VoiceAudibilityOf(Guid streamId)

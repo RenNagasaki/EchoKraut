@@ -250,6 +250,22 @@ path guards, trash (`test_uninstall.py`, `test_install_state.py`) · XTTS weight
   - Not run: risk accepted by the developer (2026-12-29). Covered apart from each other: the confirm (`ui:wizard`, config only) and the switch with a stub AllTalk (`scenarios:alltalk-switch`, run 20261229-162810)
 - [x] (2026-12-29 run `20261229-162810`) **W** **E2E** Header status does not overlap "Local instance" in EN/DE/FR/JA (`ui:lang`)
 
+### U8. Release candidate runs (all E2E stages, engines pocket and omnivoice)
+> Runs `20261230-000124` (84 pass / 7 fail / 7 skipped, main 8bc8f84), `20261230-012431` (11 / 2 / 8, part run),
+> `20261230-181948` (19 / 4 / 4), `20261230-223558` (21 / 2 / 4) and `20261230-230024` (23 / 0 / 5, pocket only, plus checks:local), the last
+> three on the branch of plan 2026-12-30-voice-list-slow-remote, stages engine, remote, checks:remote. Every `restore` passed.
+- [x] (2026-12-30 runs `20261230-223558`, `20261230-230024`) **W** **E2E** Switching to a remote loads its voice list and it speaks (`remote:switch`, `remote:generation`,
+  `remote:pipeline`, `checks:remote`)
+  - The list came in under 0.5 s in both runs; an answer after 15 s is covered by unit tests only
+- [x] (2026-12-30, unit tests with real BASS on Windows) A line whose audio breaks off fails and the next one plays. Reason: `remote:pipeline` hung in
+  `20261230-181948`, the server sent 13 s of audio and then went silent for over 5 min without closing. It did not happen again in
+  `20261230-223558` and `20261230-230024` (final build), so no game run shows the new end of such a line; `queue-order` did not run on this build
+- [ ] **W** **E2E** `engine:omnivoice`: one frozen frame at `ready:omnivoice` in all four runs with omnivoice (2458, 1049, 2200, 1448 ms; limit 1000). It falls together with
+  "Loading weights" in the installer log: 18:28:34.2 / 34.4 and 22:44:46.3 / 46.5
+- [ ] **W** **E2E** `talk-click` not judged in `20261230-000124` (needs the developer at the PC; passed before in `20261229-233545`)
+- [ ] **W** **E2E** `ui:omnivoice-steps`, `ui:omnivoice-old-installer`
+- [ ] **W** **E2E** `engine-uninstall` and `engine-reinstall` skipped in `20261230-181948` and `20261230-223558` (pocket was the active engine, omnivoice failed); passed before in `20261228-173407`
+
 ## 🎯 Release-Testplan: Plugin 0.20.0.0 (bis 2026-12-05 als 0.19.3.3 geführt) · Installer ELI-1.3.4.0 · EchokrauTTS 0.0.3.0
 
 > **Extended 2026-12-03 (user decision: OmniVoice ships with plugin 0.19.3.3):** wrapper 0.0.3.0 (engine

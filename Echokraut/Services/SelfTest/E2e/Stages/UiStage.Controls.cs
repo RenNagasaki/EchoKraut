@@ -694,7 +694,7 @@ public sealed partial class UiStage
         ctx.State.Telemetry.Ops.Add(measured);
         ctx.Save();
         if (measured.Frames.MaxMs > ctx.State.Telemetry.FreezeLimitMs)
-            problems.Add($"{(what == null ? "" : what + " ")}froze the game ({measured.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
+            problems.Add($"{(what == null ? "" : what + " ")}{measured.Frames.FreezeText(ctx.State.Telemetry.FreezeLimitMs)}");
         return measured.Frames.ToString();
     }
 }

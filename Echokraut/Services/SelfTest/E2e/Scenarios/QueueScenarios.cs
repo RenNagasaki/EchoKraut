@@ -79,8 +79,9 @@ public sealed class QueueOrderScenario : E2eScenario
         }
         while (true)
         {
+            var allEnded = entries.All(e => e!.IsTerminal);
             if (EndedUnplayed(entries) is { } error) return ([], error);
-            if (entries.All(e => e!.IsTerminal)) break;
+            if (allEnded) break;
             await Task.Delay(PlaybackWatch.PollInterval, ct).ConfigureAwait(false);
         }
         var played = Enumerable.Range(0, entries.Length).OrderBy(i => entries[i]!.StartedPlayingAt).ToList();
@@ -90,8 +91,8 @@ public sealed class QueueOrderScenario : E2eScenario
     private static string? EndedUnplayed(VoiceMessageEntry?[] entries)
     {
         for (var i = 0; i < entries.Length; i++)
-            if (entries[i] is { IsTerminal: true, StartedPlayingAt: null } e)
-                return $"Line {i + 1} ended {e.State} without playing{(e.Error != null ? $": {e.Error.Message}" : "")}.";
+            if (PlaybackWatch.NotPlayed(entries[i]!, $"Line {i + 1}") is { } problem)
+                return problem;
         return null;
     }
 }

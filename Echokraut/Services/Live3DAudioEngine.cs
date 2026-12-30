@@ -37,6 +37,7 @@ public sealed class Live3DAudioEngine : IDisposable
     internal float DopplerFactor => _dopplerFactor;
 
     readonly ConcurrentDictionary<Guid, Source> _sources = new();
+    readonly ConcurrentDictionary<Guid, string> _incomplete = new();
 
     // Listener-Update
     Timer? _listenerTimer;
@@ -229,7 +230,18 @@ public sealed class Live3DAudioEngine : IDisposable
     public bool IsAudible(Guid id) => _sources.TryGetValue(id, out var s) && s.IsAudible;
     public void Pause(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Pause(); }
     public void Resume(Guid id) { if (_sources.TryGetValue(id, out var s)) s.Resume(); }
-    public void Stop(Guid id) { if (_sources.TryRemove(id, out var s)) s.StopAndDispose(); }
+    public void Stop(Guid id)
+    {
+        if (_sources.TryRemove(id, out var s)) s.StopAndDispose();
+        _incomplete.TryRemove(id, out _);
+    }
+
+    /// <summary>Why the stream of this source was incomplete; null for a complete one. Known before the source reports its end.</summary>
+    public string? IncompleteReason(Guid id) => _incomplete.GetValueOrDefault(id);
+
+    /// <summary>Like <see cref="IncompleteReason"/>, and forgets it.</summary>
+    public string? TakeIncompleteReason(Guid id) => _incomplete.TryRemove(id, out var reason) ? reason : null;
+
     public void StopAll() { foreach (var id in _sources.Keys.ToArray()) Stop(id); }
 
     public void SetVolume(Guid id, double volume) { if (_sources.TryGetValue(id, out var s)) s.Volume = volume; }
@@ -332,6 +344,7 @@ public sealed class Live3DAudioEngine : IDisposable
         // prebuffer start immediately for a fully-arrived clip instead of waiting for a cushion that
         // a short stream will never reach.
         volatile bool _readerDone;
+        volatile bool _gotAudio;
         // Total bytes handed to BASS (output format), counted by us. This — minus the play position
         // — is how much audio is buffered ahead of the playhead.
         //
@@ -472,7 +485,16 @@ public sealed class Live3DAudioEngine : IDisposable
             // timestamp in dalamud.log, which is what lines them up against the backend's job log.
             var startup = Stopwatch.StartNew();
 
-            ResolveInputFormat();
+            try
+            {
+                ResolveInputFormat();
+            }
+            catch (Exception ex) when (!_cts.IsCancellationRequested)
+            {
+                MarkIncomplete(BreakReason(ex));
+                _engine._sources.TryRemove(_id, out _);
+                return;
+            }
             _engine._log.Debug(nameof(StartCore),
                 $"Input format resolved after {startup.ElapsedMilliseconds}ms " +
                 $"(this is the wait for the source's first bytes); {_sr}Hz {_ch}ch {_bitsIn}bit",
@@ -1156,13 +1178,25 @@ public sealed class Live3DAudioEngine : IDisposable
                     }
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                MarkIncomplete(BreakReason(ex));
+            }
             finally
             {
                 LogArrivalProfile(arrival.ElapsedMilliseconds, totalBytes, blocks, firstBlockMs, firstArrivals);
                 _readerDone = true;
                 _q.CompleteAdding();
             }
+        }
+
+        static string BreakReason(Exception ex) =>
+            ex is TimeoutException ? ex.Message : $"the audio stream broke off ({ex.Message})";
+
+        void MarkIncomplete(string reason)
+        {
+            if (!_cts.IsCancellationRequested) _engine._incomplete.TryAdd(_id, reason);
         }
 
         /// <summary>How many individual block arrivals are listed verbatim in the profile line.</summary>
@@ -1380,6 +1414,7 @@ public sealed class Live3DAudioEngine : IDisposable
             {
                 if (!_cts.IsCancellationRequested)
                 {
+                    if (!_gotAudio) MarkIncomplete("the audio stream held no audio");
                     lock (_bassLock)
                     {
                         if (_h != 0)
@@ -1392,6 +1427,7 @@ public sealed class Live3DAudioEngine : IDisposable
 
         async Task PushAll(byte[] data)
         {
+            if (data.Length > 0) _gotAudio = true;
             if (Interlocked.Read(ref _audibleAtOutByte) < 0)
             {
                 int onset = AudibleOnset.FirstAudibleByte(data, _bytesPerSampleOut == 4);

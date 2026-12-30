@@ -139,7 +139,7 @@ public sealed partial class EngineStage
         ct.ThrowIfCancellationRequested();
         var freezes = ctx.State.Telemetry.Freezes()
             .Where(o => o.Op.StartsWith("option ", StringComparison.Ordinal) && o.Op.EndsWith(":" + id, StringComparison.Ordinal))
-            .Select(o => $"{o.Op} froze the game ({o.Frames.MaxMs:0} ms frame)").ToList();
+            .Select(o => $"{o.Op} {o.Frames.FreezeText(ctx.State.Telemetry.FreezeLimitMs)}").ToList();
         if (freezes.Count > 0) result = SelfTestResult.Fail($"{string.Join("; ", freezes)} | {result.Detail}");
         ctx.ReportPart(new E2eStageReport(part, result.Outcome, result.Detail, ms));
         return (part, result, ms);

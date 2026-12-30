@@ -117,8 +117,7 @@ public sealed class E2eFpsPart
             return SelfTestResult.Fail($"wrapper log has {starts} of {Dialog.Length} expected tts request start lines (cache hit or lost line).");
         var limit = ctx.State.Telemetry.FreezeLimitMs;
         if (dialog.MaxMs > limit)
-            return SelfTestResult.Fail(string.Create(CultureInfo.InvariantCulture,
-                $"the game froze ({dialog.MaxMs:0} ms frame > {limit:0} ms) while the dialog was generated; {tel.Summary()}"));
+            return SelfTestResult.Fail($"generating the dialog {dialog.FreezeText(limit)}; {tel.Summary()}");
         return SelfTestResult.Pass(tel.Summary());
     }
 

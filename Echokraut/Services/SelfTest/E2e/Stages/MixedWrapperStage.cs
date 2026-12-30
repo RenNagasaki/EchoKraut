@@ -194,7 +194,7 @@ public sealed class MixedWrapperStage : E2eStage
             ctx.State.Telemetry.Ops.Add(op);
             ctx.Save();
             foreach (var freeze in ctx.State.Telemetry.Freezes().Where(o => o.Op == op.Op))
-                problems.Add($"update froze the game ({freeze.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
+                problems.Add($"update {freeze.Frames.FreezeText(ctx.State.Telemetry.FreezeLimitMs)}");
         }
         if (error != null) return SelfTestResult.Fail(error);
 

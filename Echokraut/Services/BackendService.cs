@@ -96,8 +96,10 @@ public class BackendService : IBackendService, IDisposable
         IAudioPlaybackService audioPlayback,
         IGameVoiceReferenceService gameVoice,
         IHostPlatformService host,
-        TimeProvider? time = null)
+        TimeProvider? time = null,
+        Func<ITTSBackend>? createBackend = null)
     {
+        _createBackend = createBackend ?? CreateActiveBackend;
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _time = time ?? TimeProvider.System;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
@@ -114,11 +116,11 @@ public class BackendService : IBackendService, IDisposable
         _random = new Random(Guid.NewGuid().GetHashCode());
         _cancellationTokenSource = new CancellationTokenSource();
         _generationTask = Task.Run(() => GenerationLoopAsync(_cancellationTokenSource.Token));
-        _alltalkInstance.OnInstanceReady += RefreshBackend;
-        _echokrauTtsInstance.OnInstanceReady += RefreshBackend;
-        _db.DatabaseWiped += RefreshBackend;
+        _alltalkInstance.OnInstanceReady += RefreshOnPool;
+        _echokrauTtsInstance.OnInstanceReady += RefreshOnPool;
+        _db.DatabaseWiped += RefreshOnPool;
         _queue.SourceCancelled += OnSourceCancelled;
-        Task.Run(RefreshBackend);
+        RefreshOnPool();
     }
 
     // ── Active-engine helpers (route by Configuration.BackendSelection) ───────
@@ -159,6 +161,7 @@ public class BackendService : IBackendService, IDisposable
             _log.Info(nameof(SwitchInstanceTypeAsync), $"Local mode refused: local hosting is not supported on {_host.Host}", eventId);
             return;
         }
+        CancelVoiceLoad();
         var ek = _config.BackendSelection == TTSBackends.EchokrauTTS;
         if (_config.ActiveInstanceType == AlltalkInstanceType.Local && type != AlltalkInstanceType.Local)
         {
@@ -183,45 +186,150 @@ public class BackendService : IBackendService, IDisposable
         _config.Save();
         InvalidateReachabilityCache();
         _log.Info(nameof(SwitchInstanceTypeAsync), $"{_config.BackendSelection} instance type: {type}", eventId);
+        if (type != AlltalkInstanceType.None) RefreshOnPool();
     }
 
     public void RefreshBackend()
     {
-        if (!CanConnectActive()) return;
+        if (StartVoiceLoad() is not { } load) return;
 
-        var eventId = new EKEventId(0, TextSource.None);
-        _log.Info(nameof(RefreshBackend), $"Initializing backend: {_config.BackendSelection}", eventId);
-        _backend = CreateActiveBackend();
         // The backend just (re)connected — e.g. a local instance became ready. Drop the cached
         // reachability so the next status check re-probes immediately instead of showing a stale
         // "offline" for up to the 30s TTL.
         InvalidateReachabilityCache();
-        MapVoices(eventId);
+        if (!TryLoadVoices(load, firstTry: true))
+            _voiceRetry = RetryVoiceLoadAsync(load);
     }
 
-    public void SetBackendType(TTSBackends backendType)
-    {
-        if (!CanConnectActive()) return;
+    public void SetBackendType(TTSBackends backendType) => RefreshBackend();
 
-        var eventId = new EKEventId(0, TextSource.None);
-        _log.Info(nameof(SetBackendType), $"Creating backend instance: {backendType}", eventId);
-        _backend = CreateActiveBackend();
-        MapVoices(eventId);
+    // ── Voice list load: one current load, bound to the connection it was started for ─────────
+
+    private sealed record VoiceConnection(TTSBackends Engine, AlltalkInstanceType Type, string BaseUrl);
+
+    private sealed class VoiceLoad(VoiceConnection connection, ITTSBackend backend)
+    {
+        private readonly CancellationTokenSource _cts = new();
+        public VoiceConnection Connection => connection;
+        public ITTSBackend Backend => backend;
+        public CancellationToken Token => _cts.Token;
+        public void Cancel() => _cts.Cancel();
     }
 
-    private void MapVoices(EKEventId eventId)
-    {
-        _log.Info(nameof(MapVoices), "Loading and mapping voices", eventId);
-        var backendVoices = _backend!.GetAvailableVoices(eventId);
+    private static readonly TimeSpan[] VoiceRetryWaits =
+        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)];
 
-        // null means backend was unavailable (connection error, timeout, etc.)
-        // — skip voice mapping entirely to avoid wiping existing voice assignments.
-        if (backendVoices == null)
+    private readonly Func<ITTSBackend> _createBackend;
+    // The framework thread takes this one: only short field work inside, never a request or a write.
+    private readonly object _loadGate = new();
+    private readonly object _applyLock = new();
+    private VoiceLoad? _voiceLoad;
+    private bool _voiceLoadsEnded;
+    private volatile Task _voiceRefresh = Task.CompletedTask;
+    private volatile Task _voiceRetry = Task.CompletedTask;
+
+    /// <summary>Test seam: the newest load started on the pool and the newest retry.</summary>
+    internal Task VoiceLoadTask => Task.WhenAll(_voiceRefresh, _voiceRetry);
+
+    private VoiceConnection ActiveConnection() =>
+        new(_config.BackendSelection, _config.ActiveInstanceType, ActiveBaseUrl());
+
+    private void RefreshOnPool() => _voiceRefresh = Task.Run(RefreshBackend);
+
+    /// <summary>Makes a new load the current one and ends the older one. Null when there is nothing to connect to.</summary>
+    private VoiceLoad? StartVoiceLoad()
+    {
+        if (!CanConnectActive()) return null;
+
+        VoiceLoad load;
+        VoiceLoad? older;
+        lock (_loadGate)
         {
-            _log.Warning(nameof(MapVoices), "Backend unavailable, skipping voice mapping to preserve existing data", eventId);
-            return;
+            if (_voiceLoadsEnded) return null;
+            load = new VoiceLoad(ActiveConnection(), _createBackend());
+            older = _voiceLoad;
+            _voiceLoad = load;
+            _backend = load.Backend;
+        }
+        older?.Cancel();
+        _log.Info(nameof(StartVoiceLoad), $"Initializing backend: {load.Connection.Engine}", new EKEventId(0, TextSource.None));
+        return load;
+    }
+
+    private void CancelVoiceLoad(bool forGood = false)
+    {
+        VoiceLoad? older;
+        lock (_loadGate)
+        {
+            _voiceLoadsEnded |= forGood;
+            older = _voiceLoad;
+            _voiceLoad = null;
+        }
+        older?.Cancel();
+    }
+
+    /// <summary>The wizard and the URL inputs write the config directly, so being the newest load is not enough.</summary>
+    private bool IsCurrent(VoiceLoad load)
+    {
+        lock (_loadGate)
+            return ReferenceEquals(_voiceLoad, load) && load.Connection == ActiveConnection();
+    }
+
+    /// <summary>False = failed and still wanted; true = applied or no longer current. Never throws.</summary>
+    private bool TryLoadVoices(VoiceLoad load, bool firstTry)
+    {
+        var eventId = new EKEventId(0, TextSource.None);
+        string failure;
+        try
+        {
+            _log.Info(nameof(TryLoadVoices), "Loading and mapping voices", eventId);
+            var backendVoices = load.Backend.GetAvailableVoices(eventId, load.Token);
+            if (backendVoices != null)
+            {
+                lock (_applyLock)
+                {
+                    if (!IsCurrent(load)) return true;
+                    MapVoices(backendVoices, eventId, load.Token);
+                }
+                if (!IsCurrent(load)) return true;
+                VoicesMapped?.Invoke();
+                _log.Info(nameof(TryLoadVoices), "Voices mapped successfully", eventId);
+                return true;
+            }
+            failure = "No voice list from the backend, keeping the stored voices";
+        }
+        catch (Exception ex)
+        {
+            failure = $"Loading the voices failed: {ex}";
         }
 
+        if (!IsCurrent(load)) return true;
+        // Warning, not Error: a backend that isn't up yet is the normal state at login,
+        // and every Error entry raises Dalamud's "Echokraut is creating errors" popup.
+        if (firstTry) _log.Warning(nameof(TryLoadVoices), $"{failure}. Trying again in the background.", eventId);
+        else _log.Debug(nameof(TryLoadVoices), failure, eventId);
+        return false;
+    }
+
+    private async Task RetryVoiceLoadAsync(VoiceLoad load)
+    {
+        for (var retry = 0; ; retry++)
+        {
+            try
+            {
+                await Task.Delay(VoiceRetryWaits[Math.Min(retry, VoiceRetryWaits.Length - 1)], _time, load.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (!IsCurrent(load) || !CanConnectActive() || TryLoadVoices(load, firstTry: false)) return;
+        }
+    }
+
+    private void MapVoices(List<string> backendVoices, EKEventId eventId, CancellationToken ct)
+    {
         var existingVoices = _db.GetVoices();
         var existingKeys = existingVoices.Select(v => v.BackendVoice).ToHashSet();
 
@@ -232,6 +340,7 @@ public class BackendService : IBackendService, IDisposable
             _log.Debug(nameof(MapVoices), $"Adding {newVoices.Count} new voices", eventId);
             foreach (var newVoice in newVoices)
             {
+                ct.ThrowIfCancellationRequested();
                 var voiceName = Path.GetFileNameWithoutExtension(newVoice);
                 var newEkVoice = new EchokrautVoice
                 {
@@ -261,6 +370,7 @@ public class BackendService : IBackendService, IDisposable
         {
             foreach (var oldVoice in oldVoices)
             {
+                ct.ThrowIfCancellationRequested();
                 EchokrautVoice? replacement = null;
                 if (oldVoice.BackendVoice.Contains("NPC"))
                 {
@@ -282,14 +392,13 @@ public class BackendService : IBackendService, IDisposable
             }
         }
 
+        ct.ThrowIfCancellationRequested();
         _npcData.MigrateOldData();
         // Same here: only the deletion loop above can have changed the table since ekVoices
         // was built.
         if (oldVoices.Count > 0)
             ekVoices = _db.GetVoices().Select(VoiceEntityMapper.ToVoice).ToList();
         _npcData.RefreshSelectables(ekVoices);
-        VoicesMapped?.Invoke();
-        _log.Info(nameof(MapVoices), "Voices mapped successfully", eventId);
     }
 
     public bool IsBackendAvailable()
@@ -513,7 +622,7 @@ public class BackendService : IBackendService, IDisposable
         if (_backend == null)
         {
             _log.Info(nameof(CheckReady), "Backend not initialized, creating instance for connection test", eventId);
-            _backend = CreateActiveBackend();
+            lock (_loadGate) _backend ??= _createBackend();
         }
 
         return await _backend.CheckReady(eventId);
@@ -1010,9 +1119,10 @@ public class BackendService : IBackendService, IDisposable
 
     public void Dispose()
     {
-        _alltalkInstance.OnInstanceReady -= RefreshBackend;
-        _echokrauTtsInstance.OnInstanceReady -= RefreshBackend;
-        _db.DatabaseWiped -= RefreshBackend;
+        CancelVoiceLoad(forGood: true);
+        _alltalkInstance.OnInstanceReady -= RefreshOnPool;
+        _echokrauTtsInstance.OnInstanceReady -= RefreshOnPool;
+        _db.DatabaseWiped -= RefreshOnPool;
         _queue.SourceCancelled -= OnSourceCancelled;
         try
         {

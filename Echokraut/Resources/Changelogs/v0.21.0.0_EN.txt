@@ -178,6 +178,19 @@ BUG FIXES
   it is enabled. Until now a disabled voice could go on speaking. In "Audio
   Files Only" mode clips that are already saved still play.
 
+[Voices] A remote server with a slow voice list no longer stays silent
+  When a remote server needed more than 5 seconds for its voice list,
+  Echokraut kept the voices of the engine used before and no line was
+  spoken. It now waits up to a minute, tries again by itself when no list
+  came, and also loads the list when you switch between Local and Remote or
+  finish the first-time setup.
+
+[Voice lines] A line whose audio breaks off no longer blocks the next ones
+  When the server stopped sending in the middle of a line, every following
+  line stayed silent until you skipped it. After 30 seconds without new
+  audio such a line now ends by itself and the next one plays. Incomplete
+  lines are no longer saved as audio files.
+
 [Voices] Voice samples no longer go silent
   After a clip of the Characters page had been stopped, every later voice
   sample stayed silent and its button stuck on "Stop".

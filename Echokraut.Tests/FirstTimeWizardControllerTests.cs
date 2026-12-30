@@ -386,6 +386,45 @@ public class FirstTimeWizardControllerTests : IDisposable
         Assert.Equal(1, completed);
     }
 
+    [Theory]
+    [InlineData(AlltalkInstanceType.Remote, 1)]
+    [InlineData(AlltalkInstanceType.Local, 1)]
+    [InlineData(AlltalkInstanceType.None, 0)]
+    public async Task Finish_LoadsTheVoicesOfTheChosenMode_NotInAudioFilesOnly(AlltalkInstanceType mode, int refreshes)
+    {
+        _config.BackendSelection = TTSBackends.EchokrauTTS;
+        _config.EchokrauTts.LocalInstall = true;
+        _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+        var w = Create();
+        w.ChooseMode(mode);
+        await w.TestConnectionAsync();
+        Assert.True(w.Next());
+        _backend.Verify(b => b.RefreshBackend(), Times.Never);
+
+        Assert.True(w.Finish());
+        await w.VoiceRefresh.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _backend.Verify(b => b.RefreshBackend(), Times.Exactly(refreshes));
+    }
+
+    [Fact]
+    public async Task Finish_ReturnsWhileTheVoiceListIsStillLoading()
+    {
+        using var listCame = new ManualResetEventSlim();
+        _backend.Setup(b => b.RefreshBackend()).Callback(() => listCame.Wait(TimeSpan.FromSeconds(10)));
+        _backend.Setup(b => b.CheckReady(It.IsAny<EKEventId>())).ReturnsAsync("Ready");
+        var w = Create();
+        w.ChooseMode(AlltalkInstanceType.Remote);
+        await w.TestConnectionAsync();
+        w.Next();
+
+        Assert.True(w.Finish());
+        Assert.False(w.VoiceRefresh.IsCompleted);
+
+        listCame.Set();
+        await w.VoiceRefresh.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public void Finish_BeforeStepTwo_Refused()
     {

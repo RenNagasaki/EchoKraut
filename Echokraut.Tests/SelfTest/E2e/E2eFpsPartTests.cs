@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Echokraut.DataClasses;
 using Echokraut.Services.SelfTest;
 using Echokraut.Services.SelfTest.E2e;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Xunit;
 
@@ -13,7 +14,7 @@ namespace Echokraut.Tests.SelfTest.E2e;
 
 public class E2eFpsPartTests
 {
-    private long _now;
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 30, 10, 0, 0, TimeSpan.Zero));
     private readonly E2eFrameMonitor _frames;
     private readonly E2eState _state = E2eStateStoreTests.State();
     private readonly WrapperHttpStageTests.FakeLog _log = new();
@@ -25,13 +26,13 @@ public class E2eFpsPartTests
     private string? _speakError;
     private bool _speakWasCalled;
 
-    public E2eFpsPartTests() => _frames = new E2eFrameMonitor(() => _now, 1000);
+    public E2eFpsPartTests() => _frames = new E2eFrameMonitor(_time);
 
     private void Feed(int count, double ms)
     {
         for (var i = 0; i < count; i++)
         {
-            _now += (long)ms;
+            _time.Advance(TimeSpan.FromMilliseconds(ms));
             _frames.OnFrame();
         }
     }
@@ -181,8 +182,8 @@ public class E2eFpsPartTests
         var r = await Part().RunAsync(Ctx(), "xtts", CancellationToken.None);
 
         Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
-        Assert.Contains("froze", r.Detail);
-        Assert.Contains("1500 ms", r.Detail);
+        // The frames before it: 101 at 8 ms, 24 at 10 ms and one of 40 ms.
+        Assert.StartsWith("generating the dialog froze the game (1500 ms frame at 10:00:01.0 > 1000 ms); ", r.Detail);
     }
 
     [Fact]

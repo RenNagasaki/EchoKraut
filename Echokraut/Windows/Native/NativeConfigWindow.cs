@@ -620,8 +620,8 @@ public sealed unsafe partial class NativeConfigWindow : NativeAddon
 
         // Deferred voice remap after a successful connection test (see TestConnection). Off the
         // frame thread: RefreshBackend → MapVoices → GetAvailableVoices is a *blocking* HTTP call
-        // (5s timeout), which froze the game for that long whenever the backend went away between
-        // the test and this remap. Safe to run in the background — the VoicesMapped
+        // (EchokrauTTS up to 60 s, AllTalk 5 s), which froze the game for that long whenever the
+        // backend went away between the test and this remap. Safe to run in the background — the VoicesMapped
         // handler only sets a rebuild flag, and the actual node work happens in this OnUpdate.
         if (_pendingRemapAfterConnect)
         {

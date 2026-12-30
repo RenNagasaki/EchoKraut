@@ -237,6 +237,28 @@ public sealed partial class E2eScenariosTests : IDisposable
     }
 
     [Fact]
+    public async Task QueueOrder_ALineBreaksOffWhilePlaying_Fails()
+    {
+        StartPlayer();
+        var sent = 0;
+        _process = (e, t) =>
+        {
+            var m = Enqueue(e.TextSource, t, _npc);
+            if (++sent == 2)
+            {
+                var id = PlaybackWatch.FindEntry(_queue, x => ReferenceEquals(x.Message, m))!.Id;
+                _queue.MarkAsPlaying(id);
+                _queue.MarkAsFailed(id, new IOException("no new audio for 30 s"));
+            }
+            return new SelfTestSpeech(m, _npc);
+        };
+        var r = await new QueueOrderScenario(_config, _queue, _playback.Object, Speaker())
+            .RunAsync(Ctx(), new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Equal("Line 2 failed: no new audio for 30 s", r.Detail);
+    }
+
+    [Fact]
     public async Task QueueOrder_ALineIsNotQueued_Fails()
     {
         _process = (_, _) => new SelfTestSpeech(null, _npc);

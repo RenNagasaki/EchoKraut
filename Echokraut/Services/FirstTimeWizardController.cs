@@ -35,6 +35,9 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
 
     public event Action? Completed;
 
+    /// <summary>Test seam: the voice list load that <see cref="Finish"/> started.</summary>
+    internal Task VoiceRefresh { get; private set; } = Task.CompletedTask;
+
     public int Step { get; private set; }
     public bool RemoteTestSucceeded { get; private set; }
     public string RemoteTestUrlSnapshot { get; private set; } = string.Empty;
@@ -177,6 +180,7 @@ public sealed class FirstTimeWizardController : IFirstTimeWizardController
         if (Step != 2) return false;
         _config.FirstTime = false;
         _config.Save();
+        if (_config.HasLiveGeneration) VoiceRefresh = Task.Run(_backend.RefreshBackend);
         Completed?.Invoke();
         return true;
     }

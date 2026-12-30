@@ -277,7 +277,7 @@ public sealed partial class EngineStage : E2eStage
     internal static IEnumerable<string> Judge(E2eState state, string id, E2eEngineTelemetry tel)
     {
         foreach (var op in state.Telemetry.Freezes().Where(o => o.Op.EndsWith(":" + id, StringComparison.Ordinal)))
-            yield return $"{op.Op} froze the game ({op.Frames.MaxMs:0} ms frame > {state.Telemetry.FreezeLimitMs:0} ms)";
+            yield return $"{op.Op} {op.Frames.FreezeText(state.Telemetry.FreezeLimitMs)}";
         if (id == "f5" && tel.F5InClassicVenvBefore == true
             && state.Marks.GetValueOrDefault(InitialEngineMark) != "f5")
             yield return "f5_tts was in .venv before f5 was switched on (lazy install)";

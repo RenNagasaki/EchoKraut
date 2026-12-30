@@ -116,9 +116,10 @@ public partial class UiStageTests : IDisposable
         seed: new E2eListSeed(new Mock<IDatabaseService>().Object, new Mock<INpcDataService>().Object, _backend.Object),
         voiceKey: () => "voice-a", phoneticOriginals: () => _phonetics, npcNames: () => _npcNames,
         playerNames: () => _playerNames, characterClips: _characterClips,
-        updateConfig: _updateConfig, mouse: _mouse);
+        updateConfig: _updateConfig, mouse: _mouse, frames: _frames);
 
     private IE2eMouse? _mouse;
+    private E2eFrameMonitor? _frames;
 
     private E2eCharacterClipsSeams? _characterClips;
     /// <summary>A clock of its own for a part whose waits must pass without real time.</summary>
@@ -902,6 +903,25 @@ public partial class UiStageTests : IDisposable
     }
 
     // ── sweep + loc ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Sweep_StepFreezesTheGame_Fails_NamingTheTimeOfTheFrame()
+    {
+        var game = new FreezingGame();
+        _frames = game.Frames;
+        var frozen = false;
+        _windows[OwnedWindowIds.Config].OnOpen = () =>
+        {
+            if (frozen) return;
+            frozen = true;
+            game.Freeze();
+        };
+
+        var r = await RunPart("sweep");
+
+        Assert.Equal(SelfTestOutcome.Fail, r.Outcome);
+        Assert.Contains("a step " + FreezingGame.FreezeText, r.Detail);
+    }
 
     [Fact]
     public async Task Sweep_StepThatClosesItsWindow_FailsAndLocSeesItsTexts()

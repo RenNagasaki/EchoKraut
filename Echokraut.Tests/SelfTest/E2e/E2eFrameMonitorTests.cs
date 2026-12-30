@@ -1,18 +1,25 @@
+using System;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Echokraut.Services.SelfTest.E2e;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Echokraut.Tests.SelfTest.E2e;
 
 public class E2eFrameMonitorTests
 {
-    private long _now;
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 30, 0, 28, 49, TimeSpan.Zero));
 
-    private E2eFrameMonitor Monitor() => new(() => _now, ticksPerSecond: 1000);
+    public E2eFrameMonitorTests() =>
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("test", TimeSpan.FromHours(1), "test", "test"));
+
+    private E2eFrameMonitor Monitor() => new(_time);
 
     private void Frame(E2eFrameMonitor m, long ms)
     {
-        _now += ms;
+        _time.Advance(TimeSpan.FromMilliseconds(ms));
         m.OnFrame();
     }
 
@@ -34,6 +41,56 @@ public class E2eFrameMonitorTests
         Assert.Equal(1, stats.Hitches);
         Assert.Equal(112, stats.MeanMs);
         Assert.Same(stats, w.Stop());
+    }
+
+    [Fact]
+    public void LongestFrame_KeepsItsLocalStartTime_NotTheTimeOfTheFramesAroundIt()
+    {
+        var m = Monitor();
+        Frame(m, 100);
+        var w = m.Begin();
+        Frame(m, 400);
+        Frame(m, 1049);
+        Frame(m, 300);
+
+        var stats = w.Stop();
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 30, 1, 28, 49, 500, TimeSpan.FromHours(1)), stats.LongestFrameAt);
+        Assert.Equal("froze the game (1049 ms frame at 01:28:49.5 > 1000 ms)", stats.FreezeText(1000));
+    }
+
+    [Fact]
+    public void WindowWithoutFrames_HasNoFrameTime() => Assert.Null(Monitor().Begin().Stop().LongestFrameAt);
+
+    [Fact]
+    public void FrameTime_SurvivesTheStateFile_AndAnOldFileWithoutItStillLoads()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ek-frames-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var game = new FreezingGame();
+            var w = game.Frames.Begin();
+            game.Freeze();
+            var state = E2eStateStoreTests.State();
+            state.Telemetry.Ops.Add(new E2eOpTelemetry("install", 1, w.Stop()));
+            var store = new E2eStateStore(dir);
+            store.Save(state);
+
+            Assert.Equal(FreezingGame.FreezeText, Assert.Single(store.Load()!.Telemetry.Freezes()).Frames.FreezeText(1000));
+
+            var json = File.ReadAllText(store.StatePath);
+            var old = Regex.Replace(json, @",\s*""LongestFrameAt"": ""[^""]*""", "");
+            Assert.NotEqual(json, old);
+            File.WriteAllText(store.StatePath, old);
+
+            var loaded = Assert.Single(store.Load()!.Telemetry.Freezes()).Frames;
+            Assert.Null(loaded.LongestFrameAt);
+            Assert.Equal("froze the game (2000 ms frame > 1000 ms)", loaded.FreezeText(1000));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

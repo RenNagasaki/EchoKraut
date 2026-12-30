@@ -25,6 +25,7 @@ public sealed class GameVoiceIndexStageTests : IDisposable
     private readonly HashSet<string> _current = new();
     private readonly List<GameVoiceBatchOptions> _batches = new();
     private EchokrauTtsHealthResponse _health = new() { inline_reference = true, asr_check = true, speaker_embedding = true };
+    private Action<GameVoiceBatchOptions>? _duringBatch;
     private const int Pairs = 40;
 
     public GameVoiceIndexStageTests()
@@ -41,6 +42,7 @@ public sealed class GameVoiceIndexStageTests : IDisposable
             .Returns((ClientLanguage _, GameVoiceBatchOptions o, IProgress<GameVoiceBatchProgress> p, CancellationToken ct) =>
             {
                 _batches.Add(o);
+                _duringBatch?.Invoke(o);
                 var work = Enumerable.Range(0, Pairs).Select(i => $"t{i:00}").Where(t => !_current.Contains(t)).ToList();
                 var upToDate = Pairs - work.Count;
                 var ranked = 0;
@@ -73,8 +75,8 @@ public sealed class GameVoiceIndexStageTests : IDisposable
         try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 
-    private GameVoiceIndexStage Stage() => new(_config, _rig.GameVoice.Object, _rig.NpcData.Object, _rig.Generation(),
-        _ => Task.FromResult<EchokrauTtsHealthResponse?>(_health), pluginConfigDir: null, watchRoots: _ => [("<install>", _root)]);
+    private GameVoiceIndexStage Stage(E2eFrameMonitor? frames = null) => new(_config, _rig.GameVoice.Object, _rig.NpcData.Object, _rig.Generation(),
+        _ => Task.FromResult<EchokrauTtsHealthResponse?>(_health), pluginConfigDir: null, frames, watchRoots: _ => [("<install>", _root)]);
 
     private E2eStageReport Part(string id) => _rig.State.ResultOf(id)!;
 
@@ -101,6 +103,22 @@ public sealed class GameVoiceIndexStageTests : IDisposable
         Assert.Equal(new[] { false, false, true, false }, _batches.Select(b => b.WithAsr));
         Assert.True(_batches[3].DetectVoiceChanges);
         Assert.False(_config.GameVoiceReferenceEnabled);
+    }
+
+    [Fact]
+    public async Task BatchFreezesTheGame_FailsThatPart_NamingTheTimeOfTheFrame()
+    {
+        var game = new FreezingGame();
+        _duringBatch = o =>
+        {
+            if (o.WithAsr) game.Freeze();
+        };
+
+        await Stage(game.Frames).RunAsync(_rig.Ctx(), GameVoiceLineRig.Deadline());
+
+        Assert.Equal(SelfTestOutcome.Fail, Part(GameVoiceIndexStage.WhisperPart).Outcome);
+        Assert.Contains("game-voice-index:whisper " + FreezingGame.FreezeText, Part(GameVoiceIndexStage.WhisperPart).Detail);
+        Assert.Equal(SelfTestOutcome.Pass, Part(GameVoiceIndexStage.AbortResumePart).Outcome);
     }
 
     [Fact]

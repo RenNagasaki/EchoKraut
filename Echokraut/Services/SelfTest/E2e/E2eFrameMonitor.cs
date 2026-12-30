@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -17,6 +17,16 @@ public sealed record E2eFrameStats(int Frames, double MeanMs, double P95Ms, doub
 
     /// <summary>Frames per second over the slowest 1 % of the frames, at least one frame (0 without frames, or in state files from before it existed).</summary>
     public double OnePercentLowFps { get; init; }
+
+    /// <summary>Local start time of the longest frame (null without frames, or in state files from before it existed).</summary>
+    public DateTimeOffset? LongestFrameAt { get; init; }
+
+    /// <summary>What a report says about a freeze, e.g. <c>froze the game (1049 ms frame at 01:28:49.5 > 1000 ms)</c>.</summary>
+    public string FreezeText(double limitMs)
+    {
+        var at = LongestFrameAt?.ToString("' at 'HH:mm:ss.f", CultureInfo.InvariantCulture);
+        return string.Create(CultureInfo.InvariantCulture, $"froze the game ({MaxMs:0} ms frame{at} > {limitMs:0} ms)");
+    }
 
     public override string ToString() =>
         Frames == 0 ? "no frames" : $"{MeanFps:0.#} fps, p95 {P95Ms:0} ms, max {MaxMs:0} ms, {Hitches} hitch(es)";
@@ -37,28 +47,24 @@ public sealed class E2eFrameMonitor
     /// <summary>A frame above this is a visible hitch; only counted.</summary>
     public const double HitchMs = 250;
 
-    private readonly Func<long> _timestamp;
-    private readonly double _msPerTick;
+    private readonly TimeProvider _time;
     private readonly object _lock = new();
     private readonly List<Window> _open = new();
     private long _last = long.MinValue;
 
-    public E2eFrameMonitor(Func<long>? timestamp = null, long? ticksPerSecond = null)
-    {
-        _timestamp = timestamp ?? Stopwatch.GetTimestamp;
-        _msPerTick = 1000.0 / (ticksPerSecond ?? Stopwatch.Frequency);
-    }
+    public E2eFrameMonitor(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
     /// <summary>One framework tick: the time since the previous tick goes into every open window.</summary>
     public void OnFrame()
     {
-        var now = _timestamp();
+        var now = _time.GetTimestamp();
         lock (_lock)
         {
             if (_last != long.MinValue && _open.Count > 0)
             {
-                var ms = (now - _last) * _msPerTick;
-                foreach (var w in _open) w.Add(ms);
+                var frame = _time.GetElapsedTime(_last, now);
+                var startedAt = _time.GetLocalNow() - frame;
+                foreach (var w in _open) w.Add(frame.TotalMilliseconds, startedAt);
             }
             _last = now;
         }
@@ -76,10 +82,10 @@ public sealed class E2eFrameMonitor
     public async Task<E2eOpTelemetry> MeasureAsync(string name, Func<Task> op)
     {
         var w = Begin();
-        var started = Stopwatch.GetTimestamp();
+        var started = _time.GetTimestamp();
         try { await op().ConfigureAwait(false); }
         finally { w.Stop(); }
-        return new E2eOpTelemetry(name, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, w.Stop());
+        return new E2eOpTelemetry(name, (long)_time.GetElapsedTime(started).TotalMilliseconds, w.Stop());
     }
 
     private void Close(Window w)
@@ -92,16 +98,24 @@ public sealed class E2eFrameMonitor
     {
         private readonly E2eFrameMonitor _owner;
         private readonly List<double> _ms = new();
+        private double _longestMs;
+        private DateTimeOffset? _longestAt;
         private E2eFrameStats? _stats;
 
         internal Window(E2eFrameMonitor owner) => _owner = owner;
 
-        internal void Add(double ms) => _ms.Add(ms);
+        internal void Add(double ms, DateTimeOffset startedAt)
+        {
+            _ms.Add(ms);
+            if (ms <= _longestMs) return;
+            _longestMs = ms;
+            _longestAt = startedAt;
+        }
 
         public E2eFrameStats Stop()
         {
             _owner.Close(this);
-            lock (_owner._lock) return _stats ??= Summarize(_ms);
+            lock (_owner._lock) return _stats ??= Summarize(_ms) with { LongestFrameAt = _longestAt };
         }
     }
 

@@ -5,13 +5,19 @@ using Echokraut.DataClasses;
 using Echotools.Logging.DataClasses;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Echokraut.Backend
 {
     public interface ITTSBackend
     {
-        List<string>? GetAvailableVoices(EKEventId eventId);
+        /// <summary>
+        /// The engine's voice list; blocks until it answered, failed or <paramref name="ct"/> was cancelled.
+        /// Null = no list (failed, timed out or cancelled), distinct from an empty one. A failure is logged at
+        /// debug only: the caller knows whether it is a repeat and writes the warning.
+        /// </summary>
+        List<string>? GetAvailableVoices(EKEventId eventId, CancellationToken ct);
 
         /// <summary>
         /// Synthesises <paramref name="voiceLine"/>. <paramref name="onJobStarted"/> is invoked as

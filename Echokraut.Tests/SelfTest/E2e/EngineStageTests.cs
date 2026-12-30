@@ -89,6 +89,7 @@ public class EngineStageTests : IDisposable
             Restart();
         });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
+        _backend.Setup(b => b.RefreshBackend()).Raises(b => b.VoicesMapped += null);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns(() =>
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
         Start(_config.EchokrauTts.TtsBackendArg); // the first-time install's Mode line
@@ -395,7 +396,6 @@ public class EngineStageTests : IDisposable
         public bool? F5InClassicVenv(string installRoot) => F5;
     }
 
-    private long _frameTime;
     private readonly FakeGpu _gpu = new(3000);
     private readonly FakeFootprint _footprint = new();
 
@@ -463,19 +463,36 @@ public class EngineStageTests : IDisposable
     public async Task Telemetry_FreezeDuringTheSwitch_FailsThatEngine()
     {
         // The switch blocks the "framework thread" for 2 s of fake time.
-        var frames = new E2eFrameMonitor(() => _frameTime, ticksPerSecond: 1000);
+        var game = new FreezingGame();
         _engine.Setup(e => e.SwitchTtsBackend("f5")).Callback(() =>
         {
-            frames.OnFrame();
-            _frameTime += 2000;
-            frames.OnFrame();
+            game.Freeze();
             _config.EchokrauTts.TtsEngine = "f5";
             Start("f5");
         });
         Request("f5");
-        await TelemetryStage(frames).RunAsync(Ctx(), CancellationToken.None);
+        await TelemetryStage(game.Frames).RunAsync(Ctx(), CancellationToken.None);
         Assert.Equal(SelfTestOutcome.Fail, Part("f5").Outcome);
-        Assert.Contains("switch:f5 froze the game", Part("f5").Detail);
+        Assert.Contains("switch:f5 " + FreezingGame.FreezeText, Part("f5").Detail);
+    }
+
+    [Fact]
+    public async Task Telemetry_FreezeDuringAnOptionRestart_FailsThatOptionPart()
+    {
+        var game = new FreezingGame();
+        WithEngines("omnivoice");
+        Request("omnivoice");
+        _engine.Setup(e => e.StopInstance(It.IsAny<Echokraut.DataClasses.EKEventId>())).Callback(() => _running = false);
+        _launched = _ =>
+        {
+            if (_omniVoiceSteps.Count == 1) game.Freeze();
+        };
+
+        await TelemetryStage(game.Frames).RunAsync(Ctx(), CancellationToken.None);
+
+        var part = Result(EngineStage.OmniVoiceStepsPart);
+        Assert.Equal(SelfTestOutcome.Fail, part.Outcome);
+        Assert.Matches("^option [^;|]+:omnivoice " + System.Text.RegularExpressions.Regex.Escape(FreezingGame.FreezeText) + @" \| ", part.Detail);
     }
 
     [Fact]

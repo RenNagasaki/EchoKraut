@@ -56,6 +56,7 @@ public class MixedWrapperStageTests
     private string _checkFinds = Latest;
     private bool _pickIgnoresAvailability;
     private int _voicesAfterUpdate = 3;
+    private Action? _duringUpdate;
 
     public MixedWrapperStageTests()
     {
@@ -70,6 +71,7 @@ public class MixedWrapperStageTests
             if (!_pendingUpdate) return false;
             // The update runs while Installing is read: the new wrapper is on disk and serving afterwards.
             _pendingUpdate = false;
+            _duringUpdate?.Invoke();
             _config.EchokrauTts.InstalledWrapperVersion = _latest;
             _state = WrapperUpdatePolicy.StateAfterInstall();
             _log.Add($"Mode: updateechokrautts | url=https://github.com/o/w/releases/download/{_latest}/EchokrauTTS.zip | ttsBackend=xtts");
@@ -79,6 +81,7 @@ public class MixedWrapperStageTests
             return true;
         });
         _backend.Setup(b => b.IsBackendReachableAsync()).ReturnsAsync(true);
+        _backend.Setup(b => b.RefreshBackend()).Raises(b => b.VoicesMapped += null);
         _npcData.Setup(n => n.GetEchokrautVoices()).Returns(() =>
             Enumerable.Range(0, _voices).Select(_ => new EchokrautVoice { IsEnabled = true }).ToList());
         _log.Add($"Mode: echokrautts | url=https://github.com/o/w/releases/download/{Old}/EchokrauTTS.zip | ttsBackend=xtts");
@@ -137,11 +140,11 @@ public class MixedWrapperStageTests
         Refresh();
     }
 
-    private MixedWrapperStage Stage() =>
+    private MixedWrapperStage Stage(E2eFrameMonitor? frames = null) =>
         new(_ek.Object, _config, new E2eUiDriver(_windows.Service, a => { a(); return Task.CompletedTask; }, settle: TimeSpan.Zero,
                 poll: TimeSpan.FromMilliseconds(1), wait: TimeSpan.FromMilliseconds(200)),
             new E2eEngineWait(_ek.Object, _backend.Object, _npcData.Object, TimeSpan.FromMilliseconds(1)),
-            _ => _log.ToList(), poll: TimeSpan.FromMilliseconds(1), checkWait: TimeSpan.FromMilliseconds(100),
+            _ => _log.ToList(), frames, poll: TimeSpan.FromMilliseconds(1), checkWait: TimeSpan.FromMilliseconds(100),
             updateWait: TimeSpan.FromSeconds(5), switchWait: TimeSpan.FromSeconds(5), refuseWait: TimeSpan.Zero);
 
     private E2eContext Ctx(string? wrapperVersion = Old)
@@ -204,6 +207,18 @@ public class MixedWrapperStageTests
         Assert.Equal(SelfTestOutcome.Fail, Part("update-offered"));
         Assert.Contains("state UpToDate", _parts.Single(p => p.Id.EndsWith(":update-offered")).Detail);
         Assert.Equal(SelfTestOutcome.Skipped, Part("update"));
+    }
+
+    [Fact]
+    public async Task UpdateFreezesTheGame_FailsUpdate_NamingTheTimeOfTheFrame()
+    {
+        var game = new FreezingGame();
+        _duringUpdate = game.Freeze;
+
+        await Stage(game.Frames).RunAsync(Ctx(), CancellationToken.None);
+
+        Assert.Equal(SelfTestOutcome.Fail, Part("update"));
+        Assert.Contains("update " + FreezingGame.FreezeText, _parts.Single(p => p.Id.EndsWith(":update")).Detail);
     }
 
     [Fact]

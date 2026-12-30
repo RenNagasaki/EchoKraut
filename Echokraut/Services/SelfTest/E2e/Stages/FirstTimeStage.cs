@@ -189,7 +189,7 @@ public sealed class FirstTimeStage : E2eStage
         if (ctx.Request.WrapperVersion is { } wanted && _config.EchokrauTts.InstalledWrapperVersion != wanted)
             problems.Add($"installed wrapper {_config.EchokrauTts.InstalledWrapperVersion}, requested {wanted}");
         foreach (var freeze in ctx.State.Telemetry.Freezes().Where(o => o.Op == "install"))
-            problems.Add($"install froze the game ({freeze.Frames.MaxMs:0} ms frame > {ctx.State.Telemetry.FreezeLimitMs:0} ms)");
+            problems.Add($"install {freeze.Frames.FreezeText(ctx.State.Telemetry.FreezeLimitMs)}");
         if (_backendCheck != null)
         {
             var entry = await SelfTestRunner.RunCheckAsync(_backendCheck, ct).ConfigureAwait(false);
